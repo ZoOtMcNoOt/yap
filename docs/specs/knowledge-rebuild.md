@@ -1,12 +1,8 @@
 # Desktop reviewed-source rebuild contract
 
-**Owner:** Grant McNatt. **Status:** Implemented; 6/7 locally verified outcomes in the
-[single active queue](../plans/active/2026-10-02-yap-project-hill-climb.md#current-increment-complete-the-authenticated-desktop-rebuild-workflow).
-Reviewed six-job exact-head integration remains pending. The contract was recorded
-before implementation; [evidence](../evidence/knowledge-rebuild/2026-10-04/verification.md)
-records actual native, SQL and browser checks. The [operator service](knowledge-publication.md)
-and desktop use the same publication owners. Preserve the proposal/Git-review
-workflow and all other roadmap work. These controls cannot certify Git or deployment approval.
+**Owner:** Grant McNatt. The desktop rebuild workflow merged in [PR #208](https://github.com/ZoOtMcNoOt/yap/pull/208). The [verification record](../evidence/knowledge-rebuild/2026-10-04/verification.md) identifies the native, SQL and browser checks. The [active queue](../plans/active/2026-10-02-yap-project-hill-climb.md#connections-remaining-governed-source-review-outcome) tracks the independent Git review and deployment checks.
+
+The desktop and the [operator service](knowledge-publication.md) use the same publication operations. Source approval stays with the organization's reviewer.
 
 ## Product workflow
 
