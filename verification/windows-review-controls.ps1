@@ -1,0 +1,101 @@
+#requires -Version 7.4
+param([int]$AppPid, [string]$Action, [string]$Value)
+$ErrorActionPreference = "Stop"
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class ReviewWindow {
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] public static extern IntPtr GetLastActivePopup(IntPtr h);
+}
+"@
+function Wait-For([string]$Description, [scriptblock]$Read) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        try { $found = & $Read; if ($found) { return $found } }
+        catch [Windows.Automation.ElementNotAvailableException] {}
+        Start-Sleep -Milliseconds 150
+    } while ($timer.Elapsed.TotalSeconds -lt 22)
+    throw "Timed out waiting for $Description"
+}
+$handle = Wait-For "installed app window" { (Get-Process -Id $AppPid).MainWindowHandle.ToInt64() }
+$workspace = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$handle)
+function Element($Root, [string]$Name, $Type) {
+    $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Name)
+    if ($Type) {
+        $typeCondition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, $Type)
+        $condition = [Windows.Automation.AndCondition]::new($condition, $typeCondition)
+    }
+    $Root.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
+}
+function Focus-Window([IntPtr]$HandleToFocus) {
+    if ([ReviewWindow]::GetForegroundWindow() -ne $HandleToFocus) { $null = [ReviewWindow]::SetForegroundWindow($HandleToFocus) }
+    $null = Wait-For "foreground review window" { [ReviewWindow]::GetForegroundWindow() -eq $HandleToFocus }
+}
+function Press($Control) {
+    $pattern = $null
+    if ($Control.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) { $pattern.Invoke(); return }
+    if ($Control.TryGetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern)) { $pattern.Select(); return }
+    $Control.SetFocus()
+    $null = Wait-For "focused review control" { $Control.Current.HasKeyboardFocus }
+    [Windows.Forms.SendKeys]::SendWait("{ENTER}")
+}
+function Picker {
+    Wait-For "owned Save dialog" {
+        $popup = [ReviewWindow]::GetLastActivePopup([IntPtr]$handle)
+        if ($popup -eq [IntPtr]::Zero -or $popup -eq [IntPtr]$handle) { return }
+        $dialog = [Windows.Automation.AutomationElement]::FromHandle($popup)
+        if ($dialog.Current.Name -ceq "Export connection review — choose a new file" -and $dialog.Current.ProcessId -eq $AppPid) { $popup }
+    }
+}
+switch ($Action) {
+    "press" {
+        Focus-Window $handle
+        $control = Wait-For $Value {
+            if ($Value -ceq "Knowledge") {
+                $skip = Element $workspace "Skip for now"
+                if ($skip -and $skip.Current.IsEnabled) { Press $skip; return }
+            }
+            $item = Element $workspace $Value
+            if ($item -and $item.Current.IsEnabled) { $item }
+        }
+        Press $control
+    }
+    "text" { $null = Wait-For $Value { Element $workspace $Value } }
+    "cancel" { $dialog = Picker; Focus-Window $dialog; [Windows.Forms.SendKeys]::SendWait("{ESC}") }
+    { $_ -in "save", "replace" } {
+        $dialog = Picker
+        Focus-Window $dialog
+        [Windows.Forms.SendKeys]::SendWait("%n")
+        $null = Wait-For "filename field" {
+            [Windows.Automation.AutomationElement]::FocusedElement.Current.ControlType -in
+                [Windows.Automation.ControlType]::Edit, [Windows.Automation.ControlType]::ComboBox
+        }
+        [Windows.Forms.Clipboard]::SetText($Value)
+        [Windows.Forms.SendKeys]::SendWait("^a^v{ENTER}")
+        if ($Action -ceq "replace") {
+            $confirmation = Wait-For "existing-file confirmation" {
+                $top = [ReviewWindow]::GetForegroundWindow()
+                if ($top -ne $dialog -and $top -ne [IntPtr]::Zero -and $top -ne [IntPtr]$handle) {
+                    $prompt = [Windows.Automation.AutomationElement]::FromHandle($top)
+                    if ($prompt.Current.ProcessId -eq $AppPid) { Element $prompt "Yes" }
+                }
+            }
+            Press $confirmation
+        }
+    }
+    { $_ -in "copyReference", "copyChecksum", "copyPath" } {
+        Focus-Window $handle
+        [Windows.Forms.Clipboard]::Clear()
+        if ($Action -cne "copyPath") {
+            $label = if ($Action -ceq "copyReference") { "Connection proposal reference" } else { "Review package SHA-256" }
+            (Wait-For $label { Element $workspace $label ([Windows.Automation.ControlType]::Edit) }).SetFocus()
+            [Windows.Forms.SendKeys]::SendWait("^a")
+        } else { [Windows.Forms.SendKeys]::SendWait("{TAB}") }
+        [Windows.Forms.SendKeys]::SendWait("^c")
+        $null = Wait-For "expected value on the independent Windows clipboard" { [Windows.Forms.Clipboard]::GetText() -ceq $Value }
+    }
+    default { throw "Unknown review action $Action" }
+}

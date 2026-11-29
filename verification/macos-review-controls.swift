@@ -1,0 +1,113 @@
+import AppKit
+import ApplicationServices
+import Foundation
+
+struct ReviewFailure: LocalizedError {
+    let reason: String
+    var errorDescription: String? { reason }
+    init(_ reason: String) { self.reason = reason }
+}
+
+let args = CommandLine.arguments
+guard args.count == 4, let pid = Int32(args[1]), AXIsProcessTrusted(),
+      let workspace = NSRunningApplication(processIdentifier: pid) else {
+    throw ReviewFailure("The installed workspace and macOS Accessibility permission are required")
+}
+let app = AXUIElementCreateApplication(pid)
+let action = args[2], value = args[3]
+
+func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+    var result: CFTypeRef?
+    AXUIElementCopyAttributeValue(element, name as CFString, &result)
+    return result
+}
+
+func find(_ label: String, roles: [String] = []) -> AXUIElement? {
+    var pending = [app]
+    while let element = pending.popLast() {
+        let role = attribute(element, kAXRoleAttribute) as? String ?? ""
+        if roles.isEmpty || roles.contains(role) {
+            for key in [kAXDescriptionAttribute, kAXTitleAttribute, kAXValueAttribute] {
+                if let text = attribute(element, key) as? String,
+                   text.trimmingCharacters(in: .whitespacesAndNewlines) == label { return element }
+            }
+        }
+        if let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] {
+            pending.append(contentsOf: children.reversed())
+        }
+    }
+    return nil
+}
+
+func wait(_ label: String, _ ready: () -> Bool) throws {
+    let end = ProcessInfo.processInfo.systemUptime + 22
+    repeat {
+        if ready() { return }
+        Thread.sleep(forTimeInterval: 0.15)
+    } while ProcessInfo.processInfo.systemUptime < end
+    throw ReviewFailure("Timed out waiting for \(label)")
+}
+
+func press(_ label: String) throws {
+    let roles = [kAXButtonRole, kAXRadioButtonRole, kAXDisclosureTriangleRole, "AXTab"]
+    try wait(label) {
+        if label == "Knowledge", let skip = find("Skip for now", roles: [kAXButtonRole]) {
+            _ = AXUIElementPerformAction(skip, kAXPressAction as CFString)
+            return false
+        }
+        guard let item = find(label, roles: roles), attribute(item, kAXEnabledAttribute) as? Bool != false else { return false }
+        return AXUIElementPerformAction(item, kAXPressAction as CFString) == .success
+    }
+}
+
+func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) throws {
+    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+          let down = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true),
+          let up = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false) else {
+        throw ReviewFailure("The installed app lost keyboard focus")
+    }
+    for e in [down, up] { e.flags = flags; e.post(tap: .cghidEventTap) }
+}
+
+if !workspace.isActive { _ = workspace.activate(options: []) }
+switch action {
+case "press": try press(value)
+case "text": try wait(value) { find(value, roles: [kAXStaticTextRole]) != nil }
+case "cancel": try press("Cancel")
+case "save", "replace":
+    let directory = URL(fileURLWithPath: value).deletingLastPathComponent()
+    try wait("native Save dialog") { find("Save", roles: [kAXButtonRole]) != nil }
+    let previous = attribute(app, kAXFocusedUIElementAttribute)
+    try key(5, [.maskCommand, .maskShift])
+    try wait("Go to Folder field") {
+        guard let focused = attribute(app, kAXFocusedUIElementAttribute),
+              CFGetTypeID(focused) == AXUIElementGetTypeID(),
+              previous.map({ !CFEqual($0, focused) }) ?? true else { return false }
+        let field = focused as! AXUIElement
+        guard let role = attribute(field, kAXRoleAttribute) as? String,
+              [kAXTextFieldRole, kAXComboBoxRole].contains(role) else { return false }
+        return AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, directory.path as CFString) == .success
+    }
+    try key(36)
+    try wait(directory.lastPathComponent) {
+        find(directory.lastPathComponent, roles: [kAXPopUpButtonRole, kAXButtonRole, kAXStaticTextRole]) != nil
+    }
+    try press("Save")
+    if action == "replace" { try press("Replace") }
+case "copyReference", "copyChecksum", "copyPath":
+    let board = NSPasteboard.general
+    board.clearContents()
+    if action != "copyPath" {
+        let label = action == "copyReference" ? "Connection proposal reference" : "Review package SHA-256"
+        try wait(label) {
+            guard let field = find(label, roles: [kAXTextFieldRole]) else { return false }
+            return AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success
+        }
+        try key(0, .maskCommand)
+    } else {
+        try key(48)
+    }
+    try key(8, .maskCommand)
+    try wait("expected value on the independent macOS clipboard") { board.string(forType: .string) == value }
+default: throw ReviewFailure("Unknown review action")
+}
