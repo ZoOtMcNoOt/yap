@@ -1,5 +1,5 @@
 #requires -Version 5.1
-param([Parameter(Mandatory)][long]$WindowHandle, [Parameter(Mandatory)][string]$ReferenceFile, [Parameter(Mandatory)][string]$BackupFile)
+param([Parameter(Mandatory)][long]$WindowHandle, [Parameter(Mandatory)][string]$ReferenceFile)
 
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName UIAutomationClient
@@ -202,10 +202,12 @@ if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "
 [Windows.Forms.SendKeys]::SendWait("{ESC}")
 Press-Button "Review recording tone-mono-vorbis.webm"
 Press-Button "Review corrections"
+$revisions = Join-Path $PSScriptRoot "../../src-tauri/tests/fixtures/accepted-word-timings/transcript-corrections"
+$backupFile = (Resolve-Path (Join-Path $revisions "correction-00000000000000000001.json")).Path
 $restore = "Restore revision 1 from backup$([char]0x2026)"
 foreach ($action in "Cancel", "Open") {
   $picker = Open-HistoryDialog $restore "Choose the backup for correction revision 1"
-  if ($action -eq "Open") { Set-PickerFilename $picker $BackupFile }
+  if ($action -eq "Open") { Set-PickerFilename $picker $backupFile }
   if ([HistoryDesktop]::GetForegroundWindow() -ne $picker) { throw "The correction backup picker lost focus." }
   $key = if ($action -eq "Cancel") { "{ESC}" } else { "{ENTER}" }
   [Windows.Forms.SendKeys]::SendWait($key)
@@ -213,7 +215,6 @@ foreach ($action in "Cancel", "Open") {
   while ([HistoryDesktop]::IsWindow($picker) -and $timer.Elapsed.TotalSeconds -lt 10) { Start-Sleep -Milliseconds 100 }
   if ([HistoryDesktop]::IsWindow($picker)) { throw "The backup picker stayed open after $action." }
 }
-$revisions = Join-Path $PSScriptRoot "../../src-tauri/tests/fixtures/accepted-word-timings/transcript-corrections"
 foreach ($number in 2, 1) {
   if ($number -eq 1) {
     $selector = Wait-Control "Accepted revision" ([Windows.Automation.ControlType]::ComboBox)

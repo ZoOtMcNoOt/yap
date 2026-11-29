@@ -176,20 +176,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("seed", "verify", "prepare-recovery"))
     parser.add_argument("profile", type=Path)
-    parser.add_argument("--backup", type=Path, help="New file outside the disposable profile for the recovery check")
     args = parser.parse_args()
     profile = args.profile.resolve(strict=True)
     if args.action == "prepare-recovery":
-        if args.backup is None or args.backup.resolve().is_relative_to(profile):
-            parser.error("prepare-recovery requires a new backup outside the disposable profile")
         check("verify", profile)
-        revision = profile / "remote-jobs" / JOB / FILES[2]
-        with args.backup.open("xb") as backup:
-            backup.write(revision.read_bytes())
-        if args.backup.read_bytes() != (SAVED / FILES[2]).read_bytes():
-            raise ValueError("The disposable backup differs from the original accepted revision")
-        revision.unlink()
+        # Verification matched both installed revisions to the independent fixture backups.
+        (profile / "remote-jobs" / JOB / FILES[2]).unlink()
     else:
-        if args.backup is not None:
-            parser.error("--backup is only used with prepare-recovery")
         check(args.action, profile)

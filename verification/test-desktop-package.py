@@ -67,10 +67,11 @@ def main() -> None:
         command = [executable]
         if args.macos_app and args.check_saved_history:
             command = [*macos_offline_prefix(), executable]
-        backup = Path(directory).resolve() / "Saved revision 1.json"
+        revisions = source / "tests/fixtures/accepted-word-timings/transcript-corrections"
+        backup = revisions / "correction-00000000000000000001.json"
         if args.check_saved_history:
             subprocess.run([sys.executable, Path(__file__).with_name("package-profile.py"),
-                            "prepare-recovery", profile, "--backup", backup], check=True)
+                            "prepare-recovery", profile], check=True)
         process = subprocess.Popen(
             command,
             env=env,
@@ -117,7 +118,6 @@ def main() -> None:
                 speakers = Path(directory).resolve() / "Speaker exports/transcript-timed-speakers.json"
                 if speakers.read_bytes() != (checks / "fixtures/package-profile/meeting-timed-speakers.json").read_bytes():
                     raise RuntimeError("The timed speaker JSON differs from the original recording projection")
-                revisions = source / "tests/fixtures/accepted-word-timings/transcript-corrections"
                 for number in (2, 1):
                     correction = Path(directory) / f"Correction r{number} exports/transcript-corrected-r{number}.txt"
                     revision = revisions / f"correction-{number:020d}.json"
