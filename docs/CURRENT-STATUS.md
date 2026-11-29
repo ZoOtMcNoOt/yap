@@ -6,7 +6,7 @@
 
 Yap targets Windows, macOS and Linux desktops. The [active queue](plans/active/2026-10-02-yap-project-hill-climb.md#what-to-work-on-now) lists the next product checks and their blockers. The [roadmap](roadmap/ROADMAP.md) retains all 31 decisions, including conditional features and model qualification.
 
-The Debian and Apple silicon installer checks exercised fresh offline dictation. Windows reopened a saved transcript after reinstall. A fresh Windows recording still needs an available audio input. The reviewed dependency changes are on open PRs and still need green integration checks. [Installer results](https://github.com/ZoOtMcNoOt/yap/pull/249) · [Dependency integration](https://github.com/ZoOtMcNoOt/yap/pull/244)
+The Debian and Apple silicon installer checks exercised fresh offline dictation. Apple silicon also reopened the new transcript after a cold app restart. Windows reopened saved dictation after reinstall. The hosted Windows runner reported no audio input for fresh capture. The reviewed dependency changes are on open PRs and still need green integration checks. [Installer results](https://github.com/ZoOtMcNoOt/yap/pull/249) · [Dependency integration](https://github.com/ZoOtMcNoOt/yap/pull/244)
 
 The completed UI milestone verified **30/30 supported UI acceptance areas**, with fixture/native boundaries in the [acceptance evidence](evidence/ui-completion/2026-10-02-acceptance.md). That subset does not establish project-wide completion or authorize production promotion.
 
@@ -18,7 +18,7 @@ Use the [cloud development runbook](runbooks/cloud-development.md) for locked bu
 
 The earlier repository maintenance pass merged as `53c4c23f`. Its [verification record](evidence/repository-maintenance/2026-10-05/verification.md) and [merged PR #212](https://github.com/ZoOtMcNoOt/yap/pull/212) retain the review history.
 
-History search now matches equivalent accented text and refreshes a failed preview on retry. Browsing Home reads previews. Opening a recording reads its full transcript. The shared renderer built successfully and passed 421 unit tests and 266 Chromium checks, with two unit skips and one Windows-only browser skip on Linux. Installed Windows and Debian clients filtered History, cleared the query and reopened the original transcript offline. The Apple silicon run stopped before the query reached the field. [History PR](https://github.com/ZoOtMcNoOt/yap/pull/251) · [Installer checks](https://github.com/ZoOtMcNoOt/yap/actions/runs/46218256994)
+History search now matches equivalent accented text and refreshes a failed preview on retry. Browsing Home reads previews. Opening a recording reads its full transcript. The shared renderer built successfully and passed 421 unit tests and 266 Chromium checks, with two unit skips and one Windows-only browser skip on Linux. Installed Windows, Debian and Apple silicon clients filtered History, cleared the query and reopened the complete saved transcript offline. [History PR](https://github.com/ZoOtMcNoOt/yap/pull/251) · [Installer checks](https://github.com/ZoOtMcNoOt/yap/actions/runs/46221829727)
 
 The [integration record through PR #211](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/CURRENT-STATUS.md#latest-completed-increments) retains the earlier results and per-PR receipts. Current priorities and qualification gaps are tracked in the [execution queue](plans/active/2026-10-02-yap-project-hill-climb.md#what-to-work-on-now).
 
