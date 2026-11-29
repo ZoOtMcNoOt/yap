@@ -15,8 +15,7 @@ Export a saved connection proposal and its two cited excerpts for Git review. Th
 
 | What you see | What to do |
 | --- | --- |
-| Picker cancelled | Retry when ready. In the checksum build, cancelling a repeat export restores the receipt from the last successful save. |
-| File exists or destination rejected | Choose another new file outside Yap’s data folder. |
+| Picker cancelled, filename taken or destination rejected | If you already exported this proposal, its last saved path and checksum remain available in the checksum build. To save another copy, choose a new file outside Yap’s data folder. |
 | Another read or export is active | Finish it first. Complete or cancel an open picker in its own window. |
 | Evidence changed or proposal unavailable | Check the connection and reopen the proposal. |
 | Export could not be confirmed | Check the chosen destination before retrying. The file may already exist. |
@@ -56,4 +55,4 @@ Review the proposed direction and relationship against both citations at the ori
 
 The renderer passes proposal, generation and connection references. The native worker owns both authenticated reads, the picker and the new-file write. [Export implementation](../../desktop/src-tauri/src/knowledge_connections/review_export.rs) · [Inspection contract](knowledge-connections.md#saved-connection-inspection) · [File writer](../../desktop/src-tauri/src/atomic_text.rs)
 
-Chromium and Linux WebKitGTK exercised the citation-to-export keyboard path with a simulated native export response. Installed Windows and macOS still need checks for native picker focus, cancellation, existing-file protection and copying the receipt. Independent review under deployment permissions also remains open. [Transport and file checks](../evidence/connection-review-export/2026-10-03/verification.md) · [Active queue](../plans/active/2026-10-02-yap-project-hill-climb.md#connections-remaining-governed-source-review-outcome)
+The packaged Debian debug client exported a saved proposal through the GTK picker using the loopback test issuer and PostgreSQL. Cancel and an existing filename preserved the first file. The path and checksum copied through X11 matched the file, and the source checker matched both citations to the fixture’s Git revision. Installed Windows and macOS picker checks and independent review under deployment permissions remain open. [Transport and file checks](../evidence/connection-review-export/2026-10-03/verification.md) · [Active queue](../plans/active/2026-10-02-yap-project-hill-climb.md#connections-remaining-governed-source-review-outcome)

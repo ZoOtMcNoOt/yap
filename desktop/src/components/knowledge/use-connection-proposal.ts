@@ -131,6 +131,14 @@ export function useConnectionProposal(
         (action !== "pending" && !/^[0-9a-f]{64}$/.test(proposalId))
       )
         return;
+      function reportNoNewFile(message: string) {
+        setExportMessage({
+          message: lastSavedExport
+            ? message + " The file path and checksum below are from your previous export."
+            : message,
+          saved: lastSavedExport,
+        });
+      }
       const id = crypto.randomUUID();
       const started = ++epoch.current;
       running.current = { id, action, authorityRevision: snapshot.authorityRevision, cancelSent: false };
@@ -157,12 +165,7 @@ export function useConnectionProposal(
           if (result.status === "saved") {
             setExportMessage({ message: "Review package saved. Take it into your organization's Git review workflow.", saved: result });
           } else {
-            setExportMessage({
-              message: lastSavedExport
-                ? "Review export cancelled. The file path and checksum below are from your previous export."
-                : "Review export cancelled.",
-              saved: lastSavedExport,
-            });
+            reportNoNewFile("Review export cancelled.");
           }
           return;
         }
@@ -243,6 +246,12 @@ export function useConnectionProposal(
           return;
         }
         if (action === "export") {
+          if (code === "destinationExists" || code === "destination") {
+            reportNoNewFile(code === "destinationExists"
+              ? "That file already exists. Choose a new filename."
+              : "Choose a new .json file outside Yap's internal data folder.");
+            return;
+          }
           if (["denied", "notFound", "identityChanged", "knowledgeChanged", "invalidResponse"].includes(String(code)))
             setView(undefined);
           setError(
@@ -250,13 +259,9 @@ export function useConnectionProposal(
               ? "The proposal evidence changed. Reopen it before exporting for review."
               : code === "identityChanged" || code === "denied" || code === "notFound"
                 ? "The proposal is no longer available for export. Check your connection and reopen it."
-                : code === "destinationExists"
-                  ? "That file already exists. Choose a new filename; existing files are preserved."
-                  : code === "destination"
-                    ? "Choose a new .json file outside Yap's internal data folder."
-                    : code === "busy"
-                      ? "Finish the current read or export, then try again."
-                      : "Export could not be confirmed. It may have saved a file. Check the chosen destination before trying again.",
+                : code === "busy"
+                  ? "Finish the current read or export, then try again."
+                  : "Export could not be confirmed. It may have saved a file. Check the chosen destination before trying again.",
           );
           return;
         }

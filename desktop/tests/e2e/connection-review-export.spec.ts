@@ -75,7 +75,7 @@ for (const width of [360,720,1440])
     expect(await page.evaluate(() => (globalThis as any).__knowledgeJourney.mutations)).toEqual([]);
   });
 
-test("picker cancellation preserves the proposal and allows an explicit retry",async({page}) => {
+test("cancelling or choosing an unavailable filename preserves the last confirmed review export",async({page}) => {
   await enter(page);
   await control(page,"exportResult",{status:"cancelled"});
   await button(page).click();
@@ -100,6 +100,23 @@ test("picker cancellation preserves the proposal and allows an explicit retry",a
   await expect(path).toHaveText("/review/retry.json");
   await expect(page.getByLabel("Review package SHA-256")).toHaveValue("e".repeat(64));
   await receipt.click();
+  for (const [code, feedback] of [
+    ["destinationExists", "That file already exists."],
+    ["destination", "Choose a new .json file"],
+  ]) {
+    await control(page, "exportMode", code);
+    await button(page).click();
+    await expect(page.getByText(feedback, { exact: false })).toBeVisible();
+    await expect(page.getByText(/from your previous export/)).toBeVisible();
+    await expect(button(page)).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(receipt).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(path).toHaveText("/review/retry.json");
+    await expect(page.getByLabel("Review package SHA-256")).toHaveValue("e".repeat(64));
+    await receipt.click();
+  }
+  await control(page, "exportMode", "success");
   await control(page, "exportResult", {status:"saved", path:"/review/replacement.json", packageSha256:"f".repeat(64)});
   await button(page).click();
   await expect(page.getByText(/Review package saved\./)).toBeVisible();
