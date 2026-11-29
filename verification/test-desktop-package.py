@@ -147,6 +147,7 @@ else:
 
 
 def verify_debian_history(reference: Path) -> None:
+    import pyatspi
     from desktop_accessibility import has_text, wait_for
 
     name = "live-s-package-dictation"
@@ -163,8 +164,9 @@ def verify_debian_history(reference: Path) -> None:
         if not button.queryAction().doAction(0):
             raise RuntimeError("Could not dismiss onboarding")
     search = wait_for("History search", lambda n: n.getRoleName() == "entry" and n.name == "Search past transcripts")
-    if not search.queryEditableText().setTextContents("Ω"):
-        raise RuntimeError("Could not enter the History filter")
+    bounds = search.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+    pyatspi.Registry.generateMouseEvent(bounds.x + bounds.width // 2, bounds.y + bounds.height // 2, "b1c")
+    pyatspi.Registry.generateKeyboardEvent(ord("z"), None, pyatspi.KEY_SYM)
     wait_for("empty filtered History", lambda n: has_text(n, "No recordings match that search."))
     clear = wait_for("Clear search", lambda n: is_button(n, "Clear search"))
     if not clear.queryAction().doAction(0):
