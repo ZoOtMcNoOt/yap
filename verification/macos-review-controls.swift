@@ -22,17 +22,22 @@ func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
 
 var observedControls = Set<String>()
 
-func find(_ label: String, roles: [String] = []) -> AXUIElement? {
+func find(_ label: String, roles: [String] = [], pressable: Bool = false) -> AXUIElement? {
     var pending = [app]
     while let element = pending.popLast() {
         let role = attribute(element, kAXRoleAttribute) as? String ?? ""
-        if [kAXButtonRole, kAXRadioButtonRole, kAXDisclosureTriangleRole, "AXTab"].contains(role),
+        if [kAXButtonRole, kAXRadioButtonRole, kAXCheckBoxRole, kAXDisclosureTriangleRole, "AXTab"].contains(role),
            let name = (attribute(element, kAXTitleAttribute) as? String) ?? (attribute(element, kAXDescriptionAttribute) as? String),
            !name.isEmpty { observedControls.insert(name) }
         if roles.isEmpty || roles.contains(role) {
             for key in [kAXDescriptionAttribute, kAXTitleAttribute, kAXValueAttribute] {
                 if let text = attribute(element, key) as? String,
-                   text.trimmingCharacters(in: .whitespacesAndNewlines) == label { return element }
+                   text.trimmingCharacters(in: .whitespacesAndNewlines) == label {
+                    if !pressable { return element }
+                    var actions: CFArray?
+                    if AXUIElementCopyActionNames(element, &actions) == .success,
+                       (actions as? [String])?.contains(kAXPressAction) == true { return element }
+                }
             }
         }
         if let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] {
@@ -52,14 +57,13 @@ func wait(_ label: String, _ ready: () -> Bool) throws {
 }
 
 func press(_ label: String) throws {
-    let roles = [kAXButtonRole, kAXRadioButtonRole, kAXDisclosureTriangleRole, "AXTab"]
     var dismissed = false
     try wait(label) {
         if !dismissed, label == "Knowledge", let skip = find("Skip for now", roles: [kAXButtonRole]) {
             dismissed = AXUIElementPerformAction(skip, kAXPressAction as CFString) == .success
             return false
         }
-        guard let item = find(label, roles: roles), attribute(item, kAXEnabledAttribute) as? Bool != false else { return false }
+        guard let item = find(label, pressable: true), attribute(item, kAXEnabledAttribute) as? Bool != false else { return false }
         return AXUIElementPerformAction(item, kAXPressAction as CFString) == .success
     }
 }
