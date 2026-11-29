@@ -77,27 +77,19 @@ function Set-PickerFilename([IntPtr]$Dialog, [string]$Destination) {
 }
 
 function Complete-HistoryDialog([IntPtr]$Dialog, [string]$Action) {
-  $picker = [Windows.Automation.AutomationElement]::FromHandle($Dialog)
-  $buttonId = if ($Action -eq "Cancel") { "2" } else { "1" }
-  $byId = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, $buttonId)
-  $byName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Action)
-  $invokable = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::IsInvokePatternAvailableProperty, $true)
+  if ([HistoryDesktop]::GetForegroundWindow() -ne $Dialog) { throw "The native file dialog lost focus before $Action." }
+  $key = if ($Action -eq "Cancel") { "{ESC}" } else { "{ENTER}" }
+  [Windows.Forms.SendKeys]::SendWait($key)
   $timer = [Diagnostics.Stopwatch]::StartNew()
-  do {
-    if ([HistoryDesktop]::GetForegroundWindow() -ne $Dialog) { throw "The native file dialog lost focus before $Action." }
-    $button = $picker.FindFirst([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.AndCondition]::new($byName, $invokable))
-    if (-not $button) {
-      $button = $picker.FindFirst([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.AndCondition]::new($byId, $invokable))
+  $retryCancel = $Action -eq "Cancel"
+  while ([HistoryDesktop]::IsWindow($Dialog) -and $timer.Elapsed.TotalSeconds -lt 10) {
+    # Escape can first dismiss filename suggestions. Only send it again to the same active picker.
+    if ($retryCancel -and $timer.Elapsed.TotalSeconds -ge 1 -and [HistoryDesktop]::GetForegroundWindow() -eq $Dialog) {
+      [Windows.Forms.SendKeys]::SendWait("{ESC}")
+      $retryCancel = $false
     }
-    if ($button -and $button.Current.IsEnabled -and -not $button.Current.IsOffscreen) {
-      $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-      break
-    }
-    if ($timer.Elapsed.TotalSeconds -ge 10) { throw "The native file dialog did not expose an enabled $Action button." }
     Start-Sleep -Milliseconds 100
-  } while ($true)
-  $timer.Restart()
-  while ([HistoryDesktop]::IsWindow($Dialog) -and $timer.Elapsed.TotalSeconds -lt 10) { Start-Sleep -Milliseconds 100 }
+  }
   if ([HistoryDesktop]::IsWindow($Dialog)) { throw "The native file dialog stayed open after $Action." }
 }
 
@@ -227,7 +219,7 @@ $backupFile = (Resolve-Path (Join-Path $revisions "correction-000000000000000000
 $restore = "Restore revision 1 from backup$([char]0x2026)"
 foreach ($action in "Cancel", "Open") {
   $picker = Open-HistoryDialog $restore "Choose the backup for correction revision 1"
-  if ($action -eq "Open") { Set-PickerFilename $picker $backupFile }
+  Set-PickerFilename $picker $backupFile
   Complete-HistoryDialog $picker $action
 }
 foreach ($number in 2, 1) {
