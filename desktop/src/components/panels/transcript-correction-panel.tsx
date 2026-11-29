@@ -278,6 +278,10 @@ export function TranscriptCorrectionPanel({
             ) : null}
             {saved.damage && saved.checkedPath ? (
               <div className="grid gap-2 text-sm">
+                <p id="damaged-correction-instructions">
+                  The backup matches. Move the damaged file below to a private folder outside the recording.
+                  Leave any .receipt file in place, then choose Retry saved corrections to restore the backup.
+                </p>
                 <label htmlFor="damaged-correction-path">
                   Damaged file for revision {saved.damage.revision}
                 </label>
@@ -290,10 +294,6 @@ export function TranscriptCorrectionPanel({
                   readOnly
                   value={saved.checkedPath}
                 />
-                <p id="damaged-correction-instructions">
-                  The backup matches. Move this file to a private folder outside the recording.
-                  Leave any .receipt file in place, then choose Retry saved corrections to restore the backup.
-                </p>
               </div>
             ) : null}
             {saved.missingRevision ? (

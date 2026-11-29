@@ -270,6 +270,7 @@ test("missing revision restore handles cancellation, mismatch and verified rerea
 });
 
 test("checks the backup before naming the damaged file and restoring the missing revision", async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 700 });
   await installSelectionBridge(page);
   await page.goto("/");
   await setState(page, { readMode: "damagedWithReceipt" });
@@ -287,6 +288,7 @@ test("checks the backup before naming the damaged file and restoring the missing
   await check.click();
   await expect(path).toHaveValue("C:/saved/transcript-corrections/correction-00000000000000000001.json");
   await expect(path).toBeFocused();
+  await expect(page.getByText(/^The backup matches\./)).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole("button", { name: "Export saved correction" })).toHaveCount(0);
   await setState(page, { readMode: "missing" });
   await page.getByRole("button", { name: "Retry saved corrections" }).click();
