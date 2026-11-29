@@ -103,6 +103,21 @@ def compare_loopback(source_pcm, saved_pcm):
     return result
 
 
+def report_input_gaps(sidecar, before_playback, after_playback):
+    gaps = sidecar["timelineGaps"]
+    if not gaps:
+        return
+    # Source time includes lost frames. The WAV and its alignment omit them.
+    fields = ("startMs", "durationMs", "sourcePositionFrames", "droppedFrames", "cause")
+    print("Input gaps on the session timeline " + json.dumps({
+        "count": len(gaps),
+        "firstGaps": [{key: gap[key] for key in fields} for gap in gaps[:8]],
+        "trackConfigurationRatesHz": sorted({row["sampleRateHz"] for row in sidecar["trackConfigurations"]}),
+        "savedFramesBeforePlayback": (before_playback - 44) // 2,
+        "savedFramesAfterPlayback": (after_playback - 44) // 2,
+    }), flush=True)
+
+
 def run(bundle, models, switch):
     require(os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted" and os.uname().sysname == "Darwin",
             "Requires the disposable Mac audio runner")
@@ -168,7 +183,8 @@ def run(bundle, models, switch):
             before_playback = capture.stat().st_size
             source_pcm = read_fixture_pcm(audio)
             subprocess.run(["/usr/bin/afplay", audio], check=True, timeout=30)
-            end_of_speech = max(capture.stat().st_size, before_playback + len(source_pcm))
+            after_playback = capture.stat().st_size
+            end_of_speech = max(after_playback, before_playback + len(source_pcm))
             wait_for("one second of recorded input after fixture playback",
                      lambda: capture.stat().st_size >= end_of_speech + pcm_bytes_per_second, app, log)
             perform(app, "stop")
@@ -180,6 +196,7 @@ def run(bundle, models, switch):
             saved_pcm = read_fixture_pcm(saved)
             comparison = compare_loopback(source_pcm, saved_pcm)
             print("Licensed loopback samples " + json.dumps(comparison), flush=True)
+            report_input_gaps(read_json(recordings / f"{stem}.capture.json"), before_playback, after_playback)
             inputs = [saved]
             if "lagSamples" in comparison:
                 leading = comparison["lagSamples"] * 2
