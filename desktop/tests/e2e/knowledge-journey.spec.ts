@@ -467,6 +467,15 @@ test("a reviewer can recover the selected proposal reference when clipboard acce
   await expect(page.getByText("Proposal reference copied", { exact: true })).toBeHidden({ timeout: 1500 });
   await reference.scrollIntoViewIfNeeded();
   await page.screenshot({ path: test.info().outputPath("selected-proposal-reference.png") });
+  await page.setViewportSize({ width: 360, height: 760 });
+  const overflow = await proposals.first().evaluate((card) => {
+    const bounds = card.getBoundingClientRect();
+    return [...card.querySelectorAll("input, button")].filter((control) => {
+      const rect = control.getBoundingClientRect();
+      return rect.left < bounds.left || rect.right > bounds.right;
+    }).map((control) => control.tagName);
+  });
+  expect(overflow).toEqual([]);
   await page.evaluate(() => (globalThis as unknown as {
     __knowledgeJourney: { recheckConnection(revision: string): void };
   }).__knowledgeJourney.recheckConnection("2"));

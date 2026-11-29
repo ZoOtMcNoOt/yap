@@ -150,17 +150,20 @@ test("focused workspace controls preserve native Enter and Space activation", as
 });
 
 test("collapse grace keeps the visible pointer target before shrinking", async ({ page }) => {
+  await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(60_000);
   await openOverlayPreview(page);
 
   const root = page.getByTestId("live-overlay-root");
-  await root.hover({ position: { x: 52, y: 20 } });
+  await page.mouse.move(52, 20);
   await expect(root).toHaveAttribute("data-overlay-surface", "expanded");
 
   await moveOutsideIsland(page);
-  await page.waitForTimeout(120);
+  await page.clock.runFor(120);
   await expect(root).toHaveAttribute("data-overlay-surface", "expanded");
 
-  await expect(root).toHaveAttribute("data-overlay-surface", "collapsed", { timeout: 500 });
+  await page.clock.runFor(380);
+  await expect(root).toHaveAttribute("data-overlay-surface", "collapsed");
   await expectExactFrame(root, frames.collapsed);
 });
 

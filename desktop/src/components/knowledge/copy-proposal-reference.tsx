@@ -40,13 +40,13 @@ export function CopyProposalReference({
   }
 
   return (
-    <div className="grid min-w-0 gap-2">
-      <Button aria-label={label} className="w-fit" onClick={copy} type="button" variant="outline">
+    <div className="grid min-w-0 grid-cols-1 gap-2">
+      <Button aria-label={label} className="h-auto min-h-9 w-fit max-w-full whitespace-normal" onClick={copy} type="button" variant="outline">
         Copy proposal reference
       </Button>
       {manual && (
         <div className="grid min-w-0 gap-1">
-          <label className="grid gap-1 text-sm">
+          <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
             Proposal reference
             <Input
               className="font-mono text-xs"
