@@ -1,5 +1,6 @@
 import { FileText } from "@phosphor-icons/react/FileText";
 
+import { CopyProposalReference } from "@/components/knowledge/copy-proposal-reference";
 import { SourceCitation } from "@/components/knowledge/source-citation";
 
 import { Badge } from "@/components/ui/badge";
@@ -35,6 +36,10 @@ export function CoordinatorBundleResult({ bundle }: { bundle: CoordinatorProposa
                 />
               ))}
             </div>
+            <CopyProposalReference
+              proposalId={item.proposalId}
+              label={`Copy proposal reference for proposal ${itemIndex + 1}`}
+            />
           </article>
         ))}
         <p className="text-xs leading-5 text-muted-foreground">

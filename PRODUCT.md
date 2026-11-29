@@ -43,7 +43,7 @@ The integrated Knowledge workspace provides Search sources, Ask a question, Conn
 | Analyst | Answer using current cited evidence. |
 | Student | Ask a learning question about an exact cited excerpt. |
 | Curator | Create a source-bound proposal with a copyable review reference. |
-| Coordinator | Assemble a noncanonical proposal bundle for human review. |
+| Coordinator | Assemble a review-only bundle and copy an individual proposal’s reference alongside its citations. |
 | Auditor | Report source-cited findings without changing knowledge or scheduling actions. |
 
 Credentials, source admission, authorization, transport, and durable jobs remain native/server-owned. Staging, proposals, bundles, and reports do not activate knowledge. Failed remote work leaves local reading and setup available; background completion offers an explicit review action instead of changing workspaces.

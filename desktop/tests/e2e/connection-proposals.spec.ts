@@ -94,7 +94,7 @@ for (const width of [360, 1440]) {
       .click();
     await expect
       .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-      .toBe("proposal-1");
+      .toBe("d".repeat(64));
     const calls = await mutations(page);
     expect(
       calls.find(({ command }) => command === "start_connection_proposal")

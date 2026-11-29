@@ -435,6 +435,45 @@ test("cancellation, failure, absent evidence, and retry retain the search withou
   });
 });
 
+test("a reviewer can recover the selected proposal reference when clipboard access changes", async ({ context, page }) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await installKnowledgeJourneyBridge(page, "pair");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Knowledge", exact: true }).click();
+  await page.getByRole("tab", { name: "Review proposals", exact: true }).click();
+  await page.getByRole("textbox", { name: "What should the reviewed proposals help coordinate?" }).fill("launch");
+  await page.getByRole("button", { name: "Build proposal bundle" }).click();
+  await setTaskStatus(page, "coordinator_bundle", "complete");
+  const proposals = page.getByRole("tabpanel", { name: "Review proposals" }).getByRole("article");
+  await expect(proposals).toHaveCount(2);
+  const secondCopy = proposals.nth(1).getByRole("button", { name: "Copy proposal reference for proposal 2" });
+  await secondCopy.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Proposal reference copied", { exact: true })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("2".repeat(64));
+
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", {
+    value: undefined, configurable: true,
+  }));
+  await proposals.first().getByRole("button", { name: "Copy proposal reference for proposal 1" }).click();
+  const reference = proposals.first().getByRole("textbox", { name: "Proposal reference" });
+  await expect(reference).toHaveValue("1".repeat(64));
+  await expect(reference).toBeFocused();
+  await page.keyboard.press("ControlOrMeta+c");
+  await page.evaluate(() => Reflect.deleteProperty(navigator, "clipboard"));
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("1".repeat(64));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(720);
+  await expect(page.getByText("Proposal reference copied", { exact: true })).toBeHidden({ timeout: 1500 });
+  await reference.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath("selected-proposal-reference.png") });
+  await page.evaluate(() => (globalThis as unknown as {
+    __knowledgeJourney: { recheckConnection(revision: string): void };
+  }).__knowledgeJourney.recheckConnection("2"));
+  await expect(proposals).toHaveCount(0);
+  expect((await knowledgeMutations(page)).map(({ command }) => command)).toEqual(["start_coordinator_bundle"]);
+});
+
 test("proposal bundles and conflict reports remain review-required and preserve their sources", async ({
   page,
 }) => {
@@ -504,6 +543,7 @@ test("a reviewed source leads to a learning prompt and a copyable proposal refer
   context,
   page,
 }) => {
+  await page.setViewportSize({ width: 360, height: 760 });
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await installKnowledgeJourneyBridge(page);
   await page.goto("/");
@@ -553,7 +593,36 @@ test("a reviewed source leads to a learning prompt and a copyable proposal refer
     .click();
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-    .toBe("proposal-1");
+    .toBe("d".repeat(64));
+
+  // The user can leave the copy button while the system permission prompt is open.
+  const denyPendingWrites = await page.evaluateHandle(async () => {
+    await navigator.clipboard.writeText("previous clipboard contents");
+    const pending: Array<(reason: Error) => void> = [];
+    Object.defineProperty(navigator.clipboard, "writeText", {
+      value: () => new Promise<void>((_, reject) => pending.push(reject)),
+    });
+    return () => {
+      for (const reject of pending) reject(new DOMException("Denied", "NotAllowedError"));
+      return pending.length;
+    };
+  });
+  const copy = page.getByRole("button", { name: "Copy proposal reference", exact: true });
+  await copy.focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  const tab = page.getByRole("tab", { name: "Search sources", exact: true });
+  await tab.focus();
+  expect(await denyPendingWrites.evaluate((deny) => deny())).toBe(1);
+  const reference = page.getByRole("textbox", { name: "Proposal reference", exact: true });
+  await expect(reference).toBeVisible();
+  await expect(tab).toBeFocused();
+  await copy.focus();
+  await page.keyboard.press("Tab");
+  await expect(reference).toBeFocused();
+  await page.keyboard.press("ControlOrMeta+c");
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("d".repeat(64));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   const mutations = await knowledgeMutations(page);
   expect(mutations).toContainEqual({
     command: "start_student_question",
