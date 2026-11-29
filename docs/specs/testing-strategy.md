@@ -1,48 +1,8 @@
-# Spec: Testing strategy
+# Testing strategy
 
-**Status:** Living verification contract (updated 2026-08-03); future phase gates activate only when their fixtures exist
-**Scope:** Cross-cutting tests for the desktop runtime, track-aware audio contracts, local fallback, source-aware diarization, server contracts, and native UI.
+Use generated audio for deterministic behavior, licensed speech for recognition checks and held-out recordings for accuracy claims. Keep private recordings, transcripts, host details and scan output outside Git and hosted artifacts. The [active queue](../plans/active/2026-10-02-yap-project-hill-climb.md#what-to-work-on-now) tracks which installed desktop workflows have passed.
 
-This is the shared reference the phase specs point to for their acceptance tests.
-
-**Current activation:** deterministic generated-tone and contract fixtures exist.
-Phase 4 also has one committed, licensed LibriSpeech WAV with a locked golden
-transcript and a standard-library WER gate for the private Cohere worker. The
-Phase 5 added frontend, Rust, Python 3.12, API, contract, restart, reconnect,
-cancellation, retention, result-publication, native, and GB10 coverage; its
-one-time complete gate passed on exact PR head
-`4771d9be60562fa009ccecbcd3c7111b699883a5`. The
-desktop speech suite, meeting RTTM manifest, diarization benchmark harness,
-bundled llama-server, and per-OS real-model matrix described below do not exist
-yet. Phase 6 catalog, deterministic preprocessing/VAD, guarded server LID,
-Preview local LID/span routing, provider-specific server candidates, alignment,
-private-corpus trust, scoring, and runtime-qualification components execute
-under focused tests. Exact executable candidate
-`a92f338546a2f8bbaded96b04f8987f0ac475c88` passed the frozen one-attempt
-30-child local/native/server/private-runtime matrix. Its candidate receipt was
-independently validated for the exact head and all 30 children and has SHA-256
-`74f183041082c77d05a0633202fa1052222d6a77bd9bef5ce2706546bf3e9647`;
-the 18-child GB10 public-safe aggregate has SHA-256
-`98cdc087b574f35a0e12b386a5d8c4c576a9ada548afe88101d1442868e96deb`.
-The repaired implementation passed one bounded final three-agent re-review.
-Hosted CI, CodeQL, and stock-NSIS passed at first attempt on final reviewed
-head `50f0f9e5e3cf288f41efa3745514dd08c9ee1929`; its private closure receipt
-was independently validated outside Git. PR #67 merged as
-`87c8654250cba8b9eafa5007bf719c52e4749cdf`.
-The representative provider-promotion corpus and frozen Phase 8 scored
-comparisons remain open. ADR 0027 selects Tiron as the Phase 8 server meeting
-Preview baseline. Exact application/runtime candidate
-`1c69b61cf2902c9cfda50c6158168890974f969f` passed the supported authenticated
-job/native/History route and the one admitted local/native/server/GB10 Preview
-matrix against immutable ARM64 image
-`sha256:19ffb7fbadb95e8332a92ee82ed6a4554e090eeec3d5c680d133c8787dfb4330`.
-Protected aggregate receipt SHA-256
-`9f647b3a968ae31ab4b7f869bda160177b665747a3be5deecdde11399919e154`
-remains outside Git. No private-holdout meeting score or production-promotion
-result exists. The tables below distinguish this executable Preview coverage
-from future promotion requirements and the separate hosted PR closure.
-
----
+One licensed LibriSpeech recording with a locked transcript exercises the private Cohere worker. Phase 6 exercised preprocessing, language routing, alignment and provider candidates. Tiron reached History through an authenticated job on ARM64 in Preview. Representative provider comparisons, private meeting scores and production qualification remain open. The [original verification record](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/specs/testing-strategy.md) preserves candidate revisions, image digests and receipt hashes.
 
 ## 1. Test layers
 
@@ -60,66 +20,17 @@ Keep unit/integration fast and offline. Accuracy + E2E run on the per-OS matrix.
 
 ### Phase 5 checked-head boundary
 
-Focused development suites ran while the candidate changed. The complete
-Phase 5 local/native/server/GB10 matrix then ran once on frozen PR head
-`4771d9be60562fa009ccecbcd3c7111b699883a5`. It exercised a licensed,
-non-sensitive desktop import through preparation, SSH-forwarded loopback upload,
-the actual GB10 worker, verified History publication, reconnect, cancellation,
-retry, retention, and clean process/listener/container teardown. Private audio,
-transcripts, host snapshots, and security-scan material are never repository,
-CI-artifact, or PR content.
-
-The native vertical-slice gate owns one explicitly configured SSH alias and
-interrupts/restores that forward around the same durable client job; it never
-accepts an already reachable local port. Cancellation races, user retry,
-restart replay, malformed input, worker failure, saturation, storage limits,
-and retention are covered by the complete Rust/Python matrix on the same frozen
-SHA, while the GB10 portion supplies the real image/model/runtime/WER and clean
-host-boundary evidence.
+Run the Rust and Python suites on the same revision for reconnect, cancellation races, retries, restart, malformed input, worker failure, saturation, storage limits and retention. The native test owns its configured SSH forward and interrupts and restores it around the same durable job. The GB10 check takes a licensed desktop import through the actual worker and History, measures word error rate, and verifies teardown.
 
 ### Phase 6 target boundary
 
-Focused suites covered each Phase 6 slice while the branch changed. The complete
-local/native/server/private-runtime matrix ran exactly once on exact candidate
-`a92f338546a2f8bbaded96b04f8987f0ac475c88` after focused remediation and
-three-reviewer read-back.
-
-The exact executable inventory and private receipt contract are frozen in the
-[integrated preprocessing and language-routing gate](../runbooks/integrated-preprocessing-language-routing-gate.md).
-Its validator rejected omissions, additions, duplicate or reordered children,
-more than one admitted attempt, definition drift, failure, and checked-head
-drift. This documentation reconciliation identifies the unchanged executable
-candidate explicitly. Hosted CI, the
-complete current CodeQL language matrix, and disposable-Windows NSIS closure
-form the separate PR receipt that revalidates source-to-docs lineage before
-merge.
+The integrated gate admits one run of its ordered checks on one frozen revision. Its validator rejects drift in the revision, definitions, results or order. Hosted CI, CodeQL and the disposable Windows installer supply the PR checks. [Preprocessing and language-routing gate](../runbooks/integrated-preprocessing-language-routing-gate.md)
 
 ### Maintainability checkpoint boundary
 
-The post-Phase-8 repair and its replacement candidate use the behavior-named
-[meeting-transcription maintainability checkpoint](../runbooks/meeting-transcription-maintainability-checkpoint.md)
-and its `meeting-transcription-maintainability-checkpoint` manifest. The older
-[integrated product checkpoint gate](../runbooks/integrated-product-checkpoint-gate.md)
-is the historical Checkpoint B contract and must not be used for this candidate.
-Each manifest is distinct from the frozen Phase 6 gate, so no checkpoint receipt
-can be presented as a continuation or rerun of a phase-specific admission. The
-gate retains exact head, manifest, child-definition, single-attempt, and
-private-evidence bounds.
+The meeting checkpoint uses a licensed public fixture to exercise Tiron, anonymous-speaker History, cancellation and teardown. Its 18 checks bind one revision, manifest and attempt. Model quality, capacity and locale promotion need their own evidence. The runbook and merged repair retain the procedures and outcome. [Meeting checkpoint](../runbooks/meeting-transcription-maintainability-checkpoint.md) · [PR #143](https://github.com/ZoOtMcNoOt/yap/pull/143)
 
-Patched candidate `393710999b53a4bd1b00639e30c0fec88b152530` passed the
-canonical native build, receipt-bound image preflight, real History and
-cancellation lifecycle with independent teardown, its single complete 18-child
-matrix, independent receipt validation, and required CI and CodeQL jobs. PR
-#143 merged the reviewed closure as
-`8fb511ad2fd7217a87e95ddba31d74dfa474fac2`.
-
-The gate uses a license-clear public meeting fixture to prove the current
-Tiron result, anonymous-speaker History, active-cancellation, and teardown
-lifecycle through the product boundary. It does not rerun the separate model
-quality/capacity campaign or promote any provider candidate. Aggregate candidate
-research cannot promote a locale, provider, or alignment capability by itself.
-Private recordings, raw benchmark output, host paths, and scan evidence remain
-outside Git and hosted artifacts.
+Checkpoint B and Phase 6 each have a separate manifest and receipt. [Checkpoint B](../runbooks/integrated-product-checkpoint-gate.md)
 
 The local-language resource harness has two distinct development-host modes.
 Its accelerated mode measures throughput, model load, incremental memory, and
@@ -499,17 +410,15 @@ The supported-load callback test runs 48 kHz stereo capture converted to the req
 
 ## 4. CI matrix (pinned native runtimes)
 
-The active native-runtime CI requirement is the pinned Nemotron/sherpa path.
-The `llama-server` columns below preserve the historical solo/local design only;
-they are not current team Scribe acceptance criteria. Team correction and agent
-routes are instead qualified against their exact authenticated server profiles.
+Use the pinned Nemotron/sherpa recognizer for local dictation. Team correction and agent workflows use the configured authenticated server. The installed desktop checks run on these targets. [Installer results](https://github.com/ZoOtMcNoOt/yap/actions/runs/46258188905)
 
-| OS | Nemotron live smoke | Historical local LLM study | E2E |
-|----|----------------|--------------------|-----|
-| Windows x64 | ✅ profiler + fixture | not active | ✅ |
-| macOS arm64 | ✅ | not active | ✅ |
-| macOS x64 | if retained | not active | — |
-| Linux x64 | best-effort | not active | — |
+| Target | Exercised in the installed client | Still needs target evidence |
+| --- | --- | --- |
+| Windows x64 | Reinstall, reopen offline History, copy and export saved transcripts | Fresh capture with a working audio input, cold stop and restart |
+| macOS on Apple silicon | Reinstall, offline History, native export, fresh loopback dictation and restart | Reliable capture and recognition across timings, speakers and physical devices |
+| Debian x64 | Reinstall, offline History, native export, fresh loopback dictation and restart | Physical audio devices and qualification on other advertised Linux configurations |
+
+Intel Mac support remains conditional. The Apple silicon run covers its named architecture.
 
 - Nemotron versions are pinned in the executing native/runtime lock owners. A
   future local LLM product would require its own new lock and gate.
