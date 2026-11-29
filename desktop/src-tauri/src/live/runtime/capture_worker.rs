@@ -137,12 +137,13 @@ pub(super) fn run_capture_worker(
     if let Ok(mut coordinator) = coordinator.lock() {
         for outcome in coordinator.outcomes() {
             crate::diagnostics::log(&format!(
-                "audio sink {:?} accepted={} dropped={} closed={} error={:?}",
+                "audio sink {:?} accepted={} dropped={} closed={} error={:?} queue high-water mark={}",
                 outcome.kind,
                 outcome.accepted_frames,
                 outcome.dropped_frames,
                 outcome.closed,
-                outcome.error
+                outcome.error,
+                coordinator.high_water_mark(outcome.kind).unwrap_or_default(),
             ));
         }
         coordinator.handoff_recording_completion();
