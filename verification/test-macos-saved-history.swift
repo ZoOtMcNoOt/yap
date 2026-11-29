@@ -98,11 +98,32 @@ default:
             return false
         }
         guard let search = find(app, role: kAXTextFieldRole, label: "Search past transcripts") else { return false }
-        guard AXUIElementSetAttributeValue(search, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success else {
-            throw HistoryFailure("Could not focus History search")
+        _ = AXUIElementPerformAction(search, "AXScrollToVisible" as CFString)
+        guard let position = attribute(search, kAXPositionAttribute), let size = attribute(search, kAXSizeAttribute),
+              CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else {
+            throw HistoryFailure("History search has no accessible screen bounds")
         }
-        let edited = AXUIElementSetAttributeValue(search, kAXSelectedTextAttribute as CFString, "~" as CFString)
-        guard edited == .success else { throw HistoryFailure("Could not insert the search text (AX error \(edited.rawValue))") }
+        var origin = CGPoint.zero
+        var extent = CGSize.zero
+        guard AXValueGetValue(position as! AXValue, .cgPoint, &origin),
+              AXValueGetValue(size as! AXValue, .cgSize, &extent), extent.width > 0, extent.height > 0 else {
+            throw HistoryFailure("History search has empty screen bounds")
+        }
+        let center = CGPoint(x: origin.x + extent.width / 2, y: origin.y + extent.height / 2)
+        guard workspace.isActive, CGPreflightPostEventAccess(),
+              let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: center, mouseButton: .left),
+              let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: center, mouseButton: .left) else {
+            throw HistoryFailure("Pointer input is unavailable for the active workspace")
+        }
+        down.post(tap: .cghidEventTap)
+        up.post(tap: .cghidEventTap)
+        return true
+    }
+    try waitFor("focused History search") {
+        guard let search = find(app, role: kAXTextFieldRole, label: "Search past transcripts"),
+              attribute(search, kAXFocusedAttribute) as? Bool == true else { return false }
+        let edited = AXUIElementSetAttributeValue(search, kAXValueAttribute as CFString, "~" as CFString)
+        guard edited == .success else { throw HistoryFailure("Could not edit the focused History search (AX error \(edited.rawValue))") }
         return true
     }
     try waitFor("History filter after editing the field") {
