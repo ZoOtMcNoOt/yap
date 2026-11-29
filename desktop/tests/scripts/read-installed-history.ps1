@@ -31,9 +31,23 @@ function Wait-Control([string]$Label, [Windows.Automation.ControlType]$Type) {
       $skip.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
     } else {
       $control = Find-Control $Label $Type
-      if ($control -and $control.Current.IsEnabled -and -not $control.Current.IsOffscreen) { return $control }
+      if ($control -and $control.Current.IsEnabled) {
+        if ($control.Current.IsOffscreen) {
+          $scrollItem = $null
+          if ($control.TryGetCurrentPattern([Windows.Automation.ScrollItemPattern]::Pattern, [ref]$scrollItem)) {
+            $scrollItem.ScrollIntoView()
+          } elseif ($control.Current.IsKeyboardFocusable) {
+            $control.SetFocus()
+          }
+        }
+        if (-not $control.Current.IsOffscreen) { return $control }
+      }
     }
     Start-Sleep -Milliseconds 150
+  }
+  $control = Find-Control $Label $Type
+  if ($control) {
+    throw "The installed workspace found '$Label' but could not use it (enabled=$($control.Current.IsEnabled), offscreen=$($control.Current.IsOffscreen))."
   }
   throw "The installed workspace did not expose '$Label'."
 }
