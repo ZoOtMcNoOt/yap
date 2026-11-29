@@ -53,6 +53,27 @@ async function review(page: Page) {
   return page.getByRole("dialog", { name: "restored.mp3", exact: true });
 }
 
+for (const [platform, modifier, key] of [
+  ["MacIntel", "Command", "Meta"],
+  ["Win32", "Ctrl", "Control"],
+  ["Linux x86_64", "Ctrl", "Control"],
+] as const) {
+  test(`History shows the ${platform} shortcut and copies the reviewed transcript`, async ({ context, page }) => {
+    await page.addInitScript((value) => {
+      Object.defineProperty(navigator, "platform", { value });
+    }, platform);
+    await installExportBridge(page);
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    const dialog = await review(page);
+    await expect(dialog.locator("pre")).toHaveText(journeyTranscript);
+    await expect(dialog.locator("kbd").filter({ hasText: new RegExp(`^${modifier}$`) })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Copy transcript for restored.mp3" }))
+      .toHaveAttribute("aria-keyshortcuts", `${key}+Shift+C`);
+    await page.keyboard.press(`${key}+Shift+C`);
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(journeyTranscript);
+  });
+}
+
 test("exports the selected original through native ownership while the server is offline", async ({ page }) => {
   await installExportBridge(page);
   const dialog = await review(page);

@@ -82,12 +82,12 @@ case ["start"]:
 case ["stop"]:
     try clickButton("Stop")
 default:
-    guard CommandLine.arguments.count == 5, CommandLine.arguments[2] == "review" else {
-        throw HistoryFailure("Expected settings, start, stop, or review with a recording name and transcript path")
+    guard CommandLine.arguments.count == 5, ["review", "review-and-copy"].contains(CommandLine.arguments[2]) else {
+        throw HistoryFailure("Expected settings, start, stop, review or review-and-copy")
     }
     let recording = CommandLine.arguments[3]
     let reference = try String(contentsOfFile: CommandLine.arguments[4], encoding: .utf8)
-        .trimmingCharacters(in: .whitespacesAndNewlines)
+    let displayed = reference.trimmingCharacters(in: .whitespacesAndNewlines)
     try waitFor("editable History search") {
         if let skip = find(app, role: kAXButtonRole, label: "Skip for now") {
             try press(skip, "Skip for now")
@@ -121,7 +121,19 @@ default:
     try clickButton("Review recording \(recording)")
     try waitFor("saved transcript and its open action") {
         find(app, role: kAXButtonRole, label: "Open transcript for \(recording)") != nil &&
-            find(app, role: kAXStaticTextRole, label: reference) != nil
+            find(app, role: kAXStaticTextRole, label: displayed) != nil
+    }
+    if CommandLine.arguments[2] == "review-and-copy" {
+        let pasteboard = NSPasteboard.general
+        let before = pasteboard.changeCount
+        try clickButton("Copy transcript for \(recording)")
+        try waitFor("the complete saved transcript on the pasteboard") {
+            guard pasteboard.changeCount != before, let copied = pasteboard.string(forType: .string) else {
+                return false
+            }
+            return copied.utf8.elementsEqual(reference.utf8)
+        }
+        print("Copy in installed History wrote the full transcript to the Mac pasteboard.")
     }
     print("The installed Mac client reopened \(recording) from History and displayed the complete transcript.")
 }

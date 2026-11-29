@@ -4,6 +4,13 @@ param([Parameter(Mandatory)][long]$WindowHandle, [Parameter(Mandatory)][string]$
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type @"
+using System.Runtime.InteropServices;
+public static class HistoryClipboard {
+  [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
+}
+"@
 
 $workspace = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$WindowHandle)
 function Find-Control([string]$Name, [Windows.Automation.ControlType]$Type) {
@@ -54,7 +61,7 @@ function Read-TranscriptRegion($Region) {
 }
 
 $recording = "live-s-package-dictation"
-$reference = [IO.File]::ReadAllText($ReferenceFile).Trim()
+$reference = [IO.File]::ReadAllText($ReferenceFile)
 $search = Wait-Control "Search past transcripts" ([Windows.Automation.ControlType]::Edit)
 $search.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue([string][char]0x03A9)
 $null = Wait-Control "No recordings match that search." ([Windows.Automation.ControlType]::Text)
@@ -85,7 +92,18 @@ while ($deadline.Elapsed.TotalSeconds -lt 30) {
         $actual = (([string]$candidate) -replace '\s+', ' ').Trim()
         $observedLength = [Math]::Max($observedLength, $actual.Length)
         if ($actual -ceq $expected) {
-          Write-Host "Installed Windows History displayed the full reference and the open-transcript action."
+          $before = [HistoryClipboard]::GetClipboardSequenceNumber()
+          Press-Button "Copy transcript for $recording"
+          $copyDeadline = [Diagnostics.Stopwatch]::StartNew()
+          do {
+            if ([HistoryClipboard]::GetClipboardSequenceNumber() -ne $before) {
+              $copied = [Windows.Forms.Clipboard]::GetText([Windows.Forms.TextDataFormat]::UnicodeText)
+              if ($copied.Replace("`r`n", "`n") -ceq $reference.Replace("`r`n", "`n")) { break }
+            }
+            if ($copyDeadline.Elapsed.TotalSeconds -ge 10) { throw "Copy from installed History did not put the complete saved transcript on the Windows clipboard." }
+            Start-Sleep -Milliseconds 100
+          } while ($true)
+          Write-Host "Installed Windows History displayed and copied the complete saved transcript."
           exit 0
         }
       }

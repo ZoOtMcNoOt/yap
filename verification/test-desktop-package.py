@@ -97,7 +97,7 @@ def main() -> None:
                 if args.macos_app:
                     subprocess.run(
                         ["swift", str(checks / "test-macos-saved-history.swift"), str(process.pid),
-                         "review", "live-s-package-dictation", str(reference)],
+                         "review-and-copy", "live-s-package-dictation", str(reference)],
                         check=True, timeout=90,
                     )
                 else:
@@ -181,7 +181,17 @@ def verify_debian_history(pid: int, reference: Path) -> None:
     wait_for("transcript action", lambda n: is_button(n, f"Open transcript for {name}"))
     text = reference.read_text()
     wait_for("complete saved transcript", lambda n: has_text(n, text))
-    print("The installed Debian client reopened the saved dictation from History and displayed the complete reference transcript.")
+    copy = wait_for("copy transcript", lambda n: is_button(n, f"Copy transcript for {name}"))
+    if not copy.queryComponent().grabFocus():
+        raise RuntimeError("Could not focus Copy in the transcript review")
+    subprocess.run(["xdotool", "key", "space"], check=True, timeout=5)
+    wait_for("copy confirmation", lambda n: has_text(n, "Transcript copied"))
+    copied = subprocess.run(
+        ["xclip", "-selection", "clipboard", "-out"], capture_output=True, check=True, timeout=5,
+    )
+    if copied.stdout != reference.read_bytes():
+        raise RuntimeError("Copy from History changed the saved transcript")
+    print("Installed Debian History reopened the saved transcript and copied its complete text to the X11 clipboard.")
 
 
 def linux_window_is_visible() -> bool:
