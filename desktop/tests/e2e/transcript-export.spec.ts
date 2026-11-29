@@ -69,7 +69,17 @@ for (const [platform, modifier, key] of [
     await expect(dialog.locator("kbd").filter({ hasText: new RegExp(`^${modifier}$`) })).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Copy transcript for restored.mp3" }))
       .toHaveAttribute("aria-keyshortcuts", `${key}+Shift+C`);
+    const intercepted = await page.evaluateHandle(() => {
+      const handled: boolean[] = [];
+      window.addEventListener("keydown", (event) => {
+        if (event.key.toLowerCase() === "c") handled.push(event.defaultPrevented);
+      });
+      return handled;
+    });
+    await page.keyboard.press(`${key === "Meta" ? "Control" : "Meta"}+Shift+C`);
+    await page.keyboard.press(`${key}+Alt+Shift+C`);
     await page.keyboard.press(`${key}+Shift+C`);
+    expect(await intercepted.jsonValue()).toEqual([false, false, true]);
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(journeyTranscript);
   });
 }

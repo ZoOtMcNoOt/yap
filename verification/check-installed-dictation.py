@@ -11,7 +11,7 @@ sys.path.insert(0, str(REPO / "server/src"))
 from yap_server.transcript_metrics import tokenize_wer_words, word_error_rate
 
 
-def check_session(commit_path):
+def session_receipt(commit_path):
     commit = read_json(commit_path)
     session = commit["sessionId"]
     stem = f"live-{session}"
@@ -65,14 +65,17 @@ def check_session(commit_path):
             and text.read_bytes() == (transcript + "\n").encode(), "Saved text differs from the transcript revision")
     reference = read_json(REPO / "server/model-pools.lock.json")["fixture"]["goldenTranscript"]
     wer = word_error_rate(reference, transcript)
-    require(wer == 0, f"Words differ from the licensed speech fixture (WER {wer:.2%})")
 
     return {
         "sessionId": session, "modelRevision": revision["modelRevision"], "frames": frames,
         "referenceWords": len(tokenize_wer_words(reference)), "audioSha256": audio_sha,
         "commitSha256": digest(commit_path), "captureSha256": capture_sha,
         "revisionSha256": digest(revision_path), "textSha256": revision["textSha256"],
-    }
+    }, wer
+
+
+def require_exact_words(wer):
+    require(wer == 0, f"Words differ from the licensed speech fixture (WER {wer:.2%})")
 
 
 def main():
@@ -82,7 +85,8 @@ def main():
     receipt.add_argument("--save-receipt", type=Path, help="Write the checked hashes to a new file")
     receipt.add_argument("--compare-receipt", type=Path, help="Require the same session and bytes after restart")
     args = parser.parse_args()
-    result = check_session(args.commit)
+    result, wer = session_receipt(args.commit)
+    require_exact_words(wer)
     if args.compare_receipt:
         require(result == read_json(args.compare_receipt), "Saved session differs from the earlier receipt")
     if args.save_receipt:

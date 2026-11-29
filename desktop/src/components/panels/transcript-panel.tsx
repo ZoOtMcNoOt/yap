@@ -138,7 +138,8 @@ export function TranscriptPanel({
 
     const copyItem = item;
     function onKeyDown(event: globalThis.KeyboardEvent) {
-      if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "c") {
+      const copyModifier = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+      if (!event.defaultPrevented && copyModifier && event.shiftKey && !event.altKey && event.key.toLowerCase() === "c") {
         event.preventDefault();
         void onCopy(copyItem);
       }
@@ -146,7 +147,7 @@ export function TranscriptPanel({
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isDone, item, onCopy]);
+  }, [isDone, isMac, item, onCopy]);
 
   return (
     <Card

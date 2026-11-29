@@ -2,14 +2,17 @@
 
 import argparse
 import json
+import math
 import os
 import plistlib
 import signal
+import struct
 import subprocess
 import tempfile
 import time
 from contextlib import contextmanager
 from importlib.util import module_from_spec, spec_from_file_location
+from operator import mul
 from pathlib import Path
 
 from recording_fixture_evidence import REPO, digest, read_fixture_pcm, read_json, require
@@ -48,6 +51,45 @@ def launch(executable, env, prefix):
             except subprocess.TimeoutExpired:
                 os.killpg(app.pid, signal.SIGKILL)
                 app.wait()
+
+
+def compare_loopback(source_pcm, saved_pcm):
+    # Locate each third independently so a lost block cannot shift all three measurements together.
+    def samples(pcm):
+        return [value for value, in struct.iter_unpack("<h", pcm)]
+
+    block = 128
+    source, saved = samples(source_pcm), samples(saved_pcm)
+    def envelope(signal):
+        return [sum(map(abs, signal[i:i + block])) for i in range(0, len(signal) - block + 1, block)]
+
+    def similarity(a, b):
+        # Cosine similarity keeps the location independent of playback volume.
+        dot = sum(map(mul, a, b))
+        energy = sum(map(mul, a, a)) * sum(map(mul, b, b))
+        return dot / math.sqrt(energy) if energy else 0.0
+
+    original, recorded = envelope(source), envelope(saved)
+    anchors = []
+    for third in range(3):
+        start = len(original) * third // 3
+        section = original[start:len(original) * (third + 1) // 3]
+        if len(section) < 8 or len(recorded) < len(section) or not any(section):
+            anchors.append(None)
+            continue
+        coarse = max(range(len(recorded) - len(section) + 1),
+                     key=lambda i: similarity(section, recorded[i:i + len(section)]))
+        peak = max(range(len(section) - 7), key=lambda i: sum(section[i:i + 8]))
+        offset = (start + peak) * block
+        probe = source[offset:offset + 8 * block]
+        predicted = (coarse + peak) * block
+        positions = range(max(0, predicted - 2 * block), min(len(saved) - len(probe), predicted + 2 * block) + 1)
+        score, match = max((similarity(probe, saved[i:i + len(probe)]), i) for i in positions)
+        anchors.append({"sourceSample": offset, "lagSamples": match - offset,
+                        "waveformSimilarity": round(score, 4)} if score > 0 else None)
+
+    return {"sourceSamples": len(source), "savedSamples": len(saved),
+            "savedFullScaleSamples": sum(x in (-32768, 32767) for x in saved), "anchors": anchors}
 
 
 def run(bundle, models, switch):
@@ -113,9 +155,9 @@ def run(bundle, models, switch):
                 (p for p in recordings.glob("*.wav.part") if p.stat().st_size >= 44 + pcm_bytes_per_second // 2), None
             ), app, log)
             before_playback = capture.stat().st_size
-            fixture_bytes = len(read_fixture_pcm(audio))
+            source_pcm = read_fixture_pcm(audio)
             subprocess.run(["/usr/bin/afplay", audio], check=True, timeout=30)
-            end_of_speech = max(capture.stat().st_size, before_playback + fixture_bytes)
+            end_of_speech = max(capture.stat().st_size, before_playback + len(source_pcm))
             wait_for("one second of recorded input after fixture playback",
                      lambda: capture.stat().st_size >= end_of_speech + pcm_bytes_per_second, app, log)
             perform(app, "stop")
@@ -123,35 +165,37 @@ def run(bundle, models, switch):
             stem = warm.name.removesuffix(".transcript.r1.json")
             require(stem != cold_stem, "The warm recording reused the cold session")
             commit = recordings / f"{stem}.commit.json"
-            # Replay the captured WAV before the disposable profile is removed. Only scores leave the runner.
             saved = recordings / f"{stem}.wav"
+            saved_pcm = read_fixture_pcm(saved)
+            print("Licensed loopback samples " + json.dumps(compare_loopback(source_pcm, saved_pcm)), flush=True)
             replay = subprocess.run(
                 ["cargo", "run", "--offline", "--locked", "--example", "nemotron_profile", "--", "--batch", saved],
                 cwd=REPO / "desktop/src-tauri", env={**env, "YAP_APP_DATA_DIR": str(Path(work) / "replay")},
                 check=True, capture_output=True, text=True, timeout=120,
             )
             decoded = json.loads(replay.stdout)
-            require(decoded["input"] == str(saved) and decoded["samples"] == len(read_fixture_pcm(saved)) // 2,
+            require(decoded["input"] == str(saved) and decoded["samples"] == len(saved_pcm) // 2,
                     "The replay must cover the complete saved recording")
+            before, live_wer = dictation.session_receipt(commit)
             live = read_json(warm)["transcript"]
             reference = fixture["goldenTranscript"]
             replay_text = decoded["transcript"]
             agree = dictation.tokenize_wer_words(live) == dictation.tokenize_wer_words(replay_text)
-            print(f"Licensed fixture word error was {dictation.word_error_rate(reference, live):.2%} live "
+            print(f"Licensed fixture word error was {live_wer:.2%} live "
                   f"and {dictation.word_error_rate(reference, replay_text):.2%} on saved WAV replay. "
                   f"Live and replay words agree: {agree}",
                   flush=True)
-            before = dictation.check_session(commit)
             require(not list(recordings.glob("*.wav.part")), "A stopped session retained a partial audio file")
 
         with launch(executable, env, offline) as app:
             perform(app, "review", stem, recordings / f"{stem}.txt")
-            require(dictation.check_session(commit) == before, "Saved recording changed on offline restart")
+            require(dictation.session_receipt(commit) == (before, live_wer), "Saved recording changed on offline restart")
             for path, original_hash in cold_hashes.items():
                 require(digest(path) == original_hash, f"Cold-stop {path.name} changed on restart")
             require(not list(recordings.glob(f"{cold_stem}.transcript.*")) and not (recordings / f"{cold_stem}.txt").exists(),
                     "Offline restart published text for the cold stop")
-        print(json.dumps(before, sort_keys=True), flush=True)
+        print("Offline restart preserved both recordings and the warm transcript. " + json.dumps(before, sort_keys=True), flush=True)
+        dictation.require_exact_words(live_wer)
 
 
 if __name__ == "__main__":
