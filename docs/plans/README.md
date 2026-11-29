@@ -4,6 +4,8 @@ Use the [active queue](active/2026-10-02-yap-project-hill-climb.md#what-to-work-
 
 ## Earlier plans
 
+The [audio and language routing plan](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/plans/completed/2026-07-16-audio-preprocessing-and-language-routing.md) records the 30-part acceptance run and the language-switching quality shortfall. Meeting transcription passed a two-window GB10 [preview](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/plans/completed/2026-07-22-joint-speaker-attributed-meeting-transcription.md) and the [maintainability review](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/plans/completed/2026-08-03-meeting-transcription-ownership-and-maintainability-review.md). The [production decision](completed/2026-08-03-meeting-transcription-production-qualification.md#recorded-closure-evidence) explains why independent holdout evidence is still required.
+
 The eleven archived July and August plans in the table are available at their [original Git revision](https://github.com/ZoOtMcNoOt/yap/tree/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/plans/archived), including their unchecked tasks and test commands.
 
 | Earlier plans | Where their work lives now |
