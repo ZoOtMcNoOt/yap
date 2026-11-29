@@ -37,16 +37,9 @@ queued and leaves saved reading and local controls available.
 
 ## Where the project stands
 
-Yap is in active development. UI journeys, native boundaries, file preparation and
-database workflows can be tested without model hardware. Actual transcription
-quality, Windows behavior and enterprise deployment still require qualification
-in their intended environments. [Current status](docs/CURRENT-STATUS.md) records
-the checks and remaining work.
+Yap targets Windows, macOS and Linux desktops. Hardware-free checks cover the shared interface, file preparation and database workflows. The installer checks exercise each native package. Physical inputs, transcription quality and enterprise deployment need their own evidence. [Current status](docs/CURRENT-STATUS.md)
 
-Current import support covers WAV, MP3, FLAC, Ogg Vorbis/FLAC, and **M4A/MP4 with one
-mono/stereo AAC-LC audio track**. Video in a supported MP4 is ignored. Container
-and codec restrictions are documented in [Product](PRODUCT.md); AAC distribution
-patent clearance remains a release decision.
+Start with a WAV, MP3, FLAC, Ogg or supported M4A/MP4 recording. The [format guide](PRODUCT.md#recording-formats) lists the supported audio profiles and container restrictions.
 
 Our [single project goal](docs/plans/active/2026-10-02-yap-project-hill-climb.md)
 is to finish the full product through working, verified increments. The
@@ -86,8 +79,7 @@ pnpm --dir desktop test:e2e
 ```
 
 The [cloud guide](docs/runbooks/cloud-development.md) covers native builds,
-local PostgreSQL and server checks. Start with [desktop development](desktop/README.md)
-for Windows or [server development](server/README.md) for service configuration.
+local PostgreSQL and server checks. The [desktop guide](desktop/README.md) covers client setup and the [server guide](server/README.md) covers service configuration.
 These development checks do not need a GPU or model weights.
 
 ## Find your way around

@@ -44,9 +44,7 @@ the goal orders the work. Earlier plans and evidence remain available through th
 - [Connection review packages](specs/connection-review-package.md) explains exporting
   cited proposals into your organization's Git review workflow.
 
-Code and observed behavior establish what executes. Specifications and accepted
-decisions describe requirements. Current status and evidence distinguish
-development checks from model, Windows and enterprise qualification.
+[Current status](CURRENT-STATUS.md) records shared software checks, installed Windows, macOS and Linux results, and the remaining model and enterprise qualifications.
 
 ## Operate a private server
 

@@ -2,26 +2,26 @@
 
 ## Users
 
-Privacy-conscious people who need accurate text from audio or video files — journalists transcribing interviews, researchers working through field recordings, podcasters, students, and anyone who batch-processes media without sending it to a third-party cloud.
-
-They usually arrive with files already on disk (MP3, M4A, WAV, MP4, and similar formats). Live capture is explicit and secondary, used for local/offline fallback or saved sessions, not always-listening dictation. Context is focused work: drop files, wait for trusted transcription, review and export text, and optionally review source-bound corrections before sharing. They care that the current route is clear: local fallback stays on this device; team/server mode uses org-owned GB-class hardware, not third-party cloud.
+Yap serves journalists, researchers, podcasters and students who need transcripts of interviews, meetings or field recordings. Most start with files they already have. They can also start an explicit live capture for a saved session or offline dictation.
 
 ## Product Purpose
 
-The integrated main baseline includes PRs #205–#211: reviewed-source rebuilding,
-bounded larger embedding generations, timed speaker JSON export and Ogg FLAC.
-The cancelled-warmup destruction ownership repair is integrated through #210.
-These are bounded software outcomes, with actual model/physical Windows/enterprise
-qualification still open. Repository maintenance’s recorded checkpoint required
-final-head review and renewed hosted checks after a tree-identical ancestry repair;
-[PR #212](https://github.com/ZoOtMcNoOt/yap/pull/212) is its live integration record.
-[Current status](docs/CURRENT-STATUS.md) retains exact-head evidence and limitations.
+Yap targets Windows, macOS and Linux desktops. Import a recording, follow it through the durable queue on your organization's private server, then review, correct or export the verified transcript. Disconnected imports stay queued or show what blocks them. Local dictation runs on-device using Nemotron 3.5 ASR Streaming 0.6B INT8 with `sherpa-onnx`. Saved sessions can be reopened, played, copied or revealed in History. The [current status](docs/CURRENT-STATUS.md) records which workflows have passed on each desktop.
 
-Yap is a desktop transcription app (Tauri + React in `desktop/`). The current desktop implementation records and transcribes explicit live sessions locally with Nemotron 3.5 ASR Streaming 0.6B INT8 through in-process `sherpa-onnx`. The integrated imported-recording path accepts canonical mono PCM16/16 kHz WAV and decodes MP3, FLAC, Ogg Vorbis/FLAC and AAC-LC in M4A/MP4 into that canonical format before using the durable private-server contract. It publishes only natively verified results. Disconnected imports remain queued or blocked instead of receiving official-looking fallback output. Additional audio/video formats remain the target product experience; integrated decoding support is WAV, MP3, FLAC, Ogg Vorbis/FLAC and M4A/MP4. M4A/MP4 supports one mono/stereo AAC-LC track. Ogg requires a single, non-chained Vorbis or FLAC track with a complete ending. M4A/MP4 requires a complete nonfragmented container with supported presentation timing; video is ignored. Opus, other MP4 codecs and complex edits remain unsupported. AAC distribution patent clearance remains a separate release decision.
+Keep the recording and transcript in view. Show model, sign-in and processing details when the user needs to act.
 
-The target product loop is files in, accurate transcripts out, with minimal friction between drop → durable queue → private server transcript → copy/export. The integrated connected path accepts canonical mono PCM16/16 kHz WAV, MP3, FLAC, Ogg Vorbis/FLAC and supported M4A/MP4 files; additional audio/video formats remain open. The supported offline loop is explicit live capture → local transcript → history/playback/copy or reveal. The interface should make the current file and its transcript the center of attention; model names, auth paths, and runner details stay in secondary status unless something needs attention.
+### Recording formats
 
-Supported navigation:
+Imported audio is normalized to mono PCM16 at 16 kHz for the server. Supported inputs include canonical mono PCM16/16 kHz WAV, MP3, FLAC and the following container profiles.
+
+| Container | Supported audio |
+| --- | --- |
+| Ogg | One unchained Vorbis or FLAC track with a complete ending. Opus is outside this profile. |
+| M4A or MP4 | One mono/stereo AAC-LC track in a complete, nonfragmented container with supported presentation timing. The importer ignores video. Other codecs and complex edits need separate support. |
+
+Additional formats are tracked on the [roadmap](docs/roadmap/ROADMAP.md). AAC distribution patent clearance remains a release decision.
+
+### Navigation
 
 - **Home** — hub with recent transcripts and a quick path back into work
 - **Transcribe** — the workbench: drop zone, queue, progress, and live transcript preview
