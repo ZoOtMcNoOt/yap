@@ -6,7 +6,7 @@
 
 Yap targets Windows, macOS and Linux desktops. The [active queue](plans/active/2026-10-02-yap-project-hill-climb.md#what-to-work-on-now) lists the next product checks and their blockers. The [roadmap](roadmap/ROADMAP.md) retains all 31 decisions, including conditional features and model qualification.
 
-The Debian and Apple silicon installers recorded fresh dictation offline and reopened it after restart. Mac results varied on the same reference recording. One run lost audio when the microphone buffers filled. Windows reopened saved dictation after reinstall. Its hosted runner lacked an input for fresh capture.
+The Debian and Apple silicon installers recorded fresh dictation offline and reopened it after restart. Mac results varied on the same reference recording. Two runs lost audio when the microphone buffers filled. Windows reopened saved dictation after reinstall. Its hosted runner lacked an input for fresh capture.
 
 The October UI milestone exercised **30/30 defined areas**. Its acceptance record identifies the fixture and native checks for each. [UI evidence](evidence/ui-completion/2026-10-02-acceptance.md)
 
@@ -20,7 +20,7 @@ The earlier repository maintenance pass merged as `53c4c23f`. Its [verification 
 
 Home opens a complete recording from its preview. In History, Command+Shift+C on Mac and Ctrl+Shift+C on Windows and Linux copied the full saved transcript to the clipboard on all three installed clients. [History PR](https://github.com/ZoOtMcNoOt/yap/pull/251) · [Installer checks](https://github.com/ZoOtMcNoOt/yap/actions/runs/46240115331)
 
-Installed Windows x64, Apple silicon and Debian x64 clients exported the original transcript, either correction, WebVTT subtitles and timed-speaker JSON. Cancel left the destination empty. All three restored a missing earlier revision from its JSON backup. Chromium and WebKitGTK played overlapping cues, and Debian refused to save subtitles after a source change. [Installed recovery](https://github.com/ZoOtMcNoOt/yap/actions/runs/46260528344) · [Export PR](https://github.com/ZoOtMcNoOt/yap/pull/255) · [Installed checks](https://github.com/ZoOtMcNoOt/yap/actions/runs/46255471793)
+Installed Windows x64, Apple silicon and Debian x64 clients exported the original transcript, either correction, WebVTT subtitles and timed-speaker JSON. Cancel left the destination empty. All three restored a missing earlier revision from its JSON backup. Chromium and WebKitGTK played overlapping cues, and Debian refused to save subtitles after a source change. [Installed recovery](https://github.com/ZoOtMcNoOt/yap/actions/runs/46264953084) · [Export PR](https://github.com/ZoOtMcNoOt/yap/pull/255) · [Installed checks](https://github.com/ZoOtMcNoOt/yap/actions/runs/46255471793)
 
 In the review-package PR, cancelling a second export keeps the saved path and checksum from the first. Confirming discard clears both, including when the server reply is lost. Installed organization sign-in and review through publication still need qualification. [Review package PR](https://github.com/ZoOtMcNoOt/yap/pull/253)
 
