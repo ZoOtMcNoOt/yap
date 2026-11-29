@@ -86,6 +86,31 @@ func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) throws {
     for e in [down, up] { e.flags = flags; e.post(tap: .cghidEventTap) }
 }
 
+func clickTextField(_ field: AXUIElement) throws {
+    _ = AXUIElementPerformAction(field, "AXScrollToVisible" as CFString)
+    guard let position = attribute(field, kAXPositionAttribute),
+          let size = attribute(field, kAXSizeAttribute),
+          CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else {
+        throw ReviewFailure("The application did not expose the text field’s bounds")
+    }
+    var origin = CGPoint.zero, extent = CGSize.zero
+    guard AXValueGetValue(position as! AXValue, .cgPoint, &origin),
+          AXValueGetValue(size as! AXValue, .cgSize, &extent), extent.width > 0, extent.height > 0,
+          NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+        throw ReviewFailure("The installed text field is unavailable")
+    }
+    let point = CGPoint(x: origin.x + extent.width / 2, y: origin.y + extent.height / 2)
+    var hit: AXUIElement?
+    guard AXUIElementCopyElementAtPosition(app, Float(point.x), Float(point.y), &hit) == .success,
+          let hit, CFEqual(field, hit) else { throw ReviewFailure("The text field is outside the installed app’s visible content") }
+    for type: CGEventType in [.leftMouseDown, .leftMouseUp] {
+        guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left) else {
+            throw ReviewFailure("Could not click the installed text field")
+        }
+        event.post(tap: .cghidEventTap)
+    }
+}
+
 try wait("installed Yap application to launch") {
     guard let workspace = NSRunningApplication(processIdentifier: pid), workspace.isFinishedLaunching else { return false }
     if !workspace.isActive { _ = workspace.activate(options: []) }
@@ -130,20 +155,14 @@ case "save", "replace":
             find(directory.lastPathComponent, roles: folderRoles) != nil
         }
     }
+    try press("Save")
     if action == "replace" {
-        try wait("enabled Save button") {
-            guard let save = find("Save", roles: [kAXButtonRole]) else { return false }
-            return attribute(save, kAXEnabledAttribute) as? Bool == true
-        }
-        try key(36)
         try wait("replacement confirmation or a refused export") {
             if let confirmation = find("Replace", roles: [kAXButtonRole]) {
                 return AXUIElementPerformAction(confirmation, kAXPressAction as CFString) == .success
             }
             return find("That file already exists. Choose a new filename. The file path and checksum below are from your previous export.", roles: [kAXStaticTextRole]) != nil
         }
-    } else {
-        try press("Save")
     }
 case "copyReference", "copyChecksum", "copyPath":
     let board = NSPasteboard.general
@@ -157,11 +176,18 @@ case "copyReference", "copyChecksum", "copyPath":
     }
     if action != "copyPath" {
         let label = action == "copyReference" ? "Proposal reference" : "Review package SHA-256"
+        var target: AXUIElement?
         try wait(label) {
-            guard let field = find(label, roles: [kAXTextFieldRole]) else { return false }
-            return AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success
+            target = find(label, roles: [kAXTextFieldRole])
+            return target != nil
         }
+        guard let field = target, attribute(field, kAXValueAttribute) as? String == value else {
+            throw ReviewFailure("The installed text field differs from the expected value")
+        }
+        try clickTextField(field)
+        try wait("keyboard focus on " + label) { attribute(field, kAXFocusedAttribute) as? Bool == true }
         try key(0, .maskCommand)
+        try wait("the full selected text of " + label) { attribute(field, kAXSelectedTextAttribute) as? String == value }
     } else {
         try key(48)
     }

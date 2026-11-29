@@ -106,6 +106,11 @@ def exercise(executable, root, service):
             subprocess.run([*driver, str(app.pid), action, str(value)], check=True, timeout=65)
             print(action, value, flush=True)
 
+        def copy_receipt():
+            step("press", "Saved file and checksum")
+            step("copyChecksum", digest)
+            step("copyPath", target)
+
         for label in ("Knowledge", "Review proposals", "Load saved proposals", "Open saved proposal " + REFERENCE):
             step("press", label)
         step("copyReference", REFERENCE)
@@ -122,10 +127,12 @@ def exercise(executable, root, service):
         step("press", "Export review package…")
         step("cancel", TITLE)
         step("text", "Review export cancelled. The file path and checksum below are from your previous export.")
-        step("press", "Saved file and checksum")
-        step("copyChecksum", digest)
-        step("copyPath", target)
-        step("press", "Saved file and checksum")
+        cancelled_copy_error = None
+        try:
+            copy_receipt()
+        except subprocess.SubprocessError as error:
+            cancelled_copy_error = error
+            print("Clipboard check after Cancel failed; checking the existing file independently.", flush=True)
         step("press", "Export review package…")
         try:
             step("replace", target)
@@ -134,13 +141,13 @@ def exercise(executable, root, service):
             print("Original package still matches:", target.is_file() and target.read_bytes() == PACKAGE, flush=True)
             raise
         step("text", "That file already exists. Choose a new filename. The file path and checksum below are from your previous export.")
-        step("press", "Saved file and checksum")
-        step("copyChecksum", digest)
-        step("copyPath", target)
         if list(exports.iterdir()) != [target] or target.read_bytes() != PACKAGE or service.reads < 6:
             raise ValueError(f"Review file or authenticated reads differed ({service.reads} reads)")
-        print(f"Native Cancel, Save and existing-file refusal preserved {len(PACKAGE)} bytes. "
-              f"Clipboard matched the saved path and SHA-256 {digest}.", flush=True)
+        print(f"Native Cancel, Save and existing-file refusal preserved {len(PACKAGE)} bytes.", flush=True)
+        copy_receipt()
+        if cancelled_copy_error is not None:
+            raise cancelled_copy_error
+        print(f"Clipboard matched the saved path and SHA-256 {digest} after Cancel and overwrite refusal.", flush=True)
     finally:
         app.terminate()
         try:
