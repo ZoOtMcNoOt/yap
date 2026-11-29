@@ -95,9 +95,23 @@ default:
         guard let search = find(app, role: kAXTextFieldRole, label: "Search past transcripts") else {
             return false
         }
-        let result = AXUIElementSetAttributeValue(search, kAXValueAttribute as CFString, "Ω" as CFString)
-        guard result == .success else { throw HistoryFailure("Could not set the History search text (\(result.rawValue))") }
-        return true
+        let result = AXUIElementSetAttributeValue(search, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+        guard result == .success else { throw HistoryFailure("Could not focus History search") }
+        return attribute(search, kAXFocusedAttribute) as? Bool == true
+    }
+    guard CGPreflightPostEventAccess(),
+          let down = CGEvent(keyboardEventSource: nil, virtualKey: 6, keyDown: true),
+          let up = CGEvent(keyboardEventSource: nil, virtualKey: 6, keyDown: false) else {
+        throw HistoryFailure("Keyboard input is unavailable for the installed workspace")
+    }
+    var character: UniChar = 0x03A9
+    down.keyboardSetUnicodeString(stringLength: 1, unicodeString: &character)
+    up.keyboardSetUnicodeString(stringLength: 1, unicodeString: &character)
+    down.postToPid(pid)
+    up.postToPid(pid)
+    try waitFor("typed History query") {
+        guard let search = find(app, role: kAXTextFieldRole, label: "Search past transcripts") else { return false }
+        return attribute(search, kAXValueAttribute) as? String == "Ω"
     }
     try waitFor("empty filtered History") {
         find(app, role: kAXStaticTextRole, label: "No recordings match that search.") != nil

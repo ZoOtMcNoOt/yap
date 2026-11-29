@@ -101,7 +101,7 @@ def main() -> None:
                         check=True, timeout=90,
                     )
                 else:
-                    verify_debian_history(reference)
+                    verify_debian_history(process.pid, reference)
         finally:
             try:
                 os.killpg(process.pid, signal.SIGTERM)
@@ -146,8 +146,7 @@ else:
     return prefix
 
 
-def verify_debian_history(reference: Path) -> None:
-    import pyatspi
+def verify_debian_history(pid: int, reference: Path) -> None:
     from desktop_accessibility import has_text, wait_for
 
     name = "live-s-package-dictation"
@@ -164,9 +163,14 @@ def verify_debian_history(reference: Path) -> None:
         if not button.queryAction().doAction(0):
             raise RuntimeError("Could not dismiss onboarding")
     search = wait_for("History search", lambda n: n.getRoleName() == "entry" and n.name == "Search past transcripts")
-    bounds = search.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
-    pyatspi.Registry.generateMouseEvent(bounds.x + bounds.width // 2, bounds.y + bounds.height // 2, "b1c")
-    pyatspi.Registry.generateKeyboardEvent(ord("z"), None, pyatspi.KEY_SYM)
+    subprocess.run(
+        ["xdotool", "search", "--onlyvisible", "--pid", str(pid), "--name", "^Yap$", "windowfocus", "--sync"],
+        check=True, timeout=5,
+    )
+    if not search.queryComponent().grabFocus():
+        raise RuntimeError("Could not focus the History search field")
+    subprocess.run(["xdotool", "key", "asciitilde"], check=True, timeout=5)
+    wait_for("typed History query", lambda n: n.name == "Search past transcripts" and has_text(n, "~"))
     wait_for("empty filtered History", lambda n: has_text(n, "No recordings match that search."))
     clear = wait_for("Clear search", lambda n: is_button(n, "Clear search"))
     if not clear.queryAction().doAction(0):
