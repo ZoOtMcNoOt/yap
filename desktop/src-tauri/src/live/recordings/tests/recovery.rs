@@ -53,7 +53,7 @@ fn valid_recovered_partial_commit_past_partial_ttl_remains_recoverable() {
     assert!(catalog
         .sessions
         .iter()
-        .any(|saved| saved.recovery_state.as_deref() == Some("recoverable")));
+        .any(|saved| saved.recovery_state.as_deref() == Some("recovered")));
     assert!(dir.join(format!("live-{session}.wav")).is_file());
     assert!(dir.join(format!("live-{session}.commit.json")).is_file());
     delete_recoverable_session_for_test(&dir, &session).unwrap();
@@ -75,14 +75,14 @@ fn recovery_patches_a_private_wav_and_publishes_only_partial_metadata() {
     assert_eq!(recoverable.len(), 1);
     let saved = recover_session_for_test(&dir, &session).unwrap();
 
-    assert_eq!(saved.recovery_state.as_deref(), Some("recoverable"));
+    assert_eq!(saved.recovery_state.as_deref(), Some("recovered"));
     assert!(dir.join(format!("live-{session}.wav")).is_file());
     let commit = std::fs::read_to_string(dir.join(format!("live-{session}.commit.json"))).unwrap();
     assert!(commit.contains("\"status\":\"partial\""));
     assert!(list_session_files_from_dir(&dir)
         .unwrap()
         .iter()
-        .any(|entry| entry.recovery_state.as_deref() == Some("recoverable")));
+        .any(|entry| entry.recovery_state.as_deref() == Some("recovered")));
     std::fs::remove_dir_all(dir).ok();
 }
 
@@ -100,7 +100,30 @@ fn recovery_retry_returns_the_existing_verified_partial_commit() {
 
     assert_eq!(retry.capture_commit_path, first.capture_commit_path);
     assert_eq!(retry.source_path, first.source_path);
-    assert_eq!(retry.recovery_state.as_deref(), Some("recoverable"));
+    assert_eq!(retry.recovery_state.as_deref(), Some("recovered"));
+    let catalog = list_history_sources_from_dir_at_with_queue_observer(
+        &dir,
+        OffsetDateTime::now_utc(),
+        || {},
+    )
+    .unwrap();
+    assert!(catalog.recoverable.is_empty());
+    assert_eq!(catalog.saved.sessions.len(), 1);
+    assert_eq!(catalog.saved.sessions[0].created_at_ms, first.created_at_ms);
+
+    let audio = dir.join(format!("live-{session}.wav"));
+    let registry = dir.join("unused-registry.json");
+    let open_audio = || {
+        crate::recording_access::authorize_openable_app_path(
+            first.source_path.clone(),
+            &registry,
+            &dir,
+        )
+    };
+    assert_eq!(open_audio().unwrap(), audio.canonicalize().unwrap());
+    assert!(canonical_committed_live_path_from_dir(&audio, &dir, false).is_err());
+    std::fs::write(audio, b"changed recovered recording").unwrap();
+    assert!(open_audio().is_err());
     std::fs::remove_dir_all(dir).ok();
 }
 

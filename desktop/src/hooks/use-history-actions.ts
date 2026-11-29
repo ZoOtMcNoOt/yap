@@ -3,10 +3,11 @@ import { toast } from "sonner";
 
 import {
   recoverableLiveSessionActionIdentity,
+  isRecoveredAudioRecording,
   savedSessionToTranscriptHistoryEntry,
   savedLiveSessionActionIdentity,
 } from "@/native-history";
-import type { TranscriptHistoryEntry } from "@/history-model";
+import { transcriptPathIdentity, type TranscriptHistoryEntry } from "@/history-model";
 import {
   deleteRecoverableLiveSession,
   deleteSavedLiveSession,
@@ -97,9 +98,11 @@ export async function runRecoverHistoryEntry(
     const saved = await runtime.recoverLiveSession(identity.sessionId, identity.expectedArtifactPath);
     const recovered = savedSessionToTranscriptHistoryEntry(saved);
     if (!ports.recordVisibleHistoryEntries([recovered], historySaveWarning)) return;
-    ports.forgetHistoryEntry(entry.outputPath);
+    if (transcriptPathIdentity(entry.outputPath) !== transcriptPathIdentity(recovered.outputPath)) {
+      ports.forgetHistoryEntry(entry.outputPath);
+    }
     ports.clearHistorySelectionIf(entry.outputPath);
-    ports.selectHistoryEntry(recovered);
+    if (!isRecoveredAudioRecording(recovered)) ports.selectHistoryEntry(recovered);
     runtime.showSuccess("Partial recording recovered");
   } catch (error) {
     runtime.showError(String(error || "Recovery failed"));

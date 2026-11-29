@@ -197,9 +197,18 @@ export function savedLiveSessionActionIdentity(
   };
 }
 
+export function isRecoveredAudioRecording(entry: TranscriptHistoryEntry) {
+  return entry.recoveryState === "recovered"
+    && Boolean(entry.captureCommitPath && recoverableLiveSessionActionIdentity(entry))
+    && transcriptPathIdentity(entry.outputPath) === transcriptPathIdentity(entry.sourcePath)
+    && historyArtifactPath(entry.sourcePath).name.endsWith(".wav");
+}
+
 export function isAudioOnlySavedRecording(entry: TranscriptHistoryEntry) {
-  return Boolean(savedLiveSessionActionIdentity(entry))
-    && transcriptPathIdentity(entry.outputPath) === transcriptPathIdentity(entry.sourcePath);
+  return isRecoveredAudioRecording(entry) || (
+    Boolean(savedLiveSessionActionIdentity(entry))
+    && transcriptPathIdentity(entry.outputPath) === transcriptPathIdentity(entry.sourcePath)
+  );
 }
 
 export function recoverableLiveSessionActionIdentity(

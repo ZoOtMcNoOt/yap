@@ -19,6 +19,7 @@ import {
 import {
   isAudioOnlySavedRecording,
   isRecoverableTranscriptHistoryEntry,
+  isRecoveredAudioRecording,
   isUntrustedNativeLiveTranscriptHistoryEntry,
 } from "@/native-history";
 import type { TranscriptHistoryEntry } from "@/history-model";
@@ -50,6 +51,7 @@ function HistoryEntryRow({
   const recoverable = isRecoverableTranscriptHistoryEntry(entry);
   const hideOnly = isUntrustedNativeLiveTranscriptHistoryEntry(entry);
   const audioOnly = isAudioOnlySavedRecording(entry);
+  const recoveredAudio = isRecoveredAudioRecording(entry);
   const selectable = !recoverable && !hideOnly && !audioOnly;
 
   function selectEntry(event: MouseEvent<HTMLElement>) {
@@ -85,12 +87,15 @@ function HistoryEntryRow({
       >
         <div className="flex min-w-0 items-start gap-2">
           {audioOnly ? (
-            <button aria-label={`Open recording ${entry.name}`} className="min-w-0 text-left" onClick={() => actions.onOpen(entry)} type="button">
+            <button aria-label={`${recoveredAudio ? "Open recovered recording" : "Open recording"} ${entry.name}`} className="min-w-0 text-left" onClick={() => actions.onOpen(entry)} type="button">
               <span className="block truncate font-medium">{entry.name}</span>
-              <span className="text-xs text-muted-foreground">Saved audio</span>
+              <span className="text-xs text-muted-foreground">{recoveredAudio ? "Recovered partial audio" : "Saved audio"}</span>
             </button>
           ) : recoverable ? (
-            <span className="shrink-0 text-xs font-medium text-muted-foreground">Partial</span>
+            <div className="min-w-0">
+              <span className="block truncate font-medium">{entry.name}</span>
+              <span className="text-xs text-muted-foreground">Partial recording</span>
+            </div>
           ) : hideOnly ? (
             <span className="truncate text-sm text-muted-foreground">{entry.name}</span>
           ) : (

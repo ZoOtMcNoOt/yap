@@ -19,7 +19,7 @@ mod transcripts;
 use artifacts::committed_session_output_path;
 pub(crate) use artifacts::{
     canonical_committed_live_path_from_dir, open_committed_live_transcript_from_dir,
-    read_committed_live_transcript_correction_source_from_dir,
+    openable_live_path_from_dir, read_committed_live_transcript_correction_source_from_dir,
 };
 #[cfg(test)]
 pub(super) use catalog::list_session_catalog_from_dir;

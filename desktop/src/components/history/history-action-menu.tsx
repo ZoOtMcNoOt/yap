@@ -32,6 +32,7 @@ import {
   canDeleteTranscriptHistoryEntry,
   isAudioOnlySavedRecording,
   isRecoverableTranscriptHistoryEntry,
+  isRecoveredAudioRecording,
   isUntrustedNativeLiveTranscriptHistoryEntry,
   recoverableLiveSessionActionIdentity,
 } from "@/native-history";
@@ -74,7 +75,12 @@ export function HistoryActionMenu({
           <DropdownMenuLabel>{recoverable ? "Partial" : audioOnly ? "Recording" : "Transcript"}</DropdownMenuLabel>
           {recoverable ? (
             <DropdownMenuGroup>
-              {canMutateRecoverable ? (
+              {isRecoveredAudioRecording(entry) ? (
+                <DropdownMenuItem onSelect={() => actions.onOpen(entry)}>
+                  <FileText />
+                  Open recovered recording
+                </DropdownMenuItem>
+              ) : canMutateRecoverable ? (
                 <DropdownMenuItem onSelect={() => actions.onRecover(entry)}>
                   <Recover />
                   Recover

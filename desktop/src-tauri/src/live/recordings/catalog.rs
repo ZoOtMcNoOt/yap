@@ -161,10 +161,8 @@ fn list_history_sources_from_dir_at_while_owned(
             }
         })
         .collect::<Vec<_>>();
-    for recoverable_session in &recoverable {
-        let session_id =
-            crate::audio::session::SessionId::new(recoverable_session.session_id.clone())?;
-        if let Some(saved) = saved_recovered_session(dir, &session_id)? {
+    for recovered in &scan.recovered_partial {
+        if let Some(saved) = saved_recovered_session(dir, &recovered.session_id)? {
             sessions.push(saved);
         }
     }

@@ -233,7 +233,7 @@ test("history keeps committed review actions separate from recoverable capture a
 
   const recoverableRow = rows.filter({ hasText: "Partial" });
   await expect(recoverableRow).toHaveCount(1);
-  await expect(recoverableRow.getByText("Partial", { exact: true })).toBeVisible();
+  await expect(recoverableRow.getByText("Partial recording", { exact: true })).toBeVisible();
   await expect(recoverableRow.getByRole("button", { name: `Copy transcript for ${recoverableName}` })).toHaveCount(0);
   await expect(recoverableRow.getByRole("button", { name: `Review recording ${recoverableName}` })).toHaveCount(0);
 

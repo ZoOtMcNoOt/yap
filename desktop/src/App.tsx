@@ -31,6 +31,7 @@ import { useTranscriptText } from "@/hooks/use-transcript-text";
 import { useTranscriptHistory } from "@/hooks/use-transcript-history";
 import { useWorkspaceNavigation } from "@/hooks/use-workspace-navigation";
 import { type TranscriptHistoryEntry } from "@/history-model";
+import { isAudioOnlySavedRecording, isRecoverableTranscriptHistoryEntry } from "@/native-history";
 import { isRecordingFinished } from "@/lib/recording-job";
 import { workspaceCopy } from "@/lib/workspace";
 import { fireAndReport } from "@/lib/fire-and-report";
@@ -134,14 +135,18 @@ export default function App() {
     && isRecordingFinished(selectedItem.status);
   const recordingDrop = useRecordingDrop();
   const onNativeTranscriptSaved = useCallback((entry: TranscriptHistoryEntry) => {
+    const audioOnly = isAudioOnlySavedRecording(entry);
+    const partial = isRecoverableTranscriptHistoryEntry(entry);
     toast[entry.warning ? "warning" : "success"](
-      entry.warning ?? (entry.origin === "remote" ? "Server transcript saved" : "Live transcript saved"),
+      entry.warning ?? (audioOnly ? "Recording saved" : entry.origin === "remote" ? "Server transcript saved" : "Live transcript saved"),
       {
         duration: 10000,
         description: entry.name,
         action: {
-          label: "Review transcript",
+          label: audioOnly ? "Open recording" : partial ? "View in Home" : "Review transcript",
           onClick: () => {
+            if (audioOnly) { void openAppPath(entry.sourcePath); return; }
+            if (partial) { openWorkspace("home"); return; }
             selectHistoryEntry(entry);
             openWorkspace("home");
             void loadTranscriptText(entry.outputPath).catch(() => undefined);
@@ -149,7 +154,7 @@ export default function App() {
         },
       },
     );
-  }, [loadTranscriptText, openWorkspace, selectHistoryEntry]);
+  }, [loadTranscriptText, openAppPath, openWorkspace, selectHistoryEntry]);
   const { catalogState, retryCatalog } = useHistoryCatalogSync({
     captureNativeHistoryReconciliation,
     onSaved: onNativeTranscriptSaved,
