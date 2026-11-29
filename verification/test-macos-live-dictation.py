@@ -221,7 +221,8 @@ def run(bundle, models, switch):
                 require(digest(path) == original_hash, f"Cold-stop {path.name} changed on restart")
             require(not list(recordings.glob(f"{cold_stem}.transcript.*")) and not (recordings / f"{cold_stem}.txt").exists(),
                     "Offline restart published text for the cold stop")
-        print("Offline restart preserved both recordings and the warm transcript. " + json.dumps(before, sort_keys=True), flush=True)
+        print(f"Verified {before['frames']} continuous 16 kHz frames. Offline restart preserved both recordings "
+              "and the warm transcript. " + json.dumps(before, sort_keys=True), flush=True)
         dictation.require_exact_words(live_wer)
 
 

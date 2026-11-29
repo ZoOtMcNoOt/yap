@@ -51,7 +51,14 @@ install_copy "$1"
 launch --check-saved-history
 python3 "$checks/package-profile.py" verify "$profile"
 if [[ ${2:-} == --live ]]; then
-  python3 "$checks/test-macos-live-dictation.py" "$applications/Yap.app" \
-    "$RUNNER_TEMP/installed-dictation/models" "$YAP_TEST_AUDIO_SWITCH"
+  failed=0
+  for session in 1 2 3; do
+    echo "Installed Mac dictation session $session of 3"
+    if ! python3 "$checks/test-macos-live-dictation.py" "$applications/Yap.app" \
+      "$RUNNER_TEMP/installed-dictation/models" "$YAP_TEST_AUDIO_SWITCH"; then
+      failed=1
+    fi
+  done
+  if (( failed )); then exit 1; fi
 fi
 shasum -a 256 "$1"

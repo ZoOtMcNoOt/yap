@@ -11,21 +11,23 @@ const CHANNELS: u16 = 2;
 const SAMPLE_RATE_HZ: u32 = 48_000;
 
 #[test]
-fn construction_preallocates_exactly_eight_fixed_capacity_buffers() {
-    let (mut callback, ports) = new_callback_boundary(CHANNELS, SAMPLE_RATE_HZ, 4, 8, 0).unwrap();
+fn construction_preallocates_distinct_buffers_for_the_requested_queue_depth() {
+    let depth = 3;
+    let (mut callback, ports) =
+        new_callback_boundary(CHANNELS, SAMPLE_RATE_HZ, 4, depth, 0).unwrap();
 
-    for _ in 0..8 {
+    for _ in 0..depth {
         callback.write(&[0.25_f32, -0.25]);
     }
 
-    let packets = (0..8)
+    let packets = (0..depth)
         .map(|_| ports.packets.recv().unwrap())
         .collect::<Vec<_>>();
     let allocations = packets
         .iter()
         .map(|packet| packet.samples.as_ptr())
         .collect::<HashSet<_>>();
-    assert_eq!(allocations.len(), 8);
+    assert_eq!(allocations.len(), depth);
     assert!(packets.iter().all(|packet| packet.samples.capacity() == 4));
     assert_eq!(ports.losses.drain(), Ok(None));
 }
