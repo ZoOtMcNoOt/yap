@@ -31,7 +31,7 @@ fn damaged_complete_commit_past_partial_ttl_is_preserved_and_warned() {
 }
 
 #[test]
-fn valid_recovered_partial_commit_past_partial_ttl_remains_recoverable() {
+fn valid_recovered_partial_commit_past_partial_ttl_stays_in_saved_history() {
     let dir = test_dir("recovered-partial-ttl");
     let session = SessionId::new("s-recovered-partial-ttl").unwrap();
     {
