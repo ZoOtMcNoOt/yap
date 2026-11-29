@@ -1,121 +1,59 @@
 # Connection review package
 
-**Owner:** Grant McNatt. **Status:** Implemented; integration verification pending.
+**Owner:** Grant McNatt.
 
-Export a saved connection proposal and its two cited excerpts for Git review.
-The exported suggestion stays **proposed**. A reviewer approves the source in Git before a curator can publish it. The [source-review queue](../plans/active/2026-10-02-yap-project-hill-climb.md#connections-remaining-governed-source-review-outcome) tracks the remaining publication checks.
+Export a saved connection proposal and its two cited excerpts for Git review. The package records a proposal. An independent reviewer approves the source change before a curator can publish it. Export and source checking shipped in PR #205. PR #253 adds the export checksum and keyboard handoff. [Integration record](../evidence/connection-review-export/2026-10-04/integration.md) · [Checksum workflow](https://github.com/ZoOtMcNoOt/yap/pull/253)
 
 ## Export a proposal
 
-1. Open **Knowledge → Review proposals**, load your saved proposals and open one.
-   You need a ready organization-server connection with knowledge browsing enabled.
-2. Read the rationale and both source excerpts. Choose **Export review package…**.
-3. In the native file picker, choose a **new `.json` file** outside Yap's internal
-   data folder. Yap adds `.json` if you omit an extension. It preserves existing
-   files, including a destination you accidentally select.
-4. After Yap confirms the export, expand **Saved file location** to read its path.
-   Take the package into your organization's
-   authorized Git review workflow. The file contains readable source excerpts;
-   choose a location whose readers may access them.
-
-Yap authenticates and inspects the proposal before the picker and after selection.
-The candidate, evidence and generation must still match. Lost access, discard or
-a changed account/server prevents a new export. A package is not a permission
-grant or proof of a reviewer's current access.
-
-The shared native owner retains the destination directory before reinspection
-and throughout publication; a replaced path cannot redirect operations into its
-substitute. [Directory evidence](../evidence/export-directory-ownership/2026-10-03/verification.md)
-records actual checks and the remaining Windows qualification.
+1. Open **Knowledge → Review proposals** with a ready organization connection and knowledge browsing access. Load your saved proposals and open one.
+2. Read the rationale and both cited excerpts. In the checksum build, Tab moves through **Source 1 details**, **Source 2 details** and **Export review package…**. Enter opens the focused control.
+3. Export to a new file outside Yap’s data folder. Choose a destination whose readers may access both excerpts. Yap adds `.json` when you omit the extension and preserves existing files.
+4. In the checksum build, Tab from Export to **Saved file and checksum** and expand it. Tab to **Review package SHA-256** or **Saved file path**, then press Ctrl+C or ⌘C. Give the reviewer the file and send the checksum through a separate trusted channel.
 
 ## If export does not finish
 
 | What you see | What to do |
 | --- | --- |
-| Picker cancelled | The proposal and sources stay saved. Export again when ready. |
-| File already exists or destination rejected | Choose another new `.json` file outside Yap's internal data folder. |
-| Another read or export is active | Finish it before starting another export. |
-| Evidence changed or proposal unavailable | Check the connection and reopen the proposal before exporting. |
-| Export could not be confirmed | A file may already exist. Check the chosen destination before trying again. |
+| Picker cancelled | Export again when ready. The proposal and sources stay saved. |
+| File exists or destination rejected | Choose another new file outside Yap’s data folder. |
+| Another read or export is active | Finish it first. Complete or cancel an open picker in its own window. |
+| Evidence changed or proposal unavailable | Check the connection and reopen the proposal. |
+| Export could not be confirmed | Check the chosen destination before retrying. The file may already exist. |
 
-Finish or cancel an open picker there. Yap cannot claim cancellation while its
-native worker can still save a file. Connection loss leaves an uncertainty
-message; an account/server change hides old evidence and late results, but cannot
-undo a saved file. Local controls remain usable.
+Yap checks access, the candidate, its citations and its generation before opening the picker and again before writing. An account or server change hides the old evidence and late results. A saved file remains at its destination. The native writer holds the selected directory through the write so a replacement directory cannot redirect the export. [Directory checks](../evidence/export-directory-ownership/2026-10-03/verification.md)
 
 ## What is in the file
 
-The package is UTF-8 JSON with a trailing newline, limited to **64 KiB** including
-serialization. It has these top-level fields:
+The package is UTF-8 JSON with a trailing newline and a 64 KiB limit, including serialization.
 
-| Field | Meaning |
+| Field | Contents |
 | --- | --- |
 | `schemaVersion`, `kind`, `status` | `1`, `connection-review`, `proposed` |
-| `proposalId`, `generationSha256` | The inspected proposal and generation, each a 64-character lowercase SHA-256 identifier |
+| `proposalId`, `generationSha256` | The proposal and generation identifiers, each 64 lowercase hexadecimal characters |
 | `candidate` | `schemaVersion: 1`, `sourceConceptId`, `targetConceptId`, `relationshipType`, `rationale` |
-| `sources` | Exactly two distinct endpoint entries, each with `node`, `citation` and quoted `text` |
+| `sources` | Two distinct endpoints, each with a `node`, a `citation` and up to 1,024 Unicode characters of quoted `text` |
 
-Nodes retain their concept ID, type, title, repository path, source revision and
-content hash. Citations retain the matching ID, revision, hash and character span.
-Each excerpt is at most 1,024 Unicode characters. Rationale remains proposed text,
-separate from the quotations. Connection credentials, session fingerprints (`permissionHash` and
-`authorizationHash`) and approval claims are excluded.
-
-**Check hashes and spans correctly.** `contentSha256` covers the complete original
-source-file bytes, including frontmatter. `charStart` and `charEnd` are zero-based
-Unicode-character offsets into the parsed Markdown body, with an exclusive end.
-They are not file-byte offsets or JavaScript UTF-16 indexes.
+Each node records the concept ID, type, title, repository path, revision and `contentSha256` for the complete source file, including frontmatter. Each citation binds the same concept, revision and hash to a span in the parsed Markdown body. `charStart` is inclusive and `charEnd` is exclusive. Both count Unicode characters from zero. The file excludes credentials, session fingerprints (`permissionHash` and `authorizationHash`) and approval claims.
 
 ## Check the sources locally
 
-Run from the repository root with the [prepared server environment](../runbooks/cloud-development.md).
-Use absolute paths to the package and its complete OKF bundle, including the root
-document, concepts and permission files. Replace the quoted placeholders.
+Use a trusted checkout of the cited revision. Run the checker from the repository root with the prepared server environment. Supply absolute paths to the package and the complete OKF bundle, including its root document, concepts and permission files. Use the tenant and source-revision label from the exported generation. [Server setup](../runbooks/cloud-development.md)
 
 ```text
-uv run --locked --directory server/src python -m yap_server.knowledge.connection_review "PACKAGE_PATH" --bundle-root "BUNDLE_ROOT" --tenant-id "TENANT_ID" --source-revision "CITED_REVISION"
+uv run --locked --directory server/src python -m yap_server.knowledge.connection_review "PACKAGE_PATH" --bundle-root "BUNDLE_ROOT" --tenant-id "TENANT_ID" --source-revision "CITED_REVISION" --expected-package-sha256 "EXPECTED_SHA256"
 ```
 
-Choose the tenant and source-revision label used to compile the exported
-proposal's generation. Supplying only the two cited files is insufficient: the
-checker recompiles the complete bundle and requires its generation hash to match.
-It also checks both endpoint identities, source metadata, complete-file hashes
-and exact Unicode-character spans against the quoted text.
+With the checksum build, supply the digest received separately from the exporter. The checker matches every package byte, recompiles the generation, and checks both endpoints, file hashes and quoted spans. Success exits with `0` and reports `export-and-source-matched`, the proposal ID, generation, package hash and source count. Keep the receipt with the review.
 
-Success exits with `0` and prints a JSON receipt with `status: source-matched`,
-`sourceCount: 2`, the proposal/generation references and `packageSha256`. That hash
-binds the receipt to the exact package bytes you checked; editing the JSON,
-including its whitespace, changes it. The receipt contains no excerpts or
-rationale. Keep it alongside the package in your review.
-
-Malformed packages, mismatched sources or unsafe files produce a short refusal
-on stderr and exit `2`, without a success receipt or source text. Check the chosen
-bundle, tenant and revision; obtain fresh evidence for changed sources. The
-command reads local files and changes neither the package nor the source bundle.
-
-**Source matching is one review check.** The command does not fetch or verify a
-Git commit, authenticate the original proposal ID or rationale, or check current
-server permissions. The revision is an explicit input label. Review provenance,
-access, the rationale and approval through your organization's separate process.
+For the original checker or a package without an independent checksum, omit `--expected-package-sha256` and its value. The `source-matched` receipt covers the citations alone. Invalid files or mismatched evidence produce a short error on stderr and exit `2`. The checker reads local files without changing them. The reviewer verifies the Git revision, proposal provenance, rationale and current access separately.
 
 ## Review and later publication
 
-Check both citations against a trusted checkout of the original revision. Review the
-direction, relationship and rationale. If the evidence has changed, obtain a fresh package.
-
-After independent approval of the Git/OKF change, an authorized `knowledge.curator`
-stages the approved revision in **Knowledge → Rebuild**, prepares embeddings and
-publishes the generation. Reopen the connection to check its target and citation.
-The remaining qualification follows an independent reviewer through this sequence
-under the deployment's permissions. [Rebuild workflow](knowledge-rebuild.md#product-workflow)
-· [Publication decision](../adr/0022-google-okf-permission-safe-projections.md)
+Review the proposed direction and relationship against both citations at the original revision. Obtain fresh evidence if the sources changed. After independent Git approval, a `knowledge.curator` stages the approved successor in **Knowledge → Rebuild**, prepares embeddings and publishes the generation. Reopen the connection and check its target and citation. [Rebuild workflow](knowledge-rebuild.md#product-workflow) · [Publication decision](../adr/0022-google-okf-permission-safe-projections.md)
 
 ## Implementation and verification
 
-The [native export owner](../../desktop/src-tauri/src/knowledge_connections/review_export.rs)
-reuses [authenticated proposal inspection](knowledge-connections.md#saved-connection-inspection)
-and the [shared new-file writer](../../desktop/src-tauri/src/atomic_text.rs).
-The renderer supplies only proposal/generation references and connection revision;
-the native worker owns the picker, both authenticated reads and file publication.
+The renderer passes proposal, generation and connection references. The native worker owns both authenticated reads, the picker and the new-file write. [Export implementation](../../desktop/src-tauri/src/knowledge_connections/review_export.rs) · [Inspection contract](knowledge-connections.md#saved-connection-inspection) · [File writer](../../desktop/src-tauri/src/atomic_text.rs)
 
-The October checks exercised transport, file writing and browser interactions. On installed Windows and macOS, verify native picker focus, cancellation, existing-file protection and copying the exported checksum. Model quality, real embeddings, enterprise access and release approval have separate qualification requirements. [October verification](../evidence/connection-review-export/2026-10-03/verification.md) · [Checksum workflow](https://github.com/ZoOtMcNoOt/yap/pull/253)
+Chromium and Linux WebKitGTK exercised the citation-to-export keyboard path with a simulated native export response. Installed Windows and macOS still need checks for native picker focus, cancellation, existing-file protection and copying the receipt. Independent review under deployment permissions also remains open. [Transport and file checks](../evidence/connection-review-export/2026-10-03/verification.md) · [Active queue](../plans/active/2026-10-02-yap-project-hill-climb.md#connections-remaining-governed-source-review-outcome)
