@@ -86,15 +86,17 @@ func key(_ code: CGKeyCode, flags: CGEventFlags = []) throws {
 }
 
 func goToPath(_ path: String) throws {
+    let previousFocus = attribute(app, kAXFocusedUIElementAttribute)
     try key(5, flags: [.maskCommand, .maskShift])
     try waitFor("Go to Folder field") {
         guard let item = attribute(app, kAXFocusedUIElementAttribute),
               CFGetTypeID(item) == AXUIElementGetTypeID() else { return false }
+        if let previousFocus, CFEqual(previousFocus, item) { return false }
         let field = item as! AXUIElement
         guard let role = attribute(field, kAXRoleAttribute) as? String,
               [kAXTextFieldRole, kAXComboBoxRole].contains(role),
               let value = attribute(field, kAXValueAttribute) as? String,
-              !value.hasPrefix("transcript") else { return false }
+              !value.hasPrefix("transcript"), !value.hasPrefix("correction-") else { return false }
         return AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, path as CFString) == .success
     }
     try key(36)
@@ -114,7 +116,7 @@ func exerciseExport(_ exportLabel: String, directory target: URL, cancelled: Str
     try clickButton(exportLabel)
     try waitFor("native Save button") { find(app, role: kAXButtonRole, label: "Save") != nil }
     try goToPath(directory)
-    try waitFor("the chosen export directory") {
+    try waitFor("\(folder) in the \(exportLabel) Save dialog") {
         find(app, role: kAXPopUpButtonRole, label: folder) != nil ||
             find(app, role: kAXButtonRole, label: folder) != nil ||
             find(app, role: kAXStaticTextRole, label: folder) != nil

@@ -59,20 +59,27 @@ function Open-HistoryDialog([string]$Label, [string]$ExpectedTitle) {
 }
 
 function Set-PickerFilename([IntPtr]$Dialog, [string]$Destination) {
-  # Alt+N focuses File name in the English Windows common dialog, including its editable combo box.
-  if ([HistoryDesktop]::GetForegroundWindow() -ne $Dialog) { throw "The native file dialog lost focus." }
-  [Windows.Forms.SendKeys]::SendWait("%n")
-  [Windows.Forms.Clipboard]::SetText($Destination)
-  [Windows.Forms.SendKeys]::SendWait("^a^v")
-  $before = [HistoryDesktop]::GetClipboardSequenceNumber()
-  [Windows.Forms.SendKeys]::SendWait("^a^c")
   $timer = [Diagnostics.Stopwatch]::StartNew()
-  while ($timer.Elapsed.TotalSeconds -lt 5) {
-    if ([HistoryDesktop]::GetClipboardSequenceNumber() -ne $before -and [Windows.Forms.Clipboard]::GetText() -ceq $Destination) {
-      return
-    }
-    Start-Sleep -Milliseconds 100
-  }
+  do {
+    if ([HistoryDesktop]::GetForegroundWindow() -ne $Dialog) { throw "The native file dialog lost focus." }
+    [Windows.Forms.SendKeys]::SendWait("%n")
+    $focusTimer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+      $focused = [Windows.Automation.AutomationElement]::FocusedElement
+      if ($focused -and $focused.Current.ControlType -in @([Windows.Automation.ControlType]::Edit, [Windows.Automation.ControlType]::ComboBox)) { break }
+      Start-Sleep -Milliseconds 80
+    } while ($focusTimer.ElapsedMilliseconds -lt 700)
+    if ([HistoryDesktop]::GetForegroundWindow() -ne $Dialog) { throw "The native file dialog lost focus." }
+    [Windows.Forms.Clipboard]::SetText($Destination)
+    [Windows.Forms.SendKeys]::SendWait("^a^v")
+    $before = [HistoryDesktop]::GetClipboardSequenceNumber()
+    [Windows.Forms.SendKeys]::SendWait("^a^c")
+    $copyTimer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+      if ([HistoryDesktop]::GetClipboardSequenceNumber() -ne $before -and [Windows.Forms.Clipboard]::GetText() -ceq $Destination) { return }
+      Start-Sleep -Milliseconds 80
+    } while ($copyTimer.ElapsedMilliseconds -lt 700)
+  } while ($timer.Elapsed.TotalSeconds -lt 10)
   $focused = [Windows.Automation.AutomationElement]::FocusedElement
   throw "The native filename selection did not match the chosen path (focused control: $($focused.Current.ControlType.ProgrammaticName), ID $($focused.Current.AutomationId))."
 }
