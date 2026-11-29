@@ -22,7 +22,7 @@ Home opens a complete recording from its preview. In History, Command+Shift+C on
 
 Installed Windows x64, Apple silicon and Debian recovered a damaged correction offline. History checked the backup before identifying the damaged file to preserve. The restored text and word times matched the source. On Debian a substituted word remained exportable as text only. The Mac speech fixture matched all 23 words live and on saved WAV replay. Earlier runs had a word error and a capture gap. [Three-platform installer run](https://github.com/ZoOtMcNoOt/yap/actions/runs/46285037321) · [Earlier capture gap](https://github.com/ZoOtMcNoOt/yap/actions/runs/46281126198/job/141403302369)
 
-In the review-package PR, cancelling a second export keeps the saved path and checksum from the first. Confirming discard clears both, including when the server reply is lost. Installed organization sign-in and review through publication still need qualification. [Review package PR](https://github.com/ZoOtMcNoOt/yap/pull/253)
+On packaged Debian, a reviewer exported a proposal, cancelled a second export and tried the existing filename. The first file, its copied path and its checksum still matched. A separate checker matched both citations to the original Git checkout. This used a test organization account. Windows and macOS picker checks and independent publication in a deployed organization remain open. [Review package PR](https://github.com/ZoOtMcNoOt/yap/pull/253)
 
 The [integration record through PR #211](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/CURRENT-STATUS.md#latest-completed-increments) retains the earlier results and per-PR receipts.
 
