@@ -207,9 +207,9 @@ $revisions = Join-Path $PSScriptRoot "../../src-tauri/tests/fixtures/accepted-wo
 foreach ($number in 2, 1) {
   if ($number -eq 1) {
     $selector = Wait-Control "Accepted revision" ([Windows.Automation.ControlType]::ComboBox)
-    $selector.SetFocus()
-    if (-not $selector.Current.HasKeyboardFocus) { throw "The accepted revision selector did not take keyboard focus." }
-    [Windows.Forms.SendKeys]::SendWait("{END}")
+    if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The correction review lost focus before choosing an earlier revision." }
+    $selector.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+    [Windows.Forms.SendKeys]::SendWait("{END}{ENTER}")
   }
   $null = Wait-Control "Saved accepted revision $number" ([Windows.Automation.ControlType]::Text)
   $file = Join-Path $revisions ("correction-{0:D20}.json" -f $number)
