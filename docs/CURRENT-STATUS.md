@@ -6,9 +6,9 @@
 
 Yap targets Windows, macOS and Linux desktops. The [active queue](plans/active/2026-10-02-yap-project-hill-climb.md#what-to-work-on-now) lists the next product checks and their blockers. The [roadmap](roadmap/ROADMAP.md) retains all 31 decisions, including conditional features and model qualification.
 
-The buffered client reopened fresh dictation offline on Debian and Apple silicon. In six sessions on the capture PR, the installed Mac client preserved every frame five times. Four matched the 23-word reference, one had two word errors, and one lost microphone audio. Both Debian checks matched all 23 words and preserved the saved files through restart. Windows reopened saved dictation after reinstall. Fresh capture still needs an available Windows input. [Capture results](https://github.com/ZoOtMcNoOt/yap/pull/257)
+Debian and Apple silicon reopened fresh dictation offline. Mac capture sometimes lost audio. Windows reopened recordings after reinstall and still needs a fresh capture with an input device. [Installed capture trials](https://github.com/ZoOtMcNoOt/yap/pull/257)
 
-The October UI milestone exercised **30/30 defined areas**. Its acceptance record identifies the fixture and native checks for each. [UI evidence](evidence/ui-completion/2026-10-02-acceptance.md)
+The October UI checks covered all 30 defined areas. The acceptance record identifies which used fixtures and which exercised the native client. [UI evidence](evidence/ui-completion/2026-10-02-acceptance.md)
 
 ## Reproduce development checks
 
@@ -16,13 +16,13 @@ Use the [cloud development runbook](runbooks/cloud-development.md) for locked bu
 
 ## Current integration work
 
-The October maintenance pass merged in [#212](https://github.com/ZoOtMcNoOt/yap/pull/212). The November whole-codebase review covered comments and tests. The development build fixed late cancellation replies replacing completed results and a digest mismatch between the native client and the Python Auditor service. Integration of that pass remains open. [Review and verification summary](https://github.com/ZoOtMcNoOt/yap/pull/252)
+The October maintenance pass merged. The November pass included comments and tests, fixed late replies replacing completed results and corrected the digest shared by the native client and the Auditor. Those changes await integration. [October merge](https://github.com/ZoOtMcNoOt/yap/pull/212) · [Review and verification summary](https://github.com/ZoOtMcNoOt/yap/pull/252)
 
 Home opens a complete recording from its preview. In History, Command+Shift+C on Mac and Ctrl+Shift+C on Windows and Linux copied the full saved transcript to the clipboard on all three installed clients. [History PR](https://github.com/ZoOtMcNoOt/yap/pull/251) · [Installer checks](https://github.com/ZoOtMcNoOt/yap/actions/runs/46240115331)
 
-Installed Windows x64, Apple silicon and Debian recovered a damaged correction offline. History checked the backup before identifying the damaged file to preserve. The restored text and word times matched the source. On Debian a substituted word remained exportable as text only. The Mac speech fixture matched all 23 words live and on saved WAV replay. Earlier runs had a word error and a capture gap. [Three-platform installer run](https://github.com/ZoOtMcNoOt/yap/actions/runs/46285037321) · [Earlier capture gap](https://github.com/ZoOtMcNoOt/yap/actions/runs/46281126198/job/141403302369)
+On Windows x64, Apple silicon and Debian, History recovered damaged corrections from matching backups and exported the restored text and its source word times offline. Substituted words on Debian remained exportable as text. [Three-platform installer run](https://github.com/ZoOtMcNoOt/yap/actions/runs/46285037321) · [Earlier Mac capture gap](https://github.com/ZoOtMcNoOt/yap/actions/runs/46281126198/job/141403302369)
 
-The installed Windows and Debian clients copied a saved proposal’s full reference, exported the same 1,869 bytes and kept the first file through Cancel and an overwrite attempt. The OS clipboard matched the saved path and SHA-256. The Windows run used a loopback proposal fixture. Debian also exercised test sign-in and PostgreSQL, and both citations matched the source Git revision. The Mac picker and independent publication under a deployed organization account still need verification. [Windows installer check](https://github.com/ZoOtMcNoOt/yap/actions/runs/46293622439/job/141442558241) · [Review package PR](https://github.com/ZoOtMcNoOt/yap/pull/253)
+In Knowledge, a reviewer can copy a saved proposal’s reference or export both citations for independent Git review. The active queue records the installer and clipboard checks by platform. Production publication still needs an independent review under the organization’s identity and permissions. [Installer results](plans/active/2026-10-02-yap-project-hill-climb.md#what-to-work-on-now) · [Review package PR](https://github.com/ZoOtMcNoOt/yap/pull/253)
 
 The [integration record through PR #211](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/CURRENT-STATUS.md#latest-completed-increments) retains the earlier results and per-PR receipts.
 
@@ -30,9 +30,9 @@ The [integration record through PR #211](https://github.com/ZoOtMcNoOt/yap/blob/
 
 | Capability | Remaining work and what it needs |
 | --- | --- |
-| Desktop capture and delivery | Exercise physical inputs, shortcuts and cross-app delivery on each supported OS. Windows still needs the fresh installed dictation check. |
-| Server dictation | A local Debian build reached a final transcript through an authenticated test service. Integration, installed recovery on Windows and macOS, and recognition on the deployed service are still open. |
-| Models and capacity | Qualify speech, language and speaker accuracy on representative licensed recordings. Measure sustained latency, memory use and concurrent work on the deployed model hardware. |
+| Desktop capture and delivery | Qualify physical inputs, shortcuts and cross-app delivery on each OS. |
+| Server dictation | Debian received a final transcript from an authenticated test service. Verify installed recovery on Windows and Mac, then recognition on the deployed service. |
+| Models and capacity | Measure language and speaker accuracy on licensed recordings, and sustained latency, memory and concurrency on target hardware. |
 | Organization sign-in | Windows has an opt-in Web Account Manager adapter awaiting approval. macOS and Linux still need approved native adapters and implementation. Tenant registration and test accounts are needed to qualify sign-in, expiry and revocation. [Identity decision](adr/0016-auth-identity-bridge.md) |
 | Enterprise deployment | Check identity, permissions, certificates, private network access and recovery against the organization's configured services. |
 | Release | Pass review and required checks on the exact integration commit, then verify signed production installers. |
