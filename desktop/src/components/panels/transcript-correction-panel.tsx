@@ -277,7 +277,7 @@ export function TranscriptCorrectionPanel({
               </Button>
             ) : null}
             {saved.damage && saved.checkedPath ? (
-              <div className="grid gap-2 text-sm">
+              <div className="grid scroll-my-3 gap-2 text-sm">
                 <p id="damaged-correction-instructions">
                   The backup matches. Move the damaged file below to a private folder outside the recording.
                   Leave any .receipt file in place, then choose Retry saved corrections to restore the backup.
@@ -290,7 +290,10 @@ export function TranscriptCorrectionPanel({
                   aria-describedby="damaged-correction-instructions"
                   autoFocus
                   id="damaged-correction-path"
-                  onFocus={(event) => event.currentTarget.select()}
+                  onFocus={(event) => {
+                    event.currentTarget.select();
+                    event.currentTarget.parentElement?.scrollIntoView({ block: "nearest" });
+                  }}
                   readOnly
                   value={saved.checkedPath}
                 />
