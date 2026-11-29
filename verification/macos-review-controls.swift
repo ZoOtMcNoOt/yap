@@ -109,8 +109,15 @@ case "save", "replace":
 case "copyReference", "copyChecksum", "copyPath":
     let board = NSPasteboard.general
     board.clearContents()
+    if action == "copyReference" {
+        try press("Copy proposal reference")
+        try wait("copied reference or keyboard copy field") {
+            board.string(forType: .string) == value || find("Proposal reference", roles: [kAXTextFieldRole]) != nil
+        }
+        if board.string(forType: .string) == value { break }
+    }
     if action != "copyPath" {
-        let label = action == "copyReference" ? "Connection proposal reference" : "Review package SHA-256"
+        let label = action == "copyReference" ? "Proposal reference" : "Review package SHA-256"
         try wait(label) {
             guard let field = find(label, roles: [kAXTextFieldRole]) else { return false }
             return AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success

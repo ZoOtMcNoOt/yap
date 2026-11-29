@@ -20,7 +20,15 @@ function Wait-For([string]$Description, [scriptblock]$Read) {
     } while ($timer.Elapsed.TotalSeconds -lt 22)
     throw "Timed out waiting for $Description"
 }
-$handle = Wait-For "installed app window" { (Get-Process -Id $AppPid).MainWindowHandle.ToInt64() }
+$handle = Wait-For "installed Yap workspace" {
+    $process = Get-Process -Id $AppPid
+    if ($process.MainWindowTitle -ceq "Yap") { return $process.MainWindowHandle.ToInt64() }
+    $top = [Windows.Automation.AutomationElement]::RootElement
+    $pidCondition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty, $AppPid)
+    $nameCondition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, "Yap")
+    $window = $top.FindFirst([Windows.Automation.TreeScope]::Children, [Windows.Automation.AndCondition]::new($pidCondition, $nameCondition))
+    if ($window) { $window.Current.NativeWindowHandle }
+}
 $workspace = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$handle)
 function Element($Root, [string]$Name, $Type) {
     $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Name)
@@ -58,7 +66,9 @@ switch ($Action) {
                 $skip = Element $workspace "Skip for now"
                 if ($skip -and $skip.Current.IsEnabled) { Press $skip; return }
             }
-            $item = Element $workspace $Value
+            $item = Element $workspace $Value ([Windows.Automation.ControlType]::Button)
+            if (-not $item) { $item = Element $workspace $Value }
+            if ($item -and $item.Current.IsOffscreen -and $item.Current.IsKeyboardFocusable) { $item.SetFocus() }
             if ($item -and $item.Current.IsEnabled) { $item }
         }
         Press $control
@@ -102,8 +112,15 @@ switch ($Action) {
     { $_ -in "copyReference", "copyChecksum", "copyPath" } {
         Focus-Window $handle
         [Windows.Forms.Clipboard]::Clear()
+        if ($Action -ceq "copyReference") {
+            Press (Wait-For "Copy proposal reference" { Element $workspace "Copy proposal reference" ([Windows.Automation.ControlType]::Button) })
+            $null = Wait-For "copied reference or keyboard copy field" {
+                ([Windows.Forms.Clipboard]::GetText() -ceq $Value) -or (Element $workspace "Proposal reference" ([Windows.Automation.ControlType]::Edit))
+            }
+            if ([Windows.Forms.Clipboard]::GetText() -ceq $Value) { break }
+        }
         if ($Action -cne "copyPath") {
-            $label = if ($Action -ceq "copyReference") { "Connection proposal reference" } else { "Review package SHA-256" }
+            $label = if ($Action -ceq "copyReference") { "Proposal reference" } else { "Review package SHA-256" }
             (Wait-For $label { Element $workspace $label ([Windows.Automation.ControlType]::Edit) }).SetFocus()
             [Windows.Forms.SendKeys]::SendWait("^a")
         } else { [Windows.Forms.SendKeys]::SendWait("{TAB}") }

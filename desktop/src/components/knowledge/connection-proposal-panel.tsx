@@ -4,6 +4,7 @@ import {
   useConnectionProposal,
   type ProposalHandoff,
 } from "./use-connection-proposal";
+import { CopyProposalReference } from "./copy-proposal-reference";
 import { SourceCitation } from "./source-citation";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
@@ -244,6 +245,7 @@ export function ConnectionProposalPanel({
               </AlertDescription>
             </Alert>
           ) : null}
+          {view && <CopyProposalReference key={view.proposalId} proposalId={view.proposalId} />}
           {!proposal.disposition ? (
             <AlertDialogTrigger asChild>
               <Button type="button" variant="outline" className="max-w-full whitespace-normal"

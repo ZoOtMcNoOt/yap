@@ -113,7 +113,6 @@ def exercise(executable, root, service):
         step("dismiss", "Organization server")
         for label in ("Knowledge", "Review proposals", "Load saved proposals", "Open saved proposal " + REFERENCE):
             step("press", label)
-        step("press", "Open a proposal reference")
         step("copyReference", REFERENCE)
         step("press", "Export review package…")
         step("cancel", TITLE)

@@ -55,6 +55,28 @@ for (const width of [360, 720, 1440])
     await expect(page.getByRole("tab", { name: "Search sources", exact: true })).toHaveAttribute("data-state", "active");
   });
 
+test("copy the full reference directly from the opened saved proposal", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await enter(page);
+  await load(page);
+  const copy = page.getByRole("button", { name: "Copy proposal reference", exact: true });
+  await expect(copy).toHaveCount(0);
+  await row(page).click();
+  await expect(article(page)).toBeVisible();
+  await expect(copy).toBeVisible();
+  await copy.focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(proposalReference);
+  await expect(page.getByLabel("Connection proposal reference")).toBeHidden();
+  await copy.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath("saved-reference.png") });
+  await row(page, otherReference).click();
+  await copy.click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(otherReference);
+  await control(page, "connectionState", "access_denied");
+  await expect(copy).toHaveCount(0);
+});
+
 test("empty and failed lists offer explicit recovery without automatic requests", async ({ page }) => {
   await enter(page);
   await control(page, "mode", "unavailable");
