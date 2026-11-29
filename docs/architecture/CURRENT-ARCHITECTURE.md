@@ -24,8 +24,8 @@ flowchart LR
   UI --> Native["Tauri Rust owners"]
   Native --> Local["Local Nemotron fallback"]
   Native --> DB["SQLite and app-data artifacts"]
-  Native --> Identity["Rust native token-provider seam\nno production adapter"]
-  Identity -. "future approved adapter" .-> Entra["Microsoft Entra ID\nIT-provided environment"]
+  Native --> Identity["Native token provider\nWindows WAM opt-in"]
+  Identity -. "tenant approval required" .-> Entra["Microsoft Entra ID\nIT-provided environment"]
   Native --> Loopback["HTTP + optional sensitive bearer"]
   UI --> Knowledge["Knowledge workspace\nbounded Librarian evidence"]
   Knowledge --> Native
@@ -641,8 +641,9 @@ database or audit sink.
 The Windows client keeps local/offline dictation independent of authentication.
 For server work, Rust owns a narrow in-process `NativeAccessTokenProvider`
 interface, zeroizing token cache, account-plus-authentication binding, bearer
-injection, and session invalidation. No production implementation is selected,
-so interactive sign-in and silent acquisition fail closed as unavailable. No
+injection, and session invalidation. Windows can opt in to the Web Account Manager (WAM) adapter. The default
+provider reports interactive sign-in and silent acquisition as unavailable.
+Production selection and tenant qualification remain open. No
 token or raw provider account ID crosses into React or ordinary Yap persistence.
 Account/configuration switching, sign-out, or attempts to attach ambiguous
 earlier authenticated work fail before a different bearer can be sent. The
