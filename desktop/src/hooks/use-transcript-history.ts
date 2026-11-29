@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import {
   filterHiddenBrowserTranscriptHistory,
   hideTranscriptHistory,
-  recordVisibleTranscriptHistoryEntries,
+  normalizeTranscriptHistory,
   transcriptPathIdentity,
   type TranscriptHistoryEntry,
 } from "@/history-model";
@@ -64,54 +64,20 @@ export function createTranscriptHistoryStore({
     }
   };
 
-  const recordVisibleHistoryEntries = (
-    entries: TranscriptHistoryEntry[],
-    warning: string,
-  ) => {
-    if (!entries.length) return false;
-
-    const hiddenHistoryOutputs = readHiddenTranscriptHistory(storage);
-    const current = filterHiddenBrowserTranscriptHistory(
-      getCurrentHistory(),
-      hiddenHistoryOutputs,
-    );
-    const visibleEntries = filterHiddenBrowserTranscriptHistory(entries, hiddenHistoryOutputs);
-    const next = recordVisibleTranscriptHistoryEntries(
-      current,
-      visibleEntries,
-      [],
-    );
-    if (next === getCurrentHistory()) return false;
-    try {
-      writeTranscriptHistory(next, storage);
-    } catch (error) {
-      onWarning(warning, error);
-      return false;
-    }
-
-    const candidateNativeOutputIdentities = new Set(
-      entries
-        .filter(isNativeLiveTranscriptHistoryEntry)
-        .map((entry) => transcriptPathIdentity(entry.outputPath)),
-    );
-    const acceptedNativeEntries = next
-      .filter(isNativeLiveTranscriptHistoryEntry)
-      .filter((entry) => (
-        candidateNativeOutputIdentities.has(transcriptPathIdentity(entry.outputPath))
-      ));
-    if (acceptedNativeEntries.length) {
-      acceptedNativeGeneration += 1;
-      for (const entry of acceptedNativeEntries) {
-        if (!entry.sessionId) continue;
-        acceptedNativeGenerationByOutput.set(
-          transcriptPathIdentity(entry.outputPath),
-          { generation: acceptedNativeGeneration, sessionId: entry.sessionId },
-        );
-      }
+  const replaceRecoveredHistoryEntry = (previousPath: string, recovered: TranscriptHistoryEntry) => {
+    const previousIdentity = transcriptPathIdentity(previousPath);
+    const recoveredIdentity = transcriptPathIdentity(recovered.outputPath);
+    const visible = filterHiddenBrowserTranscriptHistory(getCurrentHistory(), readHiddenTranscriptHistory(storage));
+    const retained = previousIdentity === recoveredIdentity ? visible : removeTranscriptHistory(visible, previousPath);
+    const next = normalizeTranscriptHistory([recovered, ...retained]);
+    if (recovered.sessionId && isNativeLiveTranscriptHistoryEntry(recovered)) {
+      acceptedNativeGenerationByOutput.set(recoveredIdentity, {
+        generation: ++acceptedNativeGeneration,
+        sessionId: recovered.sessionId,
+      });
     }
     pruneAcceptedNativeGenerations(next);
     replaceHistory(next);
-    return true;
   };
 
   const captureNativeHistoryReconciliation = (): NativeHistoryReconciliation => {
@@ -141,14 +107,13 @@ export function createTranscriptHistoryStore({
       ];
       const browserHistory = readTranscriptHistory(storage);
       const hiddenHistory = readHiddenTranscriptHistory(storage);
-      try {
-        writeTranscriptHistory(
-          browserTranscriptHistoryEntries(browserHistory, mergedNativeEntries),
-          storage,
-        );
-      } catch (error) {
-        onWarning(warning, error);
-        return undefined;
+      const browserEntries = browserTranscriptHistoryEntries(browserHistory, mergedNativeEntries);
+      if (browserEntries.length < browserHistory.length) {
+        try {
+          writeTranscriptHistory(browserEntries, storage);
+        } catch (error) {
+          onWarning(warning, error);
+        }
       }
       const next = reconcileNativeTranscriptHistoryEntries(
         browserHistory,
@@ -165,7 +130,7 @@ export function createTranscriptHistoryStore({
 
   return {
     captureNativeHistoryReconciliation,
-    recordVisibleHistoryEntries,
+    replaceRecoveredHistoryEntry,
   };
 }
 
@@ -195,7 +160,7 @@ export function useTranscriptHistory() {
   }
   const {
     captureNativeHistoryReconciliation,
-    recordVisibleHistoryEntries,
+    replaceRecoveredHistoryEntry,
   } = historyStoreRef.current;
 
   const rememberHiddenHistoryEntry = useCallback(async (entry: TranscriptHistoryEntry) => {
@@ -232,7 +197,7 @@ export function useTranscriptHistory() {
     captureNativeHistoryReconciliation,
     forgetHistoryEntry,
     history,
-    recordVisibleHistoryEntries,
+    replaceRecoveredHistoryEntry,
     rememberHiddenHistoryEntry,
   };
 }

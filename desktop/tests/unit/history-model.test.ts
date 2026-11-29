@@ -5,7 +5,6 @@ import {
   filterHiddenTranscriptHistory,
   hideTranscriptHistory,
   normalizeHiddenTranscriptHistory,
-  recordVisibleTranscriptHistoryEntries,
   transcriptPathIdentity,
 } from "@/history-model";
 
@@ -50,24 +49,6 @@ describe("transcript history model", () => {
       .toBe(transcriptPathIdentity("C:\\Yap\\live-1.txt"));
     expect(transcriptPathIdentity("\\\\server\\share\\..\\Yap\\live-1.txt"))
       .toBe(transcriptPathIdentity("\\\\server\\share\\Yap\\live-1.txt"));
-  });
-
-  it("records only visible incoming history entries", () => {
-    const hidden = {
-      createdAt: "2026-01-03T00:00:00.000Z",
-      name: "hidden",
-      outputPath: "hidden.txt",
-      sourcePath: "hidden.wav",
-    };
-    const visible = {
-      createdAt: "2026-01-04T00:00:00.000Z",
-      name: "visible",
-      outputPath: "visible.txt",
-      sourcePath: "visible.wav",
-    };
-
-    expect(recordVisibleTranscriptHistoryEntries([], [hidden, visible], ["hidden.txt"]))
-      .toEqual([visible]);
   });
 
   it("applies browser tombstones without hiding native catalog rows", () => {

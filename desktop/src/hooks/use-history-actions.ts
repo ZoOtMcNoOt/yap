@@ -14,13 +14,11 @@ import {
   type SavedLiveSession,
 } from "@/live";
 
-const historySaveWarning = "Transcript history could not be saved.";
-
 export type HistoryActionPorts = {
   clearHistorySelectionIf: (outputPath: string) => void;
   forgetHistoryEntry: (outputPath: string) => void;
   forgetTranscriptText: (outputPath: string) => void;
-  recordVisibleHistoryEntries: (entries: TranscriptHistoryEntry[], warning: string) => boolean;
+  replaceRecoveredHistoryEntry: (previousPath: string, recovered: TranscriptHistoryEntry) => void;
   rememberHiddenHistoryEntry: (entry: TranscriptHistoryEntry) => Promise<boolean>;
   selectHistoryEntry: (entry: TranscriptHistoryEntry) => void;
 };
@@ -96,8 +94,7 @@ export async function runRecoverHistoryEntry(
   try {
     const saved = await runtime.recoverLiveSession(identity.sessionId, identity.expectedArtifactPath);
     const recovered = savedSessionToTranscriptHistoryEntry(saved);
-    if (!ports.recordVisibleHistoryEntries([recovered], historySaveWarning)) return;
-    ports.forgetHistoryEntry(entry.outputPath);
+    ports.replaceRecoveredHistoryEntry(entry.outputPath, recovered);
     ports.clearHistorySelectionIf(entry.outputPath);
     ports.selectHistoryEntry(recovered);
     runtime.showSuccess("Partial recording recovered");
