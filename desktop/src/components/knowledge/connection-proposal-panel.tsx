@@ -36,8 +36,19 @@ export function ConnectionProposalPanel({
   const proposal = useConnectionProposal(snapshot, handoff);
   const view = proposal.view;
   const detail = useRef<HTMLElement>(null);
+  const inspectionOrigin = useRef<Element | null>(null);
+  function inspect(open: () => void) {
+    inspectionOrigin.current = document.activeElement;
+    open();
+  }
   useEffect(() => {
-    if (view && detail.current?.offsetParent !== null) detail.current?.focus();
+    if (!view) return;
+    const active = document.activeElement;
+    const focusStayed = active === document.body || active === inspectionOrigin.current;
+    if (focusStayed && detail.current?.getClientRects().length) {
+      detail.current.focus();
+    }
+    inspectionOrigin.current = null;
   }, [view]);
   const source = view?.sources.find(
     (item) => item.node.conceptId === view.candidate.sourceConceptId,
@@ -81,6 +92,11 @@ export function ConnectionProposalPanel({
         {proposal.listError ? (
           <Alert variant="destructive"><AlertDescription>{proposal.listError}</AlertDescription></Alert>
         ) : null}
+        {proposal.selectionRemoved && (
+          <p className="text-sm text-muted-foreground" role="status">
+            The selected proposal is no longer pending.
+          </p>
+        )}
         {proposal.saved ? (
           proposal.saved.proposals.length ? (
             <ul aria-label="Pending connection proposals"
@@ -92,7 +108,7 @@ export function ConnectionProposalPanel({
                     aria-pressed={proposal.reference === item.proposalId}
                     title={item.proposalId}
                     className="h-auto w-full min-w-0 flex-wrap justify-between gap-2 px-3 py-2 text-left aria-pressed:bg-accent"
-                    onClick={() => proposal.select(item.proposalId)}>
+                    onClick={() => inspect(() => proposal.select(item.proposalId))}>
                     <span className="font-mono text-xs">{item.proposalId.slice(0, 8)}…{item.proposalId.slice(-6)}</span>
                     <time className="text-xs font-normal text-muted-foreground" dateTime={item.createdAtUtc}>
                       {new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(item.createdAtUtc))}
@@ -114,7 +130,7 @@ export function ConnectionProposalPanel({
           <form className="mt-3 grid min-w-0 grid-cols-1 gap-2"
             onSubmit={(event) => {
               event.preventDefault();
-              if (proposal.canRead) void proposal.run();
+              if (proposal.canRead) inspect(proposal.run);
             }}>
             <label className="text-sm font-medium" htmlFor="connection-proposal-reference">
               Connection proposal reference
@@ -243,7 +259,7 @@ export function ConnectionProposalPanel({
                 variant="outline"
                 className="w-fit max-w-full whitespace-normal"
                 disabled={!proposal.canOpenQueued}
-                onClick={proposal.openQueued}
+                onClick={() => inspect(proposal.openQueued)}
               >
                 Open new saved connection
               </Button>

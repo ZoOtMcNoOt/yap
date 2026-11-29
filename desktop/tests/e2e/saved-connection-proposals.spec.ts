@@ -74,6 +74,94 @@ test("empty and failed lists offer explicit recovery without automatic requests"
   expect((await calls(page)).map((call: any) => call.args.request.action)).toEqual(["pending", "pending", "proposal"]);
 });
 
+test("a complete owner list retires a reviewed proposal discarded in another session", async ({ page }) => {
+  await enter(page);
+  await load(page);
+  await row(page).click();
+  await expect(article(page)).toBeVisible();
+  const refresh = page.getByRole("button", { name: "Refresh saved proposals" });
+  await refresh.click();
+  await expect(row(page)).toHaveAttribute("aria-pressed", "true");
+  await expect(article(page)).toBeVisible();
+
+  await control(page, "mode", "unavailable");
+  await refresh.click();
+  await expect(page.getByText(/Saved proposals could not be loaded/)).toBeVisible();
+  await expect(article(page)).toBeVisible();
+  await control(page, "mode", "success");
+  await control(page, "saved", [{ proposalId: otherReference, createdAtUtc: "2026-10-03T11:00:00Z" }]);
+  await page.getByRole("button", { name: "Load saved proposals", exact: true }).click();
+  await expect(row(page, otherReference)).toBeEnabled();
+  await expect(article(page)).toHaveCount(0);
+  await expect(page.getByText(/selected proposal is no longer pending/i)).toBeVisible();
+  await expect(page.getByRole("button", { name: /Export review package/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Discard proposal…" })).toBeDisabled();
+  await page.locator("summary").filter({ hasText: "Open a proposal reference" }).click();
+  await expect(page.getByLabel("Connection proposal reference")).toHaveValue("");
+  await row(page, otherReference).click();
+  await expect(article(page)).toBeVisible();
+  await expect(page.getByText(/selected proposal is no longer pending/i)).toHaveCount(0);
+  expect((await calls(page)).map((call: any) => call.args.request.action))
+    .toEqual(["pending", "proposal", "pending", "pending", "pending", "proposal"]);
+});
+
+for (const [failure, message] of [
+  ["denied", /has not granted access to saved proposals/],
+  ["identityChanged", /server or sign-in changed/],
+] as const) {
+  test(`a ${failure} list refresh retires the private review and its export receipt`, async ({ page }) => {
+    await enter(page);
+    await load(page);
+    await row(page).click();
+    await expect(article(page)).toBeVisible();
+    await page.getByRole("button", { name: "Export review package…" }).click();
+    await page.getByText("Saved file and checksum", { exact: true }).click();
+    await expect(page.getByText("/review/connection-review.json", { exact: true })).toBeVisible();
+
+    await control(page, "mode", failure);
+    await page.getByRole("button", { name: "Refresh saved proposals" }).click();
+    await expect(page.getByText(message)).toBeVisible();
+    await expect(article(page)).toHaveCount(0);
+    await expect(list(page)).toHaveCount(0);
+    await expect(page.getByText("/review/connection-review.json", { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Discard proposal…" })).toBeDisabled();
+    await page.locator("summary").filter({ hasText: "Open a proposal reference" }).click();
+    await expect(page.getByLabel("Connection proposal reference")).toHaveValue("");
+
+    await control(page, "mode", "success");
+    await load(page);
+    await expect(article(page)).toHaveCount(0);
+    await row(page).click();
+    await expect(article(page)).toBeVisible();
+    expect((await calls(page)).map((call: any) => call.args.request.action))
+      .toEqual(["pending", "proposal", "pending", "pending", "proposal"]);
+  });
+}
+
+test("refresh retires an interrupted row inspection and preserves an unsubmitted reference", async ({ page }) => {
+  await enter(page);
+  await load(page);
+  await control(page, "delay");
+  await row(page).click();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await control(page, "release");
+  const refresh = page.getByRole("button", { name: "Refresh saved proposals" });
+  await expect(refresh).toBeEnabled();
+  await control(page, "saved", []);
+  await refresh.click();
+  await expect(page.getByText(/selected proposal is no longer pending/i)).toBeVisible();
+  await expect(article(page)).toHaveCount(0);
+  await page.locator("summary").filter({ hasText: "Open a proposal reference" }).click();
+  const reference = page.getByLabel("Connection proposal reference");
+  await expect(reference).toHaveValue("");
+  await reference.fill(otherReference);
+  await refresh.click();
+  await expect(page.getByText(/No pending connection proposals/)).toBeVisible();
+  await expect(reference).toHaveValue(otherReference);
+  await expect(page.getByText(/selected proposal is no longer pending/i)).toHaveCount(0);
+  expect((await calls(page)).filter((call: any) => call.args.request?.action === "discard")).toHaveLength(0);
+});
+
 test("corrupt metadata refuses the entire list and leaves local navigation available", async ({ page }) => {
   await enter(page);
   await control(page, "saved", [
@@ -201,6 +289,18 @@ test("row inspection exposes cancellation while manual reference remains collaps
   await expect(article(page)).toBeVisible();
 });
 
+
+test("a delayed saved proposal leaves focus on the control the reviewer moved to", async ({ page }) => {
+  await enter(page);
+  await load(page);
+  await control(page, "delay");
+  await row(page).click();
+  const manualReference = page.locator("summary").filter({ hasText: "Open a proposal reference" });
+  await manualReference.focus();
+  await control(page, "release");
+  await expect(article(page)).toBeVisible();
+  await expect(manualReference).toBeFocused();
+});
 
 test("a completed inspection does not move focus from another task", async ({ page }) => {
   await enter(page);

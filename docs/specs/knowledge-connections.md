@@ -118,6 +118,11 @@ are returned only by inspection; an owned reference can remain discoverable afte
 its source access or generation changes. Such a proposal can still be discarded.
 Copied references remain available under **Open a proposal reference**.
 
+Refreshing the list closes the selected review if it was discarded in another session.
+An access denial or account change also clears the reference, citations, export receipt and review actions.
+After access returns, select the proposal again. A temporary outage preserves the open review for retry.
+A successful refresh preserves a manually entered reference that has yet to be opened.
+
 Discovery reads the existing journal with the same admission, timeouts and
 response limit. It returns the entire owner list, up to 64 entries, in newest-first
 order with reference tie-breaking. A 65th row or invalid metadata refuses the

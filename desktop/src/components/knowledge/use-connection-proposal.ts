@@ -17,13 +17,21 @@ export type ProposalHandoff = {
   nonce: number;
 };
 
+type ProposalSelection = {
+  reference: string;
+  state: "draft" | "pending" | "removed";
+};
+
+const emptySelection: ProposalSelection = { reference: "", state: "draft" };
+
 export function useConnectionProposal(
   snapshot: ServerConnectionSnapshot,
   handoff?: ProposalHandoff,
 ) {
   const available =
     snapshot.state === "ready" && snapshot.capabilities.knowledgeConnections;
-  const [reference, updateReference] = useState("");
+  const [selection, setSelection] = useState<ProposalSelection>(emptySelection);
+  const { reference } = selection;
   const [view, setView] = useState<ConnectionProposal>();
   const [error, setError] = useState("");
   const [saved, setSaved] = useState<PendingConnectionProposals>();
@@ -40,9 +48,10 @@ export function useConnectionProposal(
   const [discardUnconfirmed, setDiscardUnconfirmed] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [queuedHandoff, setQueuedHandoff] = useState<ProposalHandoff>();
-  function setReference(value: string) {
+  function setReference(value: string, state: "draft" | "pending" = "draft") {
     if (pending || discardUnconfirmed) return;
-    updateReference(value);
+    setSelection({ reference: value, state });
+    setView(undefined);
     setDisposition(undefined);
     setDiscardUnconfirmed(false);
     setConfirming(false);
@@ -78,7 +87,7 @@ export function useConnectionProposal(
       setSaved(undefined);
       setListError("");
       setError("");
-      if (changed) updateReference("");
+      if (changed) setSelection(emptySelection);
       if (changed) setExportMessage(undefined);
       else if (exporting) setExportMessage({
         message: "The connection changed during export. It may have saved a file. Check the chosen destination before trying again.",
@@ -145,11 +154,19 @@ export function useConnectionProposal(
         if (started !== epoch.current) return;
         if (action === "pending") {
           if (receipt.response.kind !== "pending") throw { code: "invalidResponse" };
-          setSaved(receipt.response.value);
+          const page = receipt.response.value;
+          setSaved(page);
+          if (selection.state === "pending" && !page.proposals.some((item) => item.proposalId === reference.trim())) {
+            setSelection({ reference: "", state: "removed" });
+            setView(undefined);
+            setError("");
+            setExportMessage(undefined);
+          }
         } else if (action === "discard") {
           if (receipt.response.kind !== "discarded")
             throw { code: "invalidResponse" };
           setDisposition(receipt.response.value);
+          setSelection({ reference: proposalId, state: "draft" });
           setView(undefined);
           setDiscardUnconfirmed(false);
           setSaved((page) => page ? {
@@ -159,6 +176,7 @@ export function useConnectionProposal(
           if (receipt.response.kind !== "proposal")
             throw { code: "invalidResponse" };
           setView(receipt.response.value);
+          setSelection({ reference: proposalId, state: "pending" });
         }
       } catch (failure) {
         if (started !== epoch.current) return;
@@ -167,11 +185,13 @@ export function useConnectionProposal(
             ? failure.code
             : "unavailable";
         if (action === "pending") {
-          if (code === "identityChanged") {
+          if (code === "identityChanged" || code === "denied") {
+            setError("");
+            setExportMessage(undefined);
             setView(undefined);
             setDisposition(undefined);
             setQueuedHandoff(undefined);
-            updateReference("");
+            setSelection(emptySelection);
           }
           setListError(
             code === "identityChanged"
@@ -205,7 +225,7 @@ export function useConnectionProposal(
           if (code === "identityChanged") {
             setSaved(undefined);
             setQueuedHandoff(undefined);
-            updateReference("");
+            setSelection(emptySelection);
             setExportMessage(undefined);
           }
           setError(
@@ -243,7 +263,7 @@ export function useConnectionProposal(
         }
       }
     },
-    [available, owned, reference, view, discardUnconfirmed, snapshot.authorityRevision],
+    [available, owned, reference, selection.state, view, discardUnconfirmed, snapshot.authorityRevision],
   );
   useEffect(() => {
     if (
@@ -266,7 +286,7 @@ export function useConnectionProposal(
         void stop()?.catch(() => undefined);
         setView(undefined);
         setError("");
-        updateReference(handoff.reference);
+        setSelection({ reference: handoff.reference, state: "pending" });
         setDisposition(undefined);
         setDiscardUnconfirmed(false);
         setConfirming(false);
@@ -276,7 +296,7 @@ export function useConnectionProposal(
     deferred.current = undefined;
     consumed.current = handoff;
     setQueuedHandoff(undefined);
-    updateReference(handoff.reference);
+    setSelection({ reference: handoff.reference, state: "pending" });
     setDisposition(undefined);
     setDiscardUnconfirmed(false);
     setConfirming(false);
@@ -319,6 +339,7 @@ export function useConnectionProposal(
     error: owned ? error : "",
     saved: available && owned ? saved : undefined,
     listError: owned ? listError : "",
+    selectionRemoved: available && owned && !!saved && selection.state === "removed",
     loading: pendingAction === "pending",
     canLoad: available && owned && !pending && !discardUnconfirmed,
     load: () => run("", "pending"),
@@ -326,7 +347,7 @@ export function useConnectionProposal(
     select: (value: string) => {
       if (!available || !owned || pending || discardUnconfirmed ||
         !saved?.proposals.some((item) => item.proposalId === value)) return;
-      setReference(value);
+      setReference(value, "pending");
       void run(value);
     },
     pending,
@@ -352,7 +373,7 @@ export function useConnectionProposal(
         !available || !owned || !queuedHandoff || pending || discardUnconfirmed ||
         queuedHandoff.authorityRevision !== snapshot.authorityRevision
       ) return;
-      setReference(queuedHandoff.reference);
+      setReference(queuedHandoff.reference, "pending");
       void run(queuedHandoff.reference);
     },
     discard: () => run(reference, "discard"),
