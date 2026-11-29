@@ -227,9 +227,20 @@ test("only confirmed discard removes a row; lost receipt keeps the same-ref retr
   await load(page);
   await row(page).click();
   await expect(article(page)).toBeVisible();
+  await page.getByRole("button", { name: "Export review package…" }).click();
+  const receipt = page.getByText("Saved file and checksum", { exact: true });
+  await receipt.click();
+  const savedPath = page.getByRole("region", { name: "Saved file path" });
+  await expect(savedPath).toHaveText("/review/connection-review.json");
+  await page.getByRole("button", { name: "Discard proposal…" }).click();
+  await page.getByRole("button", { name: "Keep proposal", exact: true }).click();
+  await expect(savedPath).toBeVisible();
+
   await control(page, "mode", "lostDiscardReceipt");
   await discard(page);
   await expect(page.getByText(/It may already have completed/)).toBeVisible();
+  await expect(receipt).toHaveCount(0);
+  await expect(page.getByText(/Take it into your organization's Git review/)).toHaveCount(0);
   await expect(row(page)).toBeVisible();
   await expect(row(page, otherReference)).toBeDisabled();
   await expect(page.getByRole("button", { name: "Refresh saved proposals" })).toBeDisabled();
@@ -238,6 +249,7 @@ test("only confirmed discard removes a row; lost receipt keeps the same-ref retr
   await expect(page.getByLabel("Connection proposal reference")).toHaveValue(proposalReference);
   await discard(page);
   await expect(page.getByText(/Proposal discarded\. Its history/)).toBeVisible();
+  await expect(receipt).toHaveCount(0);
   await expect(row(page)).toHaveCount(0);
   await expect(row(page, otherReference)).toBeEnabled();
   await row(page, otherReference).click();

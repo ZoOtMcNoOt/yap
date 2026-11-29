@@ -118,6 +118,7 @@ export function useConnectionProposal(
     },
     [stop],
   );
+  const lastSavedExport = exportMessage?.saved;
   const run = useCallback(
     async (value = reference, action: "pending" | "proposal" | "discard" | "export" = "proposal") => {
       const proposalId = value.trim();
@@ -136,7 +137,6 @@ export function useConnectionProposal(
       setPendingAction(action);
       setConfirming(false);
       if (action === "proposal") {
-        setExportMessage(undefined);
         setView(undefined);
         setDisposition(undefined);
         setDiscardRecovery(undefined);
@@ -144,17 +144,26 @@ export function useConnectionProposal(
       if (action === "pending") {
         setSaved(undefined);
         setListError("");
-      } else setError("");
-      if (action === "export") setExportMessage(undefined);
+      } else {
+        setError("");
+        setExportMessage(undefined);
+      }
       try {
         if (action === "export") {
           const result = await exportConnectionReviewPackage(
             proposalId, view!.generationSha256, snapshot.authorityRevision,
           );
           if (started !== epoch.current) return;
-          setExportMessage(result.status === "saved"
-            ? {message: "Review package saved. Take it into your organization's Git review workflow.", saved: result}
-            : {message: "Review export cancelled. Your proposal and sources stay saved."});
+          if (result.status === "saved") {
+            setExportMessage({ message: "Review package saved. Take it into your organization's Git review workflow.", saved: result });
+          } else {
+            setExportMessage({
+              message: lastSavedExport
+                ? "Review export cancelled. The file path and checksum below are from your previous export."
+                : "Review export cancelled.",
+              saved: lastSavedExport,
+            });
+          }
           return;
         }
         const receipt = await knowledgeConnections(
@@ -271,7 +280,7 @@ export function useConnectionProposal(
         }
       }
     },
-    [available, owned, reference, selection.state, view, discardUnconfirmed, snapshot.authorityRevision],
+    [available, owned, reference, selection.state, view, lastSavedExport, discardUnconfirmed, snapshot.authorityRevision],
   );
   useEffect(() => {
     if (withdrawn) {

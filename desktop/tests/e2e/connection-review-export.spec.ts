@@ -86,7 +86,26 @@ test("picker cancellation preserves the proposal and allows an explicit retry",a
   await button(page).click();
   await expect(page.getByText(/Review package saved\./)).toBeVisible();
   await page.getByText("Saved file and checksum",{exact:true}).click();
-  await expect(page.getByText("/review/retry.json",{exact:true})).toBeVisible();
+  const path = page.getByRole("region", {name:"Saved file path"});
+  await expect(path).toHaveText("/review/retry.json");
+  await page.getByText("Saved file and checksum", {exact:true}).click();
+  await control(page, "exportResult", {status:"cancelled"});
+  await button(page).click();
+  await expect(page.getByText(/Review export cancelled/)).toBeVisible();
+  await expect(button(page)).toBeFocused();
+  await page.keyboard.press("Tab");
+  const receipt = page.getByText("Saved file and checksum", {exact:true});
+  await expect(receipt).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(path).toHaveText("/review/retry.json");
+  await expect(page.getByLabel("Review package SHA-256")).toHaveValue("e".repeat(64));
+  await receipt.click();
+  await control(page, "exportResult", {status:"saved", path:"/review/replacement.json", packageSha256:"f".repeat(64)});
+  await button(page).click();
+  await expect(page.getByText(/Review package saved\./)).toBeVisible();
+  await receipt.click();
+  await expect(path).toHaveText("/review/replacement.json");
+  await expect(page.getByLabel("Review package SHA-256")).toHaveValue("f".repeat(64));
 });
 test("a saved path without a checksum leaves the export unconfirmed and permits retry", async ({ page }) => {
   await enter(page);
@@ -120,9 +139,13 @@ for (const [code,message] of [
 for (const code of ["knowledgeChanged","denied","notFound","identityChanged"])
   test(`${code} clears evidence and requires reinspection before another export`,async({page}) => {
     await enter(page);
+    await button(page).click();
+    const previous = page.getByText("Saved file and checksum", {exact:true});
+    await expect(previous).toBeVisible();
     await control(page,"exportMode",code);
     await button(page).click();
     await expect(page.getByText(/Reopen it before exporting|no longer available for export/)).toBeVisible();
+    await expect(previous).toHaveCount(0);
     await expect(article(page)).toHaveCount(0);
     await expect(button(page)).toHaveCount(0);
     await expect(page.getByRole("button",{name:code === "identityChanged" ? "Load saved proposals" : "Refresh saved proposals",exact:true})).toBeEnabled();
