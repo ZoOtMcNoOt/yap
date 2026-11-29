@@ -64,14 +64,14 @@ jobs:
           rustup show active-toolchain
           pnpm --dir .. install --frozen-lockfile
           pnpm --dir .. tauri build --debug --ci -- --locked
-      - name: Verify native model snapshots and saved dictation
+      - name: Verify native dictation and governed review exports
         if: runner.os != 'Windows'
         working-directory: desktop/src-tauri
         run: |
           set -o pipefail
-          for suite in stt::nemotron::tests::loading:: live::recordings::tests::transcripts:: live::state::tests::lifecycle::; do
-            cargo test --locked --lib "$suite" -- --test-threads=1 | tee "$RUNNER_TEMP/native-dictation-tests.log"
-            grep -Eq 'test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/native-dictation-tests.log"
+          for suite in stt::nemotron::tests::loading:: live::recordings::tests::transcripts:: live::state::tests::lifecycle:: knowledge_connections::review_export::tests::; do
+            cargo test --locked --lib "$suite" -- --test-threads=1 | tee "$RUNNER_TEMP/native-desktop-tests.log"
+            grep -Eq 'test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/native-desktop-tests.log"
           done
       - name: Transcribe the licensed recording with the pinned desktop recognizer
         if: runner.os != 'Windows'
