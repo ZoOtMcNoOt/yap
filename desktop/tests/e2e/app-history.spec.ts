@@ -18,7 +18,12 @@ test("saved names stay visible and clearing a History search keeps keyboard focu
   await expect(rows.getByText("Customer interview", { exact: true })).toBeVisible();
   await search.fill("Customer");
   await expect(rows).toHaveCount(1);
-  await page.getByRole("button", { name: "Clear search", exact: true }).click();
+  const clear = page.getByRole("button", { name: "Clear search", exact: true });
+  const fieldBounds = (await search.boundingBox())!;
+  const clearBounds = (await clear.boundingBox())!;
+  expect(clearBounds.y).toBeGreaterThanOrEqual(fieldBounds.y);
+  expect(clearBounds.y + clearBounds.height).toBeLessThanOrEqual(fieldBounds.y + fieldBounds.height);
+  await clear.click();
   await expect(search).toBeFocused();
   await expect(rows).toHaveCount(2);
   await search.fill("Customer");

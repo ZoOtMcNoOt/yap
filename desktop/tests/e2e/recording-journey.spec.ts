@@ -84,6 +84,13 @@ test("retry updates the preview of a History row still matched by its filename",
   await expect(retry).toHaveCount(0);
   await expect(search).toBeFocused();
   await expect(recording).toContainText("We agreed to publish the reviewed interview");
+  const fullReads = () => page.evaluate(() => (
+    globalThis as unknown as { __recordingJourney: { getFullTranscriptReads(): number } }
+  ).__recordingJourney.getFullTranscriptReads());
+  expect(await fullReads()).toBe(0);
+  await recording.click();
+  await expect(page.getByRole("dialog", { name: "restored.mp3" }).locator("pre")).toHaveText(journeyTranscript);
+  expect(await fullReads()).toBeGreaterThan(0);
 });
 
 for (const format of ["flac", "ogg", "m4a", "mp4"]) {

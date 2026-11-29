@@ -225,11 +225,11 @@ export default function App() {
   const showKnowledge = workspaceView === "knowledge";
 
   useEffect(() => {
-    if (selectedItem?.outputPath && !transcriptTextErrors[selectedItem.outputPath]
+    if ((showTranscript || historyReviewOpen) && selectedItem?.outputPath && !transcriptTextErrors[selectedItem.outputPath]
       && !Object.prototype.hasOwnProperty.call(transcriptText, selectedItem.outputPath)) {
       void loadTranscriptText(selectedItem.outputPath).catch(() => toast.error("Preview unavailable"));
     }
-  }, [loadTranscriptText, selectedItem?.outputPath, transcriptText, transcriptTextErrors]);
+  }, [historyReviewOpen, loadTranscriptText, selectedItem?.outputPath, showTranscript, transcriptText, transcriptTextErrors]);
 
   function goToTranscribe() {
     openWorkspace("transcribe");

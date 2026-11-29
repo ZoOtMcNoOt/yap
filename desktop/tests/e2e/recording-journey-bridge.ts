@@ -38,6 +38,7 @@ export async function installRecordingJourneyBridge(page: Page, restoredStatus?:
     }] : [];
     let nextId = 1000;
     let readFails = false;
+    let fullTranscriptReads = 0;
     const emit = (event: string, payload: unknown) => {
       for (const [id, listener] of listeners) {
         if (listener.event === event) {
@@ -47,6 +48,7 @@ export async function installRecordingJourneyBridge(page: Page, restoredStatus?:
     };
     Object.assign(globalThis, {
       __recordingJourney: {
+        getFullTranscriptReads: () => fullTranscriptReads,
         mutations,
         setState(status: string) {
           const job = jobs.at(-1);
@@ -127,6 +129,7 @@ export async function installRecordingJourneyBridge(page: Page, restoredStatus?:
         };
       }
       if (command === "read_text_file" || command === "read_text_preview") {
+        if (command === "read_text_file") fullTranscriptReads += 1;
         if (readFails) throw new Error("The saved transcript could not be read.");
         return text;
       }

@@ -100,14 +100,14 @@ export function HistoryPanel({
         ) : null}
         {entries.length ? (
           <>
-            <div className="relative w-full sm:max-w-sm">
-              <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+            <div className="grid w-full items-center sm:max-w-sm">
+              <Search aria-hidden="true" className="pointer-events-none z-10 col-start-1 row-start-1 ml-3 size-4 text-muted-foreground" />
               <Input
                 ref={searchInput}
                 aria-label="Search past transcripts"
                 autoComplete="off"
                 autoCorrect="off"
-                className="pr-10 pl-9"
+                className="col-start-1 row-start-1 pr-10 pl-9"
                 onChange={(event) => setSearchFilter(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === "Escape" && searchFilter) {
@@ -122,7 +122,7 @@ export function HistoryPanel({
               {searchFilter && (
                 <Button
                   aria-label="Clear search"
-                  className="absolute top-1/2 right-1 -translate-y-1/2"
+                  className="col-start-1 row-start-1 mr-1 justify-self-end"
                   onClick={clearSearch}
                   size="icon-sm"
                   type="button"
