@@ -77,7 +77,7 @@ function Set-ExportFilename([IntPtr]$Dialog, [string]$Destination) {
   throw "The native filename selection did not match the chosen path (focused control: $($focused.Current.ControlType.ProgrammaticName), ID $($focused.Current.AutomationId))."
 }
 
-function Test-HistoryExport([string]$Label, [string]$Title, [string]$Filename, [string]$Reference) {
+function Test-HistoryExport([string]$Label, [string]$Title, [string]$Filename, [byte[]]$Expected) {
   $directory = [IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ("Yap History " + [Guid]::NewGuid())))
   $destination = Join-Path $directory.FullName $Filename
   try {
@@ -99,8 +99,7 @@ function Test-HistoryExport([string]$Label, [string]$Title, [string]$Filename, [
     $timer = [Diagnostics.Stopwatch]::StartNew()
     while (-not [IO.File]::Exists($destination) -and $timer.Elapsed.TotalSeconds -lt 10) { Start-Sleep -Milliseconds 100 }
     $bytes = [IO.File]::ReadAllBytes($destination)
-    $original = [IO.File]::ReadAllBytes($Reference)
-    if (-not [Collections.StructuralComparisons]::StructuralEqualityComparer.Equals($bytes, $original)) {
+    if (-not [Collections.StructuralComparisons]::StructuralEqualityComparer.Equals($bytes, $Expected)) {
       throw "The exported $Filename differs from its reference file."
     }
     Write-Host "The Windows native Save dialog exported the expected $Filename bytes."
@@ -193,9 +192,17 @@ do {
   Start-Sleep -Milliseconds 100
 } while ($true)
 Write-Host "Installed Windows History displayed and copied the complete saved transcript."
-Test-HistoryExport "Export original transcript for $recording" "Export original transcript" "transcript-export.txt" $ReferenceFile
+Test-HistoryExport "Export original transcript for $recording" "Export original transcript" "transcript-export.txt" ([IO.File]::ReadAllBytes($ReferenceFile))
 if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The recording review lost focus before closing." }
 [Windows.Forms.SendKeys]::SendWait("{ESC}")
 Press-Button "Review recording meeting.wav"
-$subtitleReference = Join-Path (Split-Path (Split-Path $ReferenceFile -Parent) -Parent) "meeting.vtt"
-Test-HistoryExport "Export WebVTT subtitles for meeting.wav" "Export subtitles" "transcript.vtt" $subtitleReference
+$meetingFixtures = Split-Path (Split-Path $ReferenceFile -Parent) -Parent
+Test-HistoryExport "Export WebVTT subtitles for meeting.wav" "Export subtitles" "transcript.vtt" ([IO.File]::ReadAllBytes((Join-Path $meetingFixtures "meeting.vtt")))
+Test-HistoryExport "Export timed speaker transcript for meeting.wav" "Export timed speaker transcript" "transcript-timed-speakers.json" ([IO.File]::ReadAllBytes((Join-Path $meetingFixtures "meeting-timed-speakers.json")))
+if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The meeting review lost focus before closing." }
+[Windows.Forms.SendKeys]::SendWait("{ESC}")
+Press-Button "Review recording tone-mono-vorbis.webm"
+Press-Button "Review corrections"
+$correctionFile = Join-Path $PSScriptRoot "../../src-tauri/tests/fixtures/accepted-word-timings/transcript-corrections/correction-00000000000000000002.json"
+$correction = Get-Content -Raw -Encoding utf8 -LiteralPath $correctionFile | ConvertFrom-Json
+Test-HistoryExport "Export saved correction" "Export saved correction" "transcript-corrected-r2.txt" ([Text.Encoding]::UTF8.GetBytes($correction.correctedText))

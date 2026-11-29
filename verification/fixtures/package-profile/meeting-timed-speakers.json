@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "sessionId": "s-completed-catalog",
+  "sourceResultSha256": "6bb25ac28f44ebca3548034d1cf53302856fedadfab1cea07c744fcf8ad77ceb",
+  "turns": [
+    {
+      "turnId": "turn-000001",
+      "speakerId": "speaker-1",
+      "startMs": 0,
+      "endMs": 10,
+      "text": "Catalog result."
+    }
+  ]
+}

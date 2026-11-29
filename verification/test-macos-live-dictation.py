@@ -10,6 +10,7 @@ import struct
 import subprocess
 import tempfile
 import time
+import wave
 from contextlib import contextmanager
 from importlib.util import module_from_spec, spec_from_file_location
 from operator import mul
@@ -88,8 +89,18 @@ def compare_loopback(source_pcm, saved_pcm):
         anchors.append({"sourceSample": offset, "lagSamples": match - offset,
                         "waveformSimilarity": round(score, 4)} if score > 0 else None)
 
-    return {"sourceSamples": len(source), "savedSamples": len(saved),
+    result = {"sourceSamples": len(source), "savedSamples": len(saved),
             "savedFullScaleSamples": sum(x in (-32768, 32767) for x in saved), "anchors": anchors}
+    if all(a and a["waveformSimilarity"] >= 0.99 for a in anchors):
+        lag = anchors[0]["lagSamples"]
+        if all(a["lagSamples"] == lag for a in anchors) and 0 <= lag <= len(saved) - len(source):
+            matched = saved[lag:lag + len(source)]
+            result.update(lagSamples=lag, wholeClipSimilarity=round(similarity(source, matched), 6),
+                          differingSpeechSamples=sum(a != b for a, b in zip(source, matched)),
+                          peakPcmDifference=max(abs(a - b) for a, b in zip(source, matched)),
+                          nonzeroSurroundingSamples=sum(x != 0 for x in saved[:lag]) +
+                                                    sum(x != 0 for x in saved[lag + len(source):]))
+    return result
 
 
 def run(bundle, models, switch):
@@ -167,19 +178,35 @@ def run(bundle, models, switch):
             commit = recordings / f"{stem}.commit.json"
             saved = recordings / f"{stem}.wav"
             saved_pcm = read_fixture_pcm(saved)
-            print("Licensed loopback samples " + json.dumps(compare_loopback(source_pcm, saved_pcm)), flush=True)
+            comparison = compare_loopback(source_pcm, saved_pcm)
+            print("Licensed loopback samples " + json.dumps(comparison), flush=True)
+            inputs = [saved]
+            if "lagSamples" in comparison:
+                leading = comparison["lagSamples"] * 2
+                trailing = len(saved_pcm) - leading - len(source_pcm)
+                control = Path(work) / "silence-padded-reference.wav"
+                with wave.open(str(control), "wb") as stream:
+                    stream.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+                    stream.writeframes(bytes(leading) + source_pcm + bytes(trailing))
+                inputs.append(control)
             replay = subprocess.run(
-                ["cargo", "run", "--offline", "--locked", "--example", "nemotron_profile", "--", "--batch", saved],
+                ["cargo", "run", "--offline", "--locked", "--example", "nemotron_profile", "--", "--batch", *inputs],
                 cwd=REPO / "desktop/src-tauri", env={**env, "YAP_APP_DATA_DIR": str(Path(work) / "replay")},
                 check=True, capture_output=True, text=True, timeout=120,
             )
-            decoded = json.loads(replay.stdout)
-            require(decoded["input"] == str(saved) and decoded["samples"] == len(saved_pcm) // 2,
-                    "The replay must cover the complete saved recording")
+            decoded = [json.loads(line) for line in replay.stdout.splitlines()]
+            require([row["input"] for row in decoded] == list(map(str, inputs))
+                    and all(row["samples"] == len(saved_pcm) // 2 for row in decoded),
+                    "Replay must cover the complete saved recording and each requested control")
             before, live_wer = dictation.session_receipt(commit)
             live = read_json(warm)["transcript"]
             reference = fixture["goldenTranscript"]
-            replay_text = decoded["transcript"]
+            replay_text = decoded[0]["transcript"]
+            if len(decoded) == 2:
+                control_text = decoded[1]["transcript"]
+                same_words = dictation.tokenize_wer_words(replay_text) == dictation.tokenize_wer_words(control_text)
+                print(f"Silence-padded original WER {dictation.word_error_rate(reference, control_text):.2%}. "
+                      f"Words identical to saved replay: {same_words}", flush=True)
             agree = dictation.tokenize_wer_words(live) == dictation.tokenize_wer_words(replay_text)
             print(f"Licensed fixture word error was {live_wer:.2%} live "
                   f"and {dictation.word_error_rate(reference, replay_text):.2%} on saved WAV replay. "

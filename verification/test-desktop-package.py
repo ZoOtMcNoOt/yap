@@ -110,7 +110,14 @@ def main() -> None:
                 subtitle = Path(directory).resolve() / "Subtitle exports/transcript.vtt"
                 if subtitle.read_bytes() != (checks / "fixtures/package-profile/meeting.vtt").read_bytes():
                     raise RuntimeError("The subtitle file differs from the expected timed speaker cue")
-                print("Native Save and Cancel preserved the original UTF-8 transcript and exported the expected WebVTT bytes.", flush=True)
+                speakers = Path(directory).resolve() / "Speaker exports/transcript-timed-speakers.json"
+                if speakers.read_bytes() != (checks / "fixtures/package-profile/meeting-timed-speakers.json").read_bytes():
+                    raise RuntimeError("The timed speaker JSON differs from the original recording projection")
+                correction = Path(directory).resolve() / "Correction exports/transcript-corrected-r2.txt"
+                revision = source / "tests/fixtures/accepted-word-timings/transcript-corrections/correction-00000000000000000002.json"
+                if correction.read_bytes() != json.loads(revision.read_bytes())["correctedText"].encode("utf-8"):
+                    raise RuntimeError("The saved correction differs from the selected accepted revision")
+                print("Native Save and Cancel preserved original text, accepted revision 2, WebVTT and timed speaker JSON.", flush=True)
         finally:
             try:
                 os.killpg(process.pid, signal.SIGTERM)
@@ -205,13 +212,28 @@ def verify_debian_history(pid: int, reference: Path, destination: Path) -> None:
     verify_gtk_export(f"Export original transcript for {name}", "Export original transcript", destination,
                       "Export cancelled", "Transcript exported")
     subprocess.run(["xdotool", "key", "Escape"], check=True, timeout=5)
-    timed = wait_for("saved meeting", lambda n: is_button(n, "Review recording meeting.wav"))
-    if not timed.queryAction().doAction(0):
-        raise RuntimeError("Could not open the saved meeting")
-    subtitle = destination.parent.parent / "Subtitle exports/transcript.vtt"
-    subtitle.parent.mkdir()
-    verify_gtk_export("Export WebVTT subtitles for meeting.wav", "Export subtitles", subtitle,
-                      "Subtitle export cancelled", "Subtitles exported")
+    def press(label):
+        button = wait_for(label, lambda n: is_button(n, label))
+        if not button.queryAction().doAction(0):
+            raise RuntimeError(f"Could not activate {label}")
+
+    press("Review recording meeting.wav")
+    for label, title, file, cancelled, saved in (
+        ("Export WebVTT subtitles", "Export subtitles", "Subtitle exports/transcript.vtt",
+         "Subtitle export cancelled", "Subtitles exported"),
+        ("Export timed speaker transcript", "Export timed speaker transcript", "Speaker exports/transcript-timed-speakers.json",
+         "Timed speaker export cancelled", "Timed speaker transcript exported"),
+    ):
+        target = destination.parent.parent / file
+        target.parent.mkdir()
+        verify_gtk_export(f"{label} for meeting.wav", title, target, cancelled, saved)
+    subprocess.run(["xdotool", "key", "Escape"], check=True, timeout=5)
+    press("Review recording tone-mono-vorbis.webm")
+    press("Review corrections")
+    correction = destination.parent.parent / "Correction exports/transcript-corrected-r2.txt"
+    correction.parent.mkdir()
+    verify_gtk_export("Export saved correction", "Export saved correction", correction,
+                      "Saved correction export cancelled", "Saved correction revision 2 exported")
 
 
 def verify_gtk_export(label: str, title: str, destination: Path, cancelled: str, saved: str) -> None:

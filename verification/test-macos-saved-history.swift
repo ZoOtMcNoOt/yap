@@ -191,10 +191,21 @@ default:
         try exerciseExport(exportLabel, directory: root, cancelled: "Export cancelled", saved: "Transcript exported")
         try key(53)
         try clickButton("Review recording meeting.wav")
-        let subtitles = root.deletingLastPathComponent().appendingPathComponent("Subtitle exports")
-        try FileManager.default.createDirectory(at: subtitles, withIntermediateDirectories: false)
-        try exerciseExport("Export WebVTT subtitles for meeting.wav", directory: subtitles,
-                           cancelled: "Subtitle export cancelled", saved: "Subtitles exported")
+        for (label, folder, cancelled, saved) in [
+            ("Export WebVTT subtitles", "Subtitle exports", "Subtitle export cancelled", "Subtitles exported"),
+            ("Export timed speaker transcript", "Speaker exports", "Timed speaker export cancelled", "Timed speaker transcript exported"),
+        ] {
+            let target = root.deletingLastPathComponent().appendingPathComponent(folder)
+            try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
+            try exerciseExport("\(label) for meeting.wav", directory: target, cancelled: cancelled, saved: saved)
+        }
+        try key(53)
+        try clickButton("Review recording tone-mono-vorbis.webm")
+        try clickButton("Review corrections")
+        let correction = root.deletingLastPathComponent().appendingPathComponent("Correction exports")
+        try FileManager.default.createDirectory(at: correction, withIntermediateDirectories: false)
+        try exerciseExport("Export saved correction", directory: correction, cancelled: "Saved correction export cancelled",
+                           saved: "Saved correction revision 2 exported")
     }
     print("The installed Mac client reopened \(recording) from History and displayed the complete transcript.")
 }
