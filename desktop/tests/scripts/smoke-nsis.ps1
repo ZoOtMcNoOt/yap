@@ -175,7 +175,7 @@ function Test-InstalledWorkspace {
       }
       Start-Sleep -Milliseconds 100
     }
-    $window = [InstalledWorkspace]::Find($appProcess.Id, $LaunchTimeoutSeconds)
+    $window = [InstalledWorkspace]::Find($appProcess.Id, $LaunchTimeoutSeconds, "Yap")
     if ($CheckOfflineHistory) {
       $browserTimer = [Diagnostics.Stopwatch]::StartNew()
       do {
@@ -200,6 +200,7 @@ function Test-InstalledWorkspace {
     [InstalledWorkspace]::Minimize($window, $LaunchTimeoutSeconds)
     Invoke-BoundedProcess -FilePath $appExecutable -TimeoutSeconds $LaunchTimeoutSeconds -Label "Second launch with minimized workspace"
     [InstalledWorkspace]::WaitForRestore($window, $appProcess.Id, $LaunchTimeoutSeconds)
+    [void][InstalledWorkspace]::Find($appProcess.Id, $LaunchTimeoutSeconds, "Yap Live")
     [InstalledWorkspace]::CloseToTray($window, $LaunchTimeoutSeconds)
     Invoke-BoundedProcess -FilePath $appExecutable -TimeoutSeconds $LaunchTimeoutSeconds -Label "Second launch after close to tray"
     [InstalledWorkspace]::WaitForRestore($window, $appProcess.Id, $LaunchTimeoutSeconds)

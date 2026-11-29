@@ -27,17 +27,17 @@ public static class InstalledWorkspace
         }
     }
 
-    public static IntPtr Find(uint pid, int seconds)
+    public static IntPtr Find(uint pid, int seconds, string title)
     {
         IntPtr window = IntPtr.Zero;
         Wait(() => {
-            while ((window = FindWindowEx(IntPtr.Zero, window, null, "Yap")) != IntPtr.Zero)
+            while ((window = FindWindowEx(IntPtr.Zero, window, null, title)) != IntPtr.Zero)
             {
                 GetWindowThreadProcessId(window, out uint owner);
                 if (owner == pid && IsWindowVisible(window)) return true;
             }
             return false;
-        }, seconds, "The installed process did not show its main window.");
+        }, seconds, "The installed process did not show its " + title + " window.");
         return window;
     }
 

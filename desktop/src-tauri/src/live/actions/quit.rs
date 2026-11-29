@@ -210,6 +210,10 @@ pub(crate) fn show_main_window(app: &tauri::AppHandle) -> bool {
     if !app_shown {
         return false;
     }
+    #[cfg(windows)]
+    let shown = shown
+        && matches!(window.is_visible(), Ok(true))
+        && matches!(window.is_minimized(), Ok(false));
     restored && shown
 }
 

@@ -81,16 +81,18 @@ fn start_owned_background_work(
         )?;
         jobs::start_remote_job_drain(app, lifecycle)?;
         let overlay_app = app.clone();
-        let mut recovery_ticks = 0_u8;
-        // 40 ms because this poll now drives the bezel reveal, and a reveal is
-        // a direct response to the pointer: at 125 ms the pill visibly lags the
-        // hand. The other two passes stay on their original cadence by counting
-        // ticks rather than by running more often.
+        // Create and recover the optional overlay on its own monitor. Building
+        // its WebView on the setup thread can hold up the primary workspace.
+        let mut next_recovery = std::time::Instant::now();
         let mut cursor_ticks = 0_u8;
         lifecycle.spawn_periodic(
             "live-overlay-monitor",
             std::time::Duration::from_millis(40),
             move || {
+                if std::time::Instant::now() >= next_recovery {
+                    live::overlay_window::recover(&overlay_app);
+                    next_recovery = std::time::Instant::now() + std::time::Duration::from_secs(2);
+                }
                 live::overlay_window::sync_reveal(&overlay_app);
                 cursor_ticks = cursor_ticks.saturating_add(1);
                 if cursor_ticks < 3 {
@@ -98,11 +100,6 @@ fn start_owned_background_work(
                 }
                 cursor_ticks = 0;
                 live::overlay_window::follow_cursor_if_idle(&overlay_app);
-                recovery_ticks = recovery_ticks.saturating_add(1);
-                if recovery_ticks >= 16 {
-                    live::overlay_window::recover(&overlay_app);
-                    recovery_ticks = 0;
-                }
             },
         )
     })();
@@ -297,6 +294,8 @@ pub(crate) fn run() {
         .manage(acoustic_language_detector_install_state)
         .manage(desktop_lifecycle)
         .setup(move |app| {
+            let _ = activation_app.set(app.handle().clone());
+            crate::diagnostics::log("single instance: workspace ready for activation");
             live::shortcut_runtime::install(app, live_shortcuts)?;
             jobs::commands::install_native_import_dispatcher(app)?;
             tray::install(app.handle())?;
@@ -306,17 +305,6 @@ pub(crate) fn run() {
             // only surface that teaches where dictation lives.
             live::overlay_window::begin_first_run_hold_if_never_dictated();
             start_owned_background_work(app.handle(), lifecycle.inner(), live_runtime_for_monitor)?;
-            let startup_live = app.state::<live::LiveSessionState>().snapshot();
-            if startup_live.visibility == live::state::LiveOverlayVisibility::Enabled {
-                let result = if startup_live.status == live::state::LiveSessionStatus::Idle {
-                    live::overlay_window::ensure_idle(app.handle())
-                } else {
-                    live::overlay_window::ensure_active(app.handle())
-                };
-                if let Err(error) = result {
-                    crate::diagnostics::log(&format!("live overlay startup failed: {error}"));
-                }
-            }
             let live_runtime = app.state::<live::runtime::LiveRuntime>();
             live::actions::warm_on_intent(app.handle(), &live_runtime);
             Ok(())
@@ -326,10 +314,6 @@ pub(crate) fn run() {
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         .run(move |app_handle, event| match event {
-            tauri::RunEvent::Ready => {
-                let _ = activation_app.set(app_handle.clone());
-                crate::diagnostics::log("single instance: workspace ready for activation");
-            }
             // LaunchServices can reopen the existing app without starting another process.
             // Its visible window may be the live overlay while the workspace is hidden.
             #[cfg(target_os = "macos")]
