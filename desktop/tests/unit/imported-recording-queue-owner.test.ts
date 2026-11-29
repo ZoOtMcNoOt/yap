@@ -47,9 +47,8 @@ describe("Rust recording job ownership", () => {
     const coordinator = createRecordingJobsRefreshCoordinator(load, vi.fn());
     let publishEvent!: () => void;
     const lifecycle = startRecordingJobsLifecycle({
-      failed: vi.fn(),
+      subscribeFailed: vi.fn(),
       refresh: coordinator.refresh,
-      refreshFailed: vi.fn(),
       subscribe: vi.fn(async (handler) => {
         publishEvent = handler;
         return vi.fn();
@@ -75,34 +74,15 @@ describe("Rust recording job ownership", () => {
     const failed = vi.fn();
     const refresh = vi.fn();
     const lifecycle = startRecordingJobsLifecycle({
-      failed,
+      subscribeFailed: failed,
       refresh,
-      refreshFailed: vi.fn(),
       subscribe: vi.fn().mockRejectedValue(new Error("listener unavailable")),
     });
 
     await lifecycle.settled;
 
-    expect(failed).toHaveBeenCalledWith(
-      expect.objectContaining({ message: "listener unavailable" }),
-      "subscribe",
-    );
+    expect(failed).toHaveBeenCalledOnce();
     expect(refresh).not.toHaveBeenCalled();
-  });
-
-  it("attributes an initial snapshot failure to the refresh phase", async () => {
-    const snapshotFailed = vi.fn();
-    const snapshotLifecycle = startRecordingJobsLifecycle({
-      failed: snapshotFailed,
-      refresh: vi.fn().mockRejectedValue(new Error("snapshot unavailable")),
-      refreshFailed: vi.fn(),
-      subscribe: vi.fn().mockResolvedValue(vi.fn()),
-    });
-    await snapshotLifecycle.settled;
-    expect(snapshotFailed).toHaveBeenCalledWith(
-      expect.objectContaining({ message: "snapshot unavailable" }),
-      "refresh",
-    );
   });
 
   it("unlistens a listener that resolves after lifecycle disposal", async () => {
@@ -110,9 +90,8 @@ describe("Rust recording job ownership", () => {
     const unlisten = vi.fn();
     const refresh = vi.fn();
     const lifecycle = startRecordingJobsLifecycle({
-      failed: vi.fn(),
+      subscribeFailed: vi.fn(),
       refresh,
-      refreshFailed: vi.fn(),
       subscribe: vi.fn(() => listener.promise),
     });
 

@@ -61,6 +61,8 @@ export default function App() {
     clearing,
     confirmLanguage,
     queue,
+    queueStatus,
+    retryQueue,
     removeItem,
     retryItem,
   } = useRecordingJobs(clearTranscriptText);
@@ -273,6 +275,8 @@ export default function App() {
       {showQueue ? (
         <QueuePanel
           clearing={clearing}
+          queueStatus={queueStatus}
+          onRetryQueue={retryQueue}
           onClear={(items) => reportRecordingAction(() => clearQueue(items), "Could not clear queue")}
           onConfirmLanguage={confirmQueuedLanguage}
           onRemove={(id) => reportRecordingAction(() => removeItem(id), "Could not remove recording")}

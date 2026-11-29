@@ -1,6 +1,8 @@
 import type { RecordingLanguageDecision } from "@/lib/recording-language";
 import type { TranscriptResultSummary } from "@/lib/transcript-result-summary";
 
+export type RecordingQueueStatus = "loading" | "ready" | "readError" | "listenError";
+
 export const queuedServerMessage =
   "Queued for your organization's transcription server. It will start when Yap connects.";
 

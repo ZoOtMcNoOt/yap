@@ -431,3 +431,35 @@ test("a recording added while Clear is open stays in the queue", async ({ page }
   await expect(page.getByRole("button", { name: "Select restored.mp3" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Select interview.mp3" })).toBeVisible();
 });
+
+for (const failure of ["subscribe", "snapshot"] as const) {
+  test(`an unavailable recording queue recovers from a ${failure} error without reimporting`, async ({ page }) => {
+    await installRecordingJourneyBridge(page, "queued_server", "interview.mp3", failure);
+    await page.goto("/");
+    await page.getByRole("button", { name: "Transcribe", exact: true }).click();
+    const retry = page.getByRole("button", { name: "Retry queue" });
+    await expect(retry).toBeVisible();
+    await expect(page.getByText("No audio queued")).toHaveCount(0);
+    await page.evaluate(() => (window as any).__recordingJourney.setQueueFailure());
+    await retry.click();
+    const recording = page.getByRole("button", { name: "Select restored.mp3" });
+    await expect(recording).toBeVisible();
+
+    await page.evaluate(() => {
+      const bridge = (window as any).__recordingJourney;
+      bridge.setQueueFailure("snapshot");
+      bridge.setState("failed");
+    });
+    await expect(retry).toBeVisible();
+    await expect(recording).toBeVisible();
+    await expect(page.getByRole("button", { name: "Clear", exact: true })).toBeDisabled();
+    await page.evaluate(() => {
+      const bridge = (window as any).__recordingJourney;
+      bridge.setQueueFailure();
+      bridge.emitNativeEvent("recording-jobs-changed", null);
+    });
+    await expect(retry).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Dismiss failed import" })).toBeEnabled();
+    expect(await page.evaluate(() => (window as any).__recordingJourney.mutations)).toEqual([]);
+  });
+}

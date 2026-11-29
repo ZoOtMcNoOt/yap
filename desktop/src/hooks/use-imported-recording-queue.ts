@@ -1,9 +1,8 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 
-import { recordingQueueAction, type RecordingJobView } from "@/lib/recording-job";
+import { recordingQueueAction, type RecordingJobView, type RecordingQueueStatus } from "@/lib/recording-job";
 import type { RecordingImportLanguageChoice } from "@/lib/recording-language";
 import {
   cancelRecordingJob,
@@ -27,14 +26,26 @@ function removeRecording(item: RecordingJobView) {
 
 export function useRecordingJobs(onClear: () => void) {
   const [queue, setQueue] = useState<RecordingJobView[]>([]);
+  const [queueStatus, setQueueStatus] = useState<RecordingQueueStatus>("loading");
+  const [attempt, restartQueue] = useReducer((value: number) => value + 1, 0);
   const [clearing, setClearing] = useState(false);
   const refreshCoordinatorRef = useRef<ReturnType<
     typeof createRecordingJobsRefreshCoordinator<RecordingJobView[]>
   > | undefined>(undefined);
   if (!refreshCoordinatorRef.current) {
     refreshCoordinatorRef.current = createRecordingJobsRefreshCoordinator(
-      recordingJobsSnapshot,
-      setQueue,
+      async () => {
+        try {
+          return await recordingJobsSnapshot();
+        } catch (error) {
+          setQueueStatus((status) => status === "listenError" ? status : "readError");
+          throw error;
+        }
+      },
+      (items) => {
+        setQueue(items);
+        setQueueStatus((status) => status === "listenError" ? status : "ready");
+      },
     );
   }
   const refresh = refreshCoordinatorRef.current.refresh;
@@ -43,19 +54,19 @@ export function useRecordingJobs(onClear: () => void) {
 
   useEffect(() => {
     const lifecycle = startRecordingJobsLifecycle({
-      failed(error) {
-        toast.error(`Recording jobs could not start: ${error.message}`);
-      },
+      subscribeFailed: () => setQueueStatus("listenError"),
       refresh,
-      refreshFailed: (error) => {
-        toast.error(`Recording jobs could not be refreshed: ${error.message}`);
-      },
       subscribe: (handler) => isTauri()
         ? listen("recording-jobs-changed", handler)
         : Promise.resolve(() => {}),
     });
     return lifecycle.dispose;
-  }, [refresh]);
+  }, [attempt, refresh]);
+
+  function retryQueue() {
+    setQueueStatus("loading");
+    restartQueue();
+  }
 
   const addRecordings = useCallback(async (choice: RecordingImportLanguageChoice) => {
     const created = await pickRecordingImports(choice);
@@ -113,6 +124,8 @@ export function useRecordingJobs(onClear: () => void) {
     clearing,
     confirmLanguage,
     queue,
+    queueStatus,
+    retryQueue,
     refresh,
     removeItem,
     retryItem,

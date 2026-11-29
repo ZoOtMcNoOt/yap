@@ -22,6 +22,8 @@ describe("imported recording queue surface", () => {
       <TooltipProvider>
         <QueuePanel
           clearing={false}
+          queueStatus="ready"
+          onRetryQueue={vi.fn()}
           languageOptions={[]}
           onClear={vi.fn()}
           onConfirmLanguage={vi.fn()}
@@ -54,6 +56,8 @@ describe("imported recording queue surface", () => {
       <TooltipProvider>
         <QueuePanel
           clearing={false}
+          queueStatus="ready"
+          onRetryQueue={vi.fn()}
           languageOptions={[]}
           onClear={vi.fn()}
           onConfirmLanguage={vi.fn()}
@@ -96,6 +100,8 @@ describe("imported recording queue surface", () => {
       <TooltipProvider>
         <QueuePanel
           clearing={false}
+          queueStatus="ready"
+          onRetryQueue={vi.fn()}
           languageOptions={[
             { languageBcp47: "en-US", qualityTier: "transcriptionReady" },
             { languageBcp47: "fr-FR", qualityTier: "broadCoverage" },
@@ -138,6 +144,8 @@ describe("imported recording queue surface", () => {
       <TooltipProvider>
         <QueuePanel
           clearing={false}
+          queueStatus="ready"
+          onRetryQueue={vi.fn()}
           languageOptions={[
             { languageBcp47: "pt-BR", qualityTier: "broadCoverage" },
             { languageBcp47: "pt-PT", qualityTier: "broadCoverage" },
