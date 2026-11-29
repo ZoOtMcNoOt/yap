@@ -3,9 +3,7 @@
 **Owner:** Grant McNatt. **Status:** Implemented; integration verification pending.
 
 Export a saved connection proposal and its two cited excerpts for Git review.
-The suggestion stays **proposed**: export does not approve or discard it, publish
-a graph edge or activate a generation. The [active queue](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/plans/active/2026-10-02-yap-project-hill-climb.md#completed-increment-export-a-connection-review-package)
-tracks verification and the remaining publication work.
+The exported suggestion stays **proposed**. A reviewer approves the source in Git before a curator can publish it. The [source-review queue](../plans/active/2026-10-02-yap-project-hill-climb.md#connections-remaining-governed-source-review-outcome) tracks the remaining publication checks.
 
 ## Export a proposal
 
