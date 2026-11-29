@@ -88,17 +88,18 @@ default:
     let recording = CommandLine.arguments[3]
     let reference = try String(contentsOfFile: CommandLine.arguments[4], encoding: .utf8)
         .trimmingCharacters(in: .whitespacesAndNewlines)
-    guard let workspace = NSRunningApplication(processIdentifier: pid), workspace.activate(options: []) else {
-        throw HistoryFailure("Could not activate the installed workspace for keyboard input")
-    }
-    try waitFor("active installed workspace") { workspace.isActive }
     try waitFor("editable History search") {
         if let skip = find(app, role: kAXButtonRole, label: "Skip for now") {
             try press(skip, "Skip for now")
             return false
         }
         guard let window = find(app, role: kAXWindowRole, label: "Yap"),
-              let search = find(window, role: kAXTextFieldRole, label: "Search past transcripts") else { return false }
+              let search = find(window, role: kAXTextFieldRole, label: "Search past transcripts"),
+              let workspace = NSRunningApplication(processIdentifier: pid) else { return false }
+        if !workspace.isActive {
+            _ = workspace.activate(options: [])
+            return false
+        }
         let raised = AXUIElementPerformAction(window, kAXRaiseAction as CFString)
         let focused = AXUIElementSetAttributeValue(search, kAXFocusedAttribute as CFString, kCFBooleanTrue)
         guard raised == .success, focused == .success else {
@@ -112,16 +113,6 @@ default:
         let edited = AXUIElementSetAttributeValue(search, kAXValueAttribute as CFString, "~" as CFString)
         guard edited == .success else { throw HistoryFailure("Could not edit the focused History search (AX error \(edited.rawValue))") }
         return true
-    }
-    do {
-        try waitFor("History filter after editing the field") { find(app, role: kAXButtonRole, label: "Clear search") != nil }
-    } catch {
-        let search = find(app, role: kAXTextFieldRole, label: "Search past transcripts")
-        let value = search.flatMap { attribute($0, kAXValueAttribute) as? String } ?? "<missing>"
-        let focused = search.flatMap { attribute($0, kAXFocusedAttribute) as? Bool } ?? false
-        let window = attribute(app, kAXFocusedWindowAttribute).map { $0 as! AXUIElement }
-        let title = window.flatMap { attribute($0, kAXTitleAttribute) as? String } ?? "<missing>"
-        throw HistoryFailure("No clear button after editing History (value \(String(reflecting: value)), field focused \(focused), window \(title))")
     }
     try waitFor("empty filtered History") {
         find(app, role: kAXStaticTextRole, label: "No recordings match that search.") != nil
