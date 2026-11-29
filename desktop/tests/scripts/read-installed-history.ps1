@@ -76,6 +76,31 @@ function Set-PickerFilename([IntPtr]$Dialog, [string]$Destination) {
   throw "The native filename selection did not match the chosen path (focused control: $($focused.Current.ControlType.ProgrammaticName), ID $($focused.Current.AutomationId))."
 }
 
+function Complete-HistoryDialog([IntPtr]$Dialog, [string]$Action) {
+  $picker = [Windows.Automation.AutomationElement]::FromHandle($Dialog)
+  $buttonId = if ($Action -eq "Cancel") { "2" } else { "1" }
+  $byId = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, $buttonId)
+  $byName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Action)
+  $invokable = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::IsInvokePatternAvailableProperty, $true)
+  $timer = [Diagnostics.Stopwatch]::StartNew()
+  do {
+    if ([HistoryDesktop]::GetForegroundWindow() -ne $Dialog) { throw "The native file dialog lost focus before $Action." }
+    $button = $picker.FindFirst([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.AndCondition]::new($byName, $invokable))
+    if (-not $button) {
+      $button = $picker.FindFirst([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.AndCondition]::new($byId, $invokable))
+    }
+    if ($button -and $button.Current.IsEnabled -and -not $button.Current.IsOffscreen) {
+      $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+      break
+    }
+    if ($timer.Elapsed.TotalSeconds -ge 10) { throw "The native file dialog did not expose an enabled $Action button." }
+    Start-Sleep -Milliseconds 100
+  } while ($true)
+  $timer.Restart()
+  while ([HistoryDesktop]::IsWindow($Dialog) -and $timer.Elapsed.TotalSeconds -lt 10) { Start-Sleep -Milliseconds 100 }
+  if ([HistoryDesktop]::IsWindow($Dialog)) { throw "The native file dialog stayed open after $Action." }
+}
+
 function Test-HistoryExport([string]$Label, [string]$Title, [string]$Filename, [byte[]]$Expected) {
   $directory = [IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ("Yap History " + [Guid]::NewGuid())))
   $destination = Join-Path $directory.FullName $Filename
@@ -83,12 +108,7 @@ function Test-HistoryExport([string]$Label, [string]$Title, [string]$Filename, [
     foreach ($action in "Cancel", "Save") {
       $picker = Open-HistoryDialog $Label "$Title $([char]0x2014) choose a new file"
       Set-PickerFilename $picker $destination
-      if ([HistoryDesktop]::GetForegroundWindow() -ne $picker) { throw "The native Save dialog lost focus before $action." }
-      $key = if ($action -eq "Cancel") { "{ESC}" } else { "{ENTER}" }
-      [Windows.Forms.SendKeys]::SendWait($key)
-      $timer = [Diagnostics.Stopwatch]::StartNew()
-      while ([HistoryDesktop]::IsWindow($picker) -and $timer.Elapsed.TotalSeconds -lt 10) { Start-Sleep -Milliseconds 100 }
-      if ([HistoryDesktop]::IsWindow($picker)) { throw "The native Save dialog stayed open after $action." }
+      Complete-HistoryDialog $picker $action
       $null = Wait-Control $Label ([Windows.Automation.ControlType]::Button)
       if ($action -eq "Cancel") {
         if ($directory.GetFileSystemInfos().Count) { throw "Cancelling export created a file." }
@@ -208,12 +228,7 @@ $restore = "Restore revision 1 from backup$([char]0x2026)"
 foreach ($action in "Cancel", "Open") {
   $picker = Open-HistoryDialog $restore "Choose the backup for correction revision 1"
   if ($action -eq "Open") { Set-PickerFilename $picker $backupFile }
-  if ([HistoryDesktop]::GetForegroundWindow() -ne $picker) { throw "The correction backup picker lost focus." }
-  $key = if ($action -eq "Cancel") { "{ESC}" } else { "{ENTER}" }
-  [Windows.Forms.SendKeys]::SendWait($key)
-  $timer = [Diagnostics.Stopwatch]::StartNew()
-  while ([HistoryDesktop]::IsWindow($picker) -and $timer.Elapsed.TotalSeconds -lt 10) { Start-Sleep -Milliseconds 100 }
-  if ([HistoryDesktop]::IsWindow($picker)) { throw "The backup picker stayed open after $action." }
+  Complete-HistoryDialog $picker $action
 }
 foreach ($number in 2, 1) {
   if ($number -eq 1) {
