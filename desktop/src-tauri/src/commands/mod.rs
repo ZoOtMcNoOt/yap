@@ -122,6 +122,7 @@ pub(crate) fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
         crate::transcript_correction::publish_transcript_correction,
         crate::transcript_correction::read_accepted_transcript_correction,
         crate::transcript_correction::timing::read_accepted_word_timings,
+        crate::transcript_correction::revision::restore::check_damaged_revision_backup,
         crate::transcript_correction::revision::restore::restore_missing_transcript_correction,
         crate::librarian_query::start_librarian_query,
         crate::librarian_query::librarian_query_status,

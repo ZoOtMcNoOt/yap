@@ -138,7 +138,7 @@ case ["stop"]:
     try clickButton("Stop")
 default:
     let exporting = CommandLine.arguments[2] == "review-and-export"
-    guard (exporting && CommandLine.arguments.count == 9) ||
+    guard (exporting && CommandLine.arguments.count == 11) ||
         (CommandLine.arguments[2] == "review" && CommandLine.arguments.count == 5) else {
         throw HistoryFailure("Expected settings, start, stop, review or review-and-export")
     }
@@ -212,18 +212,36 @@ default:
         let both = CommandLine.arguments[7] == "both"
         let backups = URL(fileURLWithPath: CommandLine.arguments[8])
         let source = both ? backups : URL(fileURLWithPath: CommandLine.arguments[6])
-        func openBackup(_ number: Int, fileNumber: Int, expected: String) throws {
-            try clickButton("Restore revision \(number) from backup…")
+        func openBackup(_ number: Int, fileNumber: Int, expected: String, action: String? = nil, role: String = kAXStaticTextRole) throws {
+            try clickButton(action ?? "Restore revision \(number) from backup…")
             try waitFor("native Open button") { find(app, role: kAXButtonRole, label: "Open") != nil }
             try goToPath(source.appendingPathComponent(String(format: "correction-%020d.json", fileNumber)).path)
             try waitFor("selected revision backup") {
-                if find(app, role: kAXStaticTextRole, label: expected) != nil { return true }
+                if find(app, role: role, label: expected) != nil { return true }
                 guard let open = find(app, role: kAXButtonRole, label: "Open"),
                       attribute(open, kAXEnabledAttribute) as? Bool == true else { return false }
                 try press(open, "Open the revision backup")
                 return true
             }
-            try waitFor(expected) { find(app, role: kAXStaticTextRole, label: expected) != nil }
+            try waitFor(expected) { find(app, role: role, label: expected) != nil }
+        }
+        if !both {
+            let action = "Check backup for revision 1…"
+            try clickButton(action)
+            try clickButton("Cancel")
+            try openBackup(1, fileNumber: 2, expected: "The selected backup does not match the exact bytes recorded for revision 1.", action: action)
+            let label = "Damaged file for revision 1"
+            try openBackup(1, fileNumber: 1, expected: label, action: action, role: kAXTextFieldRole)
+            guard let field = find(app, role: kAXTextFieldRole, label: label),
+                  let shown = attribute(field, kAXValueAttribute) as? String else { throw HistoryFailure("History did not expose the damaged file path") }
+            let verifier = Process()
+            verifier.executableURL = URL(fileURLWithPath: CommandLine.arguments[10])
+            verifier.arguments = [URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("package-profile.py").path,
+                                  "preserve-damage", CommandLine.arguments[9], "--backups", backups.path, "--shown-path", shown]
+            try verifier.run()
+            verifier.waitUntilExit()
+            guard verifier.terminationStatus == 0 else { throw HistoryFailure("The selected damaged file was not preserved") }
+            try clickButton("Retry saved corrections")
         }
         for number in (both ? [2, 1] : [1]) {
             if number == 2 {

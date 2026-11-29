@@ -52,6 +52,7 @@ Omitting words, changing sentence punctuation or capitalizing the first letter c
 | What happens | Recovery |
 | --- | --- |
 | One or more revisions are missing | Choose **Restore revision N from backup…** and open its original correction JSON backup. Cancel leaves History ready to try again. |
+| A revision is damaged and its expected bytes can be identified | Choose **Check backup for revision N…**. After it matches, move only the displayed damaged file to a private folder outside the recording. Leave its receipt in place, choose **Retry saved corrections**, then restore the exact backup. |
 | History cannot be read | Use **Retry saved corrections** after checking the original and its revision files. |
 | History changes while choosing an export destination | Use **Refresh saved corrections**, review the selected text, then export again. |
 | Destination already exists or is unavailable | Choose another new filename or folder. |

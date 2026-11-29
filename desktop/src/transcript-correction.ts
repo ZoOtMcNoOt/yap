@@ -127,11 +127,28 @@ export async function exportAcceptedTranscriptCorrection(
   return result;
 }
 
-export class MissingCorrectionRevision extends Error {
-  constructor(readonly revision: number, count = 1) {
-    super(count > 1 ? `${count} saved revisions are missing. Restore revision ${revision} next.` :
-      `Saved correction revision ${revision} is missing from the sequence.`);
+export class DamagedCorrectionRevision extends Error {
+  constructor(readonly revision: number, message: string) {
+    super(message);
   }
+}
+
+export class MissingCorrectionRevision extends Error {
+  constructor(readonly revision: number, count: number, damaged = 0) {
+    let message;
+    if (damaged > 0) {
+      message = `${count + damaged} saved revisions need recovery. Restore revision ${revision} next.`;
+    } else if (count === 1) {
+      message = `Saved correction revision ${revision} is missing from the sequence.`;
+    } else {
+      message = `${count} saved revisions are missing. Restore revision ${revision} next.`;
+    }
+    super(message);
+  }
+}
+
+export function checkDamagedRevisionBackup(outputPath: string, revision: number) {
+  return invoke<string | null>("check_damaged_revision_backup", { outputPath, revision });
 }
 
 export function restoreMissingTranscriptCorrection(outputPath: string, revision: number) {
@@ -156,12 +173,20 @@ export async function readAcceptedTranscriptCorrection(
   ).catch((error: unknown) => {
     if (typeof error === "object" && error !== null && "missingRevision" in error) {
       const number = error.missingRevision;
-      if (typeof number === "number" && Number.isSafeInteger(number) && number >= 1 && number <= 64) {
-        const count = "missingCount" in error ? error.missingCount : 1;
-        if (typeof count === "number" && Number.isSafeInteger(count) && count >= 1 && count <= 64) {
-          throw new MissingCorrectionRevision(number, count);
+      const count = "missingCount" in error ? error.missingCount : 1;
+      if (typeof number === "number" && Number.isSafeInteger(number) && number >= 1 && number <= 64 &&
+          typeof count === "number" && Number.isSafeInteger(count) && count >= 1 && count <= number) {
+        const damaged = "damagedCount" in error ? error.damagedCount : 0;
+        if (typeof damaged === "number" && Number.isSafeInteger(damaged) && damaged >= 0 && count + damaged <= number) {
+          throw new MissingCorrectionRevision(number, count, damaged);
         }
       }
+    }
+    if (typeof error === "object" && error !== null && "damagedRevision" in error &&
+        typeof error.damagedRevision === "number" && Number.isSafeInteger(error.damagedRevision) &&
+        error.damagedRevision >= 1 && error.damagedRevision <= 64 &&
+        "message" in error && typeof error.message === "string") {
+      throw new DamagedCorrectionRevision(error.damagedRevision, error.message);
     }
     throw error;
   });

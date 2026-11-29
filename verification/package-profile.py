@@ -174,12 +174,26 @@ def check(action, profile):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("seed", "verify", "prepare-recovery"))
+    parser.add_argument("action", choices=("seed", "verify", "prepare-recovery", "preserve-damage"))
     parser.add_argument("profile", type=Path)
     parser.add_argument("--backups", type=Path, help="Check both History backups before removing both fixture revisions")
+    parser.add_argument("--shown-path", type=Path, help="Path shown in History after it checks the exact revision backup")
     args = parser.parse_args()
     profile = args.profile.resolve(strict=True)
-    if args.action == "prepare-recovery":
+    damaged = profile / "remote-jobs" / JOB / FILES[2]
+    marker = b"{"
+    if args.action == "preserve-damage":
+        if not args.shown_path or not args.backups or not args.backups.is_dir():
+            parser.error("preserve-damage requires the displayed path and private backup directory")
+        if args.shown_path.resolve(strict=True) != damaged.resolve(strict=True) or damaged.read_bytes() != marker:
+            raise ValueError("History did not identify the damaged fixture revision")
+        preserved = args.backups / "preserved-damaged-r1.json"
+        if preserved.exists():
+            raise ValueError("The fixture already has a preserved revision")
+        shutil.move(damaged, preserved)
+        if preserved.read_bytes() != marker:
+            raise ValueError("Moving the damaged revision changed its bytes")
+    elif args.action == "prepare-recovery":
         check("verify", profile)
         job = profile / "remote-jobs" / JOB
         revisions = FILES[2:] if args.backups else FILES[2:3]
@@ -193,7 +207,11 @@ if __name__ == "__main__":
                     "acceptedRevisionSha256": hashlib.sha256(expected).hexdigest(),
                 }:
                     raise ValueError(f"History did not preserve revision {number} and its receipt")
-        for relative in revisions:
-            (job / relative).unlink()
+            if (args.backups / "preserved-damaged-r1.json").read_bytes() != marker:
+                raise ValueError("Restoring the healthy revision changed the preserved damaged file")
+            for relative in revisions:
+                (job / relative).unlink()
+        else:
+            damaged.write_bytes(marker)
     else:
         check(args.action, profile)

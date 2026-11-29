@@ -77,12 +77,15 @@ pub(crate) struct RecoveredTranscriptCorrection {
 pub(crate) struct MissingRevision {
     missing_revision: u64,
     missing_count: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    damaged_count: Option<u64>,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
 pub(crate) enum HistoryError {
     Missing(MissingRevision),
+    Damaged(restore::DamagedRevision),
     Message(String),
 }
 
@@ -94,6 +97,7 @@ impl std::fmt::Display for HistoryError {
                 "Saved correction revision {} is missing from the sequence.",
                 gap.missing_revision
             ),
+            Self::Damaged(damaged) => f.write_str(&damaged.message),
             Self::Message(message) => f.write_str(message),
         }
     }
@@ -170,7 +174,20 @@ pub(super) fn read_accepted_transcript_correction_with_reader(
     let source = read_source(output_path)?;
     let owner = existing_correction_owner(&source)?;
     let revisions = match owner {
-        Some(owner) => load_revision_chain(&source, &owner)?,
+        Some(owner) => {
+            match load_revision_chain(&source, &owner) {
+                Err(HistoryError::Message(message)) => {
+                    if let Some(plan) = restore::next_repair(&source, &owner) {
+                        if read_source(output_path)? != source {
+                            return Err("The original transcript changed while reading its saved corrections.".into());
+                        }
+                        return Err(plan.report(message));
+                    }
+                    return Err(HistoryError::Message(message));
+                }
+                result => result?,
+            }
+        }
         None => Vec::new(),
     };
     let selected = match selected_revision {
@@ -434,7 +451,13 @@ fn load_retained_history(
     source: &TrustedTranscriptCorrectionSource,
     owner: &Path,
 ) -> Result<RetainedHistory, String> {
-    let (paths, receipts) = revision_paths(source, owner)?;
+    validate_retained_history(source, revision_paths(source, owner)?)
+}
+
+fn validate_retained_history(
+    source: &TrustedTranscriptCorrectionSource,
+    (paths, receipts): RevisionPaths,
+) -> Result<RetainedHistory, String> {
     let mut revisions: Vec<LoadedRevision> = Vec::with_capacity(paths.len());
     let mut gap = None;
     let mut expected = 1;
@@ -450,6 +473,7 @@ fn load_retained_history(
             gap = Some(MissingRevision {
                 missing_revision: number - 1,
                 missing_count: number - 1 - revisions.len() as u64,
+                damaged_count: None,
             });
             None
         };
@@ -479,6 +503,7 @@ fn load_retained_history(
             gap = Some(MissingRevision {
                 missing_revision: last,
                 missing_count: last - revisions.len() as u64,
+                damaged_count: None,
             });
         }
     }

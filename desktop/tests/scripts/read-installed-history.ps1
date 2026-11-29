@@ -1,6 +1,6 @@
 #requires -Version 5.1
 param([Parameter(Mandatory)][long]$WindowHandle, [Parameter(Mandatory)][string]$ReferenceFile,
-      [Parameter(Mandatory)][string]$BackupDirectory, [Parameter(Mandatory)][ValidateSet("earlier", "both")][string]$Recover)
+      [Parameter(Mandatory)][string]$BackupDirectory, [Parameter(Mandatory)][string]$ProfileDirectory, [Parameter(Mandatory)][ValidateSet("earlier", "both")][string]$Recover)
 
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName UIAutomationClient
@@ -258,6 +258,25 @@ Press-Button "Review corrections"
 $revisions = Join-Path $PSScriptRoot "../../src-tauri/tests/fixtures/accepted-word-timings/transcript-corrections"
 $missing = if ($Recover -eq "both") { 2, 1 } else { 1 }
 $folder = if ($Recover -eq "both") { $BackupDirectory } else { $revisions }
+if ($Recover -eq "earlier") {
+  $action = "Check backup for revision 1$([char]0x2026)"
+  $title = "Choose the backup for correction revision 1"
+  $picker = Open-HistoryDialog $action $title
+  Complete-HistoryDialog $picker "Cancel"
+  foreach ($candidate in 2, 1) {
+    $picker = Open-HistoryDialog $action $title
+    Set-PickerFilename $picker (Join-Path $revisions ("correction-{0:D20}.json" -f $candidate))
+    Complete-HistoryDialog $picker "Open"
+    if ($candidate -eq 2) {
+      $null = Wait-Control "The selected backup does not match the exact bytes recorded for revision 1." ([Windows.Automation.ControlType]::Text)
+    }
+  }
+  $field = Wait-Control "Damaged file for revision 1" ([Windows.Automation.ControlType]::Edit)
+  $shown = $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
+  & python (Join-Path $PSScriptRoot "../../../verification/package-profile.py") preserve-damage $ProfileDirectory --backups $BackupDirectory --shown-path $shown
+  if ($LASTEXITCODE) { throw "The selected damaged file was not preserved." }
+  Press-Button "Retry saved corrections"
+}
 foreach ($number in $missing) {
   $restore = "Restore revision $number from backup$([char]0x2026)"
   $title = "Choose the backup for correction revision $number"

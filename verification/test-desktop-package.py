@@ -110,11 +110,11 @@ def main() -> None:
                     subprocess.run(
                         ["swift", str(checks / "test-macos-saved-history.swift"), str(process.pid),
                          "review-and-export", "live-s-package-dictation", str(reference), str(export_dir), str(revisions),
-                         args.recover, str(backups)],
+                         args.recover, str(backups), str(profile), sys.executable],
                         check=True, timeout=120,
                     )
                 else:
-                    verify_debian_history(process.pid, reference, destination, revisions, backups, args.recover == "both")
+                    verify_debian_history(process.pid, reference, destination, revisions, backups, profile, args.recover == "both")
                 if destination.read_bytes() != reference.read_bytes():
                     raise RuntimeError("The exported file differs from the original saved transcript")
                 subtitle = Path(directory).resolve() / "Subtitle exports/transcript.vtt"
@@ -184,7 +184,7 @@ else:
 
 
 def verify_debian_history(pid: int, reference: Path, destination: Path, revisions: Path,
-                        backups: Path, recover_both: bool) -> None:
+                        backups: Path, profile: Path, recover_both: bool) -> None:
     import pyatspi
     from desktop_accessibility import descendants, has_text, wait_for
 
@@ -254,8 +254,8 @@ def verify_debian_history(pid: int, reference: Path, destination: Path, revision
     press("Review recording tone-mono-vorbis.webm")
     press("Review corrections")
 
-    def choose_backup(missing: int, backup: Path | None):
-        restore = f"Restore revision {missing} from backup…"
+    def choose_backup(missing: int, backup: Path | None, action: str | None = None):
+        restore = action or f"Restore revision {missing} from backup…"
         wait_for("available restore action", lambda n: is_button(n, restore) and n.getState().contains(pyatspi.STATE_ENABLED))
         press(restore)
         picker = wait_for("native correction backup picker", lambda n: n.getRoleName() == "file chooser"
@@ -277,6 +277,17 @@ def verify_debian_history(pid: int, reference: Path, destination: Path, revision
             if not open_button.queryAction().doAction(0):
                 raise RuntimeError("Could not open the selected revision backup")
 
+    if not recover_both:
+        action = "Check backup for revision 1…"
+        choose_backup(1, None, action)
+        choose_backup(1, revisions / "correction-00000000000000000002.json", action)
+        wait_for("rejected damaged revision backup", lambda n: has_text(n, "The selected backup does not match the exact bytes recorded for revision 1."))
+        choose_backup(1, revisions / "correction-00000000000000000001.json", action)
+        field = wait_for("verified damaged revision path", lambda n: n.name == "Damaged file for revision 1" and n.getState().contains(pyatspi.STATE_FOCUSED))
+        shown = field.queryText().getText(0, -1)
+        subprocess.run([sys.executable, Path(__file__).with_name("package-profile.py"), "preserve-damage", profile,
+                        "--backups", backups, "--shown-path", shown], check=True)
+        press("Retry saved corrections")
     for number in ((2, 1) if recover_both else (1,)):
         if number == 2:
             wait_for("both missing revisions", lambda n: has_text(n, "2 saved revisions are missing. Restore revision 2 next."))

@@ -271,6 +271,31 @@ export function TranscriptCorrectionPanel({
                 </AlertDescription>
               </Alert>
             ) : null}
+            {saved.damage && !saved.checkedPath ? (
+              <Button className="w-fit" disabled={saved.restoring} onClick={() => void saved.restore()} type="button" variant="outline">
+                Check backup for revision {saved.damage.revision}…
+              </Button>
+            ) : null}
+            {saved.damage && saved.checkedPath ? (
+              <div className="grid gap-2 text-sm">
+                <label htmlFor="damaged-correction-path">
+                  Damaged file for revision {saved.damage.revision}
+                </label>
+                <input
+                  className="w-full rounded border bg-background px-2 py-1"
+                  aria-describedby="damaged-correction-instructions"
+                  autoFocus
+                  id="damaged-correction-path"
+                  onFocus={(event) => event.currentTarget.select()}
+                  readOnly
+                  value={saved.checkedPath}
+                />
+                <p id="damaged-correction-instructions">
+                  The backup matches. Move this file to a private folder outside the recording.
+                  Leave any .receipt file in place, then choose Retry saved corrections to restore the backup.
+                </p>
+              </div>
+            ) : null}
             {saved.missingRevision ? (
               <Button
                 aria-disabled={saved.restoring}

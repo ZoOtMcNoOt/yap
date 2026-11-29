@@ -195,7 +195,7 @@ function Test-InstalledWorkspace {
       $reference = Join-Path $desktopRoot "../verification/fixtures/package-profile/local-dictation/live-s-package-dictation.txt"
       Invoke-BoundedProcess -FilePath "$env:SystemRoot/System32/WindowsPowerShell/v1.0/powershell.exe" -ArgumentList @(
         "-NoProfile", "-NonInteractive", "-STA", "-File", "`"$reader`"", "-WindowHandle", $window.ToInt64(), "-ReferenceFile", "`"$reference`"",
-        "-Recover", $Recover, "-BackupDirectory", "`"$backupDirectory`""
+        "-Recover", $Recover, "-ProfileDirectory", "`"$appDataRoot`"", "-BackupDirectory", "`"$backupDirectory`""
       ) -Label "Read the reinstalled transcript through Windows UI Automation"
     }
     [InstalledWorkspace]::Minimize($window, $LaunchTimeoutSeconds)

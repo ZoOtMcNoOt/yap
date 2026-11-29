@@ -100,7 +100,8 @@ fn legacy_history_refuses_unanchored_tip_and_a_backup_bound_to_an_invalid_source
         load_revision_chain(&source, &root),
         Err(HistoryError::Missing(MissingRevision {
             missing_revision: 2,
-            missing_count: 2
+            missing_count: 2,
+            ..
         }))
     ));
     fs::remove_dir_all(root).unwrap();
@@ -231,6 +232,128 @@ fn new_acceptances_preserve_the_tip_even_when_all_revisions_are_missing() {
     assert_eq!(
         fs::read(one.revision_path).unwrap(),
         fs::read(first_backup).unwrap()
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn offers_recovery_only_when_one_identified_file_leaves_a_verifiable_gap() {
+    let root = test_directory("damage-diagnosis");
+    let source = source(&root);
+    let one = accept(&source, "first", "25 mg");
+    let two = accept(&source, "second", "Dose: 25 mg.");
+    let first = PathBuf::from(one.revision_path);
+    let second = PathBuf::from(two.revision_path);
+    let valid_two = fs::read(&second).unwrap();
+    fs::write(&first, b"").unwrap();
+    let damage = next_repair(&source, &root).unwrap();
+    assert_eq!(damage.missing, 1);
+    assert_eq!(damage.revision_path(&source), first);
+    fs::write(&second, b"also damaged").unwrap();
+    let next = next_repair(&source, &root).unwrap();
+    assert_eq!(next.missing, 2);
+    assert_eq!(next.damaged.len(), 2);
+    fs::remove_file(&second).unwrap();
+    let next = inspect(&source, 2).unwrap();
+    assert_eq!(next.affected_count, 2);
+    assert!(next.damaged.contains_key(&1));
+    fs::write(&second, valid_two).unwrap();
+    for file in [&first, &second] {
+        fs::remove_file(receipt::path_for(file)).unwrap();
+    }
+    let legacy = next_repair(&source, &root).unwrap();
+    assert_eq!(legacy.revision_path(&source), first);
+    assert_eq!(legacy.expected_sha256, damage.expected_sha256);
+
+    // Even a verified successor cannot recover an invalid file from identical bytes.
+    let mut next: serde_json::Value = serde_json::from_slice(&fs::read(&second).unwrap()).unwrap();
+    next["previousCorrectionSha256"] = correction_sha256(b"").into();
+    fs::write(&second, serde_json::to_vec(&next).unwrap()).unwrap();
+    assert!(next_repair(&source, &root).is_none());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn legacy_damage_requires_an_independent_diagnosis_and_an_immediate_successor() {
+    let root = test_directory("legacy-damage-boundaries");
+    let source = source(&root);
+    let first = PathBuf::from(accept(&source, "first", "25 mg").revision_path);
+    let second = PathBuf::from(accept(&source, "second", "Dose: 25 mg.").revision_path);
+    let third = PathBuf::from(accept(&source, "third", "Dose — 25 mg").revision_path);
+    for path in [&first, &second, &third] {
+        fs::remove_file(receipt::path_for(path)).unwrap();
+    }
+    let saved = fs::read(&second).unwrap();
+    fs::write(&second, [&saved[..], b" "].concat()).unwrap();
+    assert!(next_repair(&source, &root).is_none());
+
+    let mut invalid: serde_json::Value = serde_json::from_slice(&saved).unwrap();
+    invalid["correctedText"] = "changed without updating its digest".into();
+    fs::write(&second, serde_json::to_vec(&invalid).unwrap()).unwrap();
+    let damage = next_repair(&source, &root).unwrap();
+    assert_eq!(damage.revision_path(&source), second);
+    assert_eq!(damage.expected_sha256, correction_sha256(&saved));
+    assert_eq!(
+        damage.previous_sha256,
+        Some(correction_sha256(fs::read(&first).unwrap()))
+    );
+
+    fs::write(&third, b"{").unwrap();
+    assert!(next_repair(&source, &root).is_none());
+    fs::write(&second, &saved).unwrap();
+    assert!(next_repair(&source, &root).is_none());
+    fs::remove_file(&second).unwrap();
+    assert!(next_repair(&source, &root).is_none());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn rechecks_other_damaged_files_and_restores_adjacent_legacy_revisions_in_order() {
+    let root = test_directory("adjacent-legacy-damage");
+    let source = source(&root);
+    let first = PathBuf::from(accept(&source, "first", "25 mg").revision_path);
+    let second = PathBuf::from(accept(&source, "second", "Dose: 25 mg.").revision_path);
+    let third = PathBuf::from(accept(&source, "third", "Dose — 25 mg").revision_path);
+    for file in [&first, &second, &third] {
+        fs::remove_file(receipt::path_for(file)).unwrap();
+    }
+    let copies = [&first, &second, &third].map(|file| fs::read(file).unwrap());
+    fs::write(&first, b"damaged first").unwrap();
+    fs::write(&second, b"damaged second").unwrap();
+    let repair = next_repair(&source, &root).unwrap();
+    assert!(
+        matches!(repair.report(String::new()), HistoryError::Damaged(d) if d.damaged_revision == 2)
+    );
+    assert!(inspect(&source, 2).is_err());
+    let backup = root.join("selected-backup.json");
+    fs::write(&backup, &copies[1]).unwrap();
+    let moved = root.join("preserved-second");
+    fs::rename(&second, &moved).unwrap();
+    let plan = inspect(&source, 2).unwrap();
+    assert!(
+        matches!(plan.report(String::new()), HistoryError::Missing(g) if (g.missing_count, g.damaged_count) == (1, Some(1)))
+    );
+    let restore = || restore_from_backup(&source, &plan, &backup, |_| Ok(source.clone()));
+    fs::write(&first, b"changed during picker").unwrap();
+    assert_eq!(restore().unwrap_err(), HISTORY_CHANGED);
+    assert!(!second.exists());
+    fs::write(&first, b"damaged first").unwrap();
+    restore().unwrap();
+    assert_eq!(fs::read(&moved).unwrap(), b"damaged second");
+    assert_eq!(fs::read(&first).unwrap(), b"damaged first");
+    let repair = next_repair(&source, &root).unwrap();
+    assert_eq!(repair.missing, 1);
+    assert_eq!(repair.expected_sha256, correction_sha256(&copies[0]));
+    fs::rename(&first, root.join("preserved-first")).unwrap();
+    fs::write(&backup, &copies[0]).unwrap();
+    restore_from_backup(&source, &inspect(&source, 1).unwrap(), &backup, |_| {
+        Ok(source.clone())
+    })
+    .unwrap();
+    assert_eq!(load_revision_chain(&source, &root).unwrap().len(), 3);
+    assert_eq!(
+        [first, second, third].map(|path| fs::read(path).unwrap()),
+        copies
     );
     fs::remove_dir_all(root).unwrap();
 }

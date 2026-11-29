@@ -11,7 +11,7 @@ async function installSelectionBridge(page: Page, text = latestText) {
     const base = host.__TAURI_INTERNALS__.invoke;
     const state = {
       calls: [] as Array<{ command: string; args: unknown }>,
-      readMode: "saved", delayRevision: 0, restoreMode: "cancel",
+      readMode: "saved", tip: 2, delayRevision: 0, restoreMode: "cancel",
       tipFileHash: "2".repeat(64), timingFileHash: "2".repeat(64), timingExport: "saved", delayTiming: false, rejectTiming: false, finishTiming: undefined as (() => void) | undefined,
       finishRead: undefined as (() => void) | undefined,
       exportPending: false, finishExport: undefined as (() => void) | undefined,
@@ -23,13 +23,16 @@ async function installSelectionBridge(page: Page, text = latestText) {
         state.calls.push({ command, args });
         const result = await base(command, args) as { acceptedRevision: Record<string, unknown> | null };
         if (request.outputPath !== planningPath) return result;
-        const selected = request.revision ?? 2;
+        const selected = request.revision ?? state.tip;
+        if (state.readMode === "damagedWithReceipt") throw { damagedRevision: 1, message: "Saved correction revision 1 has an unreadable format." };
+        if (state.readMode === "missingTip") throw { missingRevision: state.tip, missingCount: 1 };
+        if (state.readMode === "missingAndDamaged") throw { missingRevision: 2, missingCount: 1, damagedCount: 1 };
         if (state.readMode === "twoMissing") throw { missingRevision: 2, missingCount: 2 };
         if (state.readMode === "missing") throw { missingRevision: 1, missingCount: 1 };
         if (state.readMode === "failed") throw "Saved correction history is damaged. No files were changed.";
         const number = state.readMode === "misbound" ? 2 : selected;
         const loaded = {
-          ...result, revisionCount: 2, acceptedRevisionSha256: number === 1 ? "1".repeat(64) : state.tipFileHash,
+          ...result, revisionCount: state.tip, acceptedRevisionSha256: number === 1 ? "1".repeat(64) : state.tipFileHash,
           acceptedRevision: { ...result.acceptedRevision,
             revision: number, requestId: `accepted-${number}`,
             correctedSha256: (number === 1 ? "d" : "e").repeat(64),
@@ -61,11 +64,17 @@ async function installSelectionBridge(page: Page, text = latestText) {
         };
         return { ...request, acceptedRevisionSha256: request.revision === 1 ? "1".repeat(64) : state.timingFileHash, timing };
       }
+      if (command === "check_damaged_revision_backup") {
+        state.calls.push({ command, args });
+        if (state.restoreMode === "cancel") return null;
+        if (state.restoreMode === "mismatch") throw "The selected backup does not match the exact bytes recorded for revision 1.";
+        return "C:/saved/transcript-corrections/correction-00000000000000000001.json";
+      }
       if (command === "restore_missing_transcript_correction") {
         state.calls.push({ command, args });
         if (state.restoreMode === "cancel") return false;
         if (state.restoreMode === "mismatch") throw "The selected backup does not match the exact bytes recorded for revision 1.";
-        state.readMode = state.readMode === "twoMissing" ? "missing" : "saved";
+        state.readMode = state.readMode === "twoMissing" ? "missing" : state.readMode === "missingAndDamaged" ? "damagedWithReceipt" : "saved";
         return true;
       }
       if (command === "export_accepted_transcript_correction") {
@@ -258,6 +267,71 @@ test("missing revision restore handles cancellation, mismatch and verified rerea
   await expect(page.locator("pre").nth(1)).toHaveText(correctedPlanningText);
   const requests = (await calls(page)).filter(call => call.command === "restore_missing_transcript_correction");
   expect(requests.map(request => request.args)).toEqual([2, 2, 2, 1].map(revision => ({ outputPath: planningPath, revision })));
+});
+
+test("checks the backup before naming the damaged file and restoring the missing revision", async ({ page }) => {
+  await installSelectionBridge(page);
+  await page.goto("/");
+  await setState(page, { readMode: "damagedWithReceipt" });
+  await page.getByRole("button", { name: "Review recording planning.mp3", exact: true }).click();
+  await page.getByRole("button", { name: "Review corrections", exact: true }).click();
+  const check = page.getByRole("button", { name: "Check backup for revision 1…" });
+  const path = page.getByLabel("Damaged file for revision 1");
+  await check.click();
+  await expect(path).toHaveCount(0);
+  await setState(page, { restoreMode: "mismatch" });
+  await check.click();
+  await expect(page.getByText(/does not match the exact bytes/)).toBeVisible();
+  await expect(path).toHaveCount(0);
+  await setState(page, { restoreMode: "restore" });
+  await check.click();
+  await expect(path).toHaveValue("C:/saved/transcript-corrections/correction-00000000000000000001.json");
+  await expect(path).toBeFocused();
+  await expect(page.getByRole("button", { name: "Export saved correction" })).toHaveCount(0);
+  await setState(page, { readMode: "missing" });
+  await page.getByRole("button", { name: "Retry saved corrections" }).click();
+  await expect(path).toHaveCount(0);
+  await page.getByRole("button", { name: "Restore revision 1 from backup…" }).click();
+  await expect(page.getByText("Saved accepted revision 2", { exact: true })).toBeVisible();
+});
+
+test("a missing last revision at the history limit keeps older acceptances hidden until restore", async ({ page }) => {
+  await installSelectionBridge(page);
+  await page.goto("/");
+  await setState(page, { readMode: "missingTip", restoreMode: "restore", tip: 64 });
+  await page.getByRole("button", { name: "Review recording planning.mp3", exact: true }).click();
+  await page.getByRole("button", { name: "Review corrections", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Export saved correction" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Restore revision 64 from backup…" }).click();
+  await expect(page.getByText("Saved accepted revision 64", { exact: true })).toBeVisible();
+  await expect(selector(page)).toHaveValue("64");
+});
+
+test("offline recovery prompts for each missing backup before reopening the history", async ({ page }) => {
+  await installSelectionBridge(page);
+  await page.goto("/");
+  await setState(page, { readMode: "twoMissing", restoreMode: "restore", tip: 3 });
+  await page.getByRole("button", { name: "Review recording planning.mp3", exact: true }).click();
+  await page.getByRole("button", { name: "Review corrections", exact: true }).click();
+  await expect(page.getByText(/2 saved revisions are missing/)).toBeVisible();
+  await page.getByRole("button", { name: "Restore revision 2 from backup…" }).click();
+  await expect(page.getByRole("button", { name: "Export saved correction" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Restore revision 1 from backup…" }).click();
+  await expect(page.getByText("Saved accepted revision 3", { exact: true })).toBeVisible();
+  expect((await calls(page)).filter(call => call.command === "restore_missing_transcript_correction")
+    .map(call => call.args)).toEqual([2, 1].map(revision => ({ outputPath: planningPath, revision })));
+});
+
+test("restoring a later gap keeps an earlier damaged revision actionable", async ({ page }) => {
+  await installSelectionBridge(page);
+  await page.goto("/");
+  await setState(page, { readMode: "missingAndDamaged", restoreMode: "restore" });
+  await page.getByRole("button", { name: "Review recording planning.mp3", exact: true }).click();
+  await page.getByRole("button", { name: "Review corrections", exact: true }).click();
+  await expect(page.getByText("2 saved revisions need recovery. Restore revision 2 next.")).toBeVisible();
+  await page.getByRole("button", { name: "Restore revision 2 from backup…" }).click();
+  await expect(page.getByRole("button", { name: "Check backup for revision 1…" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Export saved correction" })).toHaveCount(0);
 });
 
 test("source word timings open by keyboard and stay with the selected revision", async ({ page }) => {
