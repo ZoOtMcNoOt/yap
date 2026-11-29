@@ -228,15 +228,23 @@ for (const name of ["live-partial-1", "live-saved-1"]) {
     await page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
     await expect(page.getByText("Error: Native identity changed. Refresh and try again.", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: `Actions for ${name}` })).toBeVisible();
+    await page.evaluate(makeHistoryCacheReadOnly);
     await askDelete();
     await page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
     await expect(page.getByRole("button", { name: `Actions for ${name}` })).toHaveCount(0);
+    expect(await page.getByText("Transcript history removal could not be saved.", { exact: true }).count()).toBe(0);
   });
 }
 
 test("failed native hiding retains the row until an acknowledged retry", async ({ page }) => {
   await installWorkspaceAcceptanceBridge(page, { maintenance: true });
+  await page.addInitScript(() => {
+    const imported = { name: "Old interview", sourcePath: "interview.wav", outputPath: "interview.txt", createdAt: "2026-07-11T12:01:00.000Z" };
+    localStorage.setItem("yap.transcriptHistory.v1", JSON.stringify([imported]));
+    localStorage.setItem("yap.hiddenTranscriptHistory.v1", JSON.stringify([imported.outputPath]));
+  });
   await page.goto("/");
+  await expect(page.getByRole("button", { name: "Review recording Old interview" })).toHaveCount(0);
   for (let attempt = 0; attempt < 2; attempt++) {
     await page.getByRole("button", { name: "Actions for live-partial-1" }).click();
     await page.getByRole("menuitem", { name: "Hide", exact: true }).click();
@@ -244,6 +252,8 @@ test("failed native hiding retains the row until an acknowledged retry", async (
   }
   await expect(page.getByRole("button", { name: "Actions for live-partial-1" })).toHaveCount(0);
   expect((await calls(page)).filter((entry) => entry.command === "history_hide_native")).toHaveLength(2);
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("yap.transcriptHistory.v1") ?? "[]"));
+  expect(stored).toMatchObject([{ name: "Old interview", outputPath: "interview.txt" }]);
 });
 
 test("keyboard review/navigation and modal focus remain usable through repeated tabbing", async ({ page }) => {
