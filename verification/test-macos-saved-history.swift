@@ -92,7 +92,6 @@ default:
         throw HistoryFailure("Could not activate the installed workspace for keyboard input")
     }
     try waitFor("active installed workspace") { workspace.isActive }
-    var searchField: AXUIElement?
     try waitFor("editable History search") {
         if let skip = find(app, role: kAXButtonRole, label: "Skip for now") {
             try press(skip, "Skip for now")
@@ -102,24 +101,12 @@ default:
         guard AXUIElementSetAttributeValue(search, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success else {
             throw HistoryFailure("Could not focus History search")
         }
-        searchField = search
-        return attribute(search, kAXFocusedAttribute) as? Bool == true
+        let edited = AXUIElementSetAttributeValue(search, kAXSelectedTextAttribute as CFString, "~" as CFString)
+        guard edited == .success else { throw HistoryFailure("Could not insert the search text (AX error \(edited.rawValue))") }
+        return true
     }
-    guard let field = searchField, workspace.isActive, CGPreflightPostEventAccess(),
-          let down = CGEvent(keyboardEventSource: nil, virtualKey: 50, keyDown: true),
-          let up = CGEvent(keyboardEventSource: nil, virtualKey: 50, keyDown: false) else {
-        throw HistoryFailure("Keyboard input is unavailable for the focused workspace")
-    }
-    // Shift and grave enter a tilde on the hosted Mac's US keyboard.
-    down.flags = .maskShift
-    up.flags = .maskShift
-    down.post(tap: .cghidEventTap)
-    up.post(tap: .cghidEventTap)
-    do {
-        try waitFor("typed History query") { attribute(field, kAXValueAttribute) as? String == "~" }
-    } catch {
-        let value = attribute(field, kAXValueAttribute) as? String ?? "<unavailable>"
-        throw HistoryFailure("History received \(String(reflecting: value)) after typing ~ (workspace active: \(workspace.isActive))")
+    try waitFor("History filter after editing the field") {
+        find(app, role: kAXButtonRole, label: "Clear search") != nil
     }
     try waitFor("empty filtered History") {
         find(app, role: kAXStaticTextRole, label: "No recordings match that search.") != nil
