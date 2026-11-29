@@ -89,23 +89,34 @@ case "cancel": try press("Cancel")
 case "save", "replace":
     let directory = URL(fileURLWithPath: value).deletingLastPathComponent()
     try wait("native Save dialog") { find("Save", roles: [kAXButtonRole]) != nil }
-    let previous = attribute(app, kAXFocusedUIElementAttribute)
-    try key(5, [.maskCommand, .maskShift])
-    try wait("Go to Folder field") {
-        guard let focused = attribute(app, kAXFocusedUIElementAttribute),
-              CFGetTypeID(focused) == AXUIElementGetTypeID() else { return false }
-        if let previous, CFEqual(previous, focused) { return false }
-        let field = focused as! AXUIElement
-        guard let role = attribute(field, kAXRoleAttribute) as? String,
-              [kAXTextFieldRole, kAXComboBoxRole].contains(role) else { return false }
-        return AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, directory.path as CFString) == .success
+    let folderRoles = [kAXPopUpButtonRole, kAXButtonRole, kAXStaticTextRole]
+    if find(directory.lastPathComponent, roles: [kAXPopUpButtonRole]) == nil {
+        let previous = attribute(app, kAXFocusedUIElementAttribute)
+        try key(5, [.maskCommand, .maskShift])
+        try wait("Go to Folder field") {
+            guard let focused = attribute(app, kAXFocusedUIElementAttribute),
+                  CFGetTypeID(focused) == AXUIElementGetTypeID() else { return false }
+            if let previous, CFEqual(previous, focused) { return false }
+            let field = focused as! AXUIElement
+            guard let role = attribute(field, kAXRoleAttribute) as? String,
+                  [kAXTextFieldRole, kAXComboBoxRole].contains(role) else { return false }
+            return AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, directory.path as CFString) == .success
+        }
+        try key(36)
+        try wait(directory.lastPathComponent) {
+            find(directory.lastPathComponent, roles: folderRoles) != nil
+        }
     }
-    try key(36)
-    try wait(directory.lastPathComponent) {
-        find(directory.lastPathComponent, roles: [kAXPopUpButtonRole, kAXButtonRole, kAXStaticTextRole]) != nil
+    if action == "replace" {
+        try wait("enabled Save button") {
+            guard let save = find("Save", roles: [kAXButtonRole]) else { return false }
+            return attribute(save, kAXEnabledAttribute) as? Bool == true
+        }
+        try key(36)
+        try press("Replace")
+    } else {
+        try press("Save")
     }
-    try press("Save")
-    if action == "replace" { try press("Replace") }
 case "copyReference", "copyChecksum", "copyPath":
     let board = NSPasteboard.general
     board.clearContents()
