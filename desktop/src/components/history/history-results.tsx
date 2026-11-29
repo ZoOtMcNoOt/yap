@@ -35,12 +35,14 @@ function HistoryEntryRow({
   actions,
   entry,
   loadPreviewText,
+  previewText,
   onSelect,
   selectedOutputPath,
 }: {
   actions: HistoryEntryActions;
   entry: TranscriptHistoryEntry;
   loadPreviewText: (entry: TranscriptHistoryEntry) => Promise<string>;
+  previewText?: string;
   onSelect: (entry: TranscriptHistoryEntry, origin?: DOMRect) => void;
   selectedOutputPath?: string;
 }) {
@@ -95,6 +97,7 @@ function HistoryEntryRow({
             <HistoryEntryPreview
               entry={entry}
               onLoadPreviewText={loadPreviewText}
+              previewText={previewText}
               onReview={(origin) => onSelect(entry, origin)}
             />
           )}
@@ -136,6 +139,7 @@ export function HistoryResults({
   hiddenCount,
   indexingBodies,
   loadPreviewText,
+  previewTextByPath,
   nextLimit,
   onRetrySearch,
   onSelect,
@@ -148,6 +152,7 @@ export function HistoryResults({
   hiddenCount: number;
   indexingBodies: boolean;
   loadPreviewText: (entry: TranscriptHistoryEntry) => Promise<string>;
+  previewTextByPath: Readonly<Record<string, string>>;
   nextLimit: number;
   onRetrySearch: () => void;
   onSelect: (entry: TranscriptHistoryEntry, origin?: DOMRect) => void;
@@ -188,6 +193,7 @@ export function HistoryResults({
                   entry={entry}
                   key={entry.outputPath}
                   loadPreviewText={loadPreviewText}
+                  previewText={previewTextByPath[entry.outputPath]}
                   onSelect={onSelect}
                   selectedOutputPath={selectedOutputPath}
                 />

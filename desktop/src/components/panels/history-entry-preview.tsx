@@ -7,15 +7,15 @@ import type { TranscriptHistoryEntry } from "@/history-model";
 export function HistoryEntryPreview({
   entry,
   onLoadPreviewText,
+  previewText,
   onReview,
 }: {
   entry: TranscriptHistoryEntry;
   onLoadPreviewText?: (entry: TranscriptHistoryEntry) => Promise<string>;
+  previewText?: string;
   onReview?: (origin?: DOMRect) => void;
 }) {
-  const [preview, setPreview] = useState<string>();
   const [loading, setLoading] = useState(false);
-  const [failed, setFailed] = useState(false);
   const [visible, setVisible] = useState(false);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
 
@@ -44,30 +44,20 @@ export function HistoryEntryPreview({
   }, [entry.outputPath, onLoadPreviewText, visible]);
 
   useEffect(() => {
+    if (!onLoadPreviewText || !visible || previewText !== undefined) {
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
-
-    setPreview(undefined);
-    setFailed(false);
-    if (!onLoadPreviewText || !visible) return;
-
     setLoading(true);
-    void onLoadPreviewText(entry)
-      .then((text) => {
-        if (cancelled) return;
-        setPreview(text.trim() || "Empty transcript.");
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setFailed(true);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
+    const finish = () => {
+      if (!cancelled) setLoading(false);
+    };
+    void onLoadPreviewText(entry).then(finish, finish);
     return () => {
       cancelled = true;
     };
-  }, [entry, onLoadPreviewText, visible]);
+  }, [entry, onLoadPreviewText, previewText, visible]);
 
   if (!onLoadPreviewText) {
     return (
@@ -78,9 +68,9 @@ export function HistoryEntryPreview({
     );
   }
 
-  const label = failed
-    ? entry.name
-    : preview ?? (loading ? "Loading transcript..." : entry.name);
+  const label = previewText === undefined
+    ? (loading ? "Loading transcript..." : entry.name)
+    : previewText.trim() || "Empty transcript.";
 
   return (
     <Button

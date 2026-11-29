@@ -11,22 +11,23 @@ function Find-Control([string]$Name, [Windows.Automation.ControlType]$Type) {
   $byType = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, $Type)
   return $workspace.FindFirst([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.AndCondition]::new($byName, $byType))
 }
-function Press-Button([string]$Label) {
+function Wait-Control([string]$Label, [Windows.Automation.ControlType]$Type) {
   $deadline = [Diagnostics.Stopwatch]::StartNew()
   while ($deadline.Elapsed.TotalSeconds -lt 30) {
     $skip = Find-Control "Skip for now" ([Windows.Automation.ControlType]::Button)
     if ($skip -and $skip.Current.IsEnabled -and -not $skip.Current.IsOffscreen) {
       $skip.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
     } else {
-      $button = Find-Control $Label ([Windows.Automation.ControlType]::Button)
-      if ($button -and $button.Current.IsEnabled -and -not $button.Current.IsOffscreen) {
-        $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-        return
-      }
+      $control = Find-Control $Label $Type
+      if ($control -and $control.Current.IsEnabled -and -not $control.Current.IsOffscreen) { return $control }
     }
     Start-Sleep -Milliseconds 150
   }
-  throw "The installed workspace did not expose the enabled button '$Label'."
+  throw "The installed workspace did not expose '$Label'."
+}
+function Press-Button([string]$Label) {
+  $button = Wait-Control $Label ([Windows.Automation.ControlType]::Button)
+  $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 function Read-TranscriptRegion($Region) {
   $ancestor = $Region
@@ -54,6 +55,10 @@ function Read-TranscriptRegion($Region) {
 
 $recording = "live-s-package-dictation"
 $reference = [IO.File]::ReadAllText($ReferenceFile).Trim()
+$search = Wait-Control "Search past transcripts" ([Windows.Automation.ControlType]::Edit)
+$search.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue([string][char]0x03A9)
+$null = Wait-Control "No recordings match that search." ([Windows.Automation.ControlType]::Text)
+Press-Button "Clear search"
 Press-Button "Review recording $recording"
 $regionName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, "Transcript text")
 $dialogName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $recording)

@@ -87,6 +87,22 @@ default:
     let recording = CommandLine.arguments[3]
     let reference = try String(contentsOfFile: CommandLine.arguments[4], encoding: .utf8)
         .trimmingCharacters(in: .whitespacesAndNewlines)
+    try waitFor("editable History search") {
+        if let skip = find(app, role: kAXButtonRole, label: "Skip for now") {
+            try press(skip, "Skip for now")
+            return false
+        }
+        guard let search = find(app, role: kAXTextFieldRole, label: "Search past transcripts") else {
+            return false
+        }
+        let result = AXUIElementSetAttributeValue(search, kAXValueAttribute as CFString, "Ω" as CFString)
+        guard result == .success else { throw HistoryFailure("Could not set the History search text (\(result.rawValue))") }
+        return true
+    }
+    try waitFor("empty filtered History") {
+        find(app, role: kAXStaticTextRole, label: "No recordings match that search.") != nil
+    }
+    try clickButton("Clear search")
     try clickButton("Review recording \(recording)")
     try waitFor("saved transcript and its open action") {
         find(app, role: kAXButtonRole, label: "Open transcript for \(recording)") != nil &&

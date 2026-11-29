@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
-  historySearchFailurePathsForQuery,
+  historySearchFailurePaths,
   isHistoryBodySearchPending,
-  normalizeHistorySearchQuery,
+  normalizeHistorySearchText,
   type HistorySearchFailureState,
 } from "@/components/history/history-search";
 import { maxTranscriptHistoryEntries, type TranscriptHistoryEntry } from "@/history-model";
@@ -121,16 +121,17 @@ export function useHistorySearch({
     () => new Set(Object.keys(previewTextByPath)),
     [previewTextByPath],
   );
-  const normalizedQuery = normalizeHistorySearchQuery(query);
-  const unavailablePreviewPaths = historySearchFailurePathsForQuery(
+  const normalizedQuery = normalizeHistorySearchText(query.trim());
+  const searchBodies = shouldSearchTranscriptBodies(query);
+  const unavailablePreviewPaths = historySearchFailurePaths(
     searchFailures,
-    normalizedQuery,
+    searchBodies,
   );
   const indexingBodies = isHistoryBodySearchPending({
     cachedOutputPaths,
     hasPreviewLoader: Boolean(onLoadPreviewText),
     outputPaths: searchableOutputPaths,
-    query,
+    searchBodies,
     terminalOutputPaths: unavailablePreviewPaths,
   });
 
@@ -249,20 +250,20 @@ export function useHistorySearch({
   ]);
 
   const filteredEntries = useMemo(() => {
-    const includePreviewText = shouldSearchTranscriptBodies(normalizedQuery);
     return normalizedQuery
       ? searchableEntries.filter((entry) =>
-          `${entry.name} ${entry.sourcePath} ${includePreviewText ? previewTextByPath[entry.outputPath] ?? "" : ""}`
-            .toLowerCase()
-            .includes(normalizedQuery),
+          normalizeHistorySearchText(
+            `${entry.name} ${entry.sourcePath} ${searchBodies ? previewTextByPath[entry.outputPath] ?? "" : ""}`,
+          ).includes(normalizedQuery),
         )
       : searchableEntries;
-  }, [normalizedQuery, previewTextByPath, searchableEntries]);
+  }, [normalizedQuery, previewTextByPath, searchBodies, searchableEntries]);
 
   return {
     filteredEntries,
     indexingBodies,
     loadPreviewText,
+    previewTextByPath,
     retrySearchFailures,
     unavailablePreviewPaths,
   };

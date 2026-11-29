@@ -40,6 +40,7 @@ export function HistoryPanel({
     filteredEntries,
     indexingBodies,
     loadPreviewText,
+    previewTextByPath,
     retrySearchFailures,
     unavailablePreviewPaths,
   } = useHistorySearch({
@@ -75,6 +76,11 @@ export function HistoryPanel({
     onRecover,
     onReveal,
   };
+
+  function retrySearch() {
+    retrySearchFailures();
+    searchInput.current?.focus();
+  }
 
   function clearSearch() {
     setSearchFilter("");
@@ -137,8 +143,9 @@ export function HistoryPanel({
                   hiddenCount={historyWindow.hiddenCount}
                   indexingBodies={indexingBodies}
                   loadPreviewText={loadPreviewText}
+                  previewTextByPath={previewTextByPath}
                   nextLimit={historyWindow.nextLimit}
-                  onRetrySearch={retrySearchFailures}
+                  onRetrySearch={retrySearch}
                   onSelect={onSelect}
                   onShowOlder={setRenderLimit}
                   selectedOutputPath={selectedOutputPath}
@@ -155,7 +162,7 @@ export function HistoryPanel({
                 <div className="flex flex-col items-center gap-3 py-8 text-sm text-muted-foreground">
                   <p>Some transcripts are unavailable. No available recordings match that search.</p>
                   <Button
-                    onClick={retrySearchFailures}
+                    onClick={retrySearch}
                     size="sm"
                     type="button"
                     variant="outline"

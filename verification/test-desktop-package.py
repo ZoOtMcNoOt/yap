@@ -162,7 +162,14 @@ def verify_debian_history(reference: Path) -> None:
     if button.name == "Skip for now":
         if not button.queryAction().doAction(0):
             raise RuntimeError("Could not dismiss onboarding")
-        button = wait_for(review, lambda n: is_button(n, review))
+    search = wait_for("History search", lambda n: n.getRoleName() == "entry" and n.name == "Search past transcripts")
+    if not search.queryEditableText().setTextContents("Ω"):
+        raise RuntimeError("Could not enter the History filter")
+    wait_for("empty filtered History", lambda n: has_text(n, "No recordings match that search."))
+    clear = wait_for("Clear search", lambda n: is_button(n, "Clear search"))
+    if not clear.queryAction().doAction(0):
+        raise RuntimeError("Could not clear the History filter")
+    button = wait_for(review, lambda n: is_button(n, review))
     if not button.queryAction().doAction(0):
         raise RuntimeError("Could not open the saved recording from History")
     wait_for("transcript action", lambda n: is_button(n, f"Open transcript for {name}"))
