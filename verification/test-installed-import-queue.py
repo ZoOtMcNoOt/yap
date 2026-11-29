@@ -5,7 +5,6 @@ from pathlib import Path
 import hashlib
 import json
 import os
-import runpy
 import sqlite3
 import subprocess
 import sys
@@ -33,9 +32,8 @@ def launch(executable, profile):
 
 
 def seed(profile, db):
-    check = runpy.run_path(str(HISTORY / "package-profile.py"))["check"]
-    check("seed", profile)
-    check("verify", profile)
+    for action in ("seed", "verify"):
+        subprocess.run([sys.executable, HISTORY / "package-profile.py", action, profile], check=True)
     now = int(time.time() * 1000)
     with db:
         for i, name in enumerate(FILES):
@@ -67,8 +65,10 @@ def exercise(executable, root):
         driver = [str(root / "queue-controls")]
         subprocess.run(["swiftc", CHECKS / "macos-review-controls.swift", "-o", driver[0]], check=True)
         paste = ["pbpaste"]
+        clear_clipboard = ["pbcopy"]
     elif sys.platform == "win32":
         driver = ["pwsh", "-NoProfile", "-NonInteractive", "-STA", "-File", str(CHECKS / "windows-review-controls.ps1")]
+        clear_clipboard = ["pwsh", "-NoProfile", "-STA", "-Command", 'Set-Clipboard -Value "Pending import review"']
         paste = ["pwsh", "-NoProfile", "-STA", "-Command", "[Console]::Write((Get-Clipboard -Raw))"]
     else:
         raise RuntimeError("Expected an installed macOS or Windows client")
@@ -106,15 +106,15 @@ def exercise(executable, root):
         expected = json.loads((HISTORY / "fixtures/package-profile/timed-recording.json").read_text())["result"]["transcript"]
         with launch(executable, profile) as app:
             control(app, "press", "Home")
-            control(app, "press", "Copy transcript for meeting.wav")
+            control(app, "press", "Review recording meeting.wav")
+            subprocess.run(clear_clipboard, input="Pending import review", text=True, check=True)
+            control(app, "press", "Copy plain-text transcript for meeting.wav")
             for _ in range(15):
                 if subprocess.check_output(paste, text=True).rstrip("\r\n") == expected:
                     break
                 time.sleep(.1)
             else:
                 raise AssertionError("The installed app did not copy the saved transcript")
-            control(app, "press", "Review recording meeting.wav")
-            control(app, "text", expected)
             assert snapshot(profile, db) == original
     print("Recovered both imports. Both completed rows and all 12 original files matched after restart.", flush=True)
 
