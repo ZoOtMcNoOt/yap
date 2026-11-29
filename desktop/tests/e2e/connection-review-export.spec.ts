@@ -52,6 +52,11 @@ for (const width of [360,720,1440])
 
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await page.screenshot({path:test.info().outputPath("review-export-location.png")});
+    await page.keyboard.press("Tab");
+    await expect(savedPath).not.toBeFocused();
+    await page.evaluate(() => navigator.clipboard.writeText("after leaving the file path"));
+    await page.keyboard.press("ControlOrMeta+c");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("after leaving the file path");
     const calls = await page.evaluate(() => (globalThis as any).__proposalInspection.calls);
     expect(calls.filter((call:any) => call.command === "export_connection_review_package").map((call:any) => call.args))
       .toEqual([{proposalId:proposalReference,generationSha256:"a".repeat(64),authorityRevision:"1"}]);

@@ -217,6 +217,11 @@ export function ConnectionProposalPanel({
                     aria-labelledby="exported-file-path-label" role="region" tabIndex={0}
                     className="mt-1 max-h-32 overflow-y-auto whitespace-pre-wrap break-all rounded-sm font-mono text-xs leading-5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                     onFocus={(event) => window.getSelection()?.selectAllChildren(event.currentTarget)}
+                    onBlur={(event) => {
+                      const selection = window.getSelection();
+                      if (selection && event.currentTarget.contains(selection.anchorNode) &&
+                          event.currentTarget.contains(selection.focusNode)) selection.removeAllRanges();
+                    }}
                   >{proposal.exportMessage.saved.path}</pre>
                 </details>
               ) : null}
