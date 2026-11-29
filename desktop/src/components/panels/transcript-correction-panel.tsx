@@ -2,7 +2,7 @@ import { Copy } from "@phosphor-icons/react/Copy";
 import { DownloadSimple } from "@phosphor-icons/react/DownloadSimple";
 import { FloppyDisk as Save } from "@phosphor-icons/react/FloppyDisk";
 import { Sparkle as Sparkles } from "@phosphor-icons/react/Sparkle";
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 
 import { TranscriptCorrectionPreview } from "@/components/transcript-correction/transcript-correction-preview";
 import { useAcceptedTranscriptCorrection } from "@/components/transcript-correction/use-accepted-transcript-correction";
@@ -48,6 +48,7 @@ export function TranscriptCorrectionPanel({
   onOpenSettings?: () => void;
   originalText?: string;
 }) {
+  const statusId = useId();
   const correction = useTranscriptCorrection({ available, item });
   const saved = useAcceptedTranscriptCorrection({
     outputPath: item?.outputPath ?? "",
@@ -92,16 +93,6 @@ export function TranscriptCorrectionPanel({
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4 p-4 sm:p-5">
-        {!available ? (
-          <Alert>
-            <AlertDescription>
-              New correction suggestions are unavailable on the current server
-              connection. Your original and saved accepted revisions remain
-              available.
-            </AlertDescription>
-          </Alert>
-        ) : null}
-
         <div className="flex flex-wrap gap-2">
           {onOpenHistory ? (
             <Button onClick={onOpenHistory} type="button" variant="outline">
@@ -120,6 +111,7 @@ export function TranscriptCorrectionPanel({
             />
           ) : (
             <Button
+              aria-describedby={!correction.canRun ? statusId : undefined}
               disabled={!correction.canRun}
               onClick={() => void correction.run()}
               type="button"
@@ -161,7 +153,7 @@ export function TranscriptCorrectionPanel({
         </div>
 
         <div className="text-sm leading-6 text-muted-foreground">
-          <p>{correction.statusLine}</p>
+          <p id={statusId}>{correction.statusLine}</p>
           {correction.correctedText ? (
             <p>Saving accepts these suggested edits as a separate revision.</p>
           ) : null}
