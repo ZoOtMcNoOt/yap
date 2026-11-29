@@ -1,20 +1,16 @@
 # Desktop reviewed-source rebuild contract
 
-**Owner:** Grant McNatt. **Status:** Implemented; 6/7 locally verified outcomes in the
-[single active queue](../plans/active/2026-10-02-yap-project-hill-climb.md#current-increment-complete-the-authenticated-desktop-rebuild-workflow).
-Reviewed six-job exact-head integration remains pending. The contract was recorded
-before implementation; [evidence](../evidence/knowledge-rebuild/2026-10-04/verification.md)
-records actual native, SQL and browser checks. The [operator service](knowledge-publication.md)
-and desktop use the same publication owners. Preserve the proposal/Git-review
-workflow and all other roadmap work. These controls cannot certify Git or deployment approval.
+**Owner:** Grant McNatt. The desktop rebuild workflow merged in [PR #208](https://github.com/ZoOtMcNoOt/yap/pull/208). The [verification record](../evidence/knowledge-rebuild/2026-10-04/verification.md) identifies the native, SQL and browser checks. The [active queue](../plans/active/2026-10-02-yap-project-hill-climb.md#connections-remaining-governed-source-review-outcome) tracks the independent Git review and deployment checks.
+
+The desktop and the [operator service](knowledge-publication.md) use the same publication operations. Source approval stays with the organization's reviewer.
 
 ## Product workflow
 
-Add a Rebuild task to the existing Knowledge workspace. Keep the task owner
-mounted across Knowledge tab switches. Compare reviewed source provenance and
-counts with current knowledge, using stacked cards at narrow widths. Inspection,
-staging, generation, publication and retained restore remain explicit actions.
-Keep keyboard focus, reduced motion and local capture/history available.
+In **Knowledge → Rebuild**, curators compare reviewed source provenance and
+counts with current knowledge. Switching Knowledge tabs preserves the review.
+Inspection, staging, generation, publication and restore each require an
+explicit action. The cards stack at narrow widths and support keyboard use
+and reduced motion. Local capture and History stay available.
 
 The native connection's service-presence capability controls availability, not
 reviewer permission or configured source/provider readiness. Authentication and
@@ -93,7 +89,3 @@ and browser success/failure/recovery with deterministic fixtures. Verify a real
 native-to-service journey before claiming that combined boundary. Keep those
 results distinct from mock transport, hosted/native platform checks and actual
 provider, enterprise, physical Windows and production qualification.
-
-The single queue retains seven acceptance conditions and the six-reviewed-green
-exact-head integration gate. Implementation credit is bounded by the linked evidence; production qualification
-remains open. This contract creates no second execution queue.
