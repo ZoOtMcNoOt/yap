@@ -64,7 +64,7 @@ pub(super) fn list_session_files_from_dir_at(
 }
 
 #[cfg(test)]
-pub(super) fn list_session_catalog_from_dir(
+pub(in crate::live) fn list_session_catalog_from_dir(
     dir: &std::path::Path,
 ) -> Result<SavedLiveSessionCatalog, String> {
     list_session_catalog_from_dir_at(dir, OffsetDateTime::now_utc())
@@ -152,7 +152,7 @@ fn list_history_sources_from_dir_at_while_owned(
                 source_path: stable_existing_path_string(&audio),
                 output_path: stable_existing_path_string(&output),
                 created_at_ms: committed_at_ms(&committed.manifest.committed_at_utc),
-                warning,
+                warning: super::with_capture_gap_warning(warning, Some(&committed)),
                 capture_commit_path: Some(stable_existing_path_string(&dir.join(format!(
                     "live-{}.commit.json",
                     committed.manifest.session_id

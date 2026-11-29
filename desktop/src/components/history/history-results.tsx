@@ -102,7 +102,9 @@ function HistoryEntryRow({
             />
           )}
         </div>
-        {audioOnly && entry.warning ? <p className="mt-1 text-xs text-muted-foreground">{entry.warning}</p> : null}
+        {(audioOnly || (selectable && entry.origin === "live")) && entry.warning ? (
+          <p className="mt-1 text-xs text-muted-foreground">{entry.warning}</p>
+        ) : null}
       </TableCell>
       <TableCell className="w-[4.5rem] align-top text-right">
         <div className="flex items-center justify-end gap-0.5">

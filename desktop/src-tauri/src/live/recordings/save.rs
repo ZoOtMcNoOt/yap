@@ -148,13 +148,15 @@ where
     )
     .map_err(|error| format!("Failed to save live transcript: {error}"))?;
 
-    let warning = view
-        .transcription_degraded
-        .then_some(TRANSCRIPT_DEGRADED_WARNING.to_string());
+    let warning = with_capture_gap_warning(
+        view.transcription_degraded
+            .then_some(TRANSCRIPT_DEGRADED_WARNING.to_string()),
+        capture.committed.as_ref(),
+    );
     let created_at_ms = unix_millis_now()?;
     let output_path = stable_existing_path_string(&transcript_path);
     let status = if capture.status == recording::CaptureStatus::Partial
-        || view.transcription_degraded
+        || warning.is_some()
         || view
             .final_text
             .as_deref()
@@ -267,7 +269,7 @@ fn saved_audio_without_transcript(
         source_path: path.clone(),
         output_path: path,
         created_at_ms: unix_millis_now()?,
-        warning: Some(warning.into()),
+        warning: with_capture_gap_warning(Some(warning.into()), capture.committed.as_ref()),
         capture_commit_path: commit,
         recovery_state,
     })

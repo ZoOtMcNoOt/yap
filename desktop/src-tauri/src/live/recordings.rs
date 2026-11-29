@@ -21,10 +21,12 @@ pub(crate) use artifacts::{
     canonical_committed_live_path_from_dir, open_committed_live_transcript_from_dir,
     read_committed_live_transcript_correction_source_from_dir,
 };
+#[cfg(test)]
+pub(super) use catalog::list_session_catalog_from_dir;
 pub(crate) use catalog::{list_history_sources, recordings_dir};
 #[cfg(test)]
 use catalog::{
-    list_history_sources_from_dir_at_with_queue_observer, list_session_catalog_from_dir,
+    list_history_sources_from_dir_at_with_queue_observer,
     list_session_catalog_from_dir_at_with_queue_observer, list_session_files_from_dir,
     list_session_files_from_dir_at, recordings_dir_from,
 };
@@ -62,6 +64,20 @@ use transcripts::{
 
 const AUDIO_SAVE_FAILED_WARNING: &str = "Live audio could not be saved. Transcript was saved.";
 const TRANSCRIPT_DEGRADED_WARNING: &str = "Live transcript may be incomplete. Audio was saved.";
+fn with_capture_gap_warning(
+    warning: Option<String>,
+    capture: Option<&recording::CommittedCapture>,
+) -> Option<String> {
+    if capture.is_some_and(|capture| capture.has_capture_gaps) {
+        save::combine_warning(
+            warning,
+            "Some microphone audio is missing from this recording.",
+        )
+    } else {
+        warning
+    }
+}
+
 const PARTIAL_RECOVERY_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 
 pub(crate) fn discard_cancelled_capture_in_dir(

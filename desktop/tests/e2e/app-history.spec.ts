@@ -128,7 +128,7 @@ test("history keeps committed review actions separate from recoverable capture a
                   recoveryState: null,
                   sessionId: committed.sessionId,
                   sourcePath: committed.sourcePath,
-                  warning: null,
+                  warning: "Some microphone audio is missing from this recording.",
                 },
                 {
                   captureCommitPath: null,
@@ -220,12 +220,14 @@ test("history keeps committed review actions separate from recoverable capture a
   const committedRow = rows.filter({
     has: page.getByRole("button", { name: `Review recording ${committedName}` }),
   });
-  await expect(committedRow).toHaveCount(1);
+  const captureWarning = "Some microphone audio is missing from this recording.";
+  await expect(committedRow.getByText(captureWarning)).toBeVisible();
+  await expect(audioRow.getByText(captureWarning)).toHaveCount(0);
   await committedRow.getByRole("button", { name: `Copy transcript for ${committedName}` }).click();
   await expect(page.getByText("Empty transcript copied")).toBeVisible();
 
   await committedRow.getByRole("button", { name: `Review recording ${committedName}` }).click();
-  await expect(page.getByRole("dialog", { name: committedName })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: committedName }).getByText(captureWarning)).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog", { name: committedName })).toHaveCount(0);
 
