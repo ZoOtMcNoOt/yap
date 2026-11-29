@@ -108,8 +108,16 @@ def run(bundle, models, switch):
             perform(app, "start")
             wait_for("warm recognizer", lambda: b"live ASR adapter spawned" in log.read_bytes()[prior_log:], app, log)
             verify_loopback()
+            pcm_bytes_per_second = 16_000 * 2
+            capture = wait_for("half a second of warm microphone input", lambda: next(
+                (p for p in recordings.glob("*.wav.part") if p.stat().st_size >= 44 + pcm_bytes_per_second // 2), None
+            ), app, log)
+            before_playback = capture.stat().st_size
+            fixture_bytes = len(read_fixture_pcm(audio))
             subprocess.run(["/usr/bin/afplay", audio], check=True, timeout=30)
-            time.sleep(1)
+            end_of_speech = max(capture.stat().st_size, before_playback + fixture_bytes)
+            wait_for("one second of recorded input after fixture playback",
+                     lambda: capture.stat().st_size >= end_of_speech + pcm_bytes_per_second, app, log)
             perform(app, "stop")
             warm = wait_for("new transcript revision", lambda: next(recordings.glob("*.transcript.r1.json"), None), app, log)
             stem = warm.name.removesuffix(".transcript.r1.json")

@@ -98,7 +98,9 @@ function Test-TranscriptExport([string]$Recording) {
     }
     $timer = [Diagnostics.Stopwatch]::StartNew()
     while (-not [IO.File]::Exists($destination) -and $timer.Elapsed.TotalSeconds -lt 10) { Start-Sleep -Milliseconds 100 }
-    if ((Get-FileHash -LiteralPath $destination).Hash -cne (Get-FileHash -LiteralPath $ReferenceFile).Hash) {
+    $bytes = [IO.File]::ReadAllBytes($destination)
+    $original = [IO.File]::ReadAllBytes($ReferenceFile)
+    if (-not [Collections.StructuralComparisons]::StructuralEqualityComparer.Equals($bytes, $original)) {
       throw "The exported file differs from the original saved transcript."
     }
     Write-Host "The Windows native Save dialog exported the complete original UTF-8 file."
