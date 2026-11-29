@@ -37,18 +37,9 @@ queued and leaves saved reading and local controls available.
 
 ## Where the project stands
 
-Yap is in active development. UI journeys, native boundaries, file preparation and
-database workflows can be tested without model hardware. Actual transcription
-quality, installed behavior on Windows, macOS and Linux, and enterprise deployment require qualification
-in their intended environments. [Current status](docs/CURRENT-STATUS.md) records
-the checks and remaining work.
+Yap targets Windows, macOS and Linux desktops. The [current status](docs/CURRENT-STATUS.md) records what works in each installer and which checks need hardware or an organization account. The [active queue](docs/plans/active/2026-10-02-yap-project-hill-climb.md) tracks unfinished work across the [roadmap](docs/roadmap/ROADMAP.md).
 
-Start with a WAV, MP3, FLAC, Ogg or supported M4A/MP4 recording. The [format guide](PRODUCT.md#recording-formats) lists the supported audio profiles and container restrictions.
-
-Our [single project goal](docs/plans/active/2026-10-02-yap-project-hill-climb.md)
-is to finish the full product through working, verified increments. The
-[roadmap](docs/roadmap/ROADMAP.md) preserves the complete feature inventory,
-including formats, speaker workflows, richer exports and the Voice OS direction.
+Start with WAV, MP3, FLAC, Ogg or a supported M4A/MP4 recording. Check the container and codec in the [format guide](PRODUCT.md#recording-formats).
 
 ## Get started
 
@@ -68,24 +59,7 @@ the corresponding model or configured server.
 
 ### Develop the desktop and server
 
-The native stack uses Rust 1.96; server development uses Python 3.12 and uv.
-Windows automation requires PowerShell Core 7.4 or newer.
-
-On the managed Debian 13 cloud workspace, the setup script installs the remaining
-tools and locked dependencies:
-
-```bash
-bash verification/setup-cloud-dev.sh
-source verification/cloud-env.sh
-pnpm --dir desktop test
-pnpm --dir desktop build
-pnpm --dir desktop test:e2e
-```
-
-The [cloud guide](docs/runbooks/cloud-development.md) covers native builds,
-local PostgreSQL and server checks. Start with [desktop development](desktop/README.md)
-for Windows, macOS and Linux installers, or [server development](server/README.md) for service configuration.
-These development checks do not need a GPU or model weights.
+For the native app, use the [desktop setup and package guide](desktop/README.md). For service configuration and tests, see [server development](server/README.md). The [managed Debian runbook](docs/runbooks/cloud-development.md) installs the locked toolchain and covers PostgreSQL, native and browser checks.
 
 ## Find your way around
 
