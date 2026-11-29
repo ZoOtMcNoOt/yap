@@ -124,8 +124,4 @@ and the [shared new-file writer](../../desktop/src-tauri/src/atomic_text.rs).
 The renderer supplies only proposal/generation references and connection revision;
 the native worker owns the picker, both authenticated reads and file publication.
 
-The [verification record](../evidence/connection-review-export/2026-10-03/verification.md)
-retains actual transport/file checks and simulated browser results. Linux-native and hosted Windows checks do not
-replace physical Windows picker/focus/filesystem testing. Export needs no model
-execution and does not qualify reasoning, real embeddings, enterprise policy or
-production promotion. Exact-head integration remains pending.
+The October checks exercised transport, file writing and browser interactions. On installed Windows and macOS, verify native picker focus, cancellation, existing-file protection and copying the exported checksum. Model quality, real embeddings, enterprise access and release approval have separate qualification requirements. [October verification](../evidence/connection-review-export/2026-10-03/verification.md) · [Checksum workflow](https://github.com/ZoOtMcNoOt/yap/pull/253)
