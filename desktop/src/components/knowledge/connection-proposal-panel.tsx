@@ -178,13 +178,18 @@ export function ConnectionProposalPanel({
           <Alert role="status">
             <AlertDescription className="grid min-w-0 gap-2 break-words">
               <p>{proposal.exportMessage.message}</p>
-              {proposal.exportMessage.path ? (
+              {proposal.exportMessage.saved ? (
                 <details className="min-w-0">
                   <summary className="cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-                    Saved file location
+                    Saved file and checksum
                   </summary>
+                  <label className="mt-2 block text-sm" htmlFor="exported-package-sha">
+                    Review package SHA-256
+                  </label>
+                  <Input id="exported-package-sha" readOnly value={proposal.exportMessage.saved.packageSha256}
+                    className="font-mono text-xs" onFocus={(event) => event.currentTarget.select()} />
                   <p className="mt-2 max-h-32 overflow-y-auto break-all font-mono text-xs leading-5">
-                    {proposal.exportMessage.path}
+                    {proposal.exportMessage.saved.path}
                   </p>
                 </details>
               ) : null}

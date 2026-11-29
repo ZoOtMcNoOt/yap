@@ -15,7 +15,9 @@ tracks verification and the remaining publication work.
 3. In the native file picker, choose a **new `.json` file** outside Yap's internal
    data folder. Yap adds `.json` if you omit an extension. It preserves existing
    files, including a destination you accidentally select.
-4. After Yap confirms the export, expand **Saved file location** to read its path.
+4. After export, expand **Saved file and checksum**. Focus **Review package SHA-256**
+   and press Ctrl+C or ⌘C to copy it. Give the checksum to the reviewer through
+   a trusted channel separate from the file.
    Take the package into your organization's
    authorized Git review workflow. The file contains readable source excerpts;
    choose a location whose readers may access them.
@@ -80,7 +82,8 @@ PYTHONPATH=server/src server/.venv/bin/python -m yap_server.knowledge.connection
   /review/connection-review.json \
   --bundle-root /review/okf-bundle \
   --tenant-id organization-tenant \
-  --source-revision reviewed-revision
+  --source-revision reviewed-revision \
+  --expected-package-sha256 "$EXPECTED_PACKAGE_SHA256"
 ```
 
 Choose the tenant and source-revision label used to compile the exported
@@ -89,11 +92,13 @@ checker recompiles the complete bundle and requires its generation hash to match
 It also checks both endpoint identities, source metadata, complete-file hashes
 and exact Unicode-character spans against the quoted text.
 
-Success exits with `0` and prints a JSON receipt with `status: source-matched`,
-`sourceCount: 2`, the proposal/generation references and `packageSha256`. That hash
-binds the receipt to the exact package bytes you checked; editing the JSON,
-including its whitespace, changes it. The receipt contains no excerpts or
-rationale. Keep it alongside the package in your review.
+Set `EXPECTED_PACKAGE_SHA256` to the checksum received from the exporter.
+On a match, the command exits with `0` and reports `export-and-source-matched`,
+the proposal, generation, source count and package hash. Every byte contributes
+to the checksum, including the proposed rationale and trailing newline.
+For an older export with no independently supplied checksum, omit the option.
+The `source-matched` receipt then covers the source comparison alone.
+Keep the receipt with the package for review.
 
 Malformed packages, mismatched sources or unsafe files produce a short refusal
 on stderr and exit `2`, without a success receipt or source text. Check the chosen

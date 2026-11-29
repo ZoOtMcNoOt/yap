@@ -16,7 +16,11 @@ use tauri_plugin_dialog::DialogExt;
 #[serde(tag = "status", rename_all = "camelCase")]
 pub(crate) enum ReviewExport {
     Cancelled,
-    Saved { path: String },
+    Saved {
+        path: String,
+        #[serde(rename = "packageSha256")]
+        package_sha256: String,
+    },
 }
 
 #[cfg(test)]
@@ -65,6 +69,7 @@ fn publish_package(
     })?;
     Ok(ReviewExport::Saved {
         path: destination.path().to_string_lossy().into_owned(),
+        package_sha256: crate::server_connector::hex_sha256(current.as_bytes()),
     })
 }
 

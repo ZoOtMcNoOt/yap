@@ -23,7 +23,7 @@ for (const width of [360,720,1440])
     await page.setViewportSize({width,height:900});
     await enter(page);
     const path = `/review/${"source-bound-review-".repeat(20)}café.json`;
-    await control(page,"exportResult",{status:"saved",path});
+    await control(page,"exportResult",{status:"saved",path,packageSha256:"c".repeat(64)});
     await button(page).focus();
     await page.keyboard.press("Enter");
     await expect(page.getByText("Review package saved. Take it into your organization's Git review workflow.",{exact:true})).toBeVisible();
@@ -31,9 +31,17 @@ for (const width of [360,720,1440])
     await expect(button(page)).toBeFocused();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await page.screenshot({path:test.info().outputPath("review-export-saved.png")});
-    await page.getByText("Saved file location",{exact:true}).focus();
+    await page.getByText("Saved file and checksum",{exact:true}).focus();
     await page.keyboard.press("Enter");
     await expect(page.getByText(path,{exact:true})).toBeVisible();
+    const checksum = page.getByRole("textbox", {name:"Review package SHA-256"});
+    await page.keyboard.press("Tab");
+    await expect(checksum).toBeFocused();
+    await expect(checksum).toHaveValue("c".repeat(64));
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.evaluate(() => navigator.clipboard.writeText("previous clipboard contents"));
+    await page.keyboard.press("ControlOrMeta+c");
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("c".repeat(64));
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await page.screenshot({path:test.info().outputPath("review-export-location.png")});
     const calls = await page.evaluate(() => (globalThis as any).__proposalInspection.calls);
@@ -50,12 +58,27 @@ test("picker cancellation preserves the proposal and allows an explicit retry",a
   await expect(page.getByText(/Review export cancelled/)).toBeVisible();
   await expect(article(page)).toBeVisible();
   await expect(button(page)).toBeEnabled();
-  await control(page,"exportResult",{status:"saved",path:"/review/retry.json"});
+  await control(page,"exportResult",{status:"saved",path:"/review/retry.json",packageSha256:"e".repeat(64)});
   await button(page).click();
   await expect(page.getByText(/Review package saved\./)).toBeVisible();
-  await page.getByText("Saved file location",{exact:true}).click();
+  await page.getByText("Saved file and checksum",{exact:true}).click();
   await expect(page.getByText("/review/retry.json",{exact:true})).toBeVisible();
 });
+test("a saved path without a checksum leaves the export unconfirmed and permits retry", async ({ page }) => {
+  await enter(page);
+  await control(page, "exportResult", { status: "saved", path: "/review/unconfirmed.json" });
+  await button(page).click();
+  await expect(page.getByText(/It may have saved a file/)).toBeVisible();
+  await expect(page.getByText("Saved file and checksum", { exact: true })).toHaveCount(0);
+  await expect(article(page)).toBeVisible();
+
+  await control(page, "exportResult", { status: "saved", path: "/review/confirmed.json", packageSha256: "d".repeat(64) });
+  await button(page).click();
+  await page.getByText("Saved file and checksum", { exact: true }).click();
+  await expect(page.getByText("/review/confirmed.json", { exact: true })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Review package SHA-256" })).toHaveValue("d".repeat(64));
+});
+
 for (const [code,message] of [
   ["destinationExists",/That file already exists/], ["destination",/Choose a new .json file/],
   ["busy",/Finish the current read or export/], ["exportUnconfirmed",/It may have saved a file/],

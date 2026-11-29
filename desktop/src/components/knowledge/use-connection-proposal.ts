@@ -6,6 +6,7 @@ import {
   knowledgeConnections,
   type ConnectionProposal,
   type ConnectionProposalDisposition,
+  type ConnectionReviewExport,
   type PendingConnectionProposals,
 } from "@/knowledge-connections";
 import type { ServerConnectionSnapshot } from "@/server";
@@ -27,7 +28,10 @@ export function useConnectionProposal(
   const [error, setError] = useState("");
   const [saved, setSaved] = useState<PendingConnectionProposals>();
   const [listError, setListError] = useState("");
-  const [exportMessage, setExportMessage] = useState<{message: string; path?: string}>();
+  const [exportMessage, setExportMessage] = useState<{
+    message: string;
+    saved?: Extract<ConnectionReviewExport, { status: "saved" }>;
+  }>();
   const [pendingAction, setPendingAction] = useState<
     "pending" | "proposal" | "discard" | "export" | null
   >(null);
@@ -129,7 +133,7 @@ export function useConnectionProposal(
           );
           if (started !== epoch.current) return;
           setExportMessage(result.status === "saved"
-            ? {message: "Review package saved. Take it into your organization's Git review workflow.", path: result.path}
+            ? {message: "Review package saved. Take it into your organization's Git review workflow.", saved: result}
             : {message: "Review export cancelled. Your proposal and sources stay saved."});
           return;
         }

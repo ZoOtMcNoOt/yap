@@ -56,15 +56,14 @@ fn new_json_export_is_exact_utf8_and_supplies_only_the_missing_extension() {
         } else {
             selected.clone()
         };
+        let receipt = serde_json::to_value(fixture.publish(&selected).unwrap()).unwrap();
         assert_eq!(
-            fixture.publish(&selected).unwrap(),
-            ReviewExport::Saved {
-                path: destination
-                    .canonicalize()
-                    .unwrap()
-                    .to_string_lossy()
-                    .into_owned()
-            }
+            receipt,
+            serde_json::json!({
+                "status": "saved",
+                "path": destination.canonicalize().unwrap().to_string_lossy(),
+                "packageSha256": "8fa5684354b366935ccbb3e680a5564c42a6e00b37e38b9c3b4cc79cc449c084"
+            })
         );
         assert_eq!(
             std::fs::read_to_string(&destination).unwrap(),

@@ -36,7 +36,7 @@ export async function installProposalInspectionBridge(page: Page) {
       const calls: Array<{ command: string; args: any }> = [];
       let mode = "success";
       let exportMode = "success";
-      let exportResult: any = { status: "saved", path: "/review/connection-review.json" };
+      let exportResult: any = { status: "saved", path: "/review/connection-review.json", packageSha256: "c".repeat(64) };
       let saved = [
         { proposalId: reference, createdAtUtc: "2026-10-03T12:00:00.000000Z" },
         { proposalId: "f".repeat(64), createdAtUtc: "2026-10-02T09:30:00.000000Z" },

@@ -291,7 +291,7 @@ class ConnectionReviewTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.verify()
 
-    def test_actual_operator_command_reports_match_or_safe_refusal(self) -> None:
+    def run_checker(self, *options: str) -> subprocess.CompletedProcess[str]:
         command = [
             sys.executable,
             "-m",
@@ -303,11 +303,37 @@ class ConnectionReviewTests(unittest.TestCase):
             "fixture-tenant",
             "--source-revision",
             "reviewed-1",
+            *options,
         ]
-        before = self.snapshot()
-        result = subprocess.run(
-            command, capture_output=True, text=True, timeout=20, check=False
+        return subprocess.run(command, capture_output=True, text=True, timeout=20)
+
+    def test_export_checksum_covers_the_proposed_rationale_and_all_file_bytes(
+        self,
+    ) -> None:
+        original = self.path.read_bytes()
+        expected = hashlib.sha256(original).hexdigest()
+        result = self.run_checker("--expected-package-sha256", expected)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            json.loads(result.stdout),
+            {**self.verify(), "status": "export-and-source-matched"},
         )
+        rationale = self.package["candidate"]["rationale"].encode("utf-8")
+        for change, changed in [
+            ("trailing space", original + b" "),
+            ("rationale", original.replace(rationale, b"Different proposal rationale")),
+        ]:
+            with self.subTest(change=change):
+                self.path.write_bytes(changed)
+                self.assertNotEqual(self.verify()["packageSha256"], expected)
+                refused = self.run_checker("--expected-package-sha256", expected)
+                self.assertEqual(refused.returncode, 2)
+                self.assertEqual(refused.stdout, "")
+                self.assertNotIn("Different proposal rationale", refused.stderr)
+
+    def test_actual_operator_command_reports_match_or_safe_refusal(self) -> None:
+        before = self.snapshot()
+        result = self.run_checker()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout), self.verify())
         self.assertEqual(result.stderr, "")
@@ -315,9 +341,7 @@ class ConnectionReviewTests(unittest.TestCase):
         value = copy.deepcopy(self.package)
         value["candidate"]["rationale"] = QUOTE * 200
         self.write_package(value)
-        result = subprocess.run(
-            command, capture_output=True, text=True, timeout=20, check=False
-        )
+        result = self.run_checker()
         self.assertEqual(result.returncode, 2)
         self.assertEqual(result.stdout, "")
         self.assertIn("could not be matched", result.stderr)
@@ -334,9 +358,7 @@ class ConnectionReviewTests(unittest.TestCase):
             encoding="utf-8",
         )
         before = self.snapshot()
-        result = subprocess.run(
-            command, capture_output=True, text=True, timeout=20, check=False
-        )
+        result = self.run_checker()
         self.assertEqual(result.returncode, 2)
         self.assertEqual(result.stdout, "")
         self.assertIn("could not be matched", result.stderr)
