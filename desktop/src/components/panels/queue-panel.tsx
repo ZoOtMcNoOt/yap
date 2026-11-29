@@ -1,5 +1,7 @@
 import { Trash as Trash2 } from "@phosphor-icons/react/Trash";
 
+import { useState } from "react";
+
 import { StackedUpload } from "@/components/stacked-upload";
 import {
   AlertDialog,
@@ -22,10 +24,11 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import type { RecordingJobView } from "@/lib/recording-job";
+import { recordingQueueAction, type RecordingJobView } from "@/lib/recording-job";
 import type { FixedBatchLanguageOption } from "@/language-preference";
 
 export function QueuePanel({
+  clearing,
   onClear,
   onConfirmLanguage,
   onRemove,
@@ -35,7 +38,8 @@ export function QueuePanel({
   languageOptions,
   selectedId,
 }: {
-  onClear: () => void | Promise<void>;
+  clearing: boolean;
+  onClear: (items: RecordingJobView[]) => void | Promise<void>;
   onConfirmLanguage: (jobId: string, languageBcp47: string) => Promise<void>;
   onRemove: (id: string) => void | Promise<void>;
   onReveal: (path: string) => void;
@@ -44,6 +48,8 @@ export function QueuePanel({
   languageOptions: FixedBatchLanguageOption[];
   selectedId?: string;
 }) {
+  const [reviewed, setReviewed] = useState<RecordingJobView[] | null>(null);
+  const eligible = queue.filter((item) => recordingQueueAction(item.status));
   return (
     <Card className="surface-workspace-inset h-full min-w-0 bg-card py-0">
       <CardHeader className="p-4 sm:p-5">
@@ -63,9 +69,9 @@ export function QueuePanel({
           </CardDescription>
         </div>
         <CardAction className="col-span-full col-start-1 row-span-1 row-start-2 w-full justify-self-stretch sm:col-span-1 sm:col-start-2 sm:row-span-2 sm:row-start-1 sm:w-auto sm:justify-self-end">
-          <AlertDialog>
+          <AlertDialog open={reviewed !== null} onOpenChange={(open) => setReviewed(open ? eligible : null)}>
             <AlertDialogTrigger asChild>
-              <Button className="w-full sm:w-auto" disabled={!queue.length} size="sm" type="button" variant="outline">
+              <Button className="w-full sm:w-auto" disabled={clearing || !eligible.length} size="sm" type="button" variant="outline">
                 <Trash2 data-icon="inline-start" />
                 Clear
               </Button>
@@ -74,14 +80,14 @@ export function QueuePanel({
               <AlertDialogHeader>
                 <AlertDialogTitle>Clear the queue?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  This removes the queued files from Yap. Saved transcript files and history stay untouched.
+                  This clears {reviewed?.length} {reviewed?.length === 1 ? "import" : "imports"} by cancelling pending work or dismissing failed recordings. Original files and saved transcripts stay available.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
                 <AlertDialogCancel>Cancel</AlertDialogCancel>
                 <AlertDialogAction
                   className="bg-destructive text-white hover:bg-destructive/90 focus-visible:ring-destructive/20"
-                  onClick={onClear}
+                  onClick={() => reviewed && onClear(reviewed)}
                 >
                   Clear queue
                 </AlertDialogAction>

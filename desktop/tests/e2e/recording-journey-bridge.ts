@@ -38,6 +38,7 @@ export async function installRecordingJourneyBridge(page: Page, restoredStatus?:
     }] : [];
     let nextId = 1000;
     let readFails = false;
+    let rejectedDismissal: string | undefined;
     const emit = (event: string, payload: unknown) => {
       for (const [id, listener] of listeners) {
         if (listener.event === event) {
@@ -48,6 +49,7 @@ export async function installRecordingJourneyBridge(page: Page, restoredStatus?:
     Object.assign(globalThis, {
       __recordingJourney: {
         mutations,
+        failNextDismissal(jobId: string) { rejectedDismissal = jobId; },
         setState(status: string) {
           const job = jobs.at(-1);
           if (!job) throw new Error("Pick a recording before advancing its fixture.");
@@ -106,12 +108,16 @@ export async function installRecordingJourneyBridge(page: Page, restoredStatus?:
         jobs.push(job);
         return [job];
       }
-      if (command === "recording_job_cancel" || command === "recording_job_retry") {
+      if (command === "recording_job_cancel" || command === "recording_job_retry" || command === "recording_job_dismiss") {
         mutations.push({ command, args });
         const job = jobs.find((job) => job.id === (args as { jobId: string }).jobId);
         if (!job) throw new Error("Unknown fixture job");
         if (command === "recording_job_retry" && job.status !== "failed") throw new Error("Only failed fixture jobs are retryable");
-        job.status = command === "recording_job_cancel" ? "cancelled" : "queued_server";
+        if (command === "recording_job_dismiss" && job.id === rejectedDismissal) {
+          rejectedDismissal = undefined;
+          throw new Error("Could not update the queued import.");
+        }
+        job.status = command === "recording_job_retry" ? "queued_server" : "cancelled";
         job.error = undefined;
         return job;
       }

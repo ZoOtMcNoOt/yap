@@ -58,6 +58,7 @@ export default function App() {
   const {
     addRecordings: pickImportedRecordings,
     clearQueue,
+    clearing,
     confirmLanguage,
     queue,
     removeItem,
@@ -271,7 +272,8 @@ export default function App() {
     <>
       {showQueue ? (
         <QueuePanel
-          onClear={() => reportRecordingAction(clearQueue, "Could not clear queue")}
+          clearing={clearing}
+          onClear={(items) => reportRecordingAction(() => clearQueue(items), "Could not clear queue")}
           onConfirmLanguage={confirmQueuedLanguage}
           onRemove={(id) => reportRecordingAction(() => removeItem(id), "Could not remove recording")}
           onReveal={(path) => void revealPath(path)}

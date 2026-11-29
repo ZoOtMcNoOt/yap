@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { isRecordingCancellable, type RecordingJobView } from "@/lib/recording-job";
+import { recordingQueueAction, type RecordingJobView } from "@/lib/recording-job";
 import type { RecordingImportLanguageChoice } from "@/lib/recording-language";
 import {
   cancelRecordingJob,
@@ -18,8 +18,16 @@ import {
   startRecordingJobsLifecycle,
 } from "@/recording-jobs-refresh";
 
+function removeRecording(item: RecordingJobView) {
+  switch (recordingQueueAction(item.status)) {
+    case "dismiss": return dismissRecordingJob(item.id);
+    case "cancel": return cancelRecordingJob(item.id);
+  }
+}
+
 export function useRecordingJobs(onClear: () => void) {
   const [queue, setQueue] = useState<RecordingJobView[]>([]);
+  const [clearing, setClearing] = useState(false);
   const refreshCoordinatorRef = useRef<ReturnType<
     typeof createRecordingJobsRefreshCoordinator<RecordingJobView[]>
   > | undefined>(undefined);
@@ -58,13 +66,7 @@ export function useRecordingJobs(onClear: () => void) {
   const removeItem = useCallback(async (id: string) => {
     const item = queue.find((entry) => entry.id === id);
     if (!item) return;
-    if (item.status === "failed") {
-      await dismissRecordingJob(id);
-    } else if (isRecordingCancellable(item.status)) {
-      await cancelRecordingJob(id);
-    } else {
-      return;
-    }
+    await removeRecording(item);
     await refresh();
   }, [queue, refresh]);
 
@@ -82,21 +84,33 @@ export function useRecordingJobs(onClear: () => void) {
     await refresh();
   }, [refresh]);
 
-  const clearQueue = useCallback(async () => {
-    for (const item of queue) {
-      if (item.status === "failed") {
-        await dismissRecordingJob(item.id);
-      } else if (isRecordingCancellable(item.status)) {
-        await cancelRecordingJob(item.id);
+  const clearQueue = useCallback(async (reviewed: RecordingJobView[]) => {
+    setClearing(true);
+    try {
+      const failedIds = new Set<string>();
+      for (const item of reviewed) {
+        try {
+          await removeRecording(item);
+        } catch {
+          failedIds.add(item.id);
+        }
       }
+      const latest = await refresh();
+      const remaining = latest.filter((item) => failedIds.has(item.id) && recordingQueueAction(item.status)).length;
+      if (remaining > 0) {
+        const count = remaining === 1 ? "1 recording still needs" : `${remaining} recordings still need`;
+        throw new Error(`${count} attention. Review the queue and try again.`);
+      }
+      onClearRef.current();
+    } finally {
+      setClearing(false);
     }
-    await refresh();
-    onClearRef.current();
-  }, [queue, refresh]);
+  }, [refresh]);
 
   return {
     addRecordings,
     clearQueue,
+    clearing,
     confirmLanguage,
     queue,
     refresh,

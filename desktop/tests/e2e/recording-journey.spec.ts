@@ -329,7 +329,7 @@ for (const status of ["queued_server", "failed", "complete"] as const) {
         page.getByText("Waiting in queue", { exact: true }),
       ).toBeVisible();
       await page
-        .getByRole("button", { name: "Remove file", exact: true })
+        .getByRole("button", { name: "Cancel recording", exact: true })
         .click();
       await expect(
         page.getByText("No audio queued", { exact: true }),
@@ -383,7 +383,51 @@ for (const format of ["ogg", "m4a", "mp4"])
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(360);
     await page
-      .getByRole("button", { name: "Remove file", exact: true })
+      .getByRole("button", { name: "Cancel recording", exact: true })
       .click();
     await expect(page.getByText("No audio queued")).toBeVisible();
   });
+
+test("clearing imports continues after one failure and retries only the remaining recording", async ({ page }) => {
+  await installRecordingJourneyBridge(page, "failed");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Transcribe", exact: true }).click();
+  await page.getByRole("button", { name: "Choose files", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Select interview.mp3" })).toBeVisible();
+  await page.evaluate(() => (window as any).__recordingJourney.failNextDismissal("restored-1"));
+
+  const clear = page.getByRole("button", { name: "Clear", exact: true });
+  const confirm = page.getByRole("button", { name: "Clear queue", exact: true });
+  await clear.click();
+  await confirm.click();
+  await expect(page.getByRole("button", { name: "Select interview.mp3" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Select restored.mp3" })).toBeVisible();
+  await expect(page.getByText(/1 recording still needs attention/)).toBeVisible();
+
+  await clear.click();
+  await confirm.click();
+  await expect(page.getByText("No audio queued", { exact: true })).toBeVisible();
+  const changes = await page.evaluate(() => (window as any).__recordingJourney.mutations
+    .filter((entry: { args: { jobId?: string } }) => entry.args?.jobId)
+    .map((entry: { command: string; args: { jobId: string } }) => [entry.command, entry.args.jobId]));
+  expect(changes).toEqual([
+    ["recording_job_dismiss", "restored-1"],
+    ["recording_job_cancel", "journey-2"],
+    ["recording_job_dismiss", "restored-1"],
+  ]);
+});
+
+test("a recording added while Clear is open stays in the queue", async ({ page }) => {
+  await installRecordingJourneyBridge(page, "queued_server");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Transcribe", exact: true }).click();
+  await page.getByRole("button", { name: "Clear", exact: true }).click();
+  await page.evaluate(async () => {
+    await (window as any).__TAURI_INTERNALS__.invoke("recording_jobs_pick_imports");
+    (window as any).__recordingJourney.emitNativeEvent("recording-jobs-changed", null);
+  });
+  await expect(page.getByText("interview.mp3", { exact: true }).first()).toBeAttached();
+  await page.getByRole("button", { name: "Clear queue", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Select restored.mp3" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Select interview.mp3" })).toBeVisible();
+});

@@ -106,6 +106,11 @@ export function isRecordingCancellable(status: RecordingJobStatus) {
     status === "saving";
 }
 
+export function recordingQueueAction(status: RecordingJobStatus) {
+  if (status === "failed") return "dismiss";
+  return isRecordingCancellable(status) ? "cancel" : null;
+}
+
 export function isRecordingFinished(status?: RecordingJobStatus) {
   return status ? finishedRecordingStatuses.has(status) : false;
 }
