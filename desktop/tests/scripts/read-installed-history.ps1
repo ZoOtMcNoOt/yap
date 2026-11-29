@@ -53,7 +53,21 @@ function Wait-Control([string]$Label, [Windows.Automation.ControlType]$Type) {
 }
 function Press-Button([string]$Label) {
   $button = Wait-Control $Label ([Windows.Automation.ControlType]::Button)
-  $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+  $invoke = $null
+  if ($button.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$invoke)) {
+    $invoke.Invoke()
+    return
+  }
+  # WebView2 exposes disclosure buttons without InvokePattern. Use the focused button's normal Enter action.
+  $button.SetFocus()
+  $timer = [Diagnostics.Stopwatch]::StartNew()
+  while (-not $button.Current.HasKeyboardFocus -and $timer.Elapsed.TotalSeconds -lt 5) {
+    Start-Sleep -Milliseconds 100
+  }
+  if (-not $button.Current.HasKeyboardFocus -or [HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) {
+    throw "The installed workspace did not give '$Label' keyboard focus."
+  }
+  [Windows.Forms.SendKeys]::SendWait("{ENTER}")
 }
 function Open-HistoryDialog([string]$Label, [string]$ExpectedTitle) {
   Press-Button $Label
