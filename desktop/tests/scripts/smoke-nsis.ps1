@@ -5,6 +5,7 @@ param(
   [string]$BundleDirectory = "",
   [string]$ExpectedInstallerSha256 = "",
   [switch]$CheckConnectionReview,
+  [switch]$CheckImportQueue,
   [ValidateRange(1, 900)]
   [int]$ProcessTimeoutSeconds = 180,
   [ValidateRange(1, 120)]
@@ -194,6 +195,10 @@ try {
 }
 
 try {
+  if ($CheckImportQueue) {
+    & python (Join-Path $repoRoot "verification/test-installed-import-queue.py") $appExecutable
+    if ($LASTEXITCODE -ne 0) { throw "Installed import queue recovery failed." }
+  }
   if ($CheckConnectionReview) {
     & python (Join-Path $repoRoot "verification/test-installed-review.py") $appExecutable
     if ($LASTEXITCODE -ne 0) { throw "Installed connection review check failed." }

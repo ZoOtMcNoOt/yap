@@ -74,7 +74,7 @@ switch ($Action) {
         Focus-Window $handle
         $firstRun = @{ dismissed = $false }
         $control = Wait-For $Value {
-            if (-not $firstRun.dismissed -and $Value -ceq "Knowledge") {
+            if (-not $firstRun.dismissed -and $Value -cin @("Knowledge", "Transcribe", "Home")) {
                 $skip = Element $workspace "Skip for now"
                 if ($skip -and $skip.Current.IsEnabled -and -not $skip.Current.IsOffscreen) { Press $skip; $firstRun.dismissed = $true; return }
             }

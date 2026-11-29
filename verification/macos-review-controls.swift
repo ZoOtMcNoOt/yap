@@ -68,7 +68,7 @@ func wait(_ label: String, _ ready: () -> Bool) throws {
 func press(_ label: String) throws {
     var dismissed = false
     try wait(label) {
-        if !dismissed, label == "Knowledge", let skip = find("Skip for now", roles: [kAXButtonRole]) {
+        if !dismissed, ["Knowledge", "Transcribe", "Home"].contains(label), let skip = find("Skip for now", roles: [kAXButtonRole]) {
             dismissed = AXUIElementPerformAction(skip, kAXPressAction as CFString) == .success
             return false
         }
