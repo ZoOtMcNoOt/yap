@@ -6,11 +6,11 @@ The desktop and the [operator service](knowledge-publication.md) use the same pu
 
 ## Product workflow
 
-Add a Rebuild task to the existing Knowledge workspace. Keep the task owner
-mounted across Knowledge tab switches. Compare reviewed source provenance and
-counts with current knowledge, using stacked cards at narrow widths. Inspection,
-staging, generation, publication and retained restore remain explicit actions.
-Keep keyboard focus, reduced motion and local capture/history available.
+In **Knowledge → Rebuild**, curators compare reviewed source provenance and
+counts with current knowledge. Switching Knowledge tabs preserves the review.
+Inspection, staging, generation, publication and restore each require an
+explicit action. The cards stack at narrow widths and support keyboard use
+and reduced motion. Local capture and History stay available.
 
 The native connection's service-presence capability controls availability, not
 reviewer permission or configured source/provider readiness. Authentication and
@@ -89,7 +89,3 @@ and browser success/failure/recovery with deterministic fixtures. Verify a real
 native-to-service journey before claiming that combined boundary. Keep those
 results distinct from mock transport, hosted/native platform checks and actual
 provider, enterprise, physical Windows and production qualification.
-
-The single queue retains seven acceptance conditions and the six-reviewed-green
-exact-head integration gate. Implementation credit is bounded by the linked evidence; production qualification
-remains open. This contract creates no second execution queue.
