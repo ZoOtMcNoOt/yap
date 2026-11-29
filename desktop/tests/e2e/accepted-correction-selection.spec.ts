@@ -77,10 +77,13 @@ for (const width of [360, 720, 1440]) {
     await page.keyboard.press("ArrowDown");
     await expect(page.locator("pre").nth(1)).toHaveText(correctedPlanningText);
     await expect(selector(page)).toBeFocused();
-    await page.getByRole("button", { name: "Copy saved correction", exact: true }).click();
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Copy saved correction", exact: true })).toBeFocused();
+    await page.keyboard.press("Enter");
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(correctedPlanningText);
     const exportButton = page.getByRole("button", { name: "Export saved correction", exact: true });
-    await exportButton.focus();
+    await page.keyboard.press("Tab");
+    await expect(exportButton).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page.getByText("Saved correction revision 1 exported", { exact: true })).toBeVisible();
     await expect(exportButton).toBeFocused();

@@ -202,10 +202,25 @@ default:
         try key(53)
         try clickButton("Review recording tone-mono-vorbis.webm")
         try clickButton("Review corrections")
-        let correction = root.deletingLastPathComponent().appendingPathComponent("Correction exports")
-        try FileManager.default.createDirectory(at: correction, withIntermediateDirectories: false)
-        try exerciseExport("Export saved correction", directory: correction, cancelled: "Saved correction export cancelled",
-                           saved: "Saved correction revision 2 exported")
+        for number in [2, 1] {
+            if number == 1 {
+                try waitFor("accepted revision selector") {
+                    guard let selector = find(app, role: kAXPopUpButtonRole, label: "Accepted revision")
+                            ?? find(app, role: kAXPopUpButtonRole, label: "Revision 2 · Latest") else { return false }
+                    try press(selector, "Accepted revision")
+                    return true
+                }
+                try key(125) // Down to the earlier revision in the open menu.
+                try key(36)
+            }
+            try waitFor("accepted revision \(number)") {
+                find(app, role: kAXStaticTextRole, label: "Saved accepted revision \(number)") != nil
+            }
+            let target = root.deletingLastPathComponent().appendingPathComponent("Correction r\(number) exports")
+            try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
+            try exerciseExport("Export saved correction", directory: target, cancelled: "Saved correction export cancelled",
+                               saved: "Saved correction revision \(number) exported")
+        }
     }
     print("The installed Mac client reopened \(recording) from History and displayed the complete transcript.")
 }

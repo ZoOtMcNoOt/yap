@@ -203,6 +203,16 @@ if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "
 [Windows.Forms.SendKeys]::SendWait("{ESC}")
 Press-Button "Review recording tone-mono-vorbis.webm"
 Press-Button "Review corrections"
-$correctionFile = Join-Path $PSScriptRoot "../../src-tauri/tests/fixtures/accepted-word-timings/transcript-corrections/correction-00000000000000000002.json"
-$correction = Get-Content -Raw -Encoding utf8 -LiteralPath $correctionFile | ConvertFrom-Json
-Test-HistoryExport "Export saved correction" "Export saved correction" "transcript-corrected-r2.txt" ([Text.Encoding]::UTF8.GetBytes($correction.correctedText))
+$revisions = Join-Path $PSScriptRoot "../../src-tauri/tests/fixtures/accepted-word-timings/transcript-corrections"
+foreach ($number in 2, 1) {
+  if ($number -eq 1) {
+    $selector = Wait-Control "Accepted revision" ([Windows.Automation.ControlType]::ComboBox)
+    $selector.SetFocus()
+    if (-not $selector.Current.HasKeyboardFocus) { throw "The accepted revision selector did not take keyboard focus." }
+    [Windows.Forms.SendKeys]::SendWait("{END}")
+  }
+  $null = Wait-Control "Saved accepted revision $number" ([Windows.Automation.ControlType]::Text)
+  $file = Join-Path $revisions ("correction-{0:D20}.json" -f $number)
+  $revision = Get-Content -Raw -Encoding utf8 -LiteralPath $file | ConvertFrom-Json
+  Test-HistoryExport "Export saved correction" "Export saved correction" "transcript-corrected-r$number.txt" ([Text.Encoding]::UTF8.GetBytes($revision.correctedText))
+}

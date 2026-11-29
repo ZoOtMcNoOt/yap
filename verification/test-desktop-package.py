@@ -113,11 +113,13 @@ def main() -> None:
                 speakers = Path(directory).resolve() / "Speaker exports/transcript-timed-speakers.json"
                 if speakers.read_bytes() != (checks / "fixtures/package-profile/meeting-timed-speakers.json").read_bytes():
                     raise RuntimeError("The timed speaker JSON differs from the original recording projection")
-                correction = Path(directory).resolve() / "Correction exports/transcript-corrected-r2.txt"
-                revision = source / "tests/fixtures/accepted-word-timings/transcript-corrections/correction-00000000000000000002.json"
-                if correction.read_bytes() != json.loads(revision.read_bytes())["correctedText"].encode("utf-8"):
-                    raise RuntimeError("The saved correction differs from the selected accepted revision")
-                print("Native Save and Cancel preserved original text, accepted revision 2, WebVTT and timed speaker JSON.", flush=True)
+                revisions = source / "tests/fixtures/accepted-word-timings/transcript-corrections"
+                for number in (2, 1):
+                    correction = Path(directory) / f"Correction r{number} exports/transcript-corrected-r{number}.txt"
+                    revision = revisions / f"correction-{number:020d}.json"
+                    if correction.read_bytes() != json.loads(revision.read_bytes())["correctedText"].encode("utf-8"):
+                        raise RuntimeError(f"The exported text differs from accepted revision {number}")
+                print("Native Cancel and Save preserved original text, both accepted revisions, WebVTT and timed speaker JSON.", flush=True)
         finally:
             try:
                 os.killpg(process.pid, signal.SIGTERM)
@@ -230,10 +232,17 @@ def verify_debian_history(pid: int, reference: Path, destination: Path) -> None:
     subprocess.run(["xdotool", "key", "Escape"], check=True, timeout=5)
     press("Review recording tone-mono-vorbis.webm")
     press("Review corrections")
-    correction = destination.parent.parent / "Correction exports/transcript-corrected-r2.txt"
-    correction.parent.mkdir()
-    verify_gtk_export("Export saved correction", "Export saved correction", correction,
-                      "Saved correction export cancelled", "Saved correction revision 2 exported")
+    for number in (2, 1):
+        if number == 1:
+            selector = wait_for("revision selector", lambda n: n.getRoleName() == "combo box" and n.name == "Accepted revision")
+            if not selector.queryComponent().grabFocus():
+                raise RuntimeError("Could not focus the accepted revisions")
+            subprocess.run(["xdotool", "key", "End", "Return"], check=True, timeout=5)
+        wait_for(f"accepted revision {number}", lambda n: has_text(n, f"Saved accepted revision {number}"))
+        correction = destination.parent.parent / f"Correction r{number} exports/transcript-corrected-r{number}.txt"
+        correction.parent.mkdir()
+        verify_gtk_export("Export saved correction", "Export saved correction", correction,
+                          "Saved correction export cancelled", f"Saved correction revision {number} exported")
 
 
 def verify_gtk_export(label: str, title: str, destination: Path, cancelled: str, saved: str) -> None:

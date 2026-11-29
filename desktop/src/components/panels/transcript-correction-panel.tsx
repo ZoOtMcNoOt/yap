@@ -169,11 +169,33 @@ export function TranscriptCorrectionPanel({
 
         {correction.ready ? (
           <div className="grid gap-2 border-t border-border/60 pt-4">
+            {saved.revisionCount > 1 ? (
+              <label className="grid min-w-0 gap-2 text-sm font-medium">
+                Accepted revision
+                <select
+                  className="h-10 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                  disabled={exportBusy}
+                  value={saved.selectedRevision}
+                  onChange={(event) =>
+                    saved.selectRevision(Number(event.target.value))
+                  }
+                >
+                  {Array.from({ length: saved.revisionCount }, (_, index) => {
+                    const number = saved.revisionCount - index;
+                    return (
+                      <option key={number} value={number}>
+                        Revision {number}
+                        {number === saved.revisionCount ? " · Latest" : ""}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+            ) : null}
             <div
-              aria-live="polite"
               className="flex flex-wrap items-center justify-between gap-2 text-sm"
             >
-              <p className="font-medium">
+              <p aria-live="polite" className="font-medium">
                 {saved.loading
                   ? "Reading saved corrections…"
                   : saved.revision
@@ -213,35 +235,6 @@ export function TranscriptCorrectionPanel({
                 </div>
               ) : null}
             </div>
-            {saved.revisionCount > 1 ? (
-              <div className="grid min-w-0 gap-2">
-                <label className="grid gap-2 text-sm font-medium">
-                  Accepted revision
-                  <select
-                    className="h-10 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-                    disabled={exportBusy}
-                    value={saved.selectedRevision}
-                    onChange={(event) =>
-                      saved.selectRevision(Number(event.target.value))
-                    }
-                  >
-                    {Array.from({ length: saved.revisionCount }, (_, index) => {
-                      const number = saved.revisionCount - index;
-                      return (
-                        <option key={number} value={number}>
-                          Revision {number}
-                          {number === saved.revisionCount ? " · Latest" : ""}
-                        </option>
-                      );
-                    })}
-                  </select>
-                </label>
-                <p className="text-sm leading-6 text-muted-foreground">
-                  Reading an earlier revision leaves your latest acceptance
-                  unchanged.
-                </p>
-              </div>
-            ) : null}
             {exportError ? (
               <Alert ref={exportErrorRef} variant="destructive">
                 <AlertDescription>{exportError}</AlertDescription>
