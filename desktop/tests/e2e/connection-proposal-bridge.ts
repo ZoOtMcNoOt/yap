@@ -49,6 +49,10 @@ export async function installProposalInspectionBridge(page: Page) {
       Object.assign(globalThis, {
         __proposalInspection: {
           calls,
+          async connectionState(state: string) {
+            const snapshot = await base("server_connection_status");
+            host.__recordingJourney.emitNativeEvent("server-connection", { ...snapshot, state });
+          },
           exportMode(value: string) { exportMode = value; },
           exportResult(value: any) { exportResult = value; },
           saved(value: typeof saved) { saved = value; },

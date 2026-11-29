@@ -24,6 +24,7 @@ type AppOverlaysProps = {
   timedExportError?: string;
   exportFailure?: { path: string; message: string };
   detailsOpen: boolean;
+  openServerSettings: boolean;
   helpOpen: boolean;
   historyJob: (entry: TranscriptHistoryEntry) => RecordingJobView;
   historyReviewOpen: boolean;
@@ -58,6 +59,7 @@ export function AppOverlays({
   timedExportError,
   exportFailure,
   detailsOpen,
+  openServerSettings,
   helpOpen,
   historyJob,
   historyReviewOpen,
@@ -119,6 +121,7 @@ export function AppOverlays({
         onStopLive={settings.live.stop}
         onVerifyFallback={() => void settings.fallback.verify()}
         open={detailsOpen}
+        openServerSettings={openServerSettings}
         serverLabel={settings.serverLabel}
         serverSnapshot={settings.serverSnapshot}
         sileroVad={settings.vad}

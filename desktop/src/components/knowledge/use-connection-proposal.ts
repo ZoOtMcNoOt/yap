@@ -30,6 +30,7 @@ export function useConnectionProposal(
 ) {
   const available =
     snapshot.state === "ready" && snapshot.capabilities.knowledgeConnections;
+  const withdrawn = snapshot.state === "sign_in_required" || snapshot.state === "access_denied";
   const [selection, setSelection] = useState<ProposalSelection>(emptySelection);
   const { reference } = selection;
   const [view, setView] = useState<ConnectionProposal>();
@@ -38,6 +39,7 @@ export function useConnectionProposal(
   const [listError, setListError] = useState("");
   const [exportMessage, setExportMessage] = useState<{
     message: string;
+    unconfirmed?: boolean;
     saved?: Extract<ConnectionReviewExport, { status: "saved" }>;
   }>();
   const [pendingAction, setPendingAction] = useState<
@@ -45,15 +47,16 @@ export function useConnectionProposal(
   >(null);
   const pending = pendingAction !== null;
   const [disposition, setDisposition] = useState<ConnectionProposalDisposition>();
-  const [discardUnconfirmed, setDiscardUnconfirmed] = useState(false);
+  const [discardRecovery, setDiscardRecovery] = useState<"retry" | "reload">();
+  const discardUnconfirmed = discardRecovery === "retry";
   const [confirming, setConfirming] = useState(false);
   const [queuedHandoff, setQueuedHandoff] = useState<ProposalHandoff>();
   function setReference(value: string, state: "draft" | "pending" = "draft") {
-    if (pending || discardUnconfirmed) return;
+    if (withdrawn || pending || discardUnconfirmed) return;
     setSelection({ reference: value, state });
     setView(undefined);
     setDisposition(undefined);
-    setDiscardUnconfirmed(false);
+    setDiscardRecovery(undefined);
     setConfirming(false);
     setQueuedHandoff(undefined);
     setError("");
@@ -63,6 +66,7 @@ export function useConnectionProposal(
   const running = useRef<{
     id: string;
     action: "pending" | "proposal" | "discard" | "export";
+    authorityRevision: string;
     cancelSent: boolean;
   } | null>(null);
   const consumed = useRef<ProposalHandoff | undefined>(undefined);
@@ -75,25 +79,32 @@ export function useConnectionProposal(
   }, []);
   const invalidate = useCallback(
     (changed: boolean) => {
-      const writing = running.current?.action === "discard";
-      const exporting = running.current?.action === "export";
+      const active = running.current?.authorityRevision === snapshot.authorityRevision
+        ? running.current.action : undefined;
       epoch.current += 1;
       void stop()?.catch(() => undefined);
       setView(undefined);
       setDisposition(undefined);
-      setDiscardUnconfirmed((previous) => changed ? false : previous || writing);
+      setDiscardRecovery((previous) => {
+        if (changed || (!previous && active !== "discard")) return undefined;
+        return withdrawn || previous === "reload" ? "reload" : "retry";
+      });
       setConfirming(false);
-      if (changed) setQueuedHandoff(undefined);
+      if (changed || withdrawn) {
+        setQueuedHandoff(undefined);
+        setSelection(emptySelection);
+      }
       setSaved(undefined);
       setListError("");
       setError("");
-      if (changed) setSelection(emptySelection);
       if (changed) setExportMessage(undefined);
-      else if (exporting) setExportMessage({
+      else if (active === "export") setExportMessage({
+        unconfirmed: true,
         message: "The connection changed during export. It may have saved a file. Check the chosen destination before trying again.",
       });
+      else if (withdrawn) setExportMessage((previous) => previous?.unconfirmed ? previous : undefined);
     },
-    [stop],
+    [snapshot.authorityRevision, stop, withdrawn],
   );
   const owned = useConnectionAuthority(
     available,
@@ -121,14 +132,14 @@ export function useConnectionProposal(
         return;
       const id = crypto.randomUUID();
       const started = ++epoch.current;
-      running.current = { id, action, cancelSent: false };
+      running.current = { id, action, authorityRevision: snapshot.authorityRevision, cancelSent: false };
       setPendingAction(action);
       setConfirming(false);
       if (action === "proposal") {
         setExportMessage(undefined);
         setView(undefined);
         setDisposition(undefined);
-        setDiscardUnconfirmed(false);
+        setDiscardRecovery(undefined);
       }
       if (action === "pending") {
         setSaved(undefined);
@@ -156,6 +167,7 @@ export function useConnectionProposal(
           if (receipt.response.kind !== "pending") throw { code: "invalidResponse" };
           const page = receipt.response.value;
           setSaved(page);
+          setDiscardRecovery(undefined);
           if (selection.state === "pending" && !page.proposals.some((item) => item.proposalId === reference.trim())) {
             setSelection({ reference: "", state: "removed" });
             setView(undefined);
@@ -168,7 +180,7 @@ export function useConnectionProposal(
           setDisposition(receipt.response.value);
           setSelection({ reference: proposalId, state: "draft" });
           setView(undefined);
-          setDiscardUnconfirmed(false);
+          setDiscardRecovery(undefined);
           setSaved((page) => page ? {
             ...page, proposals: page.proposals.filter((item) => item.proposalId !== proposalId),
           } : undefined);
@@ -184,15 +196,17 @@ export function useConnectionProposal(
           typeof failure === "object" && failure && "code" in failure
             ? failure.code
             : "unavailable";
+        if (code === "identityChanged" || (action === "pending" && code === "denied")) {
+          setSelection(emptySelection);
+          setSaved(undefined);
+          setView(undefined);
+          setQueuedHandoff(undefined);
+          setDisposition(undefined);
+          setExportMessage(undefined);
+          setError("");
+          setListError("");
+        }
         if (action === "pending") {
-          if (code === "identityChanged" || code === "denied") {
-            setError("");
-            setExportMessage(undefined);
-            setView(undefined);
-            setDisposition(undefined);
-            setQueuedHandoff(undefined);
-            setSelection(emptySelection);
-          }
           setListError(
             code === "identityChanged"
               ? "Your server or sign-in changed. Check your connection before loading saved proposals."
@@ -205,9 +219,9 @@ export function useConnectionProposal(
           return;
         }
         if (action === "discard") {
-          setDiscardUnconfirmed(code !== "denied" && code !== "notFound");
-          if (code === "denied" || code === "identityChanged" || code === "notFound")
-            setView(undefined);
+          const canRetry = code !== "denied" && code !== "notFound" && code !== "identityChanged";
+          setDiscardRecovery(canRetry ? "retry" : undefined);
+          if (!canRetry) setView(undefined);
           setError(
             code === "notFound"
               ? "This proposal is unavailable for your account. Check its reference."
@@ -222,12 +236,6 @@ export function useConnectionProposal(
         if (action === "export") {
           if (["denied", "notFound", "identityChanged", "knowledgeChanged", "invalidResponse"].includes(String(code)))
             setView(undefined);
-          if (code === "identityChanged") {
-            setSaved(undefined);
-            setQueuedHandoff(undefined);
-            setSelection(emptySelection);
-            setExportMessage(undefined);
-          }
           setError(
             code === "knowledgeChanged"
               ? "The proposal evidence changed. Reopen it before exporting for review."
@@ -266,6 +274,11 @@ export function useConnectionProposal(
     [available, owned, reference, selection.state, view, discardUnconfirmed, snapshot.authorityRevision],
   );
   useEffect(() => {
+    if (withdrawn) {
+      consumed.current = handoff;
+      deferred.current = undefined;
+      return;
+    }
     if (
       !handoff ||
       consumed.current === handoff ||
@@ -288,7 +301,7 @@ export function useConnectionProposal(
         setError("");
         setSelection({ reference: handoff.reference, state: "pending" });
         setDisposition(undefined);
-        setDiscardUnconfirmed(false);
+        setDiscardRecovery(undefined);
         setConfirming(false);
       }
       return;
@@ -298,13 +311,14 @@ export function useConnectionProposal(
     setQueuedHandoff(undefined);
     setSelection({ reference: handoff.reference, state: "pending" });
     setDisposition(undefined);
-    setDiscardUnconfirmed(false);
+    setDiscardRecovery(undefined);
     setConfirming(false);
     void run(handoff.reference);
   }, [
     available,
     discardUnconfirmed,
     handoff,
+    withdrawn,
     owned,
     pending,
     run,
@@ -330,7 +344,8 @@ export function useConnectionProposal(
   }
   return {
     available,
-    reference: owned ? reference : "",
+    reference: owned && !withdrawn ? reference : "",
+    canEdit: owned && !withdrawn && !pending && !discardUnconfirmed,
     setReference,
     view:
       available && owned && view?.proposalId === reference.trim()
@@ -353,7 +368,7 @@ export function useConnectionProposal(
     pending,
     discarding: pendingAction === "discard",
     exporting: pendingAction === "export",
-    exportMessage: owned ? exportMessage : undefined,
+    exportMessage: owned && (!withdrawn || exportMessage?.unconfirmed) ? exportMessage : undefined,
     canExport: available && owned && !pending && !discardUnconfirmed &&
       view?.proposalId === reference.trim() && !disposition,
     exportReview: () => run(reference, "export"),
@@ -361,10 +376,11 @@ export function useConnectionProposal(
       available && owned && disposition?.proposalId === reference.trim()
         ? disposition
         : undefined,
-    discardUnconfirmed: owned && discardUnconfirmed,
+    discardUnconfirmed: owned && !withdrawn && discardUnconfirmed,
+    recheckDiscard: owned && discardRecovery === "reload",
     confirming: available && owned && confirming,
     setConfirming,
-    queuedHandoff: owned ? queuedHandoff : undefined,
+    queuedHandoff: owned && !withdrawn ? queuedHandoff : undefined,
     canOpenQueued:
       available && owned && !pending && !discardUnconfirmed &&
       queuedHandoff?.authorityRevision === snapshot.authorityRevision,

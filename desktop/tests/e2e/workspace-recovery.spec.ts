@@ -6,12 +6,21 @@ test("correction and missing recording languages offer direct recovery actions",
   await page.goto("/");
   await page.getByRole("button", { name: "Skip for now" }).click();
   await page.getByRole("button", { name: "Correct", exact: true }).click();
+  await page.getByRole("button", { name: "Check server settings", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+  await expect(settings.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Choose a transcript", exact: true }).click();
   await expect(page.getByRole("button", { name: "Transcribe a recording", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Transcribe a recording", exact: true }).click();
   await expect(page.getByRole("button", { name: "Choose files", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Set up transcription", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Settings", exact: true })).toBeVisible();
+  const organization = settings.getByRole("button", { name: "Organization server", exact: true });
+  await expect(organization).toHaveAttribute("aria-expanded", "true");
+  await expect(organization).toBeFocused();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(organization).toHaveAttribute("aria-expanded", "false");
 });
 
 test("Knowledge task tabs retain drafts and support keyboard navigation when services are unavailable", async ({ page }) => {
@@ -46,5 +55,11 @@ test("Knowledge task tabs retain drafts and support keyboard navigation when ser
   await expect(page.getByRole("textbox", { name: "What reviewed information are you looking for?" })).toHaveValue("reviewed launch");
   await expect(page.getByRole("button", { name: "Search knowledge", exact: true })).toBeDisabled();
   await page.getByRole("button", { name: "Check server settings", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Settings", exact: true })).toBeVisible();
+  const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+  const organization = settings.getByRole("button", { name: "Organization server", exact: true });
+  await expect(organization).toHaveAttribute("aria-expanded", "true");
+  await expect(organization).toBeFocused();
+  await expect(settings.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("textbox", { name: "What reviewed information are you looking for?" })).toHaveValue("reviewed launch");
 });

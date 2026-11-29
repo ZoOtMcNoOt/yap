@@ -74,8 +74,11 @@ export function ConnectionProposalPanel({
         {!proposal.available ? (
           <Alert>
             <AlertDescription>
-              Saved connections need your organization server with knowledge
-              browsing enabled. Your draft stays available while offline.
+              {snapshot.state === "sign_in_required"
+                ? "Sign in again to review saved proposals."
+                : snapshot.state === "access_denied"
+                  ? "Your organization has not granted access to saved proposals."
+                  : "Saved connections need your organization server with knowledge browsing enabled. Your draft stays available while offline."}
             </AlertDescription>
           </Alert>
         ) : null}
@@ -136,7 +139,7 @@ export function ConnectionProposalPanel({
               Connection proposal reference
             </label>
             <Input id="connection-proposal-reference" autoComplete="off" spellCheck={false}
-              maxLength={64} disabled={proposal.pending || proposal.discardUnconfirmed} value={proposal.reference}
+              maxLength={64} disabled={!proposal.canEdit} value={proposal.reference}
               onChange={(event) => proposal.setReference(event.target.value)}
               placeholder="Paste the reference copied after Curator review" />
             <p className="text-xs leading-5 text-muted-foreground">
@@ -188,6 +191,11 @@ export function ConnectionProposalPanel({
               : proposal.discarding
               ? "Discarding saved proposal…"
               : proposal.loading ? "Loading saved proposals…" : "Reading saved proposal…"}
+          </p>
+        ) : null}
+        {proposal.recheckDiscard ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            The discard may have completed. Reload saved proposals when access returns to check.
           </p>
         ) : null}
         {proposal.exportMessage ? (

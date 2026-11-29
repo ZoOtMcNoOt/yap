@@ -85,6 +85,7 @@ export default function App() {
   const {
     activeRail,
     detailsOpen,
+    settingsTarget,
     helpOpen,
     onDetailsOpenChange,
     onHelpOpenChange,
@@ -313,7 +314,7 @@ export default function App() {
           item={selectedItem}
           onOpenHelp={() => openWorkspace("help")}
           onOpenHistory={() => openWorkspace("home")}
-          onOpenSettings={() => openWorkspace("details")}
+          onOpenSettings={() => openWorkspace("details", "server")}
           originalText={selectedItem?.outputPath ? transcriptText[selectedItem.outputPath] : undefined}
         />
       ) : null}
@@ -331,7 +332,7 @@ export default function App() {
             && settings.serverSnapshot.capabilities.coordinatorBundles}
           curatorAvailable={settings.serverSnapshot.state === "ready"
             && settings.serverSnapshot.capabilities.curatorProposals}
-          onOpenSettings={() => openWorkspace("details")}
+          onOpenSettings={() => openWorkspace("details", "server")}
           studentAvailable={settings.serverSnapshot.state === "ready"
             && settings.serverSnapshot.capabilities.studentQuestions}
         />
@@ -415,7 +416,7 @@ export default function App() {
           onLanguageChange={setRecordingLanguageOptionId}
           onOpenHelp={() => openWorkspace("help")}
           onPickFiles={() => void pickFiles()}
-          onOpenSettings={() => openWorkspace("details")}
+          onOpenSettings={() => openWorkspace("details", "server")}
           selectedLanguageOptionId={recordingLanguageOptionId}
         />
       ) : null}
@@ -449,6 +450,7 @@ export default function App() {
         exportBusy={exportBusy}
         exportFailure={exportFailure}
         detailsOpen={detailsOpen}
+        openServerSettings={settingsTarget === "server"}
         helpOpen={helpOpen}
         historyJob={historyJob}
         historyReviewOpen={workspaceView === "home" && historyReviewOpen && Boolean(selectedHistoryItem) && !detailsOpen && !helpOpen}

@@ -104,20 +104,22 @@ for (const code of ["knowledgeChanged","denied","notFound","identityChanged"])
     await expect(page.getByRole("button",{name:code === "identityChanged" ? "Load saved proposals" : "Refresh saved proposals",exact:true})).toBeEnabled();
   });
 
-test("lost connection during an owned export retains uncertainty and ignores late success",async({page}) => {
-  await enter(page);
-  await control(page,"delay");
-  await button(page).click();
-  await expect(page.getByRole("button",{name:"Cancel",exact:true})).toHaveCount(0);
-  await journey(page,"setAvailable",false);
-  await expect(page.getByText(/connection changed during export/)).toBeVisible();
-  await expect(article(page)).toHaveCount(0);
-  await control(page,"release");
-  await journey(page,"setAvailable",true);
-  await expect(page.getByText(/It may have saved a file/)).toBeVisible();
-  await expect(page.getByText(/Review package saved\./)).toHaveCount(0);
-  await expect(page.getByRole("button",{name:"Load saved proposals",exact:true})).toBeEnabled();
-});
+for (const state of ["offline", "access_denied"]) {
+  test(`${state} during an owned export retains uncertainty and ignores late success`, async ({page}) => {
+    await enter(page);
+    await control(page,"delay");
+    await button(page).click();
+    await expect(page.getByRole("button",{name:"Cancel",exact:true})).toHaveCount(0);
+    await control(page, "connectionState", state);
+    await expect(page.getByText(/connection changed during export/)).toBeVisible();
+    await expect(article(page)).toHaveCount(0);
+    await control(page,"release");
+    await control(page, "connectionState", "ready");
+    await expect(page.getByText(/It may have saved a file/)).toBeVisible();
+    await expect(page.getByText(/Review package saved\./)).toHaveCount(0);
+    await expect(page.getByRole("button",{name:"Load saved proposals",exact:true})).toBeEnabled();
+  });
+}
 
 test("account changes clear private feedback and ignore the previous owner's late file path",async({page}) => {
   await enter(page);
