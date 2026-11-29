@@ -20,7 +20,7 @@ cleanup changes small, traceable, and tied to the current client/server plan.
 | `docs/runbooks/` | Operations and maintenance | How to run, audit, clean, or recover things |
 | `docs/plans/active/` | Current implementation flow | Must name a canonical owner, merge/expiry target, and closure condition |
 | `docs/plans/completed/` | Landed implementation records | Preserve checked evidence; do not use unchecked boxes as backlog |
-| `docs/plans/archived/` and `docs/archive/` | Superseded plans and historical designs/evidence | Preserve rationale without competing with current truth |
+| [Plan history](../plans/README.md#earlier-plans) and `docs/archive/` | Superseded plans, historical designs and evidence | Cite the original revision and keep outstanding requirements in the active queue |
 
 ## Naming rules
 
