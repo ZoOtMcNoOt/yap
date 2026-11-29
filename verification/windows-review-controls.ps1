@@ -54,7 +54,7 @@ switch ($Action) {
     "press" {
         Focus-Window $handle
         $control = Wait-For $Value {
-            if ($Value -ceq "Knowledge") {
+            if ($Value -ceq "Settings") {
                 $skip = Element $workspace "Skip for now"
                 if ($skip -and $skip.Current.IsEnabled) { Press $skip; return }
             }
@@ -64,6 +64,19 @@ switch ($Action) {
         Press $control
     }
     "text" { $null = Wait-For $Value { Element $workspace $Value } }
+    "signIn" {
+        $state = @{ requested = $false }
+        $null = Wait-For "active organization account" {
+            $signOut = Element $workspace "Sign out" ([Windows.Automation.ControlType]::Button)
+            if ($signOut -and $signOut.Current.IsEnabled) { return $true }
+            $signIn = Element $workspace "Sign in" ([Windows.Automation.ControlType]::Button)
+            if (-not $state.requested -and $signIn -and $signIn.Current.IsEnabled) {
+                Press $signIn
+                $state.requested = $true
+            }
+        }
+    }
+    "dismiss" { Focus-Window $handle; [Windows.Forms.SendKeys]::SendWait("{ESC}") }
     "cancel" { $dialog = Picker; Focus-Window $dialog; [Windows.Forms.SendKeys]::SendWait("{ESC}") }
     { $_ -in "save", "replace" } {
         $dialog = Picker

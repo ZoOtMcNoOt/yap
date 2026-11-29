@@ -51,7 +51,7 @@ func wait(_ label: String, _ ready: () -> Bool) throws {
 func press(_ label: String) throws {
     let roles = [kAXButtonRole, kAXRadioButtonRole, kAXDisclosureTriangleRole, "AXTab"]
     try wait(label) {
-        if label == "Knowledge", let skip = find("Skip for now", roles: [kAXButtonRole]) {
+        if label == "Settings", let skip = find("Skip for now", roles: [kAXButtonRole]) {
             _ = AXUIElementPerformAction(skip, kAXPressAction as CFString)
             return false
         }
@@ -73,6 +73,18 @@ if !workspace.isActive { _ = workspace.activate(options: []) }
 switch action {
 case "press": try press(value)
 case "text": try wait(value) { find(value, roles: [kAXStaticTextRole]) != nil }
+case "signIn":
+    var requested = false
+    try wait("active organization account") {
+        if let signOut = find("Sign out", roles: [kAXButtonRole]),
+           attribute(signOut, kAXEnabledAttribute) as? Bool == true { return true }
+        if !requested, let signIn = find("Sign in", roles: [kAXButtonRole]),
+           attribute(signIn, kAXEnabledAttribute) as? Bool == true {
+            requested = AXUIElementPerformAction(signIn, kAXPressAction as CFString) == .success
+        }
+        return false
+    }
+case "dismiss": try key(53)
 case "cancel": try press("Cancel")
 case "save", "replace":
     let directory = URL(fileURLWithPath: value).deletingLastPathComponent()

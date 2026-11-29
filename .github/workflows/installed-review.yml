@@ -55,7 +55,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         working-directory: desktop
-        run: ./tests/scripts/smoke-nsis.ps1 -BundleDirectory ./src-tauri/target/debug/bundle/nsis -CheckConnectionReview
+        run: ./tests/scripts/smoke-nsis.ps1 -BundleDirectory "$env:GITHUB_WORKSPACE/desktop/src-tauri/target/debug/bundle/nsis" -CheckConnectionReview
       - name: Exercise the installed macOS app
         if: runner.os == 'macOS'
         shell: bash
