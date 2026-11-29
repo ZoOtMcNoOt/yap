@@ -90,8 +90,19 @@ def exercise(executable, root):
                 "SELECT status FROM recording_jobs WHERE job_id IN (?, ?) ORDER BY created_at_ms", FILES
             )]
 
+        # A row with the wrong SQLite storage class makes the native queue read fail.
+        # Restore the same bytes before retrying and keep both saved imports in place.
+        with db:
+            db.execute("UPDATE recording_jobs SET display_name=CAST(display_name AS BLOB) WHERE job_id=?", (FILES[0],))
         with launch(executable, profile) as app:
             control(app, "press", "Transcribe")
+            control(app, "text", "The recording queue could not be loaded.")
+            with db:
+                db.execute("UPDATE recording_jobs SET display_name=CAST(display_name AS TEXT) WHERE job_id=?", (FILES[0],))
+            control(app, "press", "Retry queue")
+            for name in FILES:
+                control(app, "text", name)
+            assert statuses() == ["failed", "failed"] and snapshot(profile, db) == original
             control(app, "press", "Clear")
             control(app, "press", "Clear queue")
             control(app, "text", PARTIAL)
