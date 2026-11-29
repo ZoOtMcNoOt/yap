@@ -68,17 +68,12 @@ They are not file-byte offsets or JavaScript UTF-16 indexes.
 
 ## Check the sources locally
 
-Use the prepared [server environment](../runbooks/cloud-development.md) to check
-an exported package against an explicitly selected **complete OKF bundle**,
-including its root document, concepts and permission files. Run from the Yap
-repository root, replacing these example paths and identifiers:
+Run from the repository root with the [prepared server environment](../runbooks/cloud-development.md).
+Use absolute paths to the package and its complete OKF bundle, including the root
+document, concepts and permission files. Replace the quoted placeholders.
 
-```bash
-PYTHONPATH=server/src server/.venv/bin/python -m yap_server.knowledge.connection_review \
-  /review/connection-review.json \
-  --bundle-root /review/okf-bundle \
-  --tenant-id organization-tenant \
-  --source-revision reviewed-revision
+```text
+uv run --locked --directory server/src python -m yap_server.knowledge.connection_review "PACKAGE_PATH" --bundle-root "BUNDLE_ROOT" --tenant-id "TENANT_ID" --source-revision "CITED_REVISION"
 ```
 
 Choose the tenant and source-revision label used to compile the exported
@@ -105,16 +100,15 @@ access, the rationale and approval through your organization's separate process.
 
 ## Review and later publication
 
-Use the source checker alongside a trusted checkout at the cited revision.
-Assess the proposed direction, relationship and rationale alongside both quotes.
-Changed revisions or hashes require fresh evidence; a source-match receipt supplies
-no reviewer authority or approval.
+Check both citations against a trusted checkout of the original revision. Review the
+direction, relationship and rationale. If the evidence has changed, obtain a fresh package.
 
-Publication requires a separately reviewed Git/OKF source change. The authorized
-`knowledge.curator` admission owner, compiler, complete embedding projection and
-generation ledger govern activation. JSON supplies neither reviewer authority nor
-production vectors. Publication and rebuilding remain open; see
-[ADR 0022](../adr/0022-google-okf-permission-safe-projections.md).
+After independent approval of the Git/OKF change, an authorized `knowledge.curator`
+stages the approved revision in **Knowledge → Rebuild**, prepares embeddings and
+publishes the generation. Reopen the connection to check its target and citation.
+The remaining qualification follows an independent reviewer through this sequence
+under the deployment's permissions. [Rebuild workflow](knowledge-rebuild.md#product-workflow)
+· [Publication decision](../adr/0022-google-okf-permission-safe-projections.md)
 
 ## Implementation and verification
 
