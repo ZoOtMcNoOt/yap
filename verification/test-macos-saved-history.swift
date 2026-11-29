@@ -135,7 +135,7 @@ case ["stop"]:
     try clickButton("Stop")
 default:
     let exporting = CommandLine.arguments[2] == "review-and-export"
-    guard (exporting && CommandLine.arguments.count == 7) ||
+    guard (exporting && CommandLine.arguments.count == 9) ||
         (CommandLine.arguments[2] == "review" && CommandLine.arguments.count == 5) else {
         throw HistoryFailure("Expected settings, start, stop, review or review-and-export")
     }
@@ -206,7 +206,8 @@ default:
         try key(53)
         try clickButton("Review recording tone-mono-vorbis.webm")
         try clickButton("Review corrections")
-        let restoreLabel = "Restore revision 1 from backup…"
+        let missing = CommandLine.arguments[7]
+        let restoreLabel = "Restore revision \(missing) from backup…"
         try clickButton(restoreLabel)
         try clickButton("Cancel")
         try clickButton(restoreLabel)
@@ -242,6 +243,10 @@ default:
             }
             try waitFor("accepted revision \(number)") {
                 find(app, role: kAXStaticTextRole, label: "Saved accepted revision \(number)") != nil
+            }
+            if number == 2 && missing == "1" {
+                try exerciseExport("Back up saved revision", directory: URL(fileURLWithPath: CommandLine.arguments[8]),
+                                   cancelled: "Revision backup cancelled", saved: "Revision 2 backed up")
             }
             let target = root.deletingLastPathComponent().appendingPathComponent("Correction r\(number) exports")
             try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)

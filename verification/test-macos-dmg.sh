@@ -49,6 +49,7 @@ rm -rf "$applications/Yap.app"
 python3 "$checks/package-profile.py" verify "$profile"
 install_copy "$1"
 launch --check-saved-history
+launch --check-saved-history --restore-latest
 python3 "$checks/package-profile.py" verify "$profile"
 if [[ ${2:-} == --live ]]; then
   python3 "$checks/test-macos-live-dictation.py" "$applications/Yap.app" \

@@ -7,7 +7,7 @@ import { readAcceptedTranscriptCorrection, exportAcceptedTranscriptCorrection } 
 const path = "/recordings/transcript.txt";
 const receipt = (number = 2) => ({
   schemaVersion: 1, outputPath: path, sourceRevisionSha256: "a".repeat(64),
-  sourceSha256: "b".repeat(64), revisionCount: 2,
+  sourceSha256: "b".repeat(64), revisionCount: 2, acceptedRevisionSha256: "d".repeat(64),
   acceptedRevision: {
     requestId: `accepted-${number}`, revision: number,
     sourceRevisionSha256: "a".repeat(64), sourceSha256: "b".repeat(64),
@@ -40,7 +40,7 @@ it("rejects a substituted revision, source, count or malformed accepted record",
 });
 
 it("empty history remains usable but invalid or missing explicit selections are refused", async () => {
-  invokeMock.mockResolvedValue({...receipt(), revisionCount: 0, acceptedRevision: null});
+  invokeMock.mockResolvedValue({...receipt(), revisionCount: 0, acceptedRevision: null, acceptedRevisionSha256: null});
   expect((await readAcceptedTranscriptCorrection(path)).acceptedRevision).toBeNull();
   await expect(readAcceptedTranscriptCorrection(path, 1)).rejects.toThrow();
   invokeMock.mockClear();
@@ -59,4 +59,21 @@ it("exports only the selected earlier revision and rejects a substituted saved r
   await expect(exportAcceptedTranscriptCorrection(path, selected)).rejects.toThrow("did not match");
   invokeMock.mockResolvedValue({status: "saved", path: "  ", revision: 1, correctedSha256: selected.correctedSha256});
   await expect(exportAcceptedTranscriptCorrection(path, selected)).rejects.toThrow("did not match");
+});
+
+it("backs up the displayed revision and checks the file and source digests on return", async () => {
+  const selected = receipt(1).acceptedRevision;
+  const fileHash = "b".repeat(64);
+  const selection = {
+    revision: 1, sourceRevisionSha256: selected.sourceRevisionSha256,
+    correctedSha256: selected.correctedSha256, acceptedRevisionSha256: fileHash,
+  };
+  const result = {status: "saved", path: "/review/earlier.json", ...selection};
+  invokeMock.mockResolvedValue(result);
+  expect(await exportAcceptedTranscriptCorrection(path, selected, fileHash)).toEqual(result);
+  expect(invokeMock).toHaveBeenLastCalledWith("backup_accepted_transcript_correction", {outputPath: path, selection});
+  for (const key of ["sourceRevisionSha256", "acceptedRevisionSha256"]) {
+    invokeMock.mockResolvedValue({...result, [key]: "f".repeat(64)});
+    await expect(exportAcceptedTranscriptCorrection(path, selected, fileHash)).rejects.toThrow("did not match");
+  }
 });

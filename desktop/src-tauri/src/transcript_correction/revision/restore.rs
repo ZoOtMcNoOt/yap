@@ -1,4 +1,6 @@
-//! Restore an absent accepted revision only when its successor pins the exact backup bytes.
+//! Restore an absent accepted revision when a receipt or successor identifies its exact bytes.
+use std::collections::BTreeMap;
+
 use super::*;
 use tauri_plugin_dialog::DialogExt;
 
@@ -13,7 +15,9 @@ struct RestorePlan {
     owner: PathBuf,
     missing: u64,
     expected_sha256: String,
-    retained: Vec<(u64, String)>,
+    previous_sha256: Option<String>,
+    retained: BTreeMap<u64, String>,
+    receipts: BTreeMap<u64, String>,
 }
 
 fn inspect(
@@ -21,35 +25,56 @@ fn inspect(
     missing: u64,
 ) -> Result<RestorePlan, String> {
     let owner = existing_correction_owner(source)?.ok_or(HISTORY_CHANGED)?;
-    let paths = revision_paths(source.kind, &source.output_path, &owner)?;
-    if single_gap(&paths) != Some(missing) {
+    let history = load_retained_history(source, &owner)?;
+    if history.gap.as_ref().map(|gap| gap.missing_revision) != Some(missing) {
         return Err(HISTORY_CHANGED.into());
     }
-    let mut retained: Vec<(u64, String)> = Vec::with_capacity(paths.len());
-    let mut expected_sha256 = None;
-    for (number, path) in paths {
-        let loaded = load_revision(number, path)?;
-        let previous = if number == missing + 1 {
-            let digest = loaded
-                .revision
-                .previous_correction_sha256
-                .as_deref()
-                .filter(|value| valid_sha256(value))
-                .ok_or("The following revision has no valid backup digest.")?;
-            expected_sha256 = Some(digest.to_owned());
-            Some(digest)
-        } else {
-            retained.last().map(|(_, digest)| digest.as_str())
-        };
-        validate_revision(&loaded.revision, number, previous, source)?;
-        retained.push((number, loaded.sha256));
-    }
+    let expected_sha256 = history
+        .revisions
+        .iter()
+        .find(|entry| entry.revision.revision == missing + 1)
+        .and_then(|entry| entry.revision.previous_correction_sha256.clone())
+        .or_else(|| {
+            history
+                .receipts
+                .get(&missing)
+                .map(|r| r.accepted_sha256.clone())
+        })
+        .ok_or(HISTORY_CHANGED)?;
     Ok(RestorePlan {
         owner,
         missing,
-        expected_sha256: expected_sha256.ok_or(HISTORY_CHANGED)?,
-        retained,
+        expected_sha256,
+        previous_sha256: history
+            .revisions
+            .iter()
+            .find(|entry| entry.revision.revision == missing - 1)
+            .map(|entry| entry.sha256.clone())
+            .or_else(|| {
+                history
+                    .receipts
+                    .get(&(missing - 1))
+                    .map(|r| r.accepted_sha256.clone())
+            }),
+        receipts: receipt_digests(&history),
+        retained: retained_digests(history),
     })
+}
+
+fn receipt_digests(history: &RetainedHistory) -> BTreeMap<u64, String> {
+    history
+        .receipts
+        .iter()
+        .map(|(&number, receipt)| (number, receipt.file_sha256.clone()))
+        .collect()
+}
+
+fn retained_digests(history: RetainedHistory) -> BTreeMap<u64, String> {
+    history
+        .revisions
+        .into_iter()
+        .map(|entry| (entry.revision.revision, entry.sha256))
+        .collect()
 }
 
 fn restore_from_backup(
@@ -68,16 +93,16 @@ fn restore_from_backup(
     }
     let revision = serde_json::from_slice(&bytes)
         .map_err(|_| "The selected revision backup has an unreadable format.")?;
-    let previous = plan
-        .retained
-        .iter()
-        .find(|(number, _)| *number + 1 == plan.missing)
-        .map(|(_, digest)| digest.as_str());
-    validate_revision(&revision, plan.missing, previous, source)?;
+    validate_retained_revision(
+        &revision,
+        plan.missing,
+        plan.previous_sha256.as_deref(),
+        source,
+    )?;
 
     let _publication = CORRECTION_PUBLICATION.lock().map_err(|_| HISTORY_CHANGED)?;
     require_current_source(source, &mut read_source)?;
-    if inspect(source, plan.missing)? != *plan {
+    if inspect(source, plan.missing).map_err(|_| HISTORY_CHANGED)? != *plan {
         return Err(HISTORY_CHANGED.into());
     }
     let path = plan.owner.join(revision_file_name(
@@ -86,14 +111,10 @@ fn restore_from_backup(
         plan.missing,
     ));
     publish_new_private_file(&path, &bytes).map_err(|_| UNCONFIRMED)?;
-    let chain = load_revision_chain(source, &plan.owner).map_err(|_| UNCONFIRMED)?;
-    if chain.len() != plan.retained.len() + 1
-        || chain[(plan.missing - 1) as usize].sha256 != plan.expected_sha256
-        || plan
-            .retained
-            .iter()
-            .any(|(n, digest)| &chain[(*n - 1) as usize].sha256 != digest)
-    {
+    let confirmed = load_retained_history(source, &plan.owner).map_err(|_| UNCONFIRMED)?;
+    let mut expected = plan.retained.clone();
+    expected.insert(plan.missing, plan.expected_sha256.clone());
+    if receipt_digests(&confirmed) != plan.receipts || retained_digests(confirmed) != expected {
         return Err(UNCONFIRMED.into());
     }
     require_current_source(source, &mut read_source).map_err(|_| UNCONFIRMED)?;
@@ -109,36 +130,46 @@ pub(crate) async fn restore_missing_transcript_correction(
 ) -> Result<bool, String> {
     crate::authorization::ensure_main(&window)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let _picker = RESTORE_PICKER
-            .try_lock()
-            .map_err(|_| "A correction restore is already open.")?;
-        let source = read_trusted_transcript_correction_source(Path::new(&output_path))?;
-        let plan = inspect(&source, revision)?;
-        let Some(selected) = app
-            .dialog()
-            .file()
-            .set_parent(&window)
-            .set_title(format!(
-                "Choose the backup for correction revision {revision}"
-            ))
-            .add_filter("Correction revision JSON", &["json"])
-            .blocking_pick_file()
-        else {
-            return Ok(false);
-        };
-        let backup = selected
-            .into_path()
-            .map_err(|_| "Choose a local correction revision backup.")?;
-        restore_from_backup(
-            &source,
-            &plan,
-            &backup,
-            read_trusted_transcript_correction_source,
-        )?;
-        Ok(true)
+        restore_selected_backup(Path::new(&output_path), revision, || {
+            app.dialog()
+                .file()
+                .set_parent(&window)
+                .set_title(format!(
+                    "Choose the backup for correction revision {revision}"
+                ))
+                .add_filter("Correction revision JSON", &["json"])
+                .blocking_pick_file()
+                .map(|file| {
+                    file.into_path()
+                        .map_err(|_| "Choose a local correction revision backup.".to_owned())
+                })
+                .transpose()
+        })
     })
     .await
     .map_err(|_| UNCONFIRMED)?
+}
+
+fn restore_selected_backup(
+    output_path: &Path,
+    revision: u64,
+    pick: impl FnOnce() -> Result<Option<PathBuf>, String>,
+) -> Result<bool, String> {
+    let _picker = RESTORE_PICKER
+        .try_lock()
+        .map_err(|_| "A correction restore is already open.")?;
+    let source = read_trusted_transcript_correction_source(output_path)?;
+    let plan = inspect(&source, revision)?;
+    let Some(backup) = pick()? else {
+        return Ok(false);
+    };
+    restore_from_backup(
+        &source,
+        &plan,
+        &backup,
+        read_trusted_transcript_correction_source,
+    )?;
+    Ok(true)
 }
 
 #[cfg(test)]

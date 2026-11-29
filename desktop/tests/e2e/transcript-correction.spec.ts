@@ -26,7 +26,7 @@ test("correction stays native-owned, publishes immutably, and cancels on source 
               outputPath: (args as { outputPath: string }).outputPath,
               sourceRevisionSha256: "a".repeat(64),
               sourceSha256: "b".repeat(64),
-              revisionCount: 0,
+              revisionCount: 0, acceptedRevisionSha256: null,
                 acceptedRevision: null,
             };
           if (command === "start_transcript_correction") {

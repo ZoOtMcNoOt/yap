@@ -358,7 +358,7 @@ test("a mounted source switch hides and abandons the previous accepted-revision 
             schemaVersion: 1,
             outputPath: args.outputPath,
             ...proof,
-            revisionCount: one ? 1 : 0,
+            revisionCount: one ? 1 : 0, acceptedRevisionSha256: one ? "d".repeat(64) : null,
             acceptedRevision: one
               ? {
                   ...proof,

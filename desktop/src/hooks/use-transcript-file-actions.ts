@@ -13,6 +13,7 @@ export type AcceptedCorrectionExportAction = (
   path: string,
   revision: PublishedTranscriptCorrection,
   isCurrent: () => boolean,
+  backupSha256?: string,
 ) => Promise<void>;
 
 export type AcceptedCorrectionExportFailure = {
@@ -120,20 +121,21 @@ export function useTranscriptFileActions(
     path,
     revision,
     isCurrent,
+    backupSha256,
   ) => {
     if (!path || !isCurrent()) return;
     await runExport(async () => {
       setAcceptedExportFailure(undefined);
       try {
-        const result = await exportAcceptedTranscriptCorrection(path, revision);
+        const result = await exportAcceptedTranscriptCorrection(path, revision, backupSha256);
         if (!isCurrent()) return;
         if (result.status === "saved") {
           toast.success(
-            `Saved correction revision ${result.revision} exported`,
+            backupSha256 !== undefined ? `Revision ${result.revision} backed up` : `Saved correction revision ${result.revision} exported`,
             { description: result.path },
           );
         } else {
-          toast.info("Saved correction export cancelled");
+          toast.info(backupSha256 !== undefined ? "Revision backup cancelled" : "Saved correction export cancelled");
         }
       } catch (cause) {
         if (!isCurrent()) return;
@@ -146,7 +148,7 @@ export function useTranscriptFileActions(
               ? cause
               : cause instanceof Error
                 ? cause.message
-                : exportUnconfirmed,
+                : exportSourceError(cause) ?? exportUnconfirmed,
         });
       }
     });

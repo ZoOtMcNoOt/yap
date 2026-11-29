@@ -27,7 +27,7 @@ async function installSelectionBridge(page: Page) {
         if (state.readMode === "failed") throw "Saved correction history is damaged. No files were changed.";
         const number = state.readMode === "misbound" ? 2 : selected;
         const loaded = {
-          ...result, revisionCount: 2,
+          ...result, revisionCount: 2, acceptedRevisionSha256: (number === 1 ? "7" : "8").repeat(64),
           acceptedRevision: { ...result.acceptedRevision,
             revision: number, requestId: `accepted-${number}`,
             correctedSha256: (number === 1 ? "d" : "e").repeat(64),
@@ -47,6 +47,11 @@ async function installSelectionBridge(page: Page) {
         if (state.restoreMode === "mismatch") throw "The selected backup does not match the exact bytes recorded for revision 1.";
         state.readMode = "saved";
         return true;
+      }
+      if (command === "backup_accepted_transcript_correction") {
+        state.calls.push({ command, args });
+        const { selection } = args as { selection: { revision: number } };
+        return { status: "saved", path: `C:/Exports/revision-${selection.revision}.json`, ...selection };
       }
       if (command === "export_accepted_transcript_correction") {
         state.calls.push({ command, args });
@@ -97,6 +102,15 @@ for (const width of [360, 720, 1440]) {
     await expect(exportButton).toBeFocused();
     await expect(page.locator("pre").first()).toHaveText(originalPlanningText);
     expect((await calls(page)).at(-1)).toEqual({ command: "export_accepted_transcript_correction", args: { outputPath: planningPath, revision: 1, correctedSha256: "d".repeat(64) } });
+    await page.keyboard.press("Tab");
+    const backUp = page.getByRole("button", { name: "Back up saved revision", exact: true });
+    await expect(backUp).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("Revision 1 backed up", { exact: true })).toBeVisible();
+    expect((await calls(page)).at(-1)).toMatchObject({
+      command: "backup_accepted_transcript_correction",
+      args: { outputPath: planningPath, selection: { revision: 1, acceptedRevisionSha256: "7".repeat(64) } },
+    });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     if (process.env.YAP_CAPTURE_ACCEPTED_REVISION_EVIDENCE === "1") {
       await page.screenshot({ path: `../docs/evidence/accepted-correction-selection/2026-10-03/revision-${width}.png`, fullPage: true });

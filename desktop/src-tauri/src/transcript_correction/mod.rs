@@ -136,8 +136,15 @@ impl TranscriptCorrectionOwner {
         &self,
         owned: &OwnedTranscriptCorrection,
     ) -> Result<PublishedTranscriptCorrection, String> {
-        if let Some(published) = owned.published.clone() {
-            return Ok(published);
+        if let Some(published) = &owned.published {
+            let history = recover_accepted_transcript_correction(
+                &owned.source.output_path,
+                Some(published.revision),
+            )?;
+            return history
+                .accepted_revision
+                .filter(|revision| revision == published)
+                .ok_or_else(|| "The saved correction changed. Refresh its history.".into());
         }
         if owned.latest.status
             != crate::server_connector::transcript_correction::TranscriptCorrectionStatus::Complete

@@ -73,31 +73,37 @@ export type RecoveredTranscriptCorrection = Readonly<{
   sourceSha256: string;
   revisionCount: number;
   acceptedRevision: PublishedTranscriptCorrection | null;
+  acceptedRevisionSha256: string | null;
 }>;
 
 export async function exportAcceptedTranscriptCorrection(
   outputPath: string,
   revision: PublishedTranscriptCorrection,
+  backupSha256?: string,
 ) {
-  const result = await invoke<
-    | { status: "cancelled" }
-    | {
-        status: "saved";
-        path: string;
-        revision: number;
-        correctedSha256: string;
-      }
-  >("export_accepted_transcript_correction", {
-    outputPath,
-    revision: revision.revision,
-    correctedSha256: revision.correctedSha256,
-  });
+  type ExportReceipt = { status: "cancelled" } | {
+    status: "saved";
+    path: string;
+    revision: number;
+    correctedSha256: string;
+    sourceRevisionSha256?: string;
+    acceptedRevisionSha256?: string;
+  };
+  const selected = { revision: revision.revision, correctedSha256: revision.correctedSha256 };
+  const result = backupSha256 === undefined
+    ? await invoke<ExportReceipt>("export_accepted_transcript_correction", { outputPath, ...selected })
+    : await invoke<ExportReceipt>("backup_accepted_transcript_correction", {
+        outputPath,
+        selection: { ...selected, sourceRevisionSha256: revision.sourceRevisionSha256, acceptedRevisionSha256: backupSha256 },
+      });
   if (
     !result ||
     (result.status !== "cancelled" &&
       (result.status !== "saved" ||
         result.revision !== revision.revision ||
         result.correctedSha256 !== revision.correctedSha256 ||
+        (backupSha256 !== undefined && (result.acceptedRevisionSha256 !== backupSha256 ||
+          result.sourceRevisionSha256 !== revision.sourceRevisionSha256)) ||
         typeof result.path !== "string" ||
         !result.path.trim()))
   ) {
@@ -109,8 +115,9 @@ export async function exportAcceptedTranscriptCorrection(
 }
 
 export class MissingCorrectionRevision extends Error {
-  constructor(readonly revision: number) {
-    super(`Saved correction revision ${revision} is missing from the sequence.`);
+  constructor(readonly revision: number, count = 1) {
+    super(count > 1 ? `${count} saved revisions are missing. Restore revision ${revision} next.` :
+      `Saved correction revision ${revision} is missing from the sequence.`);
   }
 }
 
@@ -136,8 +143,11 @@ export async function readAcceptedTranscriptCorrection(
   ).catch((error: unknown) => {
     if (typeof error === "object" && error !== null && "missingRevision" in error) {
       const number = error.missingRevision;
-      if (typeof number === "number" && Number.isSafeInteger(number) && number >= 1 && number < 64) {
-        throw new MissingCorrectionRevision(number);
+      if (typeof number === "number" && Number.isSafeInteger(number) && number >= 1 && number <= 64) {
+        const count = "missingCount" in error ? error.missingCount : 1;
+        if (typeof count === "number" && Number.isSafeInteger(count) && count >= 1 && count <= 64) {
+          throw new MissingCorrectionRevision(number, count);
+        }
       }
     }
     throw error;
@@ -154,6 +164,7 @@ export async function readAcceptedTranscriptCorrection(
     result.revisionCount < 0 ||
     result.revisionCount > 64 ||
     (result.acceptedRevision === null) !== (result.revisionCount === 0) ||
+    (result.revisionCount === 0 ? result.acceptedRevisionSha256 !== null : !sha(result.acceptedRevisionSha256)) ||
     (selectedRevision !== null && result.acceptedRevision === null) ||
     result.acceptedRevision === undefined
   ) {

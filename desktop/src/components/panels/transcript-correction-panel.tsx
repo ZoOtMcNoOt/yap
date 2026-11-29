@@ -232,6 +232,16 @@ export function TranscriptCorrectionPanel({
                     <DownloadSimple data-icon="inline-start" />
                     {exportBusy ? "Exporting…" : "Export saved correction"}
                   </Button>
+                  <Button
+                    disabled={exportBusy}
+                    onClick={() => void saved.exportRevision(onExportAccepted, "backup")}
+                    title="Save the selected revision as a JSON backup for recovery."
+                    type="button"
+                    variant="outline"
+                  >
+                    <Save data-icon="inline-start" />
+                    Back up saved revision
+                  </Button>
                 </div>
               ) : null}
             </div>

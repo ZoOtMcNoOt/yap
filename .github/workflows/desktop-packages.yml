@@ -114,6 +114,7 @@ jobs:
               check_profile verify
               dpkg -i ./desktop/src-tauri/target/debug/bundle/deb/*.deb
               check_launch --check-saved-history
+              check_launch --check-saved-history --restore-latest
               check_profile verify
             '
       - name: Install and launch the macOS app after ejecting its disk image

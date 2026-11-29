@@ -29,7 +29,7 @@ async function installExportBridge(page: Page, preaccepted = true) {
         return fixture.advanced && result.acceptedRevision
           ? {
               ...result,
-              revisionCount: 2,
+              revisionCount: 2, acceptedRevisionSha256: "d".repeat(64),
               acceptedRevision: {
                 ...result.acceptedRevision,
                 revision: 2,

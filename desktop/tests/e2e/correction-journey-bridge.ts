@@ -144,7 +144,7 @@ export async function installCorrectionJourneyBridge(
             outputPath: misboundRecovery ? `${path}.different` : path,
             sourceRevisionSha256: "a".repeat(64),
             sourceSha256: "b".repeat(64),
-            revisionCount: revisions.get(path)?.length ?? 0,
+            revisionCount: revisions.get(path)?.length ?? 0, acceptedRevisionSha256: revisions.get(path)?.length ? "d".repeat(64) : null,
             acceptedRevision: (selectedRevision === null
               ? revisions.get(path)?.at(-1)
               : revisions.get(path)?.find(entry => entry.revision === selectedRevision)) ?? null,

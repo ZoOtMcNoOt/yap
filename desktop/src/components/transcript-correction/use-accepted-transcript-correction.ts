@@ -171,13 +171,15 @@ export function useAcceptedTranscriptCorrection({
     }
   }, [revision]);
 
-  const exportRevision = async (action: AcceptedCorrectionExportAction) => {
-    if (!revision) return;
+  const exportRevision = async (action: AcceptedCorrectionExportAction, format: "text" | "backup" = "text") => {
+    const backupSha256 = format === "backup" ? snapshot.view?.acceptedRevisionSha256 : undefined;
+    if (!revision || (format === "backup" && !backupSha256)) return;
     const epoch = epochRef.current;
     await action(
       source,
       revision,
       () => epochRef.current === epoch && currentSourceRef.current === source,
+      backupSha256 ?? undefined,
     );
   };
 

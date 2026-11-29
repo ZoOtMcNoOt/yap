@@ -1,5 +1,6 @@
 #requires -Version 5.1
-param([Parameter(Mandatory)][long]$WindowHandle, [Parameter(Mandatory)][string]$ReferenceFile)
+param([Parameter(Mandatory)][long]$WindowHandle, [Parameter(Mandatory)][string]$ReferenceFile,
+      [Parameter(Mandatory)][string]$BackupDirectory, [ValidateSet(1, 2)][int]$MissingRevision = 1)
 
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName UIAutomationClient
@@ -93,8 +94,10 @@ function Complete-HistoryDialog([IntPtr]$Dialog, [string]$Action) {
   if ([HistoryDesktop]::IsWindow($Dialog)) { throw "The native file dialog stayed open after $Action." }
 }
 
-function Test-HistoryExport([string]$Label, [string]$Title, [string]$Filename, [byte[]]$Expected) {
-  $directory = [IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ("Yap History " + [Guid]::NewGuid())))
+function Test-HistoryExport([string]$Label, [string]$Title, [string]$Filename, [byte[]]$Expected, [string]$KeepDirectory) {
+  $directory = if ($KeepDirectory) { Get-Item -LiteralPath $KeepDirectory } else {
+    [IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ("Yap History " + [Guid]::NewGuid())))
+  }
   $destination = Join-Path $directory.FullName $Filename
   try {
     foreach ($action in "Cancel", "Save") {
@@ -115,8 +118,10 @@ function Test-HistoryExport([string]$Label, [string]$Title, [string]$Filename, [
     }
     Write-Host "The Windows native Save dialog exported the expected $Filename bytes."
   } finally {
-    if ([IO.File]::Exists($destination)) { [IO.File]::Delete($destination) }
-    $directory.Delete()
+    if (-not $KeepDirectory) {
+      if ([IO.File]::Exists($destination)) { [IO.File]::Delete($destination) }
+      $directory.Delete()
+    }
   }
 }
 
@@ -215,10 +220,14 @@ if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "
 Press-Button "Review recording tone-mono-vorbis.webm"
 Press-Button "Review corrections"
 $revisions = Join-Path $PSScriptRoot "../../src-tauri/tests/fixtures/accepted-word-timings/transcript-corrections"
-$backupFile = (Resolve-Path (Join-Path $revisions "correction-00000000000000000001.json")).Path
-$restore = "Restore revision 1 from backup$([char]0x2026)"
+$backupFile = if ($MissingRevision -eq 2) {
+  Join-Path $BackupDirectory "correction-00000000000000000002.json"
+} else {
+  (Resolve-Path (Join-Path $revisions "correction-00000000000000000001.json")).Path
+}
+$restore = "Restore revision $MissingRevision from backup$([char]0x2026)"
 foreach ($action in "Cancel", "Open") {
-  $picker = Open-HistoryDialog $restore "Choose the backup for correction revision 1"
+  $picker = Open-HistoryDialog $restore "Choose the backup for correction revision $MissingRevision"
   Set-PickerFilename $picker $backupFile
   Complete-HistoryDialog $picker $action
 }
@@ -236,7 +245,10 @@ foreach ($number in 2, 1) {
   }
   $null = Wait-Control "Saved accepted revision $number" ([Windows.Automation.ControlType]::Text)
   $file = Join-Path $revisions ("correction-{0:D20}.json" -f $number)
+  if ($number -eq 2 -and $MissingRevision -eq 1) {
+    Test-HistoryExport "Back up saved revision" "Back up saved revision" ([IO.Path]::GetFileName($file)) ([IO.File]::ReadAllBytes($file)) $BackupDirectory
+  }
   $revision = Get-Content -Raw -Encoding utf8 -LiteralPath $file | ConvertFrom-Json
   Test-HistoryExport "Export saved correction" "Export saved correction" "transcript-corrected-r$number.txt" ([Text.Encoding]::UTF8.GetBytes($revision.correctedText))
 }
-Write-Host "Restored the missing first correction offline and exported both revisions."
+Write-Host "Restored correction revision $MissingRevision offline and exported both revisions."
