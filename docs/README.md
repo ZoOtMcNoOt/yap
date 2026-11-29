@@ -17,6 +17,7 @@
 
 ## Understand the system
 
+- Current desktop behavior is described in the [client state machine](specs/client-state-machine.md) and [live dictation guide](specs/live-dictation-client-ux.md).
 - [Current architecture](architecture/CURRENT-ARCHITECTURE.md), [component ownership](architecture/boundaries/EXECUTABLE-OWNERSHIP.md), [architecture decisions](adr/README.md) and [implementation status](ADR-IMPLEMENTATION-STATUS.md)
 - [Desktop design](../DESIGN.md), [screen review](evidence/design-refresh/2026-10-03/review.md) and [design references](evidence/ui-completion/2026-10-02-design-references.md)
 - [Accepted corrections](specs/accepted-correction-history.md), [knowledge connections](specs/knowledge-connections.md), [review packages](specs/connection-review-package.md), [all specifications](specs/) and [OpenAPI](../server/openapi/README.md)
@@ -27,4 +28,8 @@
 
 ## Follow the work
 
-[Changelog](../CHANGELOG.md) · [Earlier plans](plans/README.md#earlier-plans) · [Research](research/README.md) · [Archive](archive/README.md) · [Historical server qualification](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/archive/implementation-evidence/2026-10-03-server-implementation-history.md)
+[Changelog](../CHANGELOG.md) · [Earlier plans](plans/README.md#earlier-plans) · [Research](research/README.md) · [Historical server qualification](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/archive/implementation-evidence/2026-10-03-server-implementation-history.md)
+
+- **July desktop designs.** [State machine](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/archive/historical-designs/2026-07-05-client-state-machine-design.md) · [Overlay controls](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/archive/historical-designs/2026-07-05-live-speaking-overlay-and-controls.md) · [Local transcription](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/archive/historical-designs/2026-07-05-local-nemotron-live-transcription.md) · [Client storage](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/archive/historical-designs/2026-07-09-client-hardening-storage-design.md)
+- **Recording checks.** [Capture adapter](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/archive/implementation-evidence/preallocated-cpal-capture-adapter-report.md) · [Interrupted recording recovery](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/archive/implementation-evidence/live-recording-recovery-report.md)
+- **Execution history.** [October decisions and tests](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/archive/implementation-evidence/2026-10-02-project-hill-climb-history.md)
