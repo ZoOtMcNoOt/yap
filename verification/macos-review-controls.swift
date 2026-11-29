@@ -26,18 +26,27 @@ func find(_ label: String, roles: [String] = [], pressable: Bool = false) -> AXU
     var pending = [app]
     while let element = pending.popLast() {
         let role = attribute(element, kAXRoleAttribute) as? String ?? ""
-        if [kAXButtonRole, kAXRadioButtonRole, kAXCheckBoxRole, kAXDisclosureTriangleRole, "AXTab"].contains(role),
-           let name = (attribute(element, kAXTitleAttribute) as? String) ?? (attribute(element, kAXDescriptionAttribute) as? String),
-           !name.isEmpty { observedControls.insert(name) }
+        var names = [kAXDescriptionAttribute, kAXTitleAttribute].compactMap {
+            attribute(element, $0) as? String
+        }.filter { !$0.isEmpty }
+        if let title = attribute(element, kAXTitleUIElementAttribute),
+           CFGetTypeID(title) == AXUIElementGetTypeID(),
+           let titleText = attribute(title as! AXUIElement, kAXValueAttribute) as? String {
+            names.append(titleText)
+        }
+        if [kAXTextFieldRole, kAXTextAreaRole, kAXDisclosureTriangleRole, kAXComboBoxRole].contains(role) {
+            let expanded = (attribute(element, kAXExpandedAttribute) as? Bool).map { " expanded=\($0)" } ?? ""
+            observedControls.insert("\(role) \(names.first ?? "(unnamed)")\(expanded)")
+        } else if let name = names.first, [kAXButtonRole, kAXRadioButtonRole, kAXCheckBoxRole, "AXTab"].contains(role) {
+            observedControls.insert(name)
+        }
         if roles.isEmpty || roles.contains(role) {
-            for key in [kAXDescriptionAttribute, kAXTitleAttribute, kAXValueAttribute] {
-                if let text = attribute(element, key) as? String,
-                   text.trimmingCharacters(in: .whitespacesAndNewlines) == label {
-                    if !pressable { return element }
-                    var actions: CFArray?
-                    if AXUIElementCopyActionNames(element, &actions) == .success,
-                       (actions as? [String])?.contains(kAXPressAction) == true { return element }
-                }
+            if let text = attribute(element, kAXValueAttribute) as? String { names.append(text) }
+            if names.contains(where: { $0.trimmingCharacters(in: .whitespacesAndNewlines) == label }) {
+                if !pressable { return element }
+                var actions: CFArray?
+                if AXUIElementCopyActionNames(element, &actions) == .success,
+                   (actions as? [String])?.contains(kAXPressAction) == true { return element }
             }
         }
         if let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] {
