@@ -212,9 +212,12 @@ export function ConnectionProposalPanel({
                   </label>
                   <Input id="exported-package-sha" readOnly value={proposal.exportMessage.saved.packageSha256}
                     className="font-mono text-xs" onFocus={(event) => event.currentTarget.select()} />
-                  <p className="mt-2 max-h-32 overflow-y-auto break-all font-mono text-xs leading-5">
-                    {proposal.exportMessage.saved.path}
-                  </p>
+                  <p className="mt-3 text-sm" id="exported-file-path-label">Saved file path</p>
+                  <pre
+                    aria-labelledby="exported-file-path-label" role="region" tabIndex={0}
+                    className="mt-1 max-h-32 overflow-y-auto whitespace-pre-wrap break-all rounded-sm font-mono text-xs leading-5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    onFocus={(event) => window.getSelection()?.selectAllChildren(event.currentTarget)}
+                  >{proposal.exportMessage.saved.path}</pre>
                 </details>
               ) : null}
             </AlertDescription>

@@ -22,7 +22,9 @@ for (const width of [360,720,1440])
   test(`explicit keyboard export and long saved paths fit ${width}px`, async ({page}) => {
     await page.setViewportSize({width,height:900});
     await enter(page);
-    const path = `/review/${"source-bound-review-".repeat(20)}café.json`;
+    const path = width === 720
+      ? String.raw`C:\Reviewed files\café & sources.json`
+      : `/review/${"source-bound-review-".repeat(20)}café & sources.json`;
     await control(page,"exportResult",{status:"saved",path,packageSha256:"c".repeat(64)});
     await button(page).focus();
     await page.keyboard.press("Enter");
@@ -42,6 +44,12 @@ for (const width of [360,720,1440])
     await page.evaluate(() => navigator.clipboard.writeText("previous clipboard contents"));
     await page.keyboard.press("ControlOrMeta+c");
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("c".repeat(64));
+    await page.keyboard.press("Tab");
+    const savedPath = page.getByRole("region", { name: "Saved file path", exact: true });
+    await expect(savedPath).toBeFocused();
+    await page.keyboard.press("ControlOrMeta+c");
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(path);
+
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await page.screenshot({path:test.info().outputPath("review-export-location.png")});
     const calls = await page.evaluate(() => (globalThis as any).__proposalInspection.calls);

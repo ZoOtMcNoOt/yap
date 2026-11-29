@@ -15,12 +15,10 @@ tracks verification and the remaining publication work.
 3. In the native file picker, choose a **new `.json` file** outside Yap's internal
    data folder. Yap adds `.json` if you omit an extension. It preserves existing
    files, including a destination you accidentally select.
-4. After export, expand **Saved file and checksum**. Focus **Review package SHA-256**
-   and press Ctrl+C or ⌘C to copy it. Give the checksum to the reviewer through
-   a trusted channel separate from the file.
-   Take the package into your organization's
-   authorized Git review workflow. The file contains readable source excerpts;
-   choose a location whose readers may access them.
+4. Expand **Saved file and checksum**. Tab to **Review package SHA-256** or
+   **Saved file path** and press Ctrl+C or ⌘C to copy the selected value.
+   Take the file into the authorized Git review and share its checksum through
+   a separate trusted channel. Choose a location whose readers may access the cited excerpts.
 
 Yap authenticates and inspects the proposal before the picker and after selection.
 The candidate, evidence and generation must still match. Lost access, discard or
