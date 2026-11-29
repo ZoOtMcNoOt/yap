@@ -8,6 +8,19 @@ async function calls(page: Page) {
   }).__workspaceAcceptance.calls);
 }
 
+async function holdHistoryRefresh(page: Page) {
+  await page.evaluate(() => (globalThis as unknown as {
+    __workspaceAcceptance: { holdHistoryRefresh: () => Promise<void> };
+  }).__workspaceAcceptance.holdHistoryRefresh());
+}
+
+async function finishHistoryRefresh(page: Page) {
+  await page.evaluate(() => (globalThis as unknown as {
+    __workspaceAcceptance: { releaseHistory: () => void };
+  }).__workspaceAcceptance.releaseHistory());
+  await expect(page.getByText("Catalog refresh completed.", { exact: true })).toBeVisible();
+}
+
 function makeHistoryCacheReadOnly() {
   const write = Storage.prototype.setItem;
   Storage.prototype.setItem = function (key, value) {
@@ -228,11 +241,14 @@ for (const name of ["live-partial-1", "live-saved-1"]) {
     await page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
     await expect(page.getByText("Error: Native identity changed. Refresh and try again.", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: `Actions for ${name}` })).toBeVisible();
+    await holdHistoryRefresh(page);
     await page.evaluate(makeHistoryCacheReadOnly);
     await askDelete();
     await page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
     await expect(page.getByRole("button", { name: `Actions for ${name}` })).toHaveCount(0);
     expect(await page.getByText("Transcript history removal could not be saved.", { exact: true }).count()).toBe(0);
+    await finishHistoryRefresh(page);
+    await expect(page.getByRole("button", { name: `Actions for ${name}` })).toHaveCount(0);
   });
 }
 
@@ -245,6 +261,8 @@ test("failed native hiding retains the row until an acknowledged retry", async (
   });
   await page.goto("/");
   await expect(page.getByRole("button", { name: "Review recording Old interview" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Actions for live-partial-1" })).toBeVisible();
+  await holdHistoryRefresh(page);
   for (let attempt = 0; attempt < 2; attempt++) {
     await page.getByRole("button", { name: "Actions for live-partial-1" }).click();
     await page.getByRole("menuitem", { name: "Hide", exact: true }).click();
@@ -252,6 +270,8 @@ test("failed native hiding retains the row until an acknowledged retry", async (
   }
   await expect(page.getByRole("button", { name: "Actions for live-partial-1" })).toHaveCount(0);
   expect((await calls(page)).filter((entry) => entry.command === "history_hide_native")).toHaveLength(2);
+  await finishHistoryRefresh(page);
+  await expect(page.getByRole("button", { name: "Actions for live-partial-1" })).toHaveCount(0);
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("yap.transcriptHistory.v1") ?? "[]"));
   expect(stored).toMatchObject([{ name: "Old interview", outputPath: "interview.txt" }]);
 });

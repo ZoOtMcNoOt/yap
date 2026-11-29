@@ -52,8 +52,8 @@ function actionHarness(overrides: Partial<HistoryActionPorts> = {}) {
   const calls: string[] = [];
   const ports: HistoryActionPorts = {
     clearHistorySelectionIf: vi.fn((path) => calls.push(`clear:${path}`)),
-    forgetHistoryEntry: vi.fn((path) => {
-      calls.push(`forget:${path}`);
+    forgetHistoryEntry: vi.fn((entry) => {
+      calls.push(`forget:${entry.outputPath}`);
     }),
     forgetTranscriptText: vi.fn((path) => calls.push(`text:${path}`)),
     replaceRecoveredHistoryEntry: vi.fn((previous, recovered) => {

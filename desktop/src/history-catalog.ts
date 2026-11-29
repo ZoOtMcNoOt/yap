@@ -50,6 +50,10 @@ export type LanguageLabelReview = {
   sourceResultSha256: string;
 };
 
+export function historyCatalogEntryKey(entry: TranscriptHistoryEntry) {
+  return `${entry.origin ?? "browser"}\0${entry.sessionId ?? ""}\0${entry.outputPath}`;
+}
+
 export function nativeHistoryIdentity(
   entry: TranscriptHistoryEntry,
 ): NativeHistoryIdentity | undefined {

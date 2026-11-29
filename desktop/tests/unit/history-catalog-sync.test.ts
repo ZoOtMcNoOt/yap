@@ -1,9 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { NativeHistoryCatalog } from "@/history-catalog";
+import { historyCatalogEntryKey, type NativeHistoryCatalog } from "@/history-catalog";
 import {
   acceptMaintenanceWarnings,
-  historyCatalogEntryKey,
   prepareHistoryCatalogReconciliation,
   projectNativeHistoryCatalog,
   selectSavedHistoryCatalogEntry,
@@ -18,7 +17,7 @@ import {
   type HistoryStorage,
 } from "@/history-storage";
 import type { TranscriptHistoryEntry } from "@/history-model";
-import { savedSessionToTranscriptHistoryEntry } from "@/native-history";
+import { savedLiveSessionActionIdentity, savedSessionToTranscriptHistoryEntry } from "@/native-history";
 
 function memoryStorage(): HistoryStorage {
   const values = new Map<string, string>();
@@ -205,6 +204,24 @@ describe("native history catalog synchronization", () => {
       }),
     ]);
     expect(visible?.[0].recoveryState).toBeUndefined();
+  });
+
+  it("applies a removal only to its origin and pending read, and trusts a later confirmed recording", () => {
+    const { store, current } = createStore(memoryStorage());
+    const saved = liveSession("shared");
+    const old = projectNativeHistoryCatalog(catalog([saved]));
+    store.captureNativeHistoryReconciliation()(old, "sync failed");
+    const pending = store.captureNativeHistoryReconciliation();
+    store.forgetHistoryEntry(current()[0]);
+
+    const remote = { ...saved, origin: "remote" as const, outputPath: "remote.txt" };
+    const delayed = projectNativeHistoryCatalog(catalog([saved, remote]));
+    expect(savedLiveSessionActionIdentity(delayed[0])).toBeUndefined();
+    expect(pending(delayed, "sync failed")).toEqual([delayed[1]]);
+
+    store.captureNativeHistoryReconciliation()(delayed, "sync failed");
+    expect(current()).toEqual(delayed);
+    expect(savedLiveSessionActionIdentity(current()[0])?.sessionId).toBe("shared");
   });
 
   it("reconciles native projections while preserving unrelated browser-owned entries", async () => {

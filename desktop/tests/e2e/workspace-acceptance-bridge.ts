@@ -27,7 +27,8 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
     let modelStatus = options.modelLifecycle ? "missing" : "ready";
     let installs = 0;
     let releaseHistory: (() => void) | undefined;
-    const historyGate = options.historyBlocked ? new Promise<void>((resolve) => { releaseHistory = resolve; }) : Promise.resolve();
+    let historyRead: (() => void) | undefined;
+    let historyGate = options.historyBlocked ? new Promise<void>((resolve) => { releaseHistory = resolve; }) : Promise.resolve();
     const sessions = [
       {
         sessionId: "partial-1", name: "live-partial-1", origin: "live",
@@ -48,6 +49,11 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
     ];
     Object.assign(globalThis, { __workspaceAcceptance: {
       calls,
+      holdHistoryRefresh: () => new Promise<void>((started) => {
+        historyRead = started;
+        historyGate = new Promise<void>((resolve) => { releaseHistory = resolve; });
+        (globalThis as unknown as { __recordingJourney: { emitNativeEvent: (event: string, payload: unknown) => void } }).__recordingJourney.emitNativeEvent("recording-jobs-changed", null);
+      }),
       releaseHistory: () => releaseHistory?.(),
       setHistoryFails: (fails: boolean) => { historyFails = fails; },
       allowSettingsLoad: () => { settingsLoadFails = false; },
@@ -69,9 +75,13 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
         return { id: "nemotron-3.5-asr-streaming-0.6b-1120ms-int8", label: "Nemotron", modelsDir: "C:\\Yap\\models", status: modelStatus, progressPercent: modelStatus === "downloading" ? 20 : null };
       }
       if (command === "history_catalog") {
+        const snapshot = structuredClone(sessions);
+        const warnings = historyRead ? ["Catalog refresh completed."] : [];
+        historyRead?.();
+        historyRead = undefined;
         await historyGate;
         if (historyFails) throw new Error("History load interrupted.");
-        return options.maintenance ? { maintenanceWarnings: [], sessions: [...sessions] } : baseInvoke(command, args);
+        return options.maintenance ? { maintenanceWarnings: warnings, sessions: snapshot } : baseInvoke(command, args);
       }
       if (command === "server_connection_status" || command === "refresh_server_connection") {
         if (command === "refresh_server_connection" && connectionFails && settingsSaved) {

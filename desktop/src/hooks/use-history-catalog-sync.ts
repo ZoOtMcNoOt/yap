@@ -4,11 +4,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
+  historyCatalogEntryKey,
   loadNativeHistoryCatalog,
   type NativeHistoryCatalog,
 } from "@/history-catalog";
 import {
-  savedSessionToTranscriptHistoryEntry,
+  projectSavedSession,
 } from "@/native-history";
 import type { TranscriptHistoryEntry } from "@/history-model";
 import { listenLiveSessionSaved, type SavedLiveSession } from "@/live";
@@ -31,11 +32,7 @@ const nativeHistoryCatalogEventSubscriptions: HistoryCatalogEventSubscriptions =
 };
 
 export function projectNativeHistoryCatalog(catalog: NativeHistoryCatalog) {
-  return catalog.sessions.map(savedSessionToTranscriptHistoryEntry);
-}
-
-export function historyCatalogEntryKey(entry: TranscriptHistoryEntry) {
-  return `${entry.origin ?? "browser"}\0${entry.sessionId ?? ""}\0${entry.outputPath}`;
+  return catalog.sessions.map(projectSavedSession);
 }
 
 export function selectSavedHistoryCatalogEntry(
@@ -184,7 +181,7 @@ export function useHistoryCatalogSync({
       void coordinator.refresh().catch(reportRefreshFailure);
     };
     const rememberLiveSave = (session: SavedLiveSession) => {
-      const entry = savedSessionToTranscriptHistoryEntry({
+      const entry = projectSavedSession({
         ...session,
         origin: "live",
       });

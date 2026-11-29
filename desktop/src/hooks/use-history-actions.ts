@@ -16,7 +16,7 @@ import {
 
 export type HistoryActionPorts = {
   clearHistorySelectionIf: (outputPath: string) => void;
-  forgetHistoryEntry: (outputPath: string) => void;
+  forgetHistoryEntry: (entry: TranscriptHistoryEntry) => void;
   forgetTranscriptText: (outputPath: string) => void;
   replaceRecoveredHistoryEntry: (previousPath: string, recovered: TranscriptHistoryEntry) => void;
   rememberHiddenHistoryEntry: (entry: TranscriptHistoryEntry) => Promise<boolean>;
@@ -51,7 +51,7 @@ export async function runHideHistoryEntry(
   runtime: HistoryActionRuntime = nativeHistoryActionRuntime,
 ) {
   if (!await ports.rememberHiddenHistoryEntry(entry)) return;
-  ports.forgetHistoryEntry(entry.outputPath);
+  ports.forgetHistoryEntry(entry);
   ports.clearHistorySelectionIf(entry.outputPath);
   runtime.showSuccess("Hidden from history");
 }
@@ -72,7 +72,7 @@ export async function runDeleteSavedHistoryEntry(
       identity.expectedOutputPath,
       identity.expectedCaptureCommitPath,
     );
-    ports.forgetHistoryEntry(entry.outputPath);
+    ports.forgetHistoryEntry(entry);
     ports.clearHistorySelectionIf(entry.outputPath);
     ports.forgetTranscriptText(entry.outputPath);
     runtime.showSuccess("Deleted from device");
@@ -115,7 +115,7 @@ export async function runDeleteRecoverableHistoryEntry(
   }
   try {
     await runtime.deleteRecoverableLiveSession(identity.sessionId, identity.expectedArtifactPath);
-    ports.forgetHistoryEntry(entry.outputPath);
+    ports.forgetHistoryEntry(entry);
     ports.clearHistorySelectionIf(entry.outputPath);
     ports.forgetTranscriptText(entry.outputPath);
     runtime.showSuccess("Partial recording deleted");
