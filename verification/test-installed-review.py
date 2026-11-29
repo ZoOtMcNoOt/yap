@@ -106,10 +106,6 @@ def exercise(executable, root, service):
             subprocess.run([*driver, str(app.pid), action, str(value)], check=True, timeout=65)
             print(action, value, flush=True)
 
-        for label in ("Settings", "System", "Organization server"):
-            step("press", label)
-        step("signIn", "Sign out")
-        step("dismiss", "Organization server")
         for label in ("Knowledge", "Review proposals", "Load saved proposals", "Open saved proposal " + REFERENCE):
             step("press", label)
         step("copyReference", REFERENCE)

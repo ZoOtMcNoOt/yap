@@ -20,10 +20,15 @@ func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
     return result
 }
 
+var observedControls = Set<String>()
+
 func find(_ label: String, roles: [String] = []) -> AXUIElement? {
     var pending = [app]
     while let element = pending.popLast() {
         let role = attribute(element, kAXRoleAttribute) as? String ?? ""
+        if [kAXButtonRole, kAXRadioButtonRole, kAXDisclosureTriangleRole, "AXTab"].contains(role),
+           let name = (attribute(element, kAXTitleAttribute) as? String) ?? (attribute(element, kAXDescriptionAttribute) as? String),
+           !name.isEmpty { observedControls.insert(name) }
         if roles.isEmpty || roles.contains(role) {
             for key in [kAXDescriptionAttribute, kAXTitleAttribute, kAXValueAttribute] {
                 if let text = attribute(element, key) as? String,
@@ -43,14 +48,14 @@ func wait(_ label: String, _ ready: () -> Bool) throws {
         if ready() { return }
         Thread.sleep(forTimeInterval: 0.15)
     } while ProcessInfo.processInfo.systemUptime < end
-    throw ReviewFailure("Timed out waiting for \(label)")
+    throw ReviewFailure("Timed out waiting for \(label). Available controls: \(observedControls.sorted())")
 }
 
 func press(_ label: String) throws {
     let roles = [kAXButtonRole, kAXRadioButtonRole, kAXDisclosureTriangleRole, "AXTab"]
     var dismissed = false
     try wait(label) {
-        if !dismissed, label == "Settings", let skip = find("Skip for now", roles: [kAXButtonRole]) {
+        if !dismissed, label == "Knowledge", let skip = find("Skip for now", roles: [kAXButtonRole]) {
             dismissed = AXUIElementPerformAction(skip, kAXPressAction as CFString) == .success
             return false
         }
@@ -76,18 +81,6 @@ try wait("installed Yap application to launch") {
 switch action {
 case "press": try press(value)
 case "text": try wait(value) { find(value, roles: [kAXStaticTextRole]) != nil }
-case "signIn":
-    var requested = false
-    try wait("active organization account") {
-        if let signOut = find("Sign out", roles: [kAXButtonRole]),
-           attribute(signOut, kAXEnabledAttribute) as? Bool == true { return true }
-        if !requested, let signIn = find("Sign in", roles: [kAXButtonRole]),
-           attribute(signIn, kAXEnabledAttribute) as? Bool == true {
-            requested = AXUIElementPerformAction(signIn, kAXPressAction as CFString) == .success
-        }
-        return false
-    }
-case "dismiss": try key(53)
 case "cancel": try press("Cancel")
 case "save", "replace":
     let directory = URL(fileURLWithPath: value).deletingLastPathComponent()

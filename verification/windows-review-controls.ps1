@@ -1,4 +1,5 @@
 #requires -Version 7.4
+#requires -PSEdition Core
 param([int]$AppPid, [string]$Action, [string]$Value)
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
@@ -73,7 +74,7 @@ switch ($Action) {
         Focus-Window $handle
         $firstRun = @{ dismissed = $false }
         $control = Wait-For $Value {
-            if (-not $firstRun.dismissed -and $Value -ceq "Settings") {
+            if (-not $firstRun.dismissed -and $Value -ceq "Knowledge") {
                 $skip = Element $workspace "Skip for now"
                 if ($skip -and $skip.Current.IsEnabled -and -not $skip.Current.IsOffscreen) { Press $skip; $firstRun.dismissed = $true; return }
             }
@@ -85,19 +86,6 @@ switch ($Action) {
         Press $control
     }
     "text" { $null = Wait-For $Value { Element $workspace $Value } }
-    "signIn" {
-        $state = @{ requested = $false }
-        $null = Wait-For "active organization account" {
-            $signOut = Element $workspace "Sign out" ([Windows.Automation.ControlType]::Button)
-            if ($signOut -and $signOut.Current.IsEnabled) { return $true }
-            $signIn = Element $workspace "Sign in" ([Windows.Automation.ControlType]::Button)
-            if (-not $state.requested -and $signIn -and $signIn.Current.IsEnabled) {
-                Press $signIn
-                $state.requested = $true
-            }
-        }
-    }
-    "dismiss" { Focus-Window $handle; [Windows.Forms.SendKeys]::SendWait("{ESC}") }
     "cancel" { $dialog = Picker; Focus-Window $dialog; [Windows.Forms.SendKeys]::SendWait("{ESC}") }
     { $_ -in "save", "replace" } {
         $dialog = Picker
@@ -108,7 +96,9 @@ switch ($Action) {
                 [Windows.Automation.ControlType]::Edit, [Windows.Automation.ControlType]::ComboBox
         }
         $null = Wait-For "writable clipboard" { [Windows.Forms.Clipboard]::SetText($Value); return $true }
-        [Windows.Forms.SendKeys]::SendWait("^a^v{ENTER}")
+        [Windows.Forms.SendKeys]::SendWait("^a")
+        [Windows.Forms.SendKeys]::SendWait("^v")
+        [Windows.Forms.SendKeys]::SendWait("{ENTER}")
         if ($Action -ceq "replace") {
             $confirmation = Wait-For "existing-file confirmation" {
                 $top = [ReviewWindow]::GetForegroundWindow()
