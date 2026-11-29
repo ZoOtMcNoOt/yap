@@ -14,10 +14,10 @@ public static class HistoryDesktop {
 "@
 
 $workspace = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$WindowHandle)
-function Find-Control([string]$Name, [Windows.Automation.ControlType]$Type, $Root = $workspace) {
+function Find-Control([string]$Name, [Windows.Automation.ControlType]$Type) {
   $byName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Name)
   $byType = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, $Type)
-  return $Root.FindFirst([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.AndCondition]::new($byName, $byType))
+  return $workspace.FindFirst([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.AndCondition]::new($byName, $byType))
 }
 function Wait-Control([string]$Label, [Windows.Automation.ControlType]$Type) {
   $deadline = [Diagnostics.Stopwatch]::StartNew()
@@ -54,26 +54,46 @@ function Open-ExportDialog([string]$Recording) {
   throw "The installed workspace did not open its native transcript export dialog."
 }
 
+function Wait-PickerControl($Picker, [Windows.Automation.ControlType]$Type, [string]$Id, [string]$Label) {
+  $byId = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, $Id)
+  $byName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Label)
+  $byType = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, $Type)
+  $condition = [Windows.Automation.AndCondition]::new($byType, [Windows.Automation.OrCondition]::new($byId, $byName))
+  $deadline = [Diagnostics.Stopwatch]::StartNew()
+  do {
+    $control = $Picker.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
+    if ($control -and $control.Current.IsEnabled -and -not $control.Current.IsOffscreen) { return $control }
+    Start-Sleep -Milliseconds 100
+  } while ($deadline.Elapsed.TotalSeconds -lt 15)
+  $available = $Picker.FindAll([Windows.Automation.TreeScope]::Descendants, $byType)
+  $ids = ($available | ForEach-Object { $_.Current.AutomationId }) -join ", "
+  throw "The native Save dialog did not expose $Label (expected ID $Id, available $($Type.ProgrammaticName) IDs: $ids)."
+}
+
 function Test-TranscriptExport([string]$Recording) {
   $directory = [IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ("Yap History " + [Guid]::NewGuid())))
   $destination = Join-Path $directory.FullName "transcript-export.txt"
   try {
-    $picker = Open-ExportDialog $Recording
-    $cancel = Find-Control "Cancel" ([Windows.Automation.ControlType]::Button) $picker
-    $cancel.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-    $null = Wait-Control "Export cancelled" ([Windows.Automation.ControlType]::Text)
-    if ($directory.GetFileSystemInfos().Count) { throw "Cancelling export created a file." }
-
-    $picker = Open-ExportDialog $Recording
-    $filename = Find-Control "File name:" ([Windows.Automation.ControlType]::Edit) $picker
-    $filename.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($destination)
-    $save = Find-Control "Save" ([Windows.Automation.ControlType]::Button) $picker
-    $save.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    foreach ($action in "Cancel", "Save") {
+      $picker = Open-ExportDialog $Recording
+      $filename = Wait-PickerControl $picker ([Windows.Automation.ControlType]::Edit) "1001" "File name:"
+      $value = $filename.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+      $value.SetValue($destination)
+      if ($value.Current.Value -cne $destination) { throw "The native Save dialog did not accept the chosen path." }
+      $id = if ($action -eq "Cancel") { "2" } else { "1" }
+      $button = Wait-PickerControl $picker ([Windows.Automation.ControlType]::Button) $id $action
+      $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+      if ($action -eq "Cancel") {
+        $null = Wait-Control "Export cancelled" ([Windows.Automation.ControlType]::Text)
+        if ($directory.GetFileSystemInfos().Count) { throw "Cancelling export created a file." }
+        Write-Host "Cancelled the selected Windows destination and returned to the review."
+      }
+    }
     $null = Wait-Control "Transcript exported" ([Windows.Automation.ControlType]::Text)
     if ((Get-FileHash -LiteralPath $destination).Hash -cne (Get-FileHash -LiteralPath $ReferenceFile).Hash) {
       throw "The exported file differs from the original saved transcript."
     }
-    Write-Host "The Windows native Save dialog cancelled cleanly and exported the complete original UTF-8 file."
+    Write-Host "The Windows native Save dialog exported the complete original UTF-8 file."
   } finally {
     if ([IO.File]::Exists($destination)) { [IO.File]::Delete($destination) }
     $directory.Delete()
@@ -121,7 +141,8 @@ $deadline = [Diagnostics.Stopwatch]::StartNew()
 $foundAction = $false
 $foundRegion = $false
 $observedLength = 0
-while ($deadline.Elapsed.TotalSeconds -lt 30) {
+$matched = $false
+:ReadReview while ($deadline.Elapsed.TotalSeconds -lt 30) {
   try {
     $containers = $workspace.FindAll([Windows.Automation.TreeScope]::Descendants, $dialogName)
     foreach ($container in $containers) {
@@ -136,20 +157,8 @@ while ($deadline.Elapsed.TotalSeconds -lt 30) {
         $actual = (([string]$candidate) -replace '\s+', ' ').Trim()
         $observedLength = [Math]::Max($observedLength, $actual.Length)
         if ($actual -ceq $expected) {
-          $before = [HistoryDesktop]::GetClipboardSequenceNumber()
-          Press-Button "Copy transcript for $recording"
-          $copyDeadline = [Diagnostics.Stopwatch]::StartNew()
-          do {
-            if ([HistoryDesktop]::GetClipboardSequenceNumber() -ne $before) {
-              $copied = [Windows.Forms.Clipboard]::GetText([Windows.Forms.TextDataFormat]::UnicodeText)
-              if ($copied.Replace("`r`n", "`n") -ceq $reference.Replace("`r`n", "`n")) { break }
-            }
-            if ($copyDeadline.Elapsed.TotalSeconds -ge 10) { throw "Copy from installed History did not put the complete saved transcript on the Windows clipboard." }
-            Start-Sleep -Milliseconds 100
-          } while ($true)
-          Write-Host "Installed Windows History displayed and copied the complete saved transcript."
-          Test-TranscriptExport $recording
-          exit 0
+          $matched = $true
+          break ReadReview
         }
       }
     }
@@ -158,4 +167,20 @@ while ($deadline.Elapsed.TotalSeconds -lt 30) {
   }
   Start-Sleep -Milliseconds 150
 }
-throw "History verification timed out. Open action=$foundAction, visible transcript region=$foundRegion, text length=$observedLength, expected length=$($expected.Length)."
+if (-not $matched) {
+  throw "History verification timed out. Open action=$foundAction, visible transcript region=$foundRegion, text length=$observedLength, expected length=$($expected.Length)."
+}
+
+$before = [HistoryDesktop]::GetClipboardSequenceNumber()
+Press-Button "Copy transcript for $recording"
+$copyDeadline = [Diagnostics.Stopwatch]::StartNew()
+do {
+  if ([HistoryDesktop]::GetClipboardSequenceNumber() -ne $before) {
+    $copied = [Windows.Forms.Clipboard]::GetText([Windows.Forms.TextDataFormat]::UnicodeText)
+    if ($copied.Replace("`r`n", "`n") -ceq $reference.Replace("`r`n", "`n")) { break }
+  }
+  if ($copyDeadline.Elapsed.TotalSeconds -ge 10) { throw "Copy from installed History did not put the complete saved transcript on the Windows clipboard." }
+  Start-Sleep -Milliseconds 100
+} while ($true)
+Write-Host "Installed Windows History displayed and copied the complete saved transcript."
+Test-TranscriptExport $recording

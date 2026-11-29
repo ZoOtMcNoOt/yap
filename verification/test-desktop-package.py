@@ -199,24 +199,32 @@ def verify_debian_history(pid: int, reference: Path, destination: Path) -> None:
         raise RuntimeError("Copy from History changed the saved transcript")
     print("Installed Debian History reopened the saved transcript and copied its complete text to the X11 clipboard.")
 
+    verify_gtk_transcript_export(name, destination)
+
+
+def verify_gtk_transcript_export(recording: str, destination: Path) -> None:
+    from desktop_accessibility import descendants, has_text, wait_for
+
     def open_picker():
-        export = wait_for("export transcript", lambda n: is_button(n, f"Export original transcript for {name}"))
+        label = f"Export original transcript for {recording}"
+        export = wait_for(label, lambda n: n.getRoleName() == "button" and n.name == label)
         if not export.queryAction().doAction(0):
             raise RuntimeError("Could not open the native export dialog from History")
-        subprocess.run(
-            ["xdotool", "search", "--sync", "--onlyvisible", "--pid", str(pid), "--name",
-             "^Export original transcript", "windowfocus", "--sync"], check=True, timeout=10,
-        )
+        return wait_for("native Save dialog", lambda n: n.getRoleName() == "file chooser"
+                        and n.name == "Export original transcript — choose a new file")
 
-    open_picker()
-    subprocess.run(["xdotool", "key", "Escape"], check=True, timeout=5)
-    wait_for("cancelled export", lambda n: has_text(n, "Export cancelled"))
-    if any(destination.parent.iterdir()):
-        raise RuntimeError("Cancelling export created a file")
-    open_picker()
-    subprocess.run(["xdotool", "key", "ctrl+l"], check=True, timeout=5)
-    subprocess.run(["xdotool", "type", "--clearmodifiers", str(destination)], check=True, timeout=5)
-    subprocess.run(["xdotool", "key", "Return"], check=True, timeout=5)
+    for action in ("Cancel", "Save"):
+        picker = open_picker()
+        name = next(n for n in descendants(picker) if has_text(n, "transcript-export.txt"))
+        if not name.queryEditableText().setTextContents(str(destination)):
+            raise RuntimeError("Could not enter the export filename")
+        button = next(n for n in descendants(picker) if n.getRoleName() == "button" and n.name == action)
+        if not button.queryAction().doAction(0):
+            raise RuntimeError(f"Could not choose {action} in the native dialog")
+        if action == "Cancel":
+            wait_for("cancelled export", lambda n: has_text(n, "Export cancelled"))
+            if any(destination.parent.iterdir()):
+                raise RuntimeError("Cancelling export created a file")
     wait_for("saved export", lambda n: has_text(n, "Transcript exported"))
 
 
