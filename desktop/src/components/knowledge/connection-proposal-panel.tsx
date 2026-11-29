@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { CaretRight } from "@phosphor-icons/react/CaretRight";
 import { MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import {
   useConnectionProposal,
@@ -20,6 +21,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { RequestCancelButton } from "@/components/ui/request-cancel-button";
 import { Spinner } from "@/components/ui/spinner";
@@ -220,27 +222,31 @@ export function ConnectionProposalPanel({
               <AlertDescription className="grid min-w-0 gap-2 break-words">
                 <p>{proposal.exportMessage.message}</p>
                 {proposal.exportMessage.saved ? (
-                  <details className="min-w-0">
-                    <summary className="cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                  <Collapsible className="min-w-0">
+                    <CollapsibleTrigger type="button"
+                      className="group flex items-center gap-1 rounded-sm text-left hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                      <CaretRight aria-hidden="true" className="size-3 group-data-[state=open]:rotate-90" />
                       Saved file and checksum
-                    </summary>
-                    <label className="mt-2 block text-sm" htmlFor="exported-package-sha">
-                      Review package SHA-256
-                    </label>
-                    <Input id="exported-package-sha" readOnly value={proposal.exportMessage.saved.packageSha256}
-                      className="font-mono text-xs" onFocus={(event) => event.currentTarget.select()} />
-                    <p className="mt-3 text-sm" id="exported-file-path-label">Saved file path</p>
-                    <pre
-                      aria-labelledby="exported-file-path-label" role="region" tabIndex={0}
-                      className="mt-1 max-h-32 overflow-y-auto whitespace-pre-wrap break-all rounded-sm font-mono text-xs leading-5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                      onFocus={(event) => window.getSelection()?.selectAllChildren(event.currentTarget)}
-                      onBlur={(event) => {
-                        const selection = window.getSelection();
-                        if (selection && event.currentTarget.contains(selection.anchorNode) &&
-                            event.currentTarget.contains(selection.focusNode)) selection.removeAllRanges();
-                      }}
-                    >{proposal.exportMessage.saved.path}</pre>
-                  </details>
+                    </CollapsibleTrigger>
+                    <CollapsibleContent>
+                      <label className="mt-2 block text-sm" htmlFor="exported-package-sha">
+                        Review package SHA-256
+                      </label>
+                      <Input id="exported-package-sha" readOnly value={proposal.exportMessage.saved.packageSha256}
+                        className="font-mono text-xs" onFocus={(event) => event.currentTarget.select()} />
+                      <p className="mt-3 text-sm" id="exported-file-path-label">Saved file path</p>
+                      <pre
+                        aria-labelledby="exported-file-path-label" role="region" tabIndex={0}
+                        className="mt-1 max-h-32 overflow-y-auto whitespace-pre-wrap break-all rounded-sm font-mono text-xs leading-5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                        onFocus={(event) => window.getSelection()?.selectAllChildren(event.currentTarget)}
+                        onBlur={(event) => {
+                          const selection = window.getSelection();
+                          if (selection && event.currentTarget.contains(selection.anchorNode) &&
+                              event.currentTarget.contains(selection.focusNode)) selection.removeAllRanges();
+                        }}
+                      >{proposal.exportMessage.saved.path}</pre>
+                    </CollapsibleContent>
+                  </Collapsible>
                 ) : null}
               </AlertDescription>
             </Alert>

@@ -92,13 +92,6 @@ try wait("installed Yap application to launch") {
     return true
 }
 switch action {
-case "press" where value == "Saved file and checksum":
-    try wait("focused saved receipt disclosure") {
-        guard let receipt = find(value, roles: [kAXDisclosureTriangleRole, kAXButtonRole]) else { return false }
-        if attribute(receipt, kAXFocusedAttribute) as? Bool == true { return true }
-        return AXUIElementSetAttributeValue(receipt, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success
-    }
-    try key(36)
 case "press": try press(value)
 case "text": try wait(value) { find(value, roles: [kAXStaticTextRole]) != nil }
 case "cancel": try press("Cancel")

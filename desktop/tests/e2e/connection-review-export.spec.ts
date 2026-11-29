@@ -44,8 +44,11 @@ for (const width of [360,720,1440])
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await page.screenshot({path:test.info().outputPath("review-export-saved.png")});
     await page.keyboard.press("Tab");
-    await expect(page.getByText("Saved file and checksum",{exact:true})).toBeFocused();
+    const disclosure = page.getByRole("button", { name: "Saved file and checksum", exact: true });
+    await expect(disclosure).toBeFocused();
+    await expect(disclosure).toHaveAttribute("aria-expanded", "false");
     await page.keyboard.press("Enter");
+    await expect(disclosure).toHaveAttribute("aria-expanded", "true");
     await expect(page.getByText(path,{exact:true})).toBeVisible();
     const checksum = page.getByRole("textbox", {name:"Review package SHA-256"});
     await page.keyboard.press("Tab");
