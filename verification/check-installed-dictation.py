@@ -37,9 +37,14 @@ def session_receipt(commit_path):
     require(commit["captureSidecarFile"] == capture_path.name
             and commit["captureSidecarSha256"] == revision["captureSidecarSha256"] == capture_sha,
             "The commit and transcript must reference the saved capture sidecar")
-    require(not capture["sinkDegraded"] and not capture["sequenceGaps"]
-            and not capture["sequenceGapOverflow"] and not capture["timelineGaps"],
-            "The fixture must have contiguous microphone audio")
+    gaps = capture["timelineGaps"]
+    if capture["sinkDegraded"] or capture["sequenceGaps"] or capture["sequenceGapOverflow"] or gaps:
+        causes = sorted({gap["cause"] for gap in gaps})
+        raise ValueError(
+            f"The fixture must have contiguous microphone audio. Sink degraded={capture['sinkDegraded']}, "
+            f"sequence gaps={len(capture['sequenceGaps'])}, overflow={capture['sequenceGapOverflow']}, "
+            f"timeline gaps={len(gaps)}, dropped frames={sum(gap['droppedFrames'] for gap in gaps)}, causes={causes}"
+        )
 
     frames = len(read_fixture_pcm(audio)) // 2
     language = capture["languageEvidence"]

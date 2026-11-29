@@ -227,8 +227,18 @@ default:
                     try press(selector, "Accepted revision")
                     return true
                 }
-                try key(125) // Down to the earlier revision in the open menu.
-                try key(36)
+                try waitFor("Revision 1 in the open revision menu") {
+                    var option = find(app, role: kAXMenuItemRole, label: "Revision 1")
+                    if option == nil, let focused = attribute(app, kAXFocusedUIElementAttribute),
+                       CFGetTypeID(focused) == AXUIElementGetTypeID(),
+                       let parent = attribute(focused as! AXUIElement, kAXParentAttribute),
+                       CFGetTypeID(parent) == AXUIElementGetTypeID() {
+                        option = find(parent as! AXUIElement, role: kAXMenuItemRole, label: "Revision 1")
+                    }
+                    guard let item = option else { return false }
+                    try press(item, "Revision 1")
+                    return true
+                }
             }
             try waitFor("accepted revision \(number)") {
                 find(app, role: kAXStaticTextRole, label: "Saved accepted revision \(number)") != nil
