@@ -32,7 +32,6 @@ Current architecture-review evidence:
 - [Student learning-question verification](student-learning/VERIFICATION.md)
 - [Student product-vertical verification](student-product-vertical/VERIFICATION.md)
 - [Scribe transcript-correction verification](scribe-transcript-correction/VERIFICATION.md)
-- [Governed-knowledge maintainability coverage](governed-knowledge-maintainability/COVERAGE.md)
 - [Governed-knowledge maintainability findings](governed-knowledge-maintainability/FINDINGS.md)
 - [Governed-knowledge maintainability verification](governed-knowledge-maintainability/VERIFICATION.md)
 - [Executable ownership findings](executable-ownership-review/FINDINGS.md)
