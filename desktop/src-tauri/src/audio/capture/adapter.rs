@@ -6,7 +6,8 @@ use cpal::traits::{DeviceTrait, StreamTrait};
 
 use super::callback::{new_callback_boundary, CaptureCallback, CapturePorts, CaptureSample};
 
-const DEFAULT_BUFFER_CAPACITY_SAMPLES: usize = 8192;
+// Default-size devices can deliver a full 200 ms stereo callback at 48 kHz.
+const DEFAULT_BUFFER_CAPACITY_SAMPLES: usize = 32_768;
 const MIN_CAPTURE_PACKETS: usize = 8;
 const MAX_CAPTURE_PACKETS: usize = 32;
 const CAPTURE_SAMPLE_BUDGET: usize = DEFAULT_BUFFER_CAPACITY_SAMPLES * MAX_CAPTURE_PACKETS;
@@ -94,30 +95,25 @@ pub(crate) fn join_capture_worker(worker: JoinHandle<()>) -> Result<(), String> 
 pub(super) fn stream_callback_boundary(
     config: &cpal::StreamConfig,
 ) -> Result<(CaptureCallback, CapturePorts), String> {
-    let samples = buffer_capacity_samples(config)?;
+    let samples = buffer_capacity_samples(config.buffer_size, config.channels)?;
+    // 32 packets hold 341 ms at 512 frames / 48 kHz. Larger device buffers share
+    // the same sample budget, with the existing eight-packet minimum.
     let packets = (CAPTURE_SAMPLE_BUDGET / samples).clamp(MIN_CAPTURE_PACKETS, MAX_CAPTURE_PACKETS);
     new_callback_boundary(config.channels, config.sample_rate.0, samples, packets, 0)
 }
 
-pub(super) fn buffer_capacity_samples(config: &cpal::StreamConfig) -> Result<usize, String> {
-    let channels = usize::from(config.channels);
+pub(super) fn buffer_capacity_samples(
+    buffer_size: cpal::BufferSize,
+    channels: u16,
+) -> Result<usize, String> {
     if channels == 0 {
         return Err("Invalid microphone channel count.".into());
     }
-    match config.buffer_size {
-        cpal::BufferSize::Default if cfg!(target_os = "linux") => {
-            // CPAL requests the nearest 100 ms ALSA buffer and can deliver it in one callback.
-            // Leave room for hardware rounding while keeping the default pool within 1 MiB.
-            let frames = config.sample_rate.0.div_ceil(10).next_multiple_of(512);
-            Ok((frames as usize).saturating_mul(channels).clamp(
-                DEFAULT_BUFFER_CAPACITY_SAMPLES,
-                CAPTURE_SAMPLE_BUDGET / MIN_CAPTURE_PACKETS,
-            ))
-        }
+    match buffer_size {
         cpal::BufferSize::Default => Ok(DEFAULT_BUFFER_CAPACITY_SAMPLES),
         cpal::BufferSize::Fixed(frames) => usize::try_from(frames)
             .ok()
-            .and_then(|frames| frames.checked_mul(channels))
+            .and_then(|frames| frames.checked_mul(usize::from(channels)))
             .filter(|samples| *samples > 0)
             .ok_or_else(|| "Invalid microphone buffer size.".to_string()),
     }
