@@ -15,13 +15,13 @@ Export a saved connection proposal and its two cited excerpts for Git review. Th
 
 | What you see | What to do |
 | --- | --- |
-| Picker cancelled | Export again when ready. The proposal and sources stay saved. |
+| Picker cancelled | Retry when ready. In the checksum build, cancelling a repeat export restores the receipt from the last successful save. |
 | File exists or destination rejected | Choose another new file outside Yap’s data folder. |
 | Another read or export is active | Finish it first. Complete or cancel an open picker in its own window. |
 | Evidence changed or proposal unavailable | Check the connection and reopen the proposal. |
 | Export could not be confirmed | Check the chosen destination before retrying. The file may already exist. |
 
-Yap checks access, the candidate, its citations and its generation before opening the picker and again before writing. An account or server change hides the old evidence and late results. A saved file remains at its destination. The native writer holds the selected directory through the write so a replacement directory cannot redirect the export. [Directory checks](../evidence/export-directory-ownership/2026-10-03/verification.md)
+Yap checks access, the candidate, its citations and its generation before opening the picker and again before writing. An account or server change hides the old evidence and late results. In the checksum build, confirming discard clears the receipt even if the reply is lost. Files already exported remain at their destinations. The native writer holds the selected directory through the write so a replacement directory cannot redirect the export. [Directory checks](../evidence/export-directory-ownership/2026-10-03/verification.md)
 
 ## What is in the file
 

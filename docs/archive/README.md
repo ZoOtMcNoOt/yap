@@ -1,15 +1,8 @@
-# Documentation Archive
+# Documentation archive
 
-Archived documents preserve rationale, provenance, and implementation evidence.
-They do not define current executable behavior.
+The [current status](../CURRENT-STATUS.md) and [active queue](../plans/active/2026-10-02-yap-project-hill-climb.md#what-to-work-on-now) cover supported desktop behavior and outstanding checks.
 
-- [Historical designs](historical-designs/) contains superseded design
-  snapshots. The living long-term Voice OS frame remains
-  [first-class documentation](../VOICE-OS-ARCHITECTURE.md).
-- [Implementation evidence](implementation-evidence/) contains detailed task
-  reports whose results are useful for forensic review but too narrow or stale
-  for current status.
-
-Do not silently rewrite historical intent. Add a clear current-authority note,
-repair moved links, and put new requirements in an ADR, normative spec, roadmap,
-or active plan. Current truth starts at [CURRENT-STATUS.md](../CURRENT-STATUS.md).
+- [Historical designs](historical-designs/) preserve earlier proposals. The [Voice OS architecture](../VOICE-OS-ARCHITECTURE.md) records the current design.
+- [Execution history](implementation-evidence/) records past development decisions and test results.
+- The July [capture adapter report](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/archive/implementation-evidence/preallocated-cpal-capture-adapter-report.md) records synthetic tests for buffer exhaustion, dropped audio and shutdown. Physical microphone qualification remains in the active queue.
+- The July [recording recovery report](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/archive/implementation-evidence/live-recording-recovery-report.md) records the original checks for reopening partial sessions, preserving saved transcripts and resuming interrupted deletions.
