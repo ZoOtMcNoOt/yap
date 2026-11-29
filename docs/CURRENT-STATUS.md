@@ -18,7 +18,7 @@ Use the [cloud development runbook](runbooks/cloud-development.md) for locked bu
 
 The earlier repository maintenance pass merged as `53c4c23f`. Its [verification record](evidence/repository-maintenance/2026-10-05/verification.md) and [merged PR #212](https://github.com/ZoOtMcNoOt/yap/pull/212) retain the review history.
 
-On the History PR, Home reads previews and opens the full recording on request. The review shows Command+Shift+C on Mac and Ctrl+Shift+C on Windows and Linux. On all three, Copy placed the complete saved text on the system clipboard, including its final line break. [History PR](https://github.com/ZoOtMcNoOt/yap/pull/251) · [Installer checks](https://github.com/ZoOtMcNoOt/yap/actions/runs/46235940432)
+On the History PR, the installed Windows, Debian and Apple silicon apps reopened and copied complete saved dictation offline. The review shows Command+Shift+C on Mac and Ctrl+Shift+C on Windows and Linux. Debian and Apple silicon also cancelled a native Save dialog and exported the original UTF-8 bytes on retry. On Windows the native dialog closed on both actions. The final byte comparison still needs a passing run. [History PR](https://github.com/ZoOtMcNoOt/yap/pull/251) · [Debian and Mac](https://github.com/ZoOtMcNoOt/yap/actions/runs/46238364945) · [Windows](https://github.com/ZoOtMcNoOt/yap/actions/runs/46239168738)
 
 The [integration record through PR #211](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/CURRENT-STATUS.md#latest-completed-increments) retains the earlier results and per-PR receipts. Current priorities and qualification gaps are tracked in the [execution queue](plans/active/2026-10-02-yap-project-hill-climb.md#what-to-work-on-now).
 
