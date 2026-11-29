@@ -18,15 +18,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--macos-app", type=Path)
     parser.add_argument("--test-home", type=Path, help="Reuse the disposable user's default profile")
-    parser.add_argument("--check-saved-history", action="store_true", help="Read the saved transcript from the reinstalled workspace")
-    parser.add_argument("--restore-latest", action="store_true", help="Recover the backup saved in the preceding launch")
+    parser.add_argument("--recover", choices=("earlier", "both"), help="Exercise offline recovery in the reinstalled profile")
     args = parser.parse_args()
-    if args.restore_latest and not args.check_saved_history:
-        parser.error("--restore-latest requires --check-saved-history")
-    if args.restore_latest and not args.check_saved_history:
-        parser.error("--restore-latest requires --check-saved-history")
-    if args.check_saved_history and not args.test_home:
-        parser.error("--check-saved-history requires the disposable home with the saved profile")
+    if args.recover and not args.test_home:
+        parser.error("--recover requires the disposable home with the saved profile")
     source = Path(__file__).resolve().parents[1] / "desktop/src-tauri"
     config = json.loads((source / "tauri.conf.json").read_text())
     if sys.platform == "darwin" and args.macos_app:
@@ -65,21 +60,21 @@ def main() -> None:
                 env.pop(key, None)
             data_dir = "Library/Application Support" if sys.platform == "darwin" else ".local/share"
             profile = home / data_dir / config["identifier"]
-        if args.check_saved_history and sys.platform == "linux":
+        if args.recover and sys.platform == "linux":
             env.update(NO_AT_BRIDGE="0", GTK_MODULES="gail:atk-bridge")
         log = profile / "logs/yap.log"
         previous_starts = log.read_text().count(" app start") if log.exists() else 0
         command = [executable]
-        if args.macos_app and args.check_saved_history:
+        if args.macos_app and args.recover:
             command = [*macos_offline_prefix(), executable]
         revisions = source / "tests/fixtures/accepted-word-timings/transcript-corrections"
-        if args.check_saved_history:
-            missing = 2 if args.restore_latest else 1
-            latest_backup = home / "Revision backups/correction-00000000000000000002.json"
-            backup = latest_backup if args.restore_latest else revisions / f"correction-{missing:020d}.json"
-            if not args.restore_latest:
-                latest_backup.parent.mkdir()
-            preparation = ["prepare-latest-recovery", profile, "--backup", backup] if args.restore_latest else ["prepare-recovery", profile]
+        if args.recover:
+            backups = home / "Revision backups"
+            preparation = ["prepare-recovery", profile]
+            if args.recover == "both":
+                preparation.extend(["--backups", backups])
+            else:
+                backups.mkdir()
             subprocess.run([sys.executable, Path(__file__).with_name("package-profile.py"), *preparation], check=True)
         process = subprocess.Popen(
             command,
@@ -105,7 +100,7 @@ def main() -> None:
             time.sleep(3)
             if process.poll() is not None:
                 raise RuntimeError("Packaged app exited immediately after startup")
-            if args.check_saved_history:
+            if args.recover:
                 checks = Path(__file__).resolve().parent
                 reference = checks / "fixtures/package-profile/local-dictation/live-s-package-dictation.txt"
                 export_dir = Path(directory).resolve() / "History exports"
@@ -114,12 +109,12 @@ def main() -> None:
                 if args.macos_app:
                     subprocess.run(
                         ["swift", str(checks / "test-macos-saved-history.swift"), str(process.pid),
-                         "review-and-export", "live-s-package-dictation", str(reference), str(export_dir), str(backup),
-                         str(missing), str(latest_backup.parent)],
+                         "review-and-export", "live-s-package-dictation", str(reference), str(export_dir), str(revisions),
+                         args.recover, str(backups)],
                         check=True, timeout=120,
                     )
                 else:
-                    verify_debian_history(process.pid, reference, destination, backup, missing, latest_backup)
+                    verify_debian_history(process.pid, reference, destination, revisions, backups, args.recover == "both")
                 if destination.read_bytes() != reference.read_bytes():
                     raise RuntimeError("The exported file differs from the original saved transcript")
                 subtitle = Path(directory).resolve() / "Subtitle exports/transcript.vtt"
@@ -133,7 +128,10 @@ def main() -> None:
                     revision = revisions / f"correction-{number:020d}.json"
                     if correction.read_bytes() != json.loads(revision.read_bytes())["correctedText"].encode("utf-8"):
                         raise RuntimeError(f"The exported text differs from accepted revision {number}")
-                print(f"Restored correction revision {missing} offline and exported both revisions.", flush=True)
+                if args.recover == "both":
+                    print("Rejected the wrong backup, restored revision 2 then revision 1 offline and exported both revisions.", flush=True)
+                else:
+                    print("Restored revision 1 offline, saved both backups and exported both revisions.", flush=True)
                 print("Native Cancel and Save preserved original text, both accepted revisions, WebVTT and timed speaker JSON.", flush=True)
         finally:
             try:
@@ -179,8 +177,8 @@ else:
     return prefix
 
 
-def verify_debian_history(pid: int, reference: Path, destination: Path, backup: Path,
-                        missing: int, latest_backup: Path) -> None:
+def verify_debian_history(pid: int, reference: Path, destination: Path, revisions: Path,
+                        backups: Path, recover_both: bool) -> None:
     import pyatspi
     from desktop_accessibility import descendants, has_text, wait_for
 
@@ -249,13 +247,14 @@ def verify_debian_history(pid: int, reference: Path, destination: Path, backup: 
     subprocess.run(["xdotool", "key", "Escape"], check=True, timeout=5)
     press("Review recording tone-mono-vorbis.webm")
     press("Review corrections")
-    restore = f"Restore revision {missing} from backup…"
-    for action in ("Cancel", "Open"):
+
+    def choose_backup(missing: int, backup: Path | None):
+        restore = f"Restore revision {missing} from backup…"
         wait_for("available restore action", lambda n: is_button(n, restore) and n.getState().contains(pyatspi.STATE_ENABLED))
         press(restore)
         picker = wait_for("native correction backup picker", lambda n: n.getRoleName() == "file chooser"
                  and n.name == f"Choose the backup for correction revision {missing}")
-        if action == "Cancel":
+        if backup is None:
             cancel = next(n for n in descendants(picker) if is_button(n, "Cancel"))
             if not cancel.queryAction().doAction(0):
                 raise RuntimeError("Could not cancel the backup picker")
@@ -271,6 +270,19 @@ def verify_debian_history(pid: int, reference: Path, destination: Path, backup: 
                                    and n.name == "Open" and n.getState().contains(pyatspi.STATE_ENABLED))
             if not open_button.queryAction().doAction(0):
                 raise RuntimeError("Could not open the selected revision backup")
+
+    for number in ((2, 1) if recover_both else (1,)):
+        if number == 2:
+            wait_for("both missing revisions", lambda n: has_text(n, "2 saved revisions are missing. Restore revision 2 next."))
+            choose_backup(2, backups / "correction-00000000000000000001.json")
+            wait_for("rejected backup", lambda n: has_text(n, "The selected backup does not match the exact bytes recorded for revision 2."))
+        choose_backup(number, None)
+        folder = backups if recover_both else revisions
+        choose_backup(number, folder / f"correction-{number:020d}.json")
+        if number == 2:
+            wait_for("remaining revision after restoring the latest",
+                     lambda n: has_text(n, "Saved correction revision 1 is missing from the sequence."))
+
     for number in (2, 1):
         if number == 1:
             selector = wait_for("revision selector", lambda n: n.getRoleName() == "combo box" and n.name == "Accepted revision")
@@ -278,9 +290,9 @@ def verify_debian_history(pid: int, reference: Path, destination: Path, backup: 
                 raise RuntimeError("Could not focus the accepted revisions")
             subprocess.run(["xdotool", "key", "End", "Return"], check=True, timeout=5)
         wait_for(f"accepted revision {number}", lambda n: has_text(n, f"Saved accepted revision {number}"))
-        if missing == 1 and number == 2:
-            verify_gtk_export("Back up saved revision", "Back up saved revision", latest_backup,
-                              "Revision backup cancelled", "Revision 2 backed up")
+        if not recover_both:
+            verify_gtk_export("Back up saved revision", "Back up saved revision", backups / f"correction-{number:020d}.json",
+                              "Revision backup cancelled", f"Revision {number} backed up")
         correction = destination.parent.parent / f"Correction r{number} exports/transcript-corrected-r{number}.txt"
         correction.parent.mkdir()
         verify_gtk_export("Export saved correction", "Export saved correction", correction,
@@ -297,6 +309,7 @@ def verify_gtk_export(label: str, title: str, destination: Path, cancelled: str,
         return wait_for("native Save dialog", lambda n: n.getRoleName() == "file chooser"
                         and n.name == f"{title} — choose a new file")
 
+    existing = set(destination.parent.iterdir())
     for action in ("Cancel", "Save"):
         picker = open_picker()
         name = next(n for n in descendants(picker) if has_text(n, destination.name))
@@ -307,7 +320,7 @@ def verify_gtk_export(label: str, title: str, destination: Path, cancelled: str,
             raise RuntimeError(f"Could not choose {action} in the native dialog")
         if action == "Cancel":
             wait_for("cancelled export", lambda n: has_text(n, cancelled))
-            if any(destination.parent.iterdir()):
+            if set(destination.parent.iterdir()) != existing:
                 raise RuntimeError("Cancelling export created a file")
     wait_for("saved export", lambda n: has_text(n, saved))
 

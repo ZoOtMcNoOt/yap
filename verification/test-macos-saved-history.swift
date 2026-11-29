@@ -105,12 +105,13 @@ func goToPath(_ path: String) throws {
 func exerciseExport(_ exportLabel: String, directory target: URL, cancelled: String, saved: String) throws {
     let directory = target.path
     let folder = target.lastPathComponent
+    let existing = try Set(FileManager.default.contentsOfDirectory(atPath: directory))
     try clickButton(exportLabel)
     try clickButton("Cancel")
     try waitFor("cancelled export") {
         find(app, role: kAXStaticTextRole, label: cancelled) != nil
     }
-    guard try FileManager.default.contentsOfDirectory(atPath: directory).isEmpty else {
+    guard try Set(FileManager.default.contentsOfDirectory(atPath: directory)) == existing else {
         throw HistoryFailure("Cancelling export created a file")
     }
     try clickButton(exportLabel)
@@ -208,19 +209,33 @@ default:
         try key(53)
         try clickButton("Review recording tone-mono-vorbis.webm")
         try clickButton("Review corrections")
-        let missing = CommandLine.arguments[7]
-        let restoreLabel = "Restore revision \(missing) from backup…"
-        try clickButton(restoreLabel)
-        try clickButton("Cancel")
-        try clickButton(restoreLabel)
-        try waitFor("native Open button") { find(app, role: kAXButtonRole, label: "Open") != nil }
-        try goToPath(CommandLine.arguments[6])
-        try waitFor("selected revision backup") {
-            if find(app, role: kAXStaticTextRole, label: "Saved accepted revision 2") != nil { return true }
-            guard let open = find(app, role: kAXButtonRole, label: "Open"),
-                  attribute(open, kAXEnabledAttribute) as? Bool == true else { return false }
-            try press(open, "Open the revision backup")
-            return true
+        let both = CommandLine.arguments[7] == "both"
+        let backups = URL(fileURLWithPath: CommandLine.arguments[8])
+        let source = both ? backups : URL(fileURLWithPath: CommandLine.arguments[6])
+        func openBackup(_ number: Int, fileNumber: Int, expected: String) throws {
+            try clickButton("Restore revision \(number) from backup…")
+            try waitFor("native Open button") { find(app, role: kAXButtonRole, label: "Open") != nil }
+            try goToPath(source.appendingPathComponent(String(format: "correction-%020d.json", fileNumber)).path)
+            try waitFor("selected revision backup") {
+                if find(app, role: kAXStaticTextRole, label: expected) != nil { return true }
+                guard let open = find(app, role: kAXButtonRole, label: "Open"),
+                      attribute(open, kAXEnabledAttribute) as? Bool == true else { return false }
+                try press(open, "Open the revision backup")
+                return true
+            }
+            try waitFor(expected) { find(app, role: kAXStaticTextRole, label: expected) != nil }
+        }
+        for number in (both ? [2, 1] : [1]) {
+            if number == 2 {
+                try waitFor("both missing revisions") {
+                    find(app, role: kAXStaticTextRole, label: "2 saved revisions are missing. Restore revision 2 next.") != nil
+                }
+                try openBackup(2, fileNumber: 1, expected: "The selected backup does not match the exact bytes recorded for revision 2.")
+            }
+            try clickButton("Restore revision \(number) from backup…")
+            try clickButton("Cancel")
+            let expected = number == 2 ? "Saved correction revision 1 is missing from the sequence." : "Saved accepted revision 2"
+            try openBackup(number, fileNumber: number, expected: expected)
         }
         for number in [2, 1] {
             if number == 1 {
@@ -246,9 +261,9 @@ default:
             try waitFor("accepted revision \(number)") {
                 find(app, role: kAXStaticTextRole, label: "Saved accepted revision \(number)") != nil
             }
-            if number == 2 && missing == "1" {
-                try exerciseExport("Back up saved revision", directory: URL(fileURLWithPath: CommandLine.arguments[8]),
-                                   cancelled: "Revision backup cancelled", saved: "Revision 2 backed up")
+            if !both {
+                try exerciseExport("Back up saved revision", directory: backups,
+                                   cancelled: "Revision backup cancelled", saved: "Revision \(number) backed up")
             }
             let target = root.deletingLastPathComponent().appendingPathComponent("Correction r\(number) exports")
             try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)

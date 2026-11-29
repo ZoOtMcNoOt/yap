@@ -1,6 +1,6 @@
 #requires -Version 5.1
 param([Parameter(Mandatory)][long]$WindowHandle, [Parameter(Mandatory)][string]$ReferenceFile,
-      [Parameter(Mandatory)][string]$BackupDirectory, [ValidateSet(1, 2)][int]$MissingRevision = 1)
+      [Parameter(Mandatory)][string]$BackupDirectory, [Parameter(Mandatory)][ValidateSet("earlier", "both")][string]$Recover)
 
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName UIAutomationClient
@@ -106,6 +106,7 @@ function Test-HistoryExport([string]$Label, [string]$Title, [string]$Filename, [
     [IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ("Yap History " + [Guid]::NewGuid())))
   }
   $destination = Join-Path $directory.FullName $Filename
+  $existingCount = $directory.GetFileSystemInfos().Count
   try {
     foreach ($action in "Cancel", "Save") {
       $picker = Open-HistoryDialog $Label "$Title $([char]0x2014) choose a new file"
@@ -113,7 +114,7 @@ function Test-HistoryExport([string]$Label, [string]$Title, [string]$Filename, [
       Complete-HistoryDialog $picker $action
       $null = Wait-Control $Label ([Windows.Automation.ControlType]::Button)
       if ($action -eq "Cancel") {
-        if ($directory.GetFileSystemInfos().Count) { throw "Cancelling export created a file." }
+        if ($directory.GetFileSystemInfos().Count -ne $existingCount -or [IO.File]::Exists($destination)) { throw "Cancelling export changed the destination." }
         Write-Host "Cancelled the selected Windows destination and returned to the review."
       }
     }
@@ -227,16 +228,24 @@ if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "
 Press-Button "Review recording tone-mono-vorbis.webm"
 Press-Button "Review corrections"
 $revisions = Join-Path $PSScriptRoot "../../src-tauri/tests/fixtures/accepted-word-timings/transcript-corrections"
-$backupFile = if ($MissingRevision -eq 2) {
-  Join-Path $BackupDirectory "correction-00000000000000000002.json"
-} else {
-  (Resolve-Path (Join-Path $revisions "correction-00000000000000000001.json")).Path
-}
-$restore = "Restore revision $MissingRevision from backup$([char]0x2026)"
-foreach ($action in "Cancel", "Open") {
-  $picker = Open-HistoryDialog $restore "Choose the backup for correction revision $MissingRevision"
-  Set-PickerFilename $picker $backupFile
-  Complete-HistoryDialog $picker $action
+$missing = if ($Recover -eq "both") { 2, 1 } else { 1 }
+$folder = if ($Recover -eq "both") { $BackupDirectory } else { $revisions }
+foreach ($number in $missing) {
+  $restore = "Restore revision $number from backup$([char]0x2026)"
+  $title = "Choose the backup for correction revision $number"
+  if ($number -eq 2) {
+    $null = Wait-Control "2 saved revisions are missing. Restore revision 2 next." ([Windows.Automation.ControlType]::Text)
+    $picker = Open-HistoryDialog $restore $title
+    Set-PickerFilename $picker (Join-Path $BackupDirectory "correction-00000000000000000001.json")
+    Complete-HistoryDialog $picker "Open"
+    $null = Wait-Control "The selected backup does not match the exact bytes recorded for revision 2." ([Windows.Automation.ControlType]::Text)
+  }
+  $backupFile = Join-Path $folder ("correction-{0:D20}.json" -f $number)
+  foreach ($action in "Cancel", "Open") {
+    $picker = Open-HistoryDialog $restore $title
+    Set-PickerFilename $picker $backupFile
+    Complete-HistoryDialog $picker $action
+  }
 }
 foreach ($number in 2, 1) {
   if ($number -eq 1) {
@@ -252,10 +261,14 @@ foreach ($number in 2, 1) {
   }
   $null = Wait-Control "Saved accepted revision $number" ([Windows.Automation.ControlType]::Text)
   $file = Join-Path $revisions ("correction-{0:D20}.json" -f $number)
-  if ($number -eq 2 -and $MissingRevision -eq 1) {
+  if ($Recover -eq "earlier") {
     Test-HistoryExport "Back up saved revision" "Back up saved revision" ([IO.Path]::GetFileName($file)) ([IO.File]::ReadAllBytes($file)) $BackupDirectory
   }
   $revision = Get-Content -Raw -Encoding utf8 -LiteralPath $file | ConvertFrom-Json
   Test-HistoryExport "Export saved correction" "Export saved correction" "transcript-corrected-r$number.txt" ([Text.Encoding]::UTF8.GetBytes($revision.correctedText))
 }
-Write-Host "Restored correction revision $MissingRevision offline and exported both revisions."
+if ($Recover -eq "both") {
+    Write-Host "Rejected the wrong backup, restored revision 2 then revision 1 offline and exported both revisions."
+} else {
+    Write-Host "Restored revision 1 offline, saved both backups and exported both revisions."
+}

@@ -52,13 +52,15 @@ export function useAcceptedTranscriptCorrection({
     restoreError?: string;
   }>({ source: "", selection: null, loading: false });
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (restoredRevision?: number) => {
     const epoch = ++epochRef.current;
     setSnapshot((prior) => ({
       source,
       selection: selectedRevision,
       publication,
       loading: Boolean(source),
+      missingRevision: restoredRevision,
+      restoring: restoredRevision !== undefined,
       view:
         prior.source === source && prior.publication === publication
           ? prior.view
@@ -147,7 +149,7 @@ export function useAcceptedTranscriptCorrection({
       if (!current()) return;
       if (restored) {
         toast.success(`Restored correction revision ${snapshot.missingRevision}`);
-        await reload();
+        await reload(snapshot.missingRevision);
       } else {
         setSnapshot((prior) => ({ ...prior, restoring: false }));
       }

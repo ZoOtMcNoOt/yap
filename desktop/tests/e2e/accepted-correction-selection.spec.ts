@@ -23,7 +23,8 @@ async function installSelectionBridge(page: Page) {
         const result = await base(command, args) as { acceptedRevision: Record<string, unknown> | null };
         if (request.outputPath !== planningPath) return result;
         const selected = request.revision ?? 2;
-        if (state.readMode === "missing") throw { missingRevision: 1 };
+        if (state.readMode === "missingBoth") throw { missingRevision: 2, missingCount: 2 };
+        if (state.readMode === "missing") throw { missingRevision: 1, missingCount: 1 };
         if (state.readMode === "failed") throw "Saved correction history is damaged. No files were changed.";
         const number = state.readMode === "misbound" ? 2 : selected;
         const loaded = {
@@ -44,8 +45,8 @@ async function installSelectionBridge(page: Page) {
       if (command === "restore_missing_transcript_correction") {
         state.calls.push({ command, args });
         if (state.restoreMode === "cancel") return false;
-        if (state.restoreMode === "mismatch") throw "The selected backup does not match the exact bytes recorded for revision 1.";
-        state.readMode = "saved";
+        if (state.restoreMode === "mismatch") throw "The selected backup does not match the exact bytes recorded for this revision.";
+        state.readMode = state.readMode === "missingBoth" ? "missing" : "saved";
         return true;
       }
       if (command === "backup_accepted_transcript_correction") {
@@ -216,26 +217,31 @@ test("selecting the same pending revision again keeps its owned read alive", asy
 test("missing revision restore handles cancellation, mismatch and verified reread offline", async ({ page }) => {
   await installSelectionBridge(page);
   await page.goto("/");
-  await setState(page, { readMode: "missing" });
+  await setState(page, { readMode: "missingBoth" });
   await page.getByRole("button", { name: "Review recording planning.mp3", exact: true }).click();
   await page.getByRole("button", { name: "Review corrections", exact: true }).click();
-  const restore = page.getByRole("button", { name: "Restore revision 1 from backup…" });
-  const missing = page.getByRole("alert").filter({ hasText: "Saved correction revision 1 is missing from the sequence." });
-  await expect(missing).toContainText("Choose the original correction JSON file");
-  await expect(missing).toBeVisible();
-  await restore.click();
+  const latest = page.getByRole("button", { name: "Restore revision 2 from backup…" });
+  const missing = page.getByRole("alert").filter({ hasText: "2 saved revisions are missing" });
+  await expect(missing).toContainText("correction-00000000000000000002.json");
+  await expect(page.getByText("Suggested correction", { exact: true })).toHaveCount(0);
+  await latest.click();
   await expect(missing).toBeVisible();
   await setState(page, { restoreMode: "mismatch" });
-  await restore.click();
-  await expect(page.getByRole("alert").filter({ hasText: "does not match the exact bytes" })).toBeVisible();
+  await latest.click();
+  await expect(missing).toContainText("does not match the exact bytes");
   await expect(page.getByRole("button", { name: "Export saved correction" })).toHaveCount(0);
   await setState(page, { restoreMode: "restore" });
-  await restore.click();
+  await latest.focus();
+  await latest.press("Enter");
+  const restore = page.getByRole("button", { name: "Restore revision 1 from backup…" });
+  await expect(page.getByRole("alert").filter({ hasText: "revision 1 is missing" })).toContainText("correction-00000000000000000001.json");
+  await expect(page.getByRole("button", { name: "Back up saved revision" })).toHaveCount(0);
+  await expect(restore).toBeFocused();
+  await restore.press("Enter");
   await expect(page.getByText("Saved accepted revision 2", { exact: true })).toBeVisible();
   await expect(restore).toHaveCount(0);
   await selector(page).press("ArrowDown");
   await expect(page.locator("pre").nth(1)).toHaveText(correctedPlanningText);
   const requests = (await calls(page)).filter(call => call.command === "restore_missing_transcript_correction");
-  expect(requests).toHaveLength(3);
-  for (const request of requests) expect(request.args).toEqual({ outputPath: planningPath, revision: 1 });
+  expect(requests.map(request => request.args)).toEqual([2, 2, 2, 1].map(revision => ({ outputPath: planningPath, revision })));
 });

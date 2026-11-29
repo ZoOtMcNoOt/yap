@@ -158,7 +158,7 @@ function Get-AppStartCount([string]$Path) {
 }
 
 function Test-InstalledWorkspace {
-  param([switch]$ReadHistory, [int]$MissingRevision = 1)
+  param([string]$Recover)
   $registeredVersion = Get-ItemPropertyValue -LiteralPath $uninstallRegistryPath -Name DisplayVersion
   $evidence = & (Join-Path $PSScriptRoot "get-installed-package-evidence.ps1") -InstallLocation $installLocation -RegisteredVersion $registeredVersion
   $logPath = Join-Path $appDataRoot "logs\yap.log"
@@ -187,7 +187,7 @@ function Test-InstalledWorkspace {
       if ($browserPaths.Count -eq 0) { throw "The installed app did not own an identifiable WebView2 browser." }
       $evidence.browserExecutables = $browserPaths
     }
-    if ($ReadHistory) {
+    if ($Recover) {
       foreach ($browserPath in $browserPaths) {
         if ($browserPath -notin $firstInstall.browserExecutables) { throw "The reinstalled app used a different WebView2 executable." }
       }
@@ -195,7 +195,7 @@ function Test-InstalledWorkspace {
       $reference = Join-Path $desktopRoot "../verification/fixtures/package-profile/local-dictation/live-s-package-dictation.txt"
       Invoke-BoundedProcess -FilePath "$env:SystemRoot/System32/WindowsPowerShell/v1.0/powershell.exe" -ArgumentList @(
         "-NoProfile", "-NonInteractive", "-STA", "-File", "`"$reader`"", "-WindowHandle", $window.ToInt64(), "-ReferenceFile", "`"$reference`"",
-        "-MissingRevision", $MissingRevision, "-BackupDirectory", "`"$backupDirectory`""
+        "-Recover", $Recover, "-BackupDirectory", "`"$backupDirectory`""
       ) -Label "Read the reinstalled transcript through Windows UI Automation"
     }
     [InstalledWorkspace]::Minimize($window, $LaunchTimeoutSeconds)
@@ -223,9 +223,9 @@ function Test-InstalledWorkspace {
 }
 
 $profileCheck = Join-Path $desktopRoot "../verification/package-profile.py"
-function Test-PackageProfile([string]$Action, [string]$BackupFile) {
+function Test-PackageProfile([string]$Action, [string]$Backups) {
   $arguments = @($Action, $appDataRoot)
-  if ($BackupFile) { $arguments += @("--backup", $BackupFile) }
+  if ($Backups) { $arguments += @("--backups", $Backups) }
   & $python $profileCheck @arguments | Out-Host
   if ($LASTEXITCODE -ne 0) { throw "Installed profile check failed during $Action." }
 }
@@ -254,18 +254,16 @@ Test-PackageProfile verify
 Invoke-BoundedProcess -FilePath $installer.FullName -ArgumentList @("/S") -Label "Stock NSIS reinstall"
 $reinstalled = if ($CheckOfflineHistory) {
   $backupDirectory = [IO.Directory]::CreateTempSubdirectory("Yap-revision-").FullName
-  $backupFile = Join-Path $backupDirectory "correction-00000000000000000002.json"
   try {
     & (Join-Path $PSScriptRoot "test-installed-history-offline.ps1") -AppExecutable $appExecutable `
       -BrowserExecutables $firstInstall.browserExecutables -CheckWorkspace {
         Test-PackageProfile prepare-recovery
-        $null = Test-InstalledWorkspace -ReadHistory
-        Test-PackageProfile prepare-latest-recovery $backupFile
-        Test-InstalledWorkspace -ReadHistory -MissingRevision 2
+        $null = Test-InstalledWorkspace -Recover earlier
+        Test-PackageProfile prepare-recovery $backupDirectory
+        Test-InstalledWorkspace -Recover both
       }
   } finally {
-    if ([IO.File]::Exists($backupFile)) { [IO.File]::Delete($backupFile) }
-    [IO.Directory]::Delete($backupDirectory)
+    [IO.Directory]::Delete($backupDirectory, $true)
   }
 } else {
   Test-InstalledWorkspace

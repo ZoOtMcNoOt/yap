@@ -48,8 +48,8 @@ python3 "$checks/package-profile.py" seed "$profile"
 rm -rf "$applications/Yap.app"
 python3 "$checks/package-profile.py" verify "$profile"
 install_copy "$1"
-launch --check-saved-history
-launch --check-saved-history --restore-latest
+launch --recover earlier
+launch --recover both
 python3 "$checks/package-profile.py" verify "$profile"
 reopen_status=0
 swift "$checks/test-macos-reopen.swift" "$applications/Yap.app" "$test_home/hidden-launch" || reopen_status=$?

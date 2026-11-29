@@ -174,27 +174,26 @@ def check(action, profile):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("seed", "verify", "prepare-recovery", "prepare-latest-recovery"))
+    parser.add_argument("action", choices=("seed", "verify", "prepare-recovery"))
     parser.add_argument("profile", type=Path)
-    parser.add_argument("--backup", type=Path, help="Backup saved by History before the restart")
+    parser.add_argument("--backups", type=Path, help="Check both History backups before removing both fixture revisions")
     args = parser.parse_args()
     profile = args.profile.resolve(strict=True)
-    if args.action == "prepare-latest-recovery":
-        if not args.backup:
-            parser.error("latest recovery requires the backup created by History")
+    if args.action == "prepare-recovery":
         check("verify", profile)
-        revision = profile / "remote-jobs" / JOB / FILES[3]
-        expected = (SAVED / FILES[3]).read_bytes()
-        receipt = json.loads(revision.with_suffix(".json.receipt").read_bytes())
-        if args.backup.read_bytes() != expected or receipt != {
-            "revision": 2, "sourceRevisionSha256": json.loads(expected)["sourceRevisionSha256"],
-            "acceptedRevisionSha256": hashlib.sha256(expected).hexdigest(),
-        }:
-            raise ValueError("History did not preserve the exact latest revision and recovery receipt")
-        revision.unlink()
-    elif args.action == "prepare-recovery":
-        check("verify", profile)
-        # Verification matched both installed revisions to the independent fixture backups.
-        (profile / "remote-jobs" / JOB / FILES[2]).unlink()
+        job = profile / "remote-jobs" / JOB
+        revisions = FILES[2:] if args.backups else FILES[2:3]
+        if args.backups:
+            for number, relative in enumerate(revisions, 1):
+                revision = job / relative
+                expected = (SAVED / relative).read_bytes()
+                receipt = json.loads(revision.with_suffix(".json.receipt").read_bytes())
+                if (args.backups / relative.name).read_bytes() != expected or receipt != {
+                    "revision": number, "sourceRevisionSha256": json.loads(expected)["sourceRevisionSha256"],
+                    "acceptedRevisionSha256": hashlib.sha256(expected).hexdigest(),
+                }:
+                    raise ValueError(f"History did not preserve revision {number} and its receipt")
+        for relative in revisions:
+            (job / relative).unlink()
     else:
         check(args.action, profile)

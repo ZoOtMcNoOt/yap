@@ -256,17 +256,18 @@ export function TranscriptCorrectionPanel({
             {saved.error ? (
               <Alert variant="destructive">
                 <AlertDescription>
-                  {saved.restoreError ?? saved.error}
-                  {saved.missingRevision && !saved.restoreError ? (
-                    <p>Choose the original correction JSON file. Yap verifies its checksum before restoring it.</p>
+                  <p>{saved.error}</p>
+                  {saved.missingRevision ? (
+                    <p>Look for <code className="break-all">correction-{String(saved.missingRevision).padStart(20, "0")}.json</code> or a renamed copy.</p>
                   ) : null}
+                  {saved.restoreError ? <p>{saved.restoreError}</p> : null}
                 </AlertDescription>
               </Alert>
             ) : null}
             {saved.missingRevision ? (
               <Button
-                className="w-fit"
-                disabled={saved.restoring}
+                aria-disabled={saved.restoring}
+                className="w-fit aria-disabled:opacity-50"
                 onClick={() => void saved.restore()}
                 type="button"
                 variant="outline"
