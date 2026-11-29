@@ -94,14 +94,20 @@ def main() -> None:
             if args.check_saved_history:
                 checks = Path(__file__).resolve().parent
                 reference = checks / "fixtures/package-profile/local-dictation/live-s-package-dictation.txt"
+                export_dir = Path(directory).resolve() / "History exports"
+                export_dir.mkdir()
+                destination = export_dir / "transcript-export.txt"
                 if args.macos_app:
                     subprocess.run(
                         ["swift", str(checks / "test-macos-saved-history.swift"), str(process.pid),
-                         "review-and-copy", "live-s-package-dictation", str(reference)],
-                        check=True, timeout=90,
+                         "review-and-export", "live-s-package-dictation", str(reference), str(export_dir)],
+                        check=True, timeout=120,
                     )
                 else:
-                    verify_debian_history(process.pid, reference)
+                    verify_debian_history(process.pid, reference, destination)
+                if destination.read_bytes() != reference.read_bytes():
+                    raise RuntimeError("The exported file differs from the original saved transcript")
+                print("The native Save dialog exported the complete original UTF-8 file.", flush=True)
         finally:
             try:
                 os.killpg(process.pid, signal.SIGTERM)
@@ -146,7 +152,7 @@ else:
     return prefix
 
 
-def verify_debian_history(pid: int, reference: Path) -> None:
+def verify_debian_history(pid: int, reference: Path, destination: Path) -> None:
     from desktop_accessibility import has_text, wait_for
 
     name = "live-s-package-dictation"
@@ -192,6 +198,26 @@ def verify_debian_history(pid: int, reference: Path) -> None:
     if copied.stdout != reference.read_bytes():
         raise RuntimeError("Copy from History changed the saved transcript")
     print("Installed Debian History reopened the saved transcript and copied its complete text to the X11 clipboard.")
+
+    def open_picker():
+        export = wait_for("export transcript", lambda n: is_button(n, f"Export original transcript for {name}"))
+        if not export.queryAction().doAction(0):
+            raise RuntimeError("Could not open the native export dialog from History")
+        subprocess.run(
+            ["xdotool", "search", "--sync", "--onlyvisible", "--pid", str(pid), "--name",
+             "^Export original transcript", "windowfocus", "--sync"], check=True, timeout=10,
+        )
+
+    open_picker()
+    subprocess.run(["xdotool", "key", "Escape"], check=True, timeout=5)
+    wait_for("cancelled export", lambda n: has_text(n, "Export cancelled"))
+    if any(destination.parent.iterdir()):
+        raise RuntimeError("Cancelling export created a file")
+    open_picker()
+    subprocess.run(["xdotool", "key", "ctrl+l"], check=True, timeout=5)
+    subprocess.run(["xdotool", "type", "--clearmodifiers", str(destination)], check=True, timeout=5)
+    subprocess.run(["xdotool", "key", "Return"], check=True, timeout=5)
+    wait_for("saved export", lambda n: has_text(n, "Transcript exported"))
 
 
 def linux_window_is_visible() -> bool:

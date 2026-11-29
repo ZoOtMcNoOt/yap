@@ -73,6 +73,18 @@ func clickButton(_ label: String) throws {
     }
 }
 
+func key(_ code: CGKeyCode, flags: CGEventFlags = []) throws {
+    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+          let down = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true),
+          let up = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false) else {
+        throw HistoryFailure("The installed app must own keyboard focus while choosing the export folder")
+    }
+    down.flags = flags
+    up.flags = flags
+    down.post(tap: .cghidEventTap)
+    up.post(tap: .cghidEventTap)
+}
+
 switch Array(CommandLine.arguments.dropFirst(2)) {
 case ["settings"]:
     try clickButton("Settings")
@@ -82,8 +94,10 @@ case ["start"]:
 case ["stop"]:
     try clickButton("Stop")
 default:
-    guard CommandLine.arguments.count == 5, ["review", "review-and-copy"].contains(CommandLine.arguments[2]) else {
-        throw HistoryFailure("Expected settings, start, stop, review or review-and-copy")
+    let exporting = CommandLine.arguments[2] == "review-and-export"
+    guard (exporting && CommandLine.arguments.count == 6) ||
+        (CommandLine.arguments[2] == "review" && CommandLine.arguments.count == 5) else {
+        throw HistoryFailure("Expected settings, start, stop, review or review-and-export")
     }
     let recording = CommandLine.arguments[3]
     let reference = try String(contentsOfFile: CommandLine.arguments[4], encoding: .utf8)
@@ -123,7 +137,7 @@ default:
         find(app, role: kAXButtonRole, label: "Open transcript for \(recording)") != nil &&
             find(app, role: kAXStaticTextRole, label: displayed) != nil
     }
-    if CommandLine.arguments[2] == "review-and-copy" {
+    if exporting {
         let pasteboard = NSPasteboard.general
         let before = pasteboard.changeCount
         try clickButton("Copy transcript for \(recording)")
@@ -134,6 +148,40 @@ default:
             return copied.utf8.elementsEqual(reference.utf8)
         }
         print("Copy in installed History wrote the full transcript to the Mac pasteboard.")
+
+        let directory = CommandLine.arguments[5]
+        let exportLabel = "Export original transcript for \(recording)"
+        try clickButton(exportLabel)
+        try clickButton("Cancel")
+        try waitFor("cancelled export") {
+            find(app, role: kAXStaticTextRole, label: "Export cancelled") != nil
+        }
+        guard try FileManager.default.contentsOfDirectory(atPath: directory).isEmpty else {
+            throw HistoryFailure("Cancelling export created a file")
+        }
+        try clickButton(exportLabel)
+        try waitFor("native Save button") { find(app, role: kAXButtonRole, label: "Save") != nil }
+        try key(5, flags: [.maskCommand, .maskShift])
+        try waitFor("Go to Folder field") {
+            guard let item = attribute(app, kAXFocusedUIElementAttribute),
+                  CFGetTypeID(item) == AXUIElementGetTypeID() else { return false }
+            let field = item as! AXUIElement
+            guard let role = attribute(field, kAXRoleAttribute) as? String,
+                  [kAXTextFieldRole, kAXComboBoxRole].contains(role),
+                  let value = attribute(field, kAXValueAttribute) as? String,
+                  !value.hasPrefix("transcript-export") else { return false }
+            return AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, directory as CFString) == .success
+        }
+        try key(36)
+        try waitFor("the chosen export directory") {
+            find(app, role: kAXPopUpButtonRole, label: "History exports") != nil ||
+                find(app, role: kAXButtonRole, label: "History exports") != nil ||
+                find(app, role: kAXStaticTextRole, label: "History exports") != nil
+        }
+        try clickButton("Save")
+        try waitFor("saved export") {
+            find(app, role: kAXStaticTextRole, label: "Transcript exported") != nil
+        }
     }
     print("The installed Mac client reopened \(recording) from History and displayed the complete transcript.")
 }

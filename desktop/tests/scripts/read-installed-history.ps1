@@ -7,16 +7,17 @@ Add-Type -AssemblyName UIAutomationTypes
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type @"
 using System.Runtime.InteropServices;
-public static class HistoryClipboard {
+public static class HistoryDesktop {
   [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
+  [DllImport("user32.dll")] public static extern System.IntPtr GetLastActivePopup(System.IntPtr owner);
 }
 "@
 
 $workspace = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$WindowHandle)
-function Find-Control([string]$Name, [Windows.Automation.ControlType]$Type) {
+function Find-Control([string]$Name, [Windows.Automation.ControlType]$Type, $Root = $workspace) {
   $byName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Name)
   $byType = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, $Type)
-  return $workspace.FindFirst([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.AndCondition]::new($byName, $byType))
+  return $Root.FindFirst([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.AndCondition]::new($byName, $byType))
 }
 function Wait-Control([string]$Label, [Windows.Automation.ControlType]$Type) {
   $deadline = [Diagnostics.Stopwatch]::StartNew()
@@ -36,6 +37,49 @@ function Press-Button([string]$Label) {
   $button = Wait-Control $Label ([Windows.Automation.ControlType]::Button)
   $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
+function Open-ExportDialog([string]$Recording) {
+  Press-Button "Export original transcript for $Recording"
+  $title = "Export original transcript $([char]0x2014) choose a new file"
+  $deadline = [Diagnostics.Stopwatch]::StartNew()
+  while ($deadline.Elapsed.TotalSeconds -lt 15) {
+    $handle = [HistoryDesktop]::GetLastActivePopup([IntPtr]$WindowHandle)
+    if ($handle -ne [IntPtr]::Zero -and $handle -ne [IntPtr]$WindowHandle) {
+      $picker = [Windows.Automation.AutomationElement]::FromHandle($handle)
+      if ($picker.Current.Name -ceq $title -and $picker.Current.ProcessId -eq $workspace.Current.ProcessId) {
+        return $picker
+      }
+    }
+    Start-Sleep -Milliseconds 100
+  }
+  throw "The installed workspace did not open its native transcript export dialog."
+}
+
+function Test-TranscriptExport([string]$Recording) {
+  $directory = [IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ("Yap History " + [Guid]::NewGuid())))
+  $destination = Join-Path $directory.FullName "transcript-export.txt"
+  try {
+    $picker = Open-ExportDialog $Recording
+    $cancel = Find-Control "Cancel" ([Windows.Automation.ControlType]::Button) $picker
+    $cancel.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $null = Wait-Control "Export cancelled" ([Windows.Automation.ControlType]::Text)
+    if ($directory.GetFileSystemInfos().Count) { throw "Cancelling export created a file." }
+
+    $picker = Open-ExportDialog $Recording
+    $filename = Find-Control "File name:" ([Windows.Automation.ControlType]::Edit) $picker
+    $filename.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($destination)
+    $save = Find-Control "Save" ([Windows.Automation.ControlType]::Button) $picker
+    $save.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $null = Wait-Control "Transcript exported" ([Windows.Automation.ControlType]::Text)
+    if ((Get-FileHash -LiteralPath $destination).Hash -cne (Get-FileHash -LiteralPath $ReferenceFile).Hash) {
+      throw "The exported file differs from the original saved transcript."
+    }
+    Write-Host "The Windows native Save dialog cancelled cleanly and exported the complete original UTF-8 file."
+  } finally {
+    if ([IO.File]::Exists($destination)) { [IO.File]::Delete($destination) }
+    $directory.Delete()
+  }
+}
+
 function Read-TranscriptRegion($Region) {
   $ancestor = $Region
   while ($ancestor) {
@@ -92,11 +136,11 @@ while ($deadline.Elapsed.TotalSeconds -lt 30) {
         $actual = (([string]$candidate) -replace '\s+', ' ').Trim()
         $observedLength = [Math]::Max($observedLength, $actual.Length)
         if ($actual -ceq $expected) {
-          $before = [HistoryClipboard]::GetClipboardSequenceNumber()
+          $before = [HistoryDesktop]::GetClipboardSequenceNumber()
           Press-Button "Copy transcript for $recording"
           $copyDeadline = [Diagnostics.Stopwatch]::StartNew()
           do {
-            if ([HistoryClipboard]::GetClipboardSequenceNumber() -ne $before) {
+            if ([HistoryDesktop]::GetClipboardSequenceNumber() -ne $before) {
               $copied = [Windows.Forms.Clipboard]::GetText([Windows.Forms.TextDataFormat]::UnicodeText)
               if ($copied.Replace("`r`n", "`n") -ceq $reference.Replace("`r`n", "`n")) { break }
             }
@@ -104,6 +148,7 @@ while ($deadline.Elapsed.TotalSeconds -lt 30) {
             Start-Sleep -Milliseconds 100
           } while ($true)
           Write-Host "Installed Windows History displayed and copied the complete saved transcript."
+          Test-TranscriptExport $recording
           exit 0
         }
       }
