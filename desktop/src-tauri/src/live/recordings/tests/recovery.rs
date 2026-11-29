@@ -121,6 +121,19 @@ fn recovery_retry_returns_the_existing_verified_partial_commit() {
         )
     };
     assert_eq!(open_audio().unwrap(), audio.canonicalize().unwrap());
+    #[cfg(unix)]
+    {
+        let alias_root = test_dir("recover-retry-alias");
+        let alias = alias_root.join("recordings");
+        std::os::unix::fs::symlink(&dir, &alias).unwrap();
+        let opened = crate::recording_access::authorize_openable_app_path(
+            first.source_path.clone(),
+            &registry,
+            &alias,
+        );
+        assert_eq!(opened.unwrap(), audio.canonicalize().unwrap());
+        std::fs::remove_dir_all(alias_root).unwrap();
+    }
     assert!(canonical_committed_live_path_from_dir(&audio, &dir, false).is_err());
     std::fs::write(audio, b"changed recovered recording").unwrap();
     assert!(open_audio().is_err());

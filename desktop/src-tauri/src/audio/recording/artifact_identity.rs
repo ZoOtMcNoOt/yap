@@ -70,6 +70,9 @@ pub(crate) struct FileIdentity;
 
 #[derive(Debug)]
 pub(crate) struct RegularArtifactIdentity {
+    // An open Unix file keeps its inode from being recycled during this operation.
+    #[cfg(unix)]
+    pub(super) _file: File,
     pub(super) path: PathBuf,
     pub(super) identity: FileIdentity,
     pub(super) require_single_link: bool,

@@ -53,7 +53,10 @@ pub(crate) fn openable_live_path_from_dir(
         .and_then(|id| crate::audio::session::SessionId::new(id).ok());
     if let Some(id) = session_id {
         if let Some(saved) = super::recovery::saved_recovered_session(owned_dir, &id)? {
-            if saved.source_path == super::stable_existing_path_string(path) {
+            if Path::new(&saved.source_path)
+                .canonicalize()
+                .is_ok_and(|saved_path| saved_path == path)
+            {
                 return Ok(path.to_owned());
             }
         }

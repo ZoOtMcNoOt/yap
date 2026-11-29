@@ -38,7 +38,8 @@ pub(in crate::live::recordings) fn build_deletion_intent(
     dir: &Path,
     capture: &recording::CommittedCapture,
     reason: &str,
-) -> Result<DeletionIntent, String> {
+) -> Result<(DeletionIntent, Vec<recording::RegularArtifactIdentity>), String> {
+    let mut admissions = Vec::new();
     if reason != "manual"
         && reason != "expired-meeting-retention"
         && reason != CANCELLED_START_DELETION_REASON
@@ -54,8 +55,8 @@ pub(in crate::live::recordings) fn build_deletion_intent(
     if current_manifest != *manifest {
         return Err("committed recording manifest changed before deletion".into());
     }
-    let audio = admit_deletion_artifact(dir, &manifest.audio_file)?;
-    let sidecar = admit_deletion_artifact(dir, &manifest.capture_sidecar_file)?;
+    let audio = admit_deletion_artifact(dir, &manifest.audio_file, &mut admissions)?;
+    let sidecar = admit_deletion_artifact(dir, &manifest.capture_sidecar_file, &mut admissions)?;
     if audio.sha256 != manifest.audio_sha256 || sidecar.sha256 != manifest.capture_sidecar_sha256 {
         return Err("committed recording artifacts changed before deletion".into());
     }
@@ -71,6 +72,7 @@ pub(in crate::live::recordings) fn build_deletion_intent(
                 sha256: journal_sha256,
                 file_identity: Some(journal_admission.file_identity()),
             });
+            admissions.push(journal_admission);
         }
     }
     let transcript_names = transcript_artifact_names(dir, &manifest.session_id)?;
@@ -93,7 +95,7 @@ pub(in crate::live::recordings) fn build_deletion_intent(
             return Err("transcript artifacts are incomplete or do not form a valid immutable revision chain".into());
         }
         for name in transcript_names {
-            artifacts.push(admit_deletion_artifact(dir, &name)?);
+            artifacts.push(admit_deletion_artifact(dir, &name, &mut admissions)?);
         }
         let transcript_path = dir.join(format!("live-{}.txt", manifest.session_id));
         let source =
@@ -105,7 +107,7 @@ pub(in crate::live::recordings) fn build_deletion_intent(
                 source.text,
             )?
         {
-            let artifact = admit_deletion_artifact(dir, &name)?;
+            let artifact = admit_deletion_artifact(dir, &name, &mut admissions)?;
             if artifact.sha256 != expected_sha256 {
                 return Err("transcript correction changed before deletion".into());
             }
@@ -122,19 +124,26 @@ pub(in crate::live::recordings) fn build_deletion_intent(
         artifacts,
     };
     validate_deletion_intent(&intent)?;
-    Ok(intent)
+    admissions.push(commit_admission);
+    Ok((intent, admissions))
 }
 
 pub(in crate::live::recordings) fn admit_deletion_artifact(
     dir: &Path,
     name: &str,
+    admissions: &mut Vec<recording::RegularArtifactIdentity>,
 ) -> Result<DeletionArtifact, String> {
+    if admissions.len() > MAX_DELETION_ARTIFACTS {
+        return Err("recording deletion exceeds the artifact limit".into());
+    }
     let admission = recording::admit_regular_artifact(&dir.join(name))?;
-    Ok(DeletionArtifact {
+    let artifact = DeletionArtifact {
         name: name.to_string(),
         sha256: admission.sha256()?,
         file_identity: Some(admission.file_identity()),
-    })
+    };
+    admissions.push(admission);
+    Ok(artifact)
 }
 
 pub(in crate::live::recordings) fn deletion_intent_name(
