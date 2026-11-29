@@ -9,8 +9,8 @@ use serde::Serialize;
 use tauri_plugin_dialog::DialogExt;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
-pub(crate) mod accepted_correction;
 pub(crate) mod accepted_backup;
+pub(crate) mod accepted_correction;
 pub(crate) mod speaker_transcript;
 
 const EXPORT_UNCONFIRMED: &str = "Export could not be confirmed. Check the selected destination before trying again; the file may already have been saved.";
