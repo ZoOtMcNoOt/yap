@@ -70,18 +70,12 @@ They are not file-byte offsets or JavaScript UTF-16 indexes.
 
 ## Check the sources locally
 
-Use the prepared [server environment](../runbooks/cloud-development.md) to check
-an exported package against an explicitly selected **complete OKF bundle**,
-including its root document, concepts and permission files. Run from the Yap
-repository root, replacing these example paths and identifiers:
+Run from the repository root with the [prepared server environment](../runbooks/cloud-development.md).
+Use absolute paths to the package and its complete OKF bundle, including the root
+document, concepts and permission files. Replace the quoted placeholders.
 
-```bash
-PYTHONPATH=server/src server/.venv/bin/python -m yap_server.knowledge.connection_review \
-  /review/connection-review.json \
-  --bundle-root /review/okf-bundle \
-  --tenant-id organization-tenant \
-  --source-revision reviewed-revision \
-  --expected-package-sha256 "$EXPECTED_PACKAGE_SHA256"
+```text
+uv run --locked --directory server/src python -m yap_server.knowledge.connection_review "PACKAGE_PATH" --bundle-root "BUNDLE_ROOT" --tenant-id "TENANT_ID" --source-revision "CITED_REVISION" --expected-package-sha256 "EXPECTED_SHA256"
 ```
 
 Choose the tenant and source-revision label used to compile the exported
@@ -90,7 +84,7 @@ checker recompiles the complete bundle and requires its generation hash to match
 It also checks both endpoint identities, source metadata, complete-file hashes
 and exact Unicode-character spans against the quoted text.
 
-Set `EXPECTED_PACKAGE_SHA256` to the checksum received from the exporter.
+Replace `EXPECTED_SHA256` with the checksum received separately from the exporter.
 On a match, the command exits with `0` and reports `export-and-source-matched`,
 the proposal, generation, source count and package hash. Every byte contributes
 to the checksum, including the proposed rationale and trailing newline.
