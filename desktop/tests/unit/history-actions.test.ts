@@ -56,9 +56,8 @@ function actionHarness(overrides: Partial<HistoryActionPorts> = {}) {
       calls.push(`forget:${path}`);
     }),
     forgetTranscriptText: vi.fn((path) => calls.push(`text:${path}`)),
-    recordVisibleHistoryEntries: vi.fn((entries, warning) => {
-      calls.push(`record:${entries[0]?.outputPath}:${warning}`);
-      return true;
+    replaceRecoveredHistoryEntry: vi.fn((previous, recovered) => {
+      calls.push(`replace:${previous}|${recovered.outputPath}`);
     }),
     rememberHiddenHistoryEntry: vi.fn(async (entry) => {
       calls.push(`hide:${entry.outputPath}`);
@@ -170,12 +169,8 @@ describe("history action ordering", () => {
     );
   });
 
-  it("records recovery before old-row cleanup and continues when old cleanup fails", async () => {
-    const { calls, ports, runtime } = actionHarness({
-      forgetHistoryEntry: vi.fn((path) => {
-        calls.push(`forget-failed:${path}`);
-      }),
-    });
+  it("replaces the partial row after native recovery and opens the recovered transcript", async () => {
+    const { calls, ports, runtime } = actionHarness();
 
     await runRecoverHistoryEntry(
       historyEntry({
@@ -192,8 +187,7 @@ describe("history action ordering", () => {
 
     expect(calls).toEqual([
       "recover:partial-9|C:/Yap/live-partial-9.wav.part",
-      "record:C:/Yap/live-123-recovered.txt:Transcript history could not be saved.",
-      "forget-failed:C:/Yap/live-partial-9.wav.part",
+      "replace:C:/Yap/live-partial-9.wav.part|C:/Yap/live-123-recovered.txt",
       "clear:C:/Yap/live-partial-9.wav.part",
       "select:C:/Yap/live-123-recovered.txt",
       "success:Partial recording recovered",
@@ -214,27 +208,9 @@ describe("history action ordering", () => {
       recoveryState: "recovered",
     });
     await runRecoverHistoryEntry(entry, ports, runtime);
-    expect(ports.recordVisibleHistoryEntries).toHaveBeenCalledOnce();
+    expect(ports.replaceRecoveredHistoryEntry).toHaveBeenCalledWith(wav, expect.objectContaining({ outputPath: wav }));
     expect(ports.forgetHistoryEntry).not.toHaveBeenCalled();
     expect(ports.selectHistoryEntry).not.toHaveBeenCalled();
-  });
-
-  it("stops recovery cleanup when the recovered row cannot be recorded", async () => {
-    const { calls, ports, runtime } = actionHarness({
-      recordVisibleHistoryEntries: vi.fn(() => {
-        calls.push("record:failed");
-        return false;
-      }),
-    });
-
-    await runRecoverHistoryEntry(historyEntry({
-      captureCommitPath: undefined,
-      outputPath: "C:/Yap/live-123.wav.part",
-      recoveryState: "recoverable",
-      sourcePath: "C:/Yap/live-123.wav.part",
-    }), ports, runtime);
-
-    expect(calls).toEqual(["recover:123|C:/Yap/live-123.wav.part", "record:failed"]);
   });
 
   it("deletes a recoverable session before row, selection, and text cleanup", async () => {

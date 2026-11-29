@@ -81,7 +81,7 @@ export default function App() {
     captureNativeHistoryReconciliation,
     forgetHistoryEntry,
     history,
-    recordVisibleHistoryEntries,
+    replaceRecoveredHistoryEntry,
     rememberHiddenHistoryEntry,
   } = useTranscriptHistory();
   const {
@@ -163,7 +163,7 @@ export default function App() {
     clearHistorySelectionIf,
     forgetHistoryEntry,
     forgetTranscriptText,
-    recordVisibleHistoryEntries,
+    replaceRecoveredHistoryEntry,
     rememberHiddenHistoryEntry,
     selectHistoryEntry,
   });

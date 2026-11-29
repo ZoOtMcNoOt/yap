@@ -171,7 +171,7 @@ describe("native history catalog synchronization", () => {
       () => pendingCatalog.promise,
     );
     const accepted = savedSessionToTranscriptHistoryEntry(liveSession("same", "C:/Yap/new.txt"));
-    expect(harness.store.recordVisibleHistoryEntries([accepted], "save failed")).toBe(true);
+    harness.store.replaceRecoveredHistoryEntry(accepted.sourcePath + ".part", accepted);
 
     pendingCatalog.resolve(catalog([liveSession("same", "C:/Yap/stale.txt")]));
     const prepared = await reconciliation;
@@ -192,7 +192,7 @@ describe("native history catalog synchronization", () => {
       () => pendingCatalog.promise,
     );
     const accepted = savedSessionToTranscriptHistoryEntry(liveSession("shared"));
-    expect(harness.store.recordVisibleHistoryEntries([accepted], "save failed")).toBe(true);
+    harness.store.replaceRecoveredHistoryEntry(accepted.sourcePath + ".part", accepted);
 
     pendingCatalog.resolve(catalog([recoverableSession("shared")]));
     const prepared = await reconciliation;
@@ -296,21 +296,24 @@ describe("native history catalog synchronization", () => {
     expect(harness.current()).toHaveLength(1);
   });
 
-  it("does not publish a native projection when browser-history persistence fails", async () => {
-    const storage: HistoryStorage = {
-      getItem: () => null,
-      setItem: () => {
-        throw new Error("storage unavailable");
-      },
-    };
-    const harness = createStore(storage);
+  it("keeps the native recording visible when an obsolete browser row cannot be removed", async () => {
+    const cache = memoryStorage();
+    const saved = liveSession("same");
+    const legacy = { ...savedSessionToTranscriptHistoryEntry(saved), origin: undefined };
+    writeTranscriptHistory([legacy], cache);
+    const harness = createStore({
+      getItem: cache.getItem,
+      setItem: () => { throw new Error("Cache is full"); },
+    });
     const prepared = await prepareHistoryCatalogReconciliation(
       harness.store.captureNativeHistoryReconciliation,
-      async () => catalog([liveSession("blocked")]),
+      async () => catalog([saved]),
     );
 
-    expect(prepared.apply(prepared.entries, "sync failed")).toBeUndefined();
-    expect(harness.current()).toEqual([]);
-    expect(harness.onWarning).toHaveBeenCalledWith("sync failed", expect.any(Error));
+    const visible = prepared.apply(prepared.entries, "cache cleanup failed");
+    expect(visible).toEqual([expect.objectContaining({ origin: "live", sessionId: "same" })]);
+    expect(harness.current()).toEqual(visible);
+    expect(readTranscriptHistory(cache)).toEqual([legacy]);
+    expect(harness.onWarning).toHaveBeenCalledWith("cache cleanup failed", expect.any(Error));
   });
 });

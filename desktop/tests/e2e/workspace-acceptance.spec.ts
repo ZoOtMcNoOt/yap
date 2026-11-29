@@ -8,6 +8,39 @@ async function calls(page: Page) {
   }).__workspaceAcceptance.calls);
 }
 
+function makeHistoryCacheReadOnly() {
+  const write = Storage.prototype.setItem;
+  Storage.prototype.setItem = function (key, value) {
+    if (key === "yap.transcriptHistory.v1") throw new DOMException("History cache is full", "QuotaExceededError");
+    return write.call(this, key, value);
+  };
+}
+
+test("saved transcripts reopen and copy when the History cache is read-only", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await installWorkspaceAcceptanceBridge(page);
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Review recording restored.mp3" })).toBeVisible();
+  await page.evaluate(() => {
+    const entry = {
+      name: "Older import", sourcePath: "older.wav", outputPath: "older.txt",
+      createdAt: "2026-07-11T12:01:00.000Z",
+    };
+    localStorage.setItem("yap.transcriptHistory.v1", JSON.stringify([
+      entry, { ...entry, name: "Stale copy", sessionId: "restored-1", outputPath: "stale.txt" },
+    ]));
+  });
+  await page.addInitScript(makeHistoryCacheReadOnly);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Review recording Older import" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Review recording Stale copy" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Review recording restored.mp3" }).click();
+  const review = page.getByRole("dialog", { name: "restored.mp3", exact: true });
+  await expect(review.locator("pre")).toHaveText(journeyTranscript);
+  await review.getByRole("button", { name: "Copy transcript for restored.mp3", exact: true }).click();
+  await expect.poll(() => page.evaluate(async () => (await navigator.clipboard.readText()).replace(/\r\n/g, "\n"))).toBe(journeyTranscript);
+});
+
 async function inWindow(locator: Locator, width: number, height: number) {
   await expect(locator).toBeVisible();
   const box = await locator.boundingBox();
@@ -169,6 +202,7 @@ test("partial recovery failures retain the artifact and retry the native identit
   await page.getByRole("button", { name: "Actions for live-partial-1" }).click();
   await page.getByRole("menuitem", { name: "Recover", exact: true }).click();
   await expect(page.getByText("Error: Recovery interrupted. Try again.", { exact: true })).toBeVisible();
+  await page.evaluate(makeHistoryCacheReadOnly);
   await page.getByRole("button", { name: "Actions for live-partial-1" }).click();
   await page.getByRole("menuitem", { name: "Recover", exact: true }).click();
   await expect(page.getByText("Partial recording recovered", { exact: true })).toBeVisible();
