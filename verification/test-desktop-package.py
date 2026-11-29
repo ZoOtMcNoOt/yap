@@ -23,6 +23,8 @@ def main() -> None:
     args = parser.parse_args()
     if args.restore_latest and not args.check_saved_history:
         parser.error("--restore-latest requires --check-saved-history")
+    if args.restore_latest and not args.check_saved_history:
+        parser.error("--restore-latest requires --check-saved-history")
     if args.check_saved_history and not args.test_home:
         parser.error("--check-saved-history requires the disposable home with the saved profile")
     source = Path(__file__).resolve().parents[1] / "desktop/src-tauri"
@@ -142,7 +144,7 @@ def main() -> None:
                 process.wait()
             except ProcessLookupError:
                 process.wait()
-        if args.macos_app:
+        if args.macos_app and not args.test_home:
             subprocess.run(
                 [
                     "swift", str(Path(__file__).with_name("test-macos-reopen.swift")),

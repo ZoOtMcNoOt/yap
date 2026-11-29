@@ -51,8 +51,11 @@ install_copy "$1"
 launch --check-saved-history
 launch --check-saved-history --restore-latest
 python3 "$checks/package-profile.py" verify "$profile"
+reopen_status=0
+swift "$checks/test-macos-reopen.swift" "$applications/Yap.app" "$test_home/hidden-launch" || reopen_status=$?
 if [[ ${2:-} == --live ]]; then
   python3 "$checks/test-macos-live-dictation.py" "$applications/Yap.app" \
     "$RUNNER_TEMP/installed-dictation/models" "$YAP_TEST_AUDIO_SWITCH"
 fi
 shasum -a 256 "$1"
+exit "$reopen_status"
