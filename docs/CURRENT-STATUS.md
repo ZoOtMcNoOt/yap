@@ -20,6 +20,8 @@ The earlier repository maintenance pass merged as `53c4c23f`. Its [verification 
 
 On the History PR, Home reads previews and opens the complete recording on request. The review shows Command+Shift+C on Mac and Ctrl+Shift+C on Windows and Linux. All three debug installers copied the saved transcript to the OS clipboard. On each, cancelling the native Save dialog returned to review, and saving again produced the original UTF-8 bytes. [History PR](https://github.com/ZoOtMcNoOt/yap/pull/251) · [Installer checks](https://github.com/ZoOtMcNoOt/yap/actions/runs/46240115331)
 
+The [subtitle PR](https://github.com/ZoOtMcNoOt/yap/pull/255) adds WebVTT to recordings with saved speaker turns. Chromium and Linux WebKitGTK verified cue playback and recovery when the source changes.
+
 The [integration record through PR #211](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/CURRENT-STATUS.md#latest-completed-increments) retains the earlier results and per-PR receipts. Current priorities and qualification gaps are tracked in the [execution queue](plans/active/2026-10-02-yap-project-hill-climb.md#what-to-work-on-now).
 
 ## Remaining verification boundary
