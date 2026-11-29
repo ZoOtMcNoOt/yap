@@ -121,13 +121,23 @@ switch ($Action) {
             }
             if ($result -ceq "copied") { break }
         }
-        if ($Action -cne "copyPath") {
-            $label = if ($Action -ceq "copyReference") { "Proposal reference" } else { "Review package SHA-256" }
-            (Wait-For $label { Element $workspace $label ([Windows.Automation.ControlType]::Edit) }).SetFocus()
-            [Windows.Forms.SendKeys]::SendWait("^a")
-        } else { [Windows.Forms.SendKeys]::SendWait("{TAB}") }
+        $label = if ($Action -ceq "copyReference") { "Proposal reference" } else { "Review package SHA-256" }
+        $field = Wait-For $label { Element $workspace $label ([Windows.Automation.ControlType]::Edit) }
+        $field.SetFocus()
+        $null = Wait-For "focused $label" { $field.Current.HasKeyboardFocus }
+        if ($Action -ceq "copyPath") {
+            [Windows.Forms.SendKeys]::SendWait("{TAB}")
+            $null = Wait-For "focused saved file path" { -not $field.Current.HasKeyboardFocus }
+        } else { [Windows.Forms.SendKeys]::SendWait("^a") }
         [Windows.Forms.SendKeys]::SendWait("^c")
-        $null = Wait-For "expected value on the independent Windows clipboard" { [Windows.Forms.Clipboard]::GetText() -ceq $Value }
+        $null = Wait-For "expected value on the independent Windows clipboard" {
+            $copied = [Windows.Forms.Clipboard]::GetText()
+            if ($Action -ceq "copyPath") {
+                # Rust canonicalizes the selected local directory before opening the file.
+                return $copied -ceq $Value -or $copied -ceq ('\\?\' + $Value)
+            }
+            return $copied -ceq $Value
+        }
     }
     default { throw "Unknown review action $Action" }
 }

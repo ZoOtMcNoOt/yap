@@ -53,7 +53,7 @@ jobs:
           toolchain: 1.96.0
       - run: pnpm install --frozen-lockfile
         working-directory: desktop
-      - run: pnpm tauri build --debug --ci --bundles ${{ matrix.bundle }} -- --locked
+      - run: pnpm tauri build --verbose --debug --ci --bundles ${{ matrix.bundle }} -- --locked
         working-directory: desktop
       - name: Exercise the installed Windows app
         if: runner.os == 'Windows'
