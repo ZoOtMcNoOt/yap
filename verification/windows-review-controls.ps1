@@ -16,8 +16,18 @@ function Wait-For([string]$Description, [scriptblock]$Read) {
     do {
         try { $found = & $Read; if ($found) { return $found } }
         catch [Windows.Automation.ElementNotAvailableException] {}
+        catch [Runtime.InteropServices.ExternalException] {
+            # WebView2 can still own the clipboard immediately after a copy.
+            if ($_.Exception.GetBaseException().HResult -ne -2147221040) { throw }
+        }
         Start-Sleep -Milliseconds 150
     } while ($timer.Elapsed.TotalSeconds -lt 22)
+    if ($workspace) {
+        $buttons = $workspace.FindAll([Windows.Automation.TreeScope]::Descendants,
+            [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button))
+        $labels = ($buttons | Select-Object -First 24 | ForEach-Object { $_.Current.Name }) -join ", "
+        Write-Host "Installed window '$($workspace.Current.Name)' has buttons [$labels]"
+    }
     throw "Timed out waiting for $Description"
 }
 $handle = Wait-For "installed Yap workspace" {
@@ -55,16 +65,17 @@ function Picker {
         $popup = [ReviewWindow]::GetLastActivePopup([IntPtr]$handle)
         if ($popup -eq [IntPtr]::Zero -or $popup -eq [IntPtr]$handle) { return }
         $dialog = [Windows.Automation.AutomationElement]::FromHandle($popup)
-        if ($dialog.Current.Name -ceq "Export connection review — choose a new file" -and $dialog.Current.ProcessId -eq $AppPid) { $popup }
+        if ($dialog.Current.Name -ceq "Export connection review $([char]0x2014) choose a new file" -and $dialog.Current.ProcessId -eq $AppPid) { $popup }
     }
 }
 switch ($Action) {
     "press" {
         Focus-Window $handle
+        $firstRun = @{ dismissed = $false }
         $control = Wait-For $Value {
-            if ($Value -ceq "Settings") {
+            if (-not $firstRun.dismissed -and $Value -ceq "Settings") {
                 $skip = Element $workspace "Skip for now"
-                if ($skip -and $skip.Current.IsEnabled) { Press $skip; return }
+                if ($skip -and $skip.Current.IsEnabled -and -not $skip.Current.IsOffscreen) { Press $skip; $firstRun.dismissed = $true; return }
             }
             $item = Element $workspace $Value ([Windows.Automation.ControlType]::Button)
             if (-not $item) { $item = Element $workspace $Value }
@@ -96,7 +107,7 @@ switch ($Action) {
             [Windows.Automation.AutomationElement]::FocusedElement.Current.ControlType -in
                 [Windows.Automation.ControlType]::Edit, [Windows.Automation.ControlType]::ComboBox
         }
-        [Windows.Forms.Clipboard]::SetText($Value)
+        $null = Wait-For "writable clipboard" { [Windows.Forms.Clipboard]::SetText($Value); return $true }
         [Windows.Forms.SendKeys]::SendWait("^a^v{ENTER}")
         if ($Action -ceq "replace") {
             $confirmation = Wait-For "existing-file confirmation" {
@@ -111,13 +122,14 @@ switch ($Action) {
     }
     { $_ -in "copyReference", "copyChecksum", "copyPath" } {
         Focus-Window $handle
-        [Windows.Forms.Clipboard]::Clear()
+        $null = Wait-For "writable clipboard" { [Windows.Forms.Clipboard]::Clear(); return $true }
         if ($Action -ceq "copyReference") {
             Press (Wait-For "Copy proposal reference" { Element $workspace "Copy proposal reference" ([Windows.Automation.ControlType]::Button) })
-            $null = Wait-For "copied reference or keyboard copy field" {
-                ([Windows.Forms.Clipboard]::GetText() -ceq $Value) -or (Element $workspace "Proposal reference" ([Windows.Automation.ControlType]::Edit))
+            $result = Wait-For "copied reference or keyboard copy field" {
+                if ([Windows.Forms.Clipboard]::GetText() -ceq $Value) { return "copied" }
+                if (Element $workspace "Proposal reference" ([Windows.Automation.ControlType]::Edit)) { return "manual" }
             }
-            if ([Windows.Forms.Clipboard]::GetText() -ceq $Value) { break }
+            if ($result -ceq "copied") { break }
         }
         if ($Action -cne "copyPath") {
             $label = if ($Action -ceq "copyReference") { "Proposal reference" } else { "Review package SHA-256" }

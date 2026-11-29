@@ -2,11 +2,11 @@
 
 **Owner:** Grant McNatt.
 
-Export a saved connection proposal and its two cited excerpts for Git review. The package records a proposal. An independent reviewer approves the source change before a curator can publish it. Export and source checking shipped in PR #205. PR #253 adds the export checksum and keyboard handoff. [Integration record](../evidence/connection-review-export/2026-10-04/integration.md) · [Checksum workflow](https://github.com/ZoOtMcNoOt/yap/pull/253)
+Export a saved connection proposal and its two cited excerpts for Git review. The package records a proposal. An independent reviewer approves the source change before a curator can publish it. Export and source checking shipped in PR #205. PR #253 adds the export checksum and keyboard handoff. [Integration record](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/evidence/connection-review-export/2026-10-04/integration.md) · [Checksum workflow](https://github.com/ZoOtMcNoOt/yap/pull/253)
 
 ## Export a proposal
 
-1. Open **Knowledge → Review proposals** with a ready organization connection and knowledge browsing access. Load your saved proposals and open one.
+1. Open **Knowledge → Review proposals** with a ready organization connection and knowledge browsing access. Load your saved proposals and open one. In the checksum build, **Copy proposal reference** copies its full ID. If clipboard access is unavailable, use Ctrl+C or ⌘C on the selected reference.
 2. Read the rationale and both cited excerpts. In the checksum build, Tab moves through **Source 1 details**, **Source 2 details** and **Export review package…**. Enter opens the focused control.
 3. Export to a new file outside Yap’s data folder. Choose a destination whose readers may access both excerpts. Yap adds `.json` when you omit the extension and preserves existing files.
 4. In the checksum build, Tab from Export to **Saved file and checksum** and expand it. Tab to **Review package SHA-256** or **Saved file path**, then press Ctrl+C or ⌘C. Give the reviewer the file and send the checksum through a separate trusted channel.

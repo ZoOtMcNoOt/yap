@@ -89,11 +89,10 @@ def exercise(executable, root, service):
     env = dict(os.environ, YAP_APP_DATA_DIR=str(profile), YAP_DEMO_TOKEN_PROVIDER="alice",
                YAP_DEMO_IDENTITY_PROVIDER_URL=origin)
     if sys.platform == "darwin":
-        env["HOME"] = str(root)
         driver = [str(root / "review-controls")]
         subprocess.run(["swiftc", CHECKS / "macos-review-controls.swift", "-o", driver[0]], check=True)
     elif sys.platform == "win32":
-        driver = ["pwsh", "-NoProfile", "-STA", "-File", str(CHECKS / "windows-review-controls.ps1")]
+        driver = ["pwsh", "-NoProfile", "-NonInteractive", "-STA", "-File", str(CHECKS / "windows-review-controls.ps1")]
     else:
         raise ValueError("This check drives the installed Windows or macOS picker")
 

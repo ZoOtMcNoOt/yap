@@ -9,10 +9,8 @@ struct ReviewFailure: LocalizedError {
 }
 
 let args = CommandLine.arguments
-guard args.count == 4, let pid = Int32(args[1]), AXIsProcessTrusted(),
-      let workspace = NSRunningApplication(processIdentifier: pid) else {
-    throw ReviewFailure("The installed workspace and macOS Accessibility permission are required")
-}
+guard args.count == 4, let pid = Int32(args[1]) else { throw ReviewFailure("Invalid workspace arguments") }
+guard AXIsProcessTrusted() else { throw ReviewFailure("Accessibility access is unavailable to the test runner") }
 let app = AXUIElementCreateApplication(pid)
 let action = args[2], value = args[3]
 
@@ -50,9 +48,10 @@ func wait(_ label: String, _ ready: () -> Bool) throws {
 
 func press(_ label: String) throws {
     let roles = [kAXButtonRole, kAXRadioButtonRole, kAXDisclosureTriangleRole, "AXTab"]
+    var dismissed = false
     try wait(label) {
-        if label == "Settings", let skip = find("Skip for now", roles: [kAXButtonRole]) {
-            _ = AXUIElementPerformAction(skip, kAXPressAction as CFString)
+        if !dismissed, label == "Settings", let skip = find("Skip for now", roles: [kAXButtonRole]) {
+            dismissed = AXUIElementPerformAction(skip, kAXPressAction as CFString) == .success
             return false
         }
         guard let item = find(label, roles: roles), attribute(item, kAXEnabledAttribute) as? Bool != false else { return false }
@@ -69,7 +68,11 @@ func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) throws {
     for e in [down, up] { e.flags = flags; e.post(tap: .cghidEventTap) }
 }
 
-if !workspace.isActive { _ = workspace.activate(options: []) }
+try wait("installed Yap application to launch") {
+    guard let workspace = NSRunningApplication(processIdentifier: pid), workspace.isFinishedLaunching else { return false }
+    if !workspace.isActive { _ = workspace.activate(options: []) }
+    return true
+}
 switch action {
 case "press": try press(value)
 case "text": try wait(value) { find(value, roles: [kAXStaticTextRole]) != nil }
@@ -93,8 +96,8 @@ case "save", "replace":
     try key(5, [.maskCommand, .maskShift])
     try wait("Go to Folder field") {
         guard let focused = attribute(app, kAXFocusedUIElementAttribute),
-              CFGetTypeID(focused) == AXUIElementGetTypeID(),
-              previous.map({ !CFEqual($0, focused) }) ?? true else { return false }
+              CFGetTypeID(focused) == AXUIElementGetTypeID() else { return false }
+        if let previous, CFEqual(previous, focused) { return false }
         let field = focused as! AXUIElement
         guard let role = attribute(field, kAXRoleAttribute) as? String,
               [kAXTextFieldRole, kAXComboBoxRole].contains(role) else { return false }
