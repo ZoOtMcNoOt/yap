@@ -255,6 +255,9 @@ export function TranscriptCorrectionPanel({
               <Alert variant="destructive">
                 <AlertDescription>
                   {saved.restoreError ?? saved.error}
+                  {saved.missingRevision && !saved.restoreError ? (
+                    <p>Choose the original correction JSON file. Yap verifies its checksum before restoring it.</p>
+                  ) : null}
                 </AlertDescription>
               </Alert>
             ) : null}

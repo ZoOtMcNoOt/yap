@@ -206,7 +206,8 @@ test("missing revision restore handles cancellation, mismatch and verified rerea
   await page.getByRole("button", { name: "Review recording planning.mp3", exact: true }).click();
   await page.getByRole("button", { name: "Review corrections", exact: true }).click();
   const restore = page.getByRole("button", { name: "Restore revision 1 from backup…" });
-  const missing = page.getByText("Saved correction revision 1 is missing from the sequence.", { exact: true });
+  const missing = page.getByRole("alert").filter({ hasText: "Saved correction revision 1 is missing from the sequence." });
+  await expect(missing).toContainText("Choose the original correction JSON file");
   await expect(missing).toBeVisible();
   await restore.click();
   await expect(missing).toBeVisible();

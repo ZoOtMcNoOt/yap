@@ -171,7 +171,7 @@ else:
 
 def verify_debian_history(pid: int, reference: Path, destination: Path, backup: Path) -> None:
     import pyatspi
-    from desktop_accessibility import has_text, wait_for
+    from desktop_accessibility import descendants, has_text, wait_for
 
     name = "live-s-package-dictation"
     review = f"Review recording {name}"
@@ -242,15 +242,20 @@ def verify_debian_history(pid: int, reference: Path, destination: Path, backup: 
     for action in ("Cancel", "Open"):
         wait_for("available restore action", lambda n: is_button(n, restore) and n.getState().contains(pyatspi.STATE_ENABLED))
         press(restore)
-        wait_for("native correction backup picker", lambda n: n.getRoleName() == "file chooser"
+        picker = wait_for("native correction backup picker", lambda n: n.getRoleName() == "file chooser"
                  and n.name == "Choose the backup for correction revision 1")
         if action == "Cancel":
-            subprocess.run(["xdotool", "key", "Escape"], check=True, timeout=5)
+            cancel = next(n for n in descendants(picker) if is_button(n, "Cancel"))
+            if not cancel.queryAction().doAction(0):
+                raise RuntimeError("Could not cancel the backup picker")
         else:
+            subprocess.run(["xdotool", "search", "--onlyvisible", "--name",
+                            "^Choose the backup for correction revision 1$", "windowfocus", "--sync"], check=True, timeout=5)
             subprocess.run(["xdotool", "key", "ctrl+l"], check=True, timeout=5)
-            wait_for("backup filename field", lambda n: n.getRoleName() == "entry" and n.getState().contains(
-                pyatspi.STATE_FOCUSED))
-            subprocess.run(["xdotool", "type", "--clearmodifiers", str(backup)], check=True, timeout=5)
+            field = wait_for("backup filename field", lambda n: n.getState().contains(pyatspi.STATE_EDITABLE)
+                             and n.getState().contains(pyatspi.STATE_FOCUSED))
+            if not field.queryEditableText().setTextContents(str(backup)):
+                raise RuntimeError("Could not enter the correction backup path")
             subprocess.run(["xdotool", "key", "Return"], check=True, timeout=5)
     for number in (2, 1):
         if number == 1:
