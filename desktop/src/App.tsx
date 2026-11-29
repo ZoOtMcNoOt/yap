@@ -1,3 +1,4 @@
+import type { TimedExportFormat } from "@/speaker-transcript-export";
 import { isTauri } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -112,7 +113,7 @@ export default function App() {
   } = useRecordingSelection({
     history, queue, reviewAvailable: workspaceView === "home" && !detailsOpen && !helpOpen,
   });
-  const speakerTranscript = useHistorySpeakerTranscript(displayedHistoryEntry);
+  const { detail: speakerTranscript, refresh: refreshSpeakerTranscript, invalidate: invalidateSpeakerTranscript } = useHistorySpeakerTranscript(displayedHistoryEntry);
   const speakerExportIdentity = displayedHistoryEntry?.origin === "remote" && displayedHistoryEntry.sessionId && speakerTranscript.status === "ready"
     ? { outputPath: displayedHistoryEntry.outputPath, sessionId: displayedHistoryEntry.sessionId, sourceResultSha256: speakerTranscript.sourceResultSha256 }
     : undefined;
@@ -122,11 +123,13 @@ export default function App() {
     speakerExportSelection.current = { key: speakerExportKey, version: speakerExportSelection.current.version + 1 };
   }
   const speakerExportScope = `${speakerExportKey}:${speakerExportSelection.current.version}`;
-  const onExportTimed = speakerExportIdentity ? () => {
+  const onExportTimed = speakerExportIdentity ? (format: TimedExportFormat) => {
     const selection = speakerExportSelection.current;
-    void exportTimedSpeakerTranscript(speakerExportIdentity, speakerExportScope, () => speakerExportSelection.current === selection);
+    void exportTimedSpeakerTranscript(speakerExportIdentity, format, speakerExportScope, () => speakerExportSelection.current === selection, invalidateSpeakerTranscript);
   } : undefined;
-  const timedExportError = speakerExportFailure?.scope === speakerExportScope ? speakerExportFailure.message : undefined;
+  const speakerFailure = speakerTranscript.status === "error" || speakerTranscript.status === "invalidated"
+    ? { message: speakerTranscript.message, refresh: refreshSpeakerTranscript }
+    : speakerExportFailure?.scope === speakerExportScope ? speakerExportFailure : undefined;
   const archivistEligible = selectedItem?.route === "serverBatch"
     && isRecordingFinished(selectedItem.status);
   const recordingDrop = useRecordingDrop();
@@ -343,7 +346,7 @@ export default function App() {
       <TranscriptPanel
         exportBusy={exportBusy}
         onExportTimed={onExportTimed}
-        timedExportError={timedExportError}
+        speakerFailure={speakerFailure}
         exportError={exportFailure?.path === selectedItem?.outputPath ? exportFailure?.message : undefined}
         onExport={exportTranscript}
         elapsedSeconds={0}
@@ -441,7 +444,7 @@ export default function App() {
       </SidebarInset>
       <AppOverlays
         onExportTimed={onExportTimed}
-        timedExportError={timedExportError}
+        speakerFailure={speakerFailure}
         closeHistoryReview={closeHistoryReview}
         closeTranscriptPreview={closeTranscriptPreview}
         copyTranscript={copyTranscript}

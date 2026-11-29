@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 import type { RecordingJobView } from "@/lib/recording-job";
-import { exportSpeakerTranscript, type SpeakerTranscriptExportIdentity } from "@/speaker-transcript-export";
+import { exportSpeakerTranscript, type SpeakerTranscriptExportIdentity, type TimedExportFormat } from "@/speaker-transcript-export";
 import {
   exportAcceptedTranscriptCorrection,
   type PublishedTranscriptCorrection,
@@ -27,6 +27,14 @@ type TranscriptTextLoader = (path: string) => Promise<string>;
 const exportUnconfirmed =
   "Export could not be confirmed. Check the selected destination before trying again; the file may already have been saved.";
 
+export type TranscriptReviewFailure = { message: string; refresh?: () => void };
+
+function exportSourceError(cause: unknown) {
+  if (typeof cause === "object" && cause !== null && "sourceError" in cause && typeof cause.sourceError === "string") {
+    return cause.sourceError;
+  }
+}
+
 export function useTranscriptFileActions(
   loadTranscriptText: TranscriptTextLoader,
 ) {
@@ -40,18 +48,26 @@ export function useTranscriptFileActions(
     useState<AcceptedCorrectionExportFailure>();
   const [speakerExportFailure, setSpeakerExportFailure] = useState<{ scope: string; message: string }>();
 
-  async function exportTimedSpeakerTranscript(identity: SpeakerTranscriptExportIdentity, scope: string, isCurrent: () => boolean) {
+  async function exportTimedSpeakerTranscript(identity: SpeakerTranscriptExportIdentity, format: TimedExportFormat, scope: string, isCurrent: () => boolean, invalidate: (message: string) => void) {
     if (!isCurrent()) return;
     await runExport(async () => {
       setSpeakerExportFailure(undefined);
       try {
-        const result = await exportSpeakerTranscript(identity);
+        const result = await exportSpeakerTranscript(identity, format);
         if (!isCurrent()) return;
-        if (result.status === "saved") toast.success("Timed speaker transcript exported", { description: result.path });
-        else toast.info("Timed speaker export cancelled");
+        if (result.status === "saved") {
+          toast.success(format === "webvtt" ? "Subtitles exported" : "Timed speaker transcript exported", { description: result.path });
+        } else {
+          toast.info(format === "webvtt" ? "Subtitle export cancelled" : "Timed speaker export cancelled");
+        }
       } catch (cause) {
         if (!isCurrent()) return;
-        setSpeakerExportFailure({ scope, message: typeof cause === "string" ? cause : cause instanceof Error ? cause.message : exportUnconfirmed });
+        const sourceError = exportSourceError(cause);
+        if (sourceError !== undefined) {
+          invalidate(sourceError);
+        } else {
+          setSpeakerExportFailure({ scope, message: typeof cause === "string" ? cause : cause instanceof Error ? cause.message : exportUnconfirmed });
+        }
       }
     });
   }

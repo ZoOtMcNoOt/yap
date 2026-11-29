@@ -50,9 +50,16 @@ impl Fixture {
         &self,
         path: &Path,
         current: impl FnOnce() -> Result<PublishedSpeakerTranscript, String>,
-    ) -> Result<SpeakerTranscriptExport, String> {
+    ) -> Result<SpeakerTranscriptExport, TranscriptExportError> {
         let original = source();
-        export_selected(&original, &serialize(&original)?, path, &self.data, current)
+        export_selected(
+            &original,
+            TimedExportFormat::Json,
+            &serialize(&original, TimedExportFormat::Json)?,
+            path,
+            &self.data,
+            current,
+        )
     }
 }
 impl Drop for Fixture {
@@ -70,6 +77,7 @@ fn timed_export_serializes_exact_complete_source_and_unknown_overlap_turns() {
     assert_eq!(
         receipt,
         SpeakerTranscriptExport::Saved {
+            format: TimedExportFormat::Json,
             path: path.canonicalize().unwrap().display().to_string(),
             session_id: source().session_id,
             source_result_sha256: source().source_result_sha256
@@ -95,15 +103,16 @@ fn timed_export_rechecks_every_turn_and_source_identity_before_creation() {
             3 => changed.turns[0].start_ms += 1,
             _ => changed.turns[0].speaker_id = None,
         }
-        assert!(fixture
-            .save(&target, || Ok(changed))
-            .unwrap_err()
-            .contains("changed"));
+        assert!(matches!(
+            fixture.save(&target, || Ok(changed)),
+            Err(TranscriptExportError::Source { .. })
+        ));
         assert!(!target.exists());
     }
-    assert!(fixture
-        .save(&target, || Err(SOURCE_UNAVAILABLE.into()))
-        .is_err());
+    assert!(matches!(
+        fixture.save(&target, || Err(SOURCE_UNAVAILABLE.into())),
+        Err(TranscriptExportError::Source { .. })
+    ));
     assert_eq!(std::fs::read_dir(&fixture.output).unwrap().count(), 0);
 }
 #[test]
@@ -114,6 +123,7 @@ fn timed_export_refuses_existing_internal_relative_and_wrong_extension_destinati
     assert!(fixture
         .save(&target, || Ok(source()))
         .unwrap_err()
+        .into_message()
         .contains("already exists"));
     assert_eq!(std::fs::read_to_string(target).unwrap(), "existing work");
     for path in [
@@ -129,7 +139,10 @@ fn timed_export_refuses_existing_internal_relative_and_wrong_extension_destinati
 fn timed_export_caps_escaped_output_without_truncation_or_publication() {
     let mut original = source();
     original.turns[0].text = "\u{1}".repeat(MAX_EXPORT_BYTES / 5);
-    assert_eq!(serialize(&original).unwrap_err(), OUTPUT_TOO_LARGE);
+    assert_eq!(
+        serialize(&original, TimedExportFormat::Json).unwrap_err(),
+        OUTPUT_TOO_LARGE
+    );
     let mut output = BoundedOutput(Vec::new());
     output.write_all(&vec![b'x'; MAX_EXPORT_BYTES]).unwrap();
     assert!(output.write_all(b"x").is_err());
@@ -163,7 +176,9 @@ fn timed_export_retains_destination_ownership_and_reports_write_uncertainty() {
             Ok(source())
         })
         .unwrap_err();
-    assert!(error.contains("could not be confirmed"));
+    assert!(
+        matches!(error, TranscriptExportError::Other(message) if message.contains("could not be confirmed"))
+    );
     assert!(!fixture.data.join("turns.json").exists());
     assert_eq!(
         std::fs::read_dir(fixture.root.join("retained"))
@@ -171,4 +186,63 @@ fn timed_export_retains_destination_ownership_and_reports_write_uncertainty() {
             .count(),
         0
     );
+}
+
+#[test]
+fn subtitle_export_preserves_cues_and_uses_the_new_file_contract() {
+    let fixture = Fixture::new();
+    let mut original = source();
+    original.turns[0].text = "Café — 日本語 & <b> -->".into();
+    original.turns[1].end_ms = 3_661_002;
+    let format = TimedExportFormat::WebVtt;
+    let content = serialize(&original, format).unwrap();
+    let save = |target: &Path, current| {
+        export_selected(&original, format, &content, target, &fixture.data, || {
+            Ok(current)
+        })
+    };
+    let target = fixture.output.join("subtitles");
+    let mut changed = original.clone();
+    changed.turns[0].start_ms += 1;
+    assert!(matches!(
+        save(&target, changed),
+        Err(TranscriptExportError::Source { .. })
+    ));
+    assert!(save(&fixture.data.join("internal.vtt"), original.clone()).is_err());
+    assert!(save(&fixture.output.join("wrong.json"), original.clone()).is_err());
+    assert!(!target.with_extension("vtt").exists());
+    let path = match save(&target, original.clone()).unwrap() {
+        SpeakerTranscriptExport::Saved {
+            path,
+            format: TimedExportFormat::WebVtt,
+            ..
+        } => path,
+        other => panic!("unexpected receipt {other:?}"),
+    };
+    assert_eq!(Path::new(&path).extension().unwrap(), "vtt");
+    assert!(save(&target, original.clone())
+        .unwrap_err()
+        .into_message()
+        .contains("already exists"));
+    assert_eq!(
+        std::fs::read_to_string(path).unwrap(),
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../tests/fixtures/timed-speaker-subtitles.vtt"
+        ))
+    );
+}
+
+#[test]
+fn subtitle_export_refuses_missing_cues_and_oversize_encoded_text() {
+    let mut original = source();
+    original.turns[0].text = "&".repeat(MAX_EXPORT_BYTES / 5);
+    assert_eq!(
+        serialize(&original, TimedExportFormat::WebVtt).unwrap_err(),
+        OUTPUT_TOO_LARGE
+    );
+    original.turns.clear();
+    assert!(serialize(&original, TimedExportFormat::WebVtt)
+        .unwrap_err()
+        .contains("no timed turns"));
 }

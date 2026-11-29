@@ -66,6 +66,35 @@ pub(crate) async fn export_transcript(
     .map_err(|_| EXPORT_UNCONFIRMED.to_string())?
 }
 
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub(crate) enum TranscriptExportError {
+    Source {
+        #[serde(rename = "sourceError")]
+        message: String,
+    },
+    Other(String),
+}
+
+impl TranscriptExportError {
+    fn source(message: String) -> Self {
+        Self::Source { message }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn into_message(self) -> String {
+        match self {
+            Self::Source { message } | Self::Other(message) => message,
+        }
+    }
+}
+
+impl From<String> for TranscriptExportError {
+    fn from(message: String) -> Self {
+        Self::Other(message)
+    }
+}
+
 fn export_selected_transcript(
     original: &str,
     selected: &Path,
@@ -106,7 +135,7 @@ fn validate_text(text: &str) -> Result<(), String> {
 pub(crate) enum ExportKind {
     Transcript,
     ConnectionReview,
-    SpeakerTranscript,
+    SpeakerTranscript(speaker_transcript::TimedExportFormat),
 }
 
 pub(crate) fn export_destination(
@@ -117,7 +146,7 @@ pub(crate) fn export_destination(
     let (extension, description) = match kind {
         ExportKind::Transcript => ("txt", "transcript"),
         ExportKind::ConnectionReview => ("json", "review package"),
-        ExportKind::SpeakerTranscript => ("json", "timed speaker transcript"),
+        ExportKind::SpeakerTranscript(format) => (format.extension(), "timed speaker transcript"),
     };
     if !selected.is_absolute() {
         return Err(format!(
