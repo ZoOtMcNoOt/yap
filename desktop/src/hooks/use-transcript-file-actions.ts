@@ -7,13 +7,14 @@ import { exportSpeakerTranscript, type SpeakerTranscriptExportIdentity, type Tim
 import {
   exportAcceptedTranscriptCorrection,
   type PublishedTranscriptCorrection,
+  type AcceptedExportSelection,
 } from "@/transcript-correction";
 
 export type AcceptedCorrectionExportAction = (
   path: string,
   revision: PublishedTranscriptCorrection,
   isCurrent: () => boolean,
-  backupSha256?: string,
+  selection: AcceptedExportSelection,
 ) => Promise<void>;
 
 export type AcceptedCorrectionExportFailure = {
@@ -21,6 +22,7 @@ export type AcceptedCorrectionExportFailure = {
   revision: number;
   correctedSha256: string;
   message: string;
+  isCurrentRead?: () => boolean;
 };
 
 type TranscriptTextLoader = (path: string) => Promise<string>;
@@ -121,34 +123,37 @@ export function useTranscriptFileActions(
     path,
     revision,
     isCurrent,
-    backupSha256,
+    selection,
   ) => {
     if (!path || !isCurrent()) return;
     await runExport(async () => {
       setAcceptedExportFailure(undefined);
       try {
-        const result = await exportAcceptedTranscriptCorrection(path, revision, backupSha256);
+        const result = await exportAcceptedTranscriptCorrection(path, revision, selection);
         if (!isCurrent()) return;
         if (result.status === "saved") {
           toast.success(
-            backupSha256 !== undefined ? `Revision ${result.revision} backed up` : `Saved correction revision ${result.revision} exported`,
+            selection.format === "backup" ? `Revision ${result.revision} backed up` : selection.format === "wordTimings" ? `Word timings for revision ${result.revision} exported` : `Saved correction revision ${result.revision} exported`,
             { description: result.path },
           );
         } else {
-          toast.info(backupSha256 !== undefined ? "Revision backup cancelled" : "Saved correction export cancelled");
+          toast.info(selection.format === "backup" ? "Revision backup cancelled" : selection.format === "wordTimings" ? "Word timing export cancelled" : "Saved correction export cancelled");
         }
       } catch (cause) {
         if (!isCurrent()) return;
+        const sourceError = exportSourceError(cause);
         setAcceptedExportFailure({
           path,
           revision: revision.revision,
           correctedSha256: revision.correctedSha256,
+          isCurrentRead: sourceError === undefined ? undefined : isCurrent,
           message:
-            typeof cause === "string"
+            sourceError ??
+            (typeof cause === "string"
               ? cause
               : cause instanceof Error
                 ? cause.message
-                : exportSourceError(cause) ?? exportUnconfirmed,
+                : exportUnconfirmed),
         });
       }
     });

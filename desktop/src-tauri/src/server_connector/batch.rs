@@ -16,17 +16,16 @@ pub(crate) use request::{
     CaptureChunkReference, CaptureManifestReference, CommitRecordingJobRequest, ContentIdentity,
     CreateRecordingJobRequest, RetryServerStageRequest, ServerReplayKey, UploadTrack,
 };
-#[cfg(test)]
 pub(crate) use response::{
-    AlignedWord, AlignedWordAttribution, AlignmentOutcome, AlignmentUnavailableReason,
-    LanguageDecision, LanguageSegment, LanguageSegmentReason, ModelRevision,
-    ServerLanguageSpanEvidence,
-};
-pub(crate) use response::{
-    AlignmentStatus, AnonymousSpeakerAttribution, ApiError, ChunkUploadReceipt,
+    AlignedWord, AlignmentStatus, AnonymousSpeakerAttribution, ApiError, ChunkUploadReceipt,
     LanguageSegmentStatus, RecordingJob, ServerStageName, ServerStageProjectionEnvelope,
     ServerStageState, SpeakerResultRevision, TranscriptResultRevision, MAX_SPEAKER_RESULT_BYTES,
     MAX_TRANSCRIPT_RESULT_BYTES,
+};
+#[cfg(test)]
+pub(crate) use response::{
+    AlignedWordAttribution, AlignmentOutcome, AlignmentUnavailableReason, LanguageDecision,
+    LanguageSegment, LanguageSegmentReason, ModelRevision, ServerLanguageSpanEvidence,
 };
 pub(crate) use result_contract::{
     validate_speaker_result_for_recording, validate_transcript_result_for_recording,

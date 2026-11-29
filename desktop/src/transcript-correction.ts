@@ -76,34 +76,47 @@ export type RecoveredTranscriptCorrection = Readonly<{
   acceptedRevisionSha256: string | null;
 }>;
 
+export type AcceptedExportSelection = {
+  format: "text" | "wordTimings" | "backup";
+  acceptedRevisionSha256: string;
+};
+
 export async function exportAcceptedTranscriptCorrection(
   outputPath: string,
   revision: PublishedTranscriptCorrection,
-  backupSha256?: string,
+  selection: AcceptedExportSelection,
 ) {
-  type ExportReceipt = { status: "cancelled" } | {
-    status: "saved";
-    path: string;
-    revision: number;
-    correctedSha256: string;
-    sourceRevisionSha256?: string;
-    acceptedRevisionSha256?: string;
-  };
-  const selected = { revision: revision.revision, correctedSha256: revision.correctedSha256 };
-  const result = backupSha256 === undefined
-    ? await invoke<ExportReceipt>("export_accepted_transcript_correction", { outputPath, ...selected })
-    : await invoke<ExportReceipt>("backup_accepted_transcript_correction", {
-        outputPath,
-        selection: { ...selected, sourceRevisionSha256: revision.sourceRevisionSha256, acceptedRevisionSha256: backupSha256 },
-      });
+  const json = selection.format !== "text";
+  const result = await invoke<
+    | { status: "cancelled" }
+    | {
+        status: "saved";
+        path: string;
+        revision: number;
+        correctedSha256: string;
+        format?: AcceptedExportSelection["format"];
+        sourceRevisionSha256?: string;
+        acceptedRevisionSha256?: string;
+      }
+  >(json ? "export_accepted_revision_json" : "export_accepted_transcript_correction",
+    json ? {
+      outputPath,
+      selection: {
+        ...selection,
+        revision: revision.revision,
+        sourceRevisionSha256: revision.sourceRevisionSha256,
+        correctedSha256: revision.correctedSha256,
+      },
+    } : { outputPath, revision: revision.revision, correctedSha256: revision.correctedSha256, acceptedRevisionSha256: selection.acceptedRevisionSha256 },
+  );
   if (
     !result ||
     (result.status !== "cancelled" &&
       (result.status !== "saved" ||
         result.revision !== revision.revision ||
         result.correctedSha256 !== revision.correctedSha256 ||
-        (backupSha256 !== undefined && (result.acceptedRevisionSha256 !== backupSha256 ||
-          result.sourceRevisionSha256 !== revision.sourceRevisionSha256)) ||
+        result.acceptedRevisionSha256 !== selection.acceptedRevisionSha256 ||
+        (json && (result.format !== selection.format || result.sourceRevisionSha256 !== revision.sourceRevisionSha256)) ||
         typeof result.path !== "string" ||
         !result.path.trim()))
   ) {

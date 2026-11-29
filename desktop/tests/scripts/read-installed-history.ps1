@@ -266,8 +266,14 @@ foreach ($number in 2, 1) {
   }
   $revision = Get-Content -Raw -Encoding utf8 -LiteralPath $file | ConvertFrom-Json
   Test-HistoryExport "Export saved correction" "Export saved correction" "transcript-corrected-r$number.txt" ([Text.Encoding]::UTF8.GetBytes($revision.correctedText))
+  if ($Recover -eq "both") {
+    Press-Button "Word timings for revision $number"
+    $expected = Join-Path $meetingFixtures "correction-r$number-words.json"
+    Test-HistoryExport "Export word timings" "Export saved word timings" "transcript-corrected-r$number-words.json" ([IO.File]::ReadAllBytes($expected))
+  }
 }
 if ($Recover -eq "both") {
+    Write-Host "Verified both word timing exports against the original word indices, intervals and revision digests."
     Write-Host "Rejected the wrong backup, restored revision 2 then revision 1 offline and exported both revisions."
 } else {
     Write-Host "Restored revision 1 offline, saved both backups and exported both revisions."

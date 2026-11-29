@@ -69,7 +69,7 @@ pub(crate) struct RecoveredTranscriptCorrection {
     pub(crate) source_sha256: String,
     pub(crate) revision_count: u64,
     pub(crate) accepted_revision: Option<PublishedTranscriptCorrection>,
-    pub(super) accepted_revision_sha256: Option<String>,
+    pub(crate) accepted_revision_sha256: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -956,6 +956,7 @@ mod tests {
                         .map(|entry| entry.revision),
                 )
             })
+            .map_err(|error| error.into_message())
         }
 
         fn recover(&self) -> Result<RecoveredTranscriptCorrection, String> {
@@ -1003,6 +1004,7 @@ mod tests {
                 path: destination.canonicalize().unwrap().display().to_string(),
                 revision: 1,
                 corrected_sha256: first.corrected_sha256,
+                accepted_revision_sha256: correction_sha256(&first_bytes),
             }
         );
         assert_eq!(
@@ -1078,9 +1080,13 @@ mod tests {
         let original = fs::read(&fixture.source.output_path).unwrap();
         let first_bytes = fs::read(&first.revision_path).unwrap();
         let last_bytes = fs::read(&last.revision_path).unwrap();
-        let accepted =
-            require_displayed_revision(fixture.recover().unwrap(), 2, &last.corrected_sha256)
-                .unwrap();
+        let accepted = require_displayed_revision(
+            fixture.recover().unwrap(),
+            2,
+            &last.corrected_sha256,
+            &correction_sha256(&last_bytes),
+        )
+        .unwrap();
         let target = fixture.destination.join("accepted");
         let receipt = fixture.export(&accepted, &target).unwrap();
         let target = target.with_extension("txt");
@@ -1089,6 +1095,7 @@ mod tests {
             AcceptedCorrectionExport::Saved {
                 path: target.canonicalize().unwrap().display().to_string(),
                 revision: 2,
+                accepted_revision_sha256: correction_sha256(&last_bytes),
                 corrected_sha256: last.corrected_sha256.clone()
             }
         );
@@ -1114,23 +1121,44 @@ mod tests {
     #[test]
     fn accepted_export_refuses_missing_or_mismatched_displayed_revision() {
         let fixture = ExportFixture::new("export-accepted-claims");
-        assert!(
-            require_displayed_revision(fixture.recover().unwrap(), 1, &"a".repeat(64))
-                .unwrap_err()
-                .contains("No accepted")
-        );
+        assert!(require_displayed_revision(
+            fixture.recover().unwrap(),
+            1,
+            &"a".repeat(64),
+            &"b".repeat(64)
+        )
+        .unwrap_err()
+        .contains("No accepted"));
         let saved = accept(&fixture.source, "saved", "Dose: 25 mg.");
+        // Legacy installations saved revisions without recovery receipts.
+        fs::remove_file(format!("{}.receipt", saved.revision_path)).unwrap();
         let accepted = fixture.recover().unwrap();
+        let displayed = accepted.accepted_revision_sha256.as_deref().unwrap();
+        let record = Path::new(&saved.revision_path);
+        let mut bytes = fs::read(record).unwrap();
+        bytes.push(b' ');
+        fs::write(record, bytes).unwrap();
+        assert!(require_displayed_revision(
+            fixture.recover().unwrap(),
+            1,
+            &saved.corrected_sha256,
+            displayed
+        )
+        .unwrap_err()
+        .contains("accepted revision file changed"));
         for (revision, hash) in [
             (0, saved.corrected_sha256.clone()),
             (2, saved.corrected_sha256),
             (1, "wrong".into()),
         ] {
-            assert!(
-                require_displayed_revision(accepted.clone(), revision, &hash)
-                    .unwrap_err()
-                    .contains("Refresh")
-            );
+            assert!(require_displayed_revision(
+                accepted.clone(),
+                revision,
+                &hash,
+                accepted.accepted_revision_sha256.as_deref().unwrap()
+            )
+            .unwrap_err()
+            .contains("Refresh"));
         }
         assert_eq!(fs::read_dir(&fixture.destination).unwrap().count(), 0);
     }
@@ -1176,11 +1204,13 @@ mod tests {
                 .is_err()
             );
         }
-        assert!(
-            export_selected_accepted_correction(&accepted, &target, &fixture.data, || Err(
-                "The source was removed.".into()
-            ))
-            .is_err()
+        let error = export_selected_accepted_correction(&accepted, &target, &fixture.data, || {
+            Err("The source was removed.".into())
+        })
+        .unwrap_err();
+        assert_eq!(
+            serde_json::to_value(error).unwrap(),
+            serde_json::json!({ "sourceError": "The source was removed." })
         );
         assert!(!target.exists());
         assert_eq!(fs::read(&fixture.source.output_path).unwrap(), original);

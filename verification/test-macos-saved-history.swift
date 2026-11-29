@@ -269,6 +269,11 @@ default:
             try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
             try exerciseExport("Export saved correction", directory: target, cancelled: "Saved correction export cancelled",
                                saved: "Saved correction revision \(number) exported")
+            if both {
+                try clickButton("Word timings for revision \(number)")
+                try exerciseExport("Export word timings", directory: target, cancelled: "Word timing export cancelled",
+                                   saved: "Word timings for revision \(number) exported")
+            }
         }
     }
     print("The installed Mac client reopened \(recording) from History and displayed the complete transcript.")

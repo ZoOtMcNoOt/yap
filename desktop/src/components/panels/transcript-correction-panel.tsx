@@ -4,6 +4,7 @@ import { FloppyDisk as Save } from "@phosphor-icons/react/FloppyDisk";
 import { Sparkle as Sparkles } from "@phosphor-icons/react/Sparkle";
 import { useEffect, useId, useRef } from "react";
 
+import { AcceptedWordTimings } from "@/components/transcript-correction/accepted-word-timings";
 import { TranscriptCorrectionPreview } from "@/components/transcript-correction/transcript-correction-preview";
 import { useAcceptedTranscriptCorrection } from "@/components/transcript-correction/use-accepted-transcript-correction";
 import { useTranscriptCorrection } from "@/components/transcript-correction/use-transcript-correction";
@@ -58,7 +59,8 @@ export function TranscriptCorrectionPanel({
   const exportError =
     exportFailure?.path === item?.outputPath &&
     exportFailure?.revision === saved.revision?.revision &&
-    exportFailure?.correctedSha256 === saved.revision?.correctedSha256
+    exportFailure?.correctedSha256 === saved.revision?.correctedSha256 &&
+    exportFailure?.isCurrentRead?.() !== false
       ? exportFailure?.message
       : undefined;
   const exportButtonRef = useRef<HTMLButtonElement>(null);
@@ -210,12 +212,12 @@ export function TranscriptCorrectionPanel({
                   </Button>
                   <Button
                     aria-label="Export saved correction"
-                    ref={exportButtonRef}
                     aria-disabled={exportBusy || undefined}
                     className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
-                    onClick={() => {
-                      if (!exportBusy)
-                        void saved.exportRevision(onExportAccepted);
+                    onClick={(event) => {
+                      if (exportBusy) return;
+                      exportButtonRef.current = event.currentTarget;
+                      void saved.exportRevision(onExportAccepted);
                     }}
                     title="Save this accepted revision as UTF-8 text. Choose a new filename; existing files are preserved."
                     type="button"
@@ -225,9 +227,14 @@ export function TranscriptCorrectionPanel({
                     {exportBusy ? "Exporting…" : "Export saved correction"}
                   </Button>
                   <Button
-                    disabled={exportBusy}
-                    onClick={() => void saved.exportRevision(onExportAccepted, "backup")}
-                    title="Save the selected revision as a JSON backup for recovery."
+                    aria-disabled={exportBusy || undefined}
+                    className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
+                    onClick={(event) => {
+                      if (exportBusy || !saved.acceptedRevisionSha256) return;
+                      exportButtonRef.current = event.currentTarget;
+                      void saved.exportRevision(onExportAccepted, "backup");
+                    }}
+                    title="Save an exact copy of this revision, including its corrected text and recovery metadata."
                     type="button"
                     variant="outline"
                   >
@@ -290,6 +297,20 @@ export function TranscriptCorrectionPanel({
               <p className="text-sm leading-6 text-muted-foreground">
                 No accepted revision is saved for this transcript.
               </p>
+            ) : null}
+            {saved.revision && saved.acceptedRevisionSha256 && item?.outputPath ? (
+              <AcceptedWordTimings
+                key={JSON.stringify([item.outputPath, saved.revision.revision, saved.acceptedRevisionSha256])}
+                path={item.outputPath}
+                revision={saved.revision}
+                acceptedRevisionSha256={saved.acceptedRevisionSha256}
+                onRefresh={exportError ? undefined : saved.reload}
+                exportBusy={exportBusy}
+                onExport={(button) => {
+                  exportButtonRef.current = button;
+                  void saved.exportRevision(onExportAccepted, "wordTimings");
+                }}
+              />
             ) : null}
             {saved.revision && correction.correctedText ? (
               <details className="min-w-0 rounded-lg border border-border p-3">

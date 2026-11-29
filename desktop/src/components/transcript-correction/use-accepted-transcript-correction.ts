@@ -7,6 +7,7 @@ import {
   readAcceptedTranscriptCorrection,
   restoreMissingTranscriptCorrection,
   type RecoveredTranscriptCorrection,
+  type AcceptedExportSelection,
 } from "@/transcript-correction";
 
 export function useAcceptedTranscriptCorrection({
@@ -173,19 +174,20 @@ export function useAcceptedTranscriptCorrection({
     }
   }, [revision]);
 
-  const exportRevision = async (action: AcceptedCorrectionExportAction, format: "text" | "backup" = "text") => {
-    const backupSha256 = format === "backup" ? snapshot.view?.acceptedRevisionSha256 : undefined;
-    if (!revision || (format === "backup" && !backupSha256)) return;
+  const exportRevision = async (action: AcceptedCorrectionExportAction, format: AcceptedExportSelection["format"] = "text") => {
+    const acceptedRevisionSha256 = snapshot.view?.acceptedRevisionSha256;
+    if (!revision || !acceptedRevisionSha256) return;
     const epoch = epochRef.current;
     await action(
       source,
       revision,
       () => epochRef.current === epoch && currentSourceRef.current === source,
-      backupSha256 ?? undefined,
+      { format, acceptedRevisionSha256 },
     );
   };
 
   return {
+    acceptedRevisionSha256: revision && snapshot.view?.acceptedRevisionSha256,
     revision,
     revisionCount,
     selectedRevision: selectedRevision ?? revisionCount,

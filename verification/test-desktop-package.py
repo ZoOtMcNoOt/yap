@@ -129,6 +129,12 @@ def main() -> None:
                     if correction.read_bytes() != json.loads(revision.read_bytes())["correctedText"].encode("utf-8"):
                         raise RuntimeError(f"The exported text differs from accepted revision {number}")
                 if args.recover == "both":
+                    for number in (2, 1):
+                        timing = Path(directory) / f"Correction r{number} exports/transcript-corrected-r{number}-words.json"
+                        expected = checks / f"fixtures/package-profile/correction-r{number}-words.json"
+                        if timing.read_bytes() != expected.read_bytes():
+                            raise RuntimeError(f"Word timing export differs from the source intervals for revision {number}")
+                    print("Verified both word timing exports against the original word indices, intervals and revision digests.", flush=True)
                     print("Rejected the wrong backup, restored revision 2 then revision 1 offline and exported both revisions.", flush=True)
                 else:
                     print("Restored revision 1 offline, saved both backups and exported both revisions.", flush=True)
@@ -297,6 +303,11 @@ def verify_debian_history(pid: int, reference: Path, destination: Path, revision
         correction.parent.mkdir()
         verify_gtk_export("Export saved correction", "Export saved correction", correction,
                           "Saved correction export cancelled", f"Saved correction revision {number} exported")
+        if recover_both:
+            press(f"Word timings for revision {number}")
+            verify_gtk_export("Export word timings", "Export saved word timings",
+                              correction.with_name(f"transcript-corrected-r{number}-words.json"),
+                              "Word timing export cancelled", f"Word timings for revision {number} exported")
 
 
 def verify_gtk_export(label: str, title: str, destination: Path, cancelled: str, saved: str) -> None:
