@@ -1,4 +1,5 @@
 // Operate the installed Yap workspace through macOS Accessibility.
+import AppKit
 import ApplicationServices
 import Foundation
 
@@ -87,31 +88,38 @@ default:
     let recording = CommandLine.arguments[3]
     let reference = try String(contentsOfFile: CommandLine.arguments[4], encoding: .utf8)
         .trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let workspace = NSRunningApplication(processIdentifier: pid), workspace.activate(options: []) else {
+        throw HistoryFailure("Could not activate the installed workspace for keyboard input")
+    }
+    try waitFor("active installed workspace") { workspace.isActive }
+    var searchField: AXUIElement?
     try waitFor("editable History search") {
         if let skip = find(app, role: kAXButtonRole, label: "Skip for now") {
             try press(skip, "Skip for now")
             return false
         }
-        guard let search = find(app, role: kAXTextFieldRole, label: "Search past transcripts") else {
-            return false
+        guard let search = find(app, role: kAXTextFieldRole, label: "Search past transcripts") else { return false }
+        guard AXUIElementSetAttributeValue(search, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success else {
+            throw HistoryFailure("Could not focus History search")
         }
-        let result = AXUIElementSetAttributeValue(search, kAXFocusedAttribute as CFString, kCFBooleanTrue)
-        guard result == .success else { throw HistoryFailure("Could not focus History search") }
+        searchField = search
         return attribute(search, kAXFocusedAttribute) as? Bool == true
     }
-    guard CGPreflightPostEventAccess(),
-          let down = CGEvent(keyboardEventSource: nil, virtualKey: 6, keyDown: true),
-          let up = CGEvent(keyboardEventSource: nil, virtualKey: 6, keyDown: false) else {
-        throw HistoryFailure("Keyboard input is unavailable for the installed workspace")
+    guard let field = searchField, workspace.isActive, CGPreflightPostEventAccess(),
+          let down = CGEvent(keyboardEventSource: nil, virtualKey: 50, keyDown: true),
+          let up = CGEvent(keyboardEventSource: nil, virtualKey: 50, keyDown: false) else {
+        throw HistoryFailure("Keyboard input is unavailable for the focused workspace")
     }
-    var character: UniChar = 0x03A9
-    down.keyboardSetUnicodeString(stringLength: 1, unicodeString: &character)
-    up.keyboardSetUnicodeString(stringLength: 1, unicodeString: &character)
-    down.postToPid(pid)
-    up.postToPid(pid)
-    try waitFor("typed History query") {
-        guard let search = find(app, role: kAXTextFieldRole, label: "Search past transcripts") else { return false }
-        return attribute(search, kAXValueAttribute) as? String == "Ω"
+    // Shift and grave enter a tilde on the hosted Mac's US keyboard.
+    down.flags = .maskShift
+    up.flags = .maskShift
+    down.post(tap: .cghidEventTap)
+    up.post(tap: .cghidEventTap)
+    do {
+        try waitFor("typed History query") { attribute(field, kAXValueAttribute) as? String == "~" }
+    } catch {
+        let value = attribute(field, kAXValueAttribute) as? String ?? "<unavailable>"
+        throw HistoryFailure("History received \(String(reflecting: value)) after typing ~ (workspace active: \(workspace.isActive))")
     }
     try waitFor("empty filtered History") {
         find(app, role: kAXStaticTextRole, label: "No recordings match that search.") != nil
