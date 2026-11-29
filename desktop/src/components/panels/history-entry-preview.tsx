@@ -97,7 +97,10 @@ export function HistoryEntryPreview({
       variant="ghost"
     >
       <span className="flex min-w-0 flex-col gap-1">
-        <span className="line-clamp-4 whitespace-normal text-left">{label}</span>
+        <span className="block w-full truncate text-left font-medium">{entry.name}</span>
+        {label !== entry.name && (
+          <span className="line-clamp-4 whitespace-normal text-left font-normal text-muted-foreground">{label}</span>
+        )}
         <TranscriptResultSummaryLine summary={entry.resultSummary} />
       </span>
     </Button>

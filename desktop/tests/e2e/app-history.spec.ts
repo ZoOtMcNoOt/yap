@@ -1,6 +1,33 @@
 import { expect, test } from "@playwright/test";
 
 
+test("saved names stay visible and clearing a History search keeps keyboard focus", async ({ page }) => {
+  await page.addInitScript(() => {
+    const entries = ["Product review", "Customer interview"].map((name) => ({
+      name,
+      createdAt: "2026-11-28T12:00:00.000Z",
+      outputPath: `/Recordings/${name}.txt`,
+      sourcePath: `/Recordings/${name}.wav`,
+    }));
+    localStorage.setItem("yap.transcriptHistory.v1", JSON.stringify(entries));
+  });
+  await page.goto("/");
+  const rows = page.locator("tr[data-history-entry-row]");
+  const search = page.getByRole("textbox", { name: "Search past transcripts" });
+  await expect(rows.filter({ hasText: "Empty transcript." })).toHaveCount(2);
+  await expect(rows.getByText("Customer interview", { exact: true })).toBeVisible();
+  await search.fill("Customer");
+  await expect(rows).toHaveCount(1);
+  await page.getByRole("button", { name: "Clear search", exact: true }).click();
+  await expect(search).toBeFocused();
+  await expect(rows).toHaveCount(2);
+  await search.fill("Customer");
+  await search.press("Escape");
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("");
+  await expect(rows).toHaveCount(2);
+});
+
 test("history body search paints indexing before an empty result", async ({ page }) => {
   await page.addInitScript(() => {
     const recordingsDir = "C:\\Users\\tester\\AppData\\Local\\Yap\\live-recordings";
@@ -14,7 +41,6 @@ test("history body search paints indexing before an empty result", async ({ page
     ));
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "Search past transcripts" }).click();
 
   const firstFrame = await page.getByRole("textbox", { name: "Search past transcripts" })
     .evaluate((input: HTMLInputElement) => {

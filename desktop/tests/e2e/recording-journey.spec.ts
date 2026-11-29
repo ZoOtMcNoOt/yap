@@ -45,9 +45,6 @@ for (const format of ["flac", "ogg", "m4a", "mp4"]) {
     await expect(review.getByRole("region", { name: "Transcript text", exact: true })).toHaveText(journeyTranscript);
     await page.keyboard.press("Escape");
     await page
-      .getByRole("button", { name: "Search past transcripts", exact: true })
-      .click();
-    await page
       .getByRole("textbox", { name: "Search past transcripts", exact: true })
       .fill("publish the reviewed");
     await expect(page.locator("tr[data-history-entry-row]")).toHaveCount(1);
@@ -158,9 +155,6 @@ test("a recording can be cancelled, re-added, retried after failure, and read/co
     })
     .click();
   await page.keyboard.press("Escape");
-  await page
-    .getByRole("button", { name: "Search past transcripts", exact: true })
-    .click();
   await page
     .getByRole("textbox", { name: "Search past transcripts", exact: true })
     .fill("publish the reviewed");
