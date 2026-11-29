@@ -219,7 +219,7 @@ test("missing revision restore handles cancellation, mismatch and verified rerea
   await restore.click();
   await expect(page.getByText("Saved accepted revision 2", { exact: true })).toBeVisible();
   await expect(restore).toHaveCount(0);
-  await selector(page).selectOption("1");
+  await selector(page).press("ArrowDown");
   await expect(page.locator("pre").nth(1)).toHaveText(correctedPlanningText);
   const requests = (await calls(page)).filter(call => call.command === "restore_missing_transcript_correction");
   expect(requests).toHaveLength(3);

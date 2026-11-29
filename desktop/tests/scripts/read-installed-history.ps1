@@ -219,8 +219,13 @@ foreach ($number in 2, 1) {
   if ($number -eq 1) {
     $selector = Wait-Control "Accepted revision" ([Windows.Automation.ControlType]::ComboBox)
     if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The correction review lost focus before choosing an earlier revision." }
-    $selector.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
-    [Windows.Forms.SendKeys]::SendWait("{END}{ENTER}")
+    $selector.SetFocus()
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    while (-not $selector.Current.HasKeyboardFocus -and $timer.Elapsed.TotalSeconds -lt 5) {
+      Start-Sleep -Milliseconds 100
+    }
+    if (-not $selector.Current.HasKeyboardFocus) { throw "The accepted revision selector did not receive keyboard focus." }
+    [Windows.Forms.SendKeys]::SendWait("{DOWN}")
   }
   $null = Wait-Control "Saved accepted revision $number" ([Windows.Automation.ControlType]::Text)
   $file = Join-Path $revisions ("correction-{0:D20}.json" -f $number)
