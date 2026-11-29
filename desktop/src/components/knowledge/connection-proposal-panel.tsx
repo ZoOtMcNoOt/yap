@@ -68,7 +68,6 @@ export function ConnectionProposalPanel({
           </h3>
           <p className="mt-1 text-sm leading-6 text-muted-foreground">
             Load your pending proposals, then open one to read its exact sources.
-            Inspection does not publish knowledge.
           </p>
         </div>
         {!proposal.available ? (
@@ -157,6 +156,53 @@ export function ConnectionProposalPanel({
             </div>
           </form>
         </details>
+        {view && source && target ? (
+          <article
+            ref={detail}
+            tabIndex={-1}
+            className="grid min-w-0 grid-cols-1 gap-4 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+            aria-label="Saved connection proposal"
+          >
+            <Badge
+              className="w-fit max-w-full whitespace-normal"
+              variant="secondary"
+            >
+              Proposed · Requires human review
+            </Badge>
+            <p className="text-sm leading-6 text-muted-foreground">
+              Export this suggestion and its cited excerpts for your organization's Git review.
+              Publication requires an authorized reviewer and a completed knowledge rebuild.
+            </p>
+            <div className="min-w-0">
+              <h4 className="break-words text-lg font-semibold">
+                {source.node.title} → {target.node.title}
+              </h4>
+              <p className="mt-1 break-words text-sm font-medium text-primary">
+                {view.candidate.relationshipType}
+              </p>
+              <p className="mt-2 whitespace-pre-wrap break-words text-[15px] leading-7">
+                {view.candidate.rationale}
+              </p>
+            </div>
+            <div className="grid min-w-0 grid-cols-1 gap-5 lg:grid-cols-2">
+              {[source, target].map((item, index) => (
+                <div className="min-w-0" key={item.node.conceptId}>
+                  <p className="mb-2 text-xs font-semibold text-muted-foreground">
+                    {index ? "To source" : "From source"}
+                  </p>
+                  <SourceCitation
+                    citation={{ ...item.citation, text: item.text }}
+                    index={index}
+                  >
+                    <p className="break-all text-xs leading-5 text-muted-foreground">
+                      {item.node.sourcePath}
+                    </p>
+                  </SourceCitation>
+                </div>
+              ))}
+            </div>
+          </article>
+        ) : null}
         <div className="flex flex-wrap gap-2">
           {proposal.pending && !proposal.discarding && !proposal.exporting && !proposal.loading ? (
             <RequestCancelButton onCancel={proposal.cancel} requestId={proposal.requestId} />
@@ -167,6 +213,36 @@ export function ConnectionProposalPanel({
               onClick={() => void proposal.exportReview()}>
               Export review package…
             </Button>
+          ) : null}
+          {proposal.exportMessage ? (
+            <Alert role="status">
+              <AlertDescription className="grid min-w-0 gap-2 break-words">
+                <p>{proposal.exportMessage.message}</p>
+                {proposal.exportMessage.saved ? (
+                  <details className="min-w-0">
+                    <summary className="cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                      Saved file and checksum
+                    </summary>
+                    <label className="mt-2 block text-sm" htmlFor="exported-package-sha">
+                      Review package SHA-256
+                    </label>
+                    <Input id="exported-package-sha" readOnly value={proposal.exportMessage.saved.packageSha256}
+                      className="font-mono text-xs" onFocus={(event) => event.currentTarget.select()} />
+                    <p className="mt-3 text-sm" id="exported-file-path-label">Saved file path</p>
+                    <pre
+                      aria-labelledby="exported-file-path-label" role="region" tabIndex={0}
+                      className="mt-1 max-h-32 overflow-y-auto whitespace-pre-wrap break-all rounded-sm font-mono text-xs leading-5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      onFocus={(event) => window.getSelection()?.selectAllChildren(event.currentTarget)}
+                      onBlur={(event) => {
+                        const selection = window.getSelection();
+                        if (selection && event.currentTarget.contains(selection.anchorNode) &&
+                            event.currentTarget.contains(selection.focusNode)) selection.removeAllRanges();
+                      }}
+                    >{proposal.exportMessage.saved.path}</pre>
+                  </details>
+                ) : null}
+              </AlertDescription>
+            </Alert>
           ) : null}
           {!proposal.disposition ? (
             <AlertDialogTrigger asChild>
@@ -197,36 +273,6 @@ export function ConnectionProposalPanel({
           <p role="status" className="text-sm text-muted-foreground">
             The discard may have completed. Reload saved proposals when access returns to check.
           </p>
-        ) : null}
-        {proposal.exportMessage ? (
-          <Alert role="status">
-            <AlertDescription className="grid min-w-0 gap-2 break-words">
-              <p>{proposal.exportMessage.message}</p>
-              {proposal.exportMessage.saved ? (
-                <details className="min-w-0">
-                  <summary className="cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-                    Saved file and checksum
-                  </summary>
-                  <label className="mt-2 block text-sm" htmlFor="exported-package-sha">
-                    Review package SHA-256
-                  </label>
-                  <Input id="exported-package-sha" readOnly value={proposal.exportMessage.saved.packageSha256}
-                    className="font-mono text-xs" onFocus={(event) => event.currentTarget.select()} />
-                  <p className="mt-3 text-sm" id="exported-file-path-label">Saved file path</p>
-                  <pre
-                    aria-labelledby="exported-file-path-label" role="region" tabIndex={0}
-                    className="mt-1 max-h-32 overflow-y-auto whitespace-pre-wrap break-all rounded-sm font-mono text-xs leading-5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                    onFocus={(event) => window.getSelection()?.selectAllChildren(event.currentTarget)}
-                    onBlur={(event) => {
-                      const selection = window.getSelection();
-                      if (selection && event.currentTarget.contains(selection.anchorNode) &&
-                          event.currentTarget.contains(selection.focusNode)) selection.removeAllRanges();
-                    }}
-                  >{proposal.exportMessage.saved.path}</pre>
-                </details>
-              ) : null}
-            </AlertDescription>
-          </Alert>
         ) : null}
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -281,57 +327,6 @@ export function ConnectionProposalPanel({
               </Button>
             </AlertDescription>
           </Alert>
-        ) : null}
-        {view && source && target ? (
-          <article
-            ref={detail}
-            tabIndex={-1}
-            className="grid min-w-0 grid-cols-1 gap-4 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
-            aria-label="Saved connection proposal"
-          >
-            <Badge
-              className="w-fit max-w-full whitespace-normal"
-              variant="secondary"
-            >
-              Proposed · Requires human review
-            </Badge>
-            <p className="text-sm leading-6 text-muted-foreground">
-              Export this suggestion and its cited excerpts for your organization's Git review.
-              Publication requires an authorized reviewer and a completed knowledge rebuild.
-            </p>
-            <div className="min-w-0">
-              <h4 className="break-words text-lg font-semibold">
-                {source.node.title} → {target.node.title}
-              </h4>
-              <p className="mt-1 break-words text-sm font-medium text-primary">
-                {view.candidate.relationshipType}
-              </p>
-              <p className="mt-2 whitespace-pre-wrap break-words text-[15px] leading-7">
-                {view.candidate.rationale}
-              </p>
-            </div>
-            <div className="grid min-w-0 grid-cols-1 gap-5 lg:grid-cols-2">
-              {[source, target].map((item, index) => (
-                <div className="min-w-0" key={item.node.conceptId}>
-                  <p className="mb-2 text-xs font-semibold text-muted-foreground">
-                    {index ? "To source" : "From source"}
-                  </p>
-                  <SourceCitation
-                    citation={{ ...item.citation, text: item.text }}
-                    index={index}
-                  >
-                    <p className="break-all text-xs leading-5 text-muted-foreground">
-                      {item.node.sourcePath}
-                    </p>
-                  </SourceCitation>
-                </div>
-              ))}
-            </div>
-            <p className="text-sm leading-6 text-muted-foreground">
-              This suggestion remains outside the published graph. Human
-              publication and rebuilding use a separate review process.
-            </p>
-          </article>
         ) : null}
       </section>
     </AlertDialog>

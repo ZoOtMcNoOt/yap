@@ -26,14 +26,25 @@ for (const width of [360,720,1440])
       ? String.raw`C:\Reviewed files\café & sources.json`
       : `/review/${"source-bound-review-".repeat(20)}café & sources.json`;
     await control(page,"exportResult",{status:"saved",path,packageSha256:"c".repeat(64)});
-    await button(page).focus();
+    const review = article(page);
+    await expect(review).toBeFocused();
+    for (const source of ["Source 1 details", "Source 2 details"]) {
+      await page.keyboard.press("Tab");
+      const details = review.getByText(source, {exact:true});
+      await expect(details).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(details.locator("..")).toHaveAttribute("open", "");
+    }
+    await page.keyboard.press("Tab");
+    await expect(button(page)).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page.getByText("Review package saved. Take it into your organization's Git review workflow.",{exact:true})).toBeVisible();
     await expect(article(page).getByText("Proposed · Requires human review")).toBeVisible();
     await expect(button(page)).toBeFocused();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await page.screenshot({path:test.info().outputPath("review-export-saved.png")});
-    await page.getByText("Saved file and checksum",{exact:true}).focus();
+    await page.keyboard.press("Tab");
+    await expect(page.getByText("Saved file and checksum",{exact:true})).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page.getByText(path,{exact:true})).toBeVisible();
     const checksum = page.getByRole("textbox", {name:"Review package SHA-256"});
