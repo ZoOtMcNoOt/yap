@@ -15,7 +15,7 @@ The [completed UI milestone](../completed/2026-10-02-hardware-free-product-compl
 | Outcome | What works | What still needs evidence |
 | --- | --- | --- |
 | Offline dictation | Installed Debian and Apple silicon clients captured a fresh dictation and reopened it offline. Windows reopened a saved transcript after reinstall. | Run fresh capture, cold stop and restart on installed Windows with an available audio input. Measure accuracy and latency on representative recordings and physical devices. [Desktop checks](https://github.com/ZoOtMcNoOt/yap/pull/249) |
-| Find a saved recording | Home lists locally saved recordings and can search transcript text. | Make recordings identifiable when their transcript is empty and keep keyboard focus while clearing a search. Verify in the shared UI and on installed desktops. |
+| Find a saved recording | The [History PR](https://github.com/ZoOtMcNoOt/yap/pull/251) keeps names visible for empty transcripts and retains keyboard focus after clearing search. Its build and 35 shared-renderer checks passed. | Confirm the workflow on installed desktops and merge the reviewed change. |
 | Governed knowledge | Curators can stage reviewed sources and rebuild approved generations. | Trace a human-reviewed proposal through source admission and publication. Repeat under the deployment's identity provider and permissions. [Source-review work](#connections-remaining-governed-source-review-outcome) |
 | Integrate security updates | Reviewed local fixes cover the core locks. The model overlay audit identifies five outstanding NeMo advisories. | Publish the regenerated notices, pass hosted checks on the exact reviewed commit, and resolve and test the remaining model pins on the ARM64 CUDA image. [Core dependencies](https://github.com/ZoOtMcNoOt/yap/pull/244) · [Model dependencies](https://github.com/ZoOtMcNoOt/yap/pull/250) |
 
@@ -49,44 +49,6 @@ There is no defensible project-wide completion percentage yet. The initial cross
 **Full project completion** additionally requires actual model/provider/locale/speaker evidence, Windows capture/delivery/identity/installation qualification, enterprise policy and deployment inputs, representative capacity and operations evidence, and the repository's reviewed-head release gates. Conditional directions must have an explicit evidence-based disposition. Do not stop the project goal merely because one workspace, milestone, or feature is complete. If every available software task is exhausted, record the exact missing inputs and wait for qualification without declaring the entire project complete.
 
 ## Execution queue
-
-### Authorized repository maintenance (2026-10-05; local verification complete)
-
-The whole-repository audit found duplicated connector authority guards and
-Analyst/Coordinator request presentation lifecycle, four unused/generated tracked
-files, and current documents that overstate the closure of the decision register.
-Grant authorized this bounded cleanup while the full project goal remains active.
-Acceptance outcomes:
-
-1. Consolidate repeated native connector lease guards within their existing owner,
-   preserving typed capabilities, origin/generation binding, feature-specific
-   errors and the lock held through atomic commit.
-2. Share only the duplicated Analyst/Coordinator request lifecycle, retaining
-   feature-specific validation, result types and user guidance; owner changes,
-   delayed submission, cancellation, stale polling and offline drafts remain safe.
-3. Remove the verified unreferenced field/progress components, elapsed-seconds
-   hook and generated TypeScript build metadata; ignore regenerated metadata.
-   Preserve packaging assets, user data, licenses, provenance and historical evidence.
-4. Reconcile current roadmap/status/architecture claims with executable delivery
-   and all 31 decision-register entries; label historical reproduction tools and
-   index retained research without treating historical receipts as current gates.
-5. Pass applicable build, behavior, documentation and clean-checkout contracts on
-   the final committed head, obtain independent review, and integrate only after
-   all six required hosted checks pass on that unchanged reviewed head.
-
-Full corrected native (1,409 units + 27 integrations), Clippy, frontend/build,
-260 browser cases/one Windows-only exclusion, real PostgreSQL rebuilding and both
-clean-checkout contract sets pass at their documented source heads. The recorded
-maintenance checkpoint is six-job green at `5438a899`, followed by GitHub HTTP405
-merge rejection while the branch had two merge bases. Explicit main merge
-`babdc2ff` is tree-identical and resolves ancestry; at that checkpoint final
-metadata review and all six renewed exact-head jobs were required. This receipt
-does not certify a maintenance merge; [PR #212](https://github.com/ZoOtMcNoOt/yap/pull/212)
-is the live integration record.
-
-The [maintenance evidence](../../evidence/repository-maintenance/2026-10-05/verification.md)
-retains this increment’s scope and verification. It does not replace remaining
-product work or grant target qualification.
 
 The rows below cover the full roadmap. Their order is the initial priority; revise it when an audit exposes a higher-impact blocker. Each row needs bounded acceptance outcomes as its implementation begins.
 
