@@ -87,8 +87,22 @@ case "press": try press(value)
 case "text": try wait(value) { find(value, roles: [kAXStaticTextRole]) != nil }
 case "cancel": try press("Cancel")
 case "save", "replace":
-    let directory = URL(fileURLWithPath: value).deletingLastPathComponent()
+    let file = URL(fileURLWithPath: value)
+    let directory = file.deletingLastPathComponent()
     try wait("native Save dialog") { find("Save", roles: [kAXButtonRole]) != nil }
+    if action == "replace" {
+        // AppKit can suggest a numbered copy when the original name is taken.
+        let filename = file.lastPathComponent
+        let stem = file.deletingPathExtension().lastPathComponent
+        try wait("the native Save As field") {
+            let names = ["Save As:", "Save As", filename, stem, stem + " 2", stem + " 2." + file.pathExtension]
+            guard let field = names.lazy.compactMap({ find($0, roles: [kAXTextFieldRole, kAXComboBoxRole]) }).first,
+                  let current = attribute(field, kAXValueAttribute) as? String else { return false }
+            let name = current.hasSuffix("." + file.pathExtension) ? filename : stem
+            if current == name { return true }
+            return AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, name as CFString) == .success
+        }
+    }
     let folderRoles = [kAXPopUpButtonRole, kAXButtonRole, kAXStaticTextRole]
     if find(directory.lastPathComponent, roles: [kAXPopUpButtonRole]) == nil {
         let previous = attribute(app, kAXFocusedUIElementAttribute)
@@ -113,7 +127,12 @@ case "save", "replace":
             return attribute(save, kAXEnabledAttribute) as? Bool == true
         }
         try key(36)
-        try press("Replace")
+        try wait("replacement confirmation or a refused export") {
+            if let confirmation = find("Replace", roles: [kAXButtonRole]) {
+                return AXUIElementPerformAction(confirmation, kAXPressAction as CFString) == .success
+            }
+            return find("That file already exists. Choose a new filename. The file path and checksum below are from your previous export.", roles: [kAXStaticTextRole]) != nil
+        }
     } else {
         try press("Save")
     }

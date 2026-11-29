@@ -122,8 +122,17 @@ def exercise(executable, root, service):
         step("press", "Export review package…")
         step("cancel", TITLE)
         step("text", "Review export cancelled. The file path and checksum below are from your previous export.")
+        step("press", "Saved file and checksum")
+        step("copyChecksum", digest)
+        step("copyPath", target)
+        step("press", "Saved file and checksum")
         step("press", "Export review package…")
-        step("replace", target)
+        try:
+            step("replace", target)
+        except subprocess.SubprocessError:
+            print("Files after selecting the existing destination:", sorted(path.name for path in exports.iterdir()), flush=True)
+            print("Original package still matches:", target.is_file() and target.read_bytes() == PACKAGE, flush=True)
+            raise
         step("text", "That file already exists. Choose a new filename. The file path and checksum below are from your previous export.")
         step("press", "Saved file and checksum")
         step("copyChecksum", digest)
