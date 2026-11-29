@@ -196,6 +196,9 @@ def run(bundle, models, switch):
             saved_pcm = read_fixture_pcm(saved)
             comparison = compare_loopback(source_pcm, saved_pcm)
             print("Licensed loopback samples " + json.dumps(comparison), flush=True)
+            for line in log.read_bytes()[prior_log:].decode(errors="replace").splitlines():
+                if "capture worker timing: " in line:
+                    print(line, flush=True)
             report_input_gaps(read_json(recordings / f"{stem}.capture.json"), before_playback, after_playback)
             inputs = [saved]
             if "lagSamples" in comparison:
