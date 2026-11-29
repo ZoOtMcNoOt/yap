@@ -4,49 +4,37 @@
 
 ## Goal
 
-**Build Yap into a complete, maintainable private transcription and governed-knowledge product by repeatedly finishing the highest-impact end-to-end outcome across the entire approved roadmap. Complete and verify every task possible without model hardware, then qualify the remaining behavior on its actual models, Windows, macOS and Linux desktop clients, and enterprise environment.**
+Build private transcription and governed knowledge for Windows, macOS and Linux. Verify each available workflow from the user's entry point, then qualify it on the advertised devices, models and enterprise deployment.
 
-This is the single execution queue for the entire project. The [roadmap](../../roadmap/ROADMAP.md) retains the feature inventory and all 31 entries, OQ-01–OQ-31 (including OQ-31’s closed Tiron baseline disposition); [Product](../../../PRODUCT.md), [Design](../../../DESIGN.md), the [Voice OS architecture](../../VOICE-OS-ARCHITECTURE.md), accepted ADRs, and contracts retain the requirements. Conditional proposals require their stated evidence before implementation. Nothing is retired by archiving a document or completing a milestone.
-
-The [completed UI milestone](../completed/2026-10-02-hardware-free-product-completion.md) is a starting point. Its 30/30 acceptance areas describe supported UI journeys under fixtures, not completion of every feature or production qualification.
+This is the execution queue. The feature inventory includes all 31 roadmap decisions and the closed Tiron baseline. Product, design, architecture, ADRs and contracts retain the requirements. Conditional proposals need their stated evidence. [Roadmap](../../roadmap/ROADMAP.md) · [Product](../../../PRODUCT.md) · [Design](../../../DESIGN.md) · [Voice OS architecture](../../VOICE-OS-ARCHITECTURE.md)
 
 ## What to work on now
 
 | Outcome | What works | What still needs evidence |
 | --- | --- | --- |
-| Offline dictation | Installed Debian and Apple silicon clients captured a fresh dictation and reopened it offline. Windows reopened a saved transcript after reinstall. | Run fresh capture, cold stop and restart on installed Windows with an available audio input. Measure accuracy and latency on representative recordings and physical devices. [Desktop checks](https://github.com/ZoOtMcNoOt/yap/pull/249) |
+| Offline dictation | Installed Debian and Apple silicon clients captured a fresh dictation and reopened it offline. The Windows installer preserved the recording, two accepted corrections and saved dictation through reinstall. | Run fresh capture, cold stop and restart on installed Windows with an available audio input. Measure accuracy and latency on representative recordings and physical devices. [Desktop checks](https://github.com/ZoOtMcNoOt/yap/pull/249) |
 | Find a saved recording | Names stay visible with empty previews. Equivalent accented searches match, and retry refreshes the visible preview. Installed Windows, Debian and Apple silicon clients filtered History, cleared the query and reopened the complete saved transcript offline. | Integrate the reviewed change after the required checks pass. [History PR](https://github.com/ZoOtMcNoOt/yap/pull/251) · [Installer checks](https://github.com/ZoOtMcNoOt/yap/actions/runs/46221829727) |
 | Governed knowledge | Curators can stage reviewed sources and rebuild approved generations. The [export checksum PR](https://github.com/ZoOtMcNoOt/yap/pull/253) lets the reviewer match the exact exported file and its two citations. | Verify the installed picker and checksum handoff on Windows and macOS. Trace an independent Git review through source admission and publication under the deployment’s identity and permissions. [Source-review work](#connections-remaining-governed-source-review-outcome) |
 | Integrate security updates | Reviewed local fixes cover the core locks. The model overlay audit identifies five outstanding NeMo advisories. | Publish the regenerated notices, pass hosted checks on the exact reviewed commit, and resolve and test the remaining model pins on the ARM64 CUDA image. [Core dependencies](https://github.com/ZoOtMcNoOt/yap/pull/244) · [Model dependencies](https://github.com/ZoOtMcNoOt/yap/pull/250) |
 
-The [full workstream queue](#execution-queue) and [31 roadmap decisions](../../roadmap/ROADMAP.md) retain the remaining goals. A successful browser or package check applies only to the workflow and target it exercised.
+See the [full workstream queue](#execution-queue) for the remaining goals.
 
 ## Hill-climbing rule
 
-1. Inspect the executable path and a real user or operator journey. Record a concrete gap, its authority boundary, and observable acceptance conditions before changing code.
-2. Select the smallest complete increment that removes the highest-impact blocker. Order by data integrity and authority, blocked core workflows, missing capabilities, recovery, usability, then measured maintenance cost. Respect dependencies; avoid a project-wide rewrite.
-3. Implement the interface, native/service ownership, persistence and recovery needed for that outcome. Use deterministic providers to exercise orchestration without pretending to qualify inference.
-4. Verify behavior at the appropriate layers, inspect relevant UI states, and review the diff. Keep raw transcripts, source identities, accepted revisions, credentials, provenance and user data intact.
-5. Record the before/after outcome and evidence in the [execution history](../../archive/implementation-evidence/2026-10-02-project-hill-climb-history.md). Keep remaining limitations and the next increment here. Update current status and the roadmap when capability claims change. Continue with the next available task.
+1. Reproduce the gap from the normal user or operator entry point. Identify who may act and what would verify success.
+2. Address data integrity and authorization first, then blocked workflows, missing capabilities, recovery, usability and measured maintenance costs. Choose a change that works end to end with its dependencies.
+3. Verify persistence and recovery, inspect the affected UI and review the diff. Preserve raw transcripts, source identities, accepted revisions, credentials, provenance and user data. Use deterministic providers to check orchestration and named target models to check inference.
+4. Record the result and its limits. Update this queue, current status and the roadmap when a capability changes. Continue with the next available outcome. [Execution history](../../archive/implementation-evidence/2026-10-02-project-hill-climb-history.md)
 
-Use pnpm 11.7.0, Rust and locked Python dependencies through the [cloud environment](../../runbooks/cloud-development.md). Reuse existing dependencies and owners. Simplify code and documentation as part of each working increment; do not measure progress by deletions or test counts. Use [Mobbin screens, flows and website sections](../../evidence/ui-completion/2026-10-02-design-references.md) for relevant interaction decisions, inspect the references, and retain canonical links.
+Use pnpm 11.7.0, Rust and locked Python dependencies. Reuse existing components, remove concrete duplication and cite the design references used for interaction changes. [Cloud environment](../../runbooks/cloud-development.md) · [Mobbin references](../../evidence/ui-completion/2026-10-02-design-references.md)
 
 ## Progress and completion
 
-Track each acceptance outcome as **not implemented**, **partial**, **software verified**, or **target qualified**, with its test/evidence link. A partial backend or fixture-only screen does not verify an end-to-end software outcome. Model accuracy, physical input and enterprise operation each need evidence from their target environment.
+Mark each outcome **not implemented**, **partial**, **software verified** or **target qualified** and link its evidence. Record verified outcomes against the acceptance criteria, adding newly discovered requirements to the denominator. Name remaining software gaps, external inputs and any duplication removed. Check for regressions in durability, authorization, recovery, accessibility and builds.
 
-For each increment record:
+The October UI milestone exercised 30 defined areas under fixtures. Project-wide coverage requires a defined denominator across all workstreams. [UI milestone](../completed/2026-10-02-hardware-free-product-completion.md) · [Acceptance evidence](../../evidence/ui-completion/2026-10-02-acceptance.md) · [Current status](../../CURRENT-STATUS.md)
 
-- **Coverage:** newly verified acceptance outcomes / defined outcomes for that increment. Preserve the denominator; newly found requirements expand it rather than disappear.
-- **Open work:** unresolved software gaps and separately named external dependencies. A blocked model test must not hide available software work.
-- **Regression gate:** zero known failures introduced in applicable durability, authorization, recovery, accessibility and build checks. Prior results remain dated baselines until rerun.
-- **Maintenance:** concrete duplication or obsolete paths removed while preserving behavior; no arbitrary line-count target.
-
-There is no defensible project-wide completion percentage yet. The initial cross-project audit must define the remaining acceptance outcomes before reporting one. [Current status](../../CURRENT-STATUS.md) records the verified development baseline; the [UI acceptance record](../../evidence/ui-completion/2026-10-02-acceptance.md) records the existing 30-area subset.
-
-**Software readiness** requires every approved hardware-independent outcome implemented and verified, no unexplained dead ends or available software blockers, reproducible builds/checks, accurate concise documentation, and executable qualification procedures for each external dependency. It is an intermediate checkpoint.
-
-**Full project completion** additionally requires actual model/provider/locale/speaker evidence, capture, delivery, identity and installation checks on all three desktops, enterprise policy and deployment inputs, representative capacity and operations evidence, and the repository's reviewed-head release gates. Conditional directions must have an explicit evidence-based disposition. Do not stop the project goal merely because one workspace, milestone, or feature is complete. If every available software task is exhausted, record the exact missing inputs and wait for qualification without declaring the entire project complete.
+**Software readiness** requires verified hardware-independent workflows, reproducible checks and builds, current documentation and executable target qualification procedures. **Full project completion** also requires evidence for advertised models, providers, locales and speakers, capture, delivery, identity and installation on all three desktops, enterprise policy and deployment, representative capacity and operations, a disposition for each conditional direction, and review and passing checks on the exact release commit. Record any missing input and continue with available work.
 
 ## Execution queue
 
