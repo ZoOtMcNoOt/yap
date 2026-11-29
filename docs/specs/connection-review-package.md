@@ -2,7 +2,7 @@
 
 **Owner:** Grant McNatt.
 
-Export a saved connection proposal and its two cited excerpts for Git review. The package records a proposal. An independent reviewer approves the source change before a curator can publish it. Export and source checking shipped in PR #205. PR #253 adds the export checksum and keyboard handoff. [Integration record](../evidence/connection-review-export/2026-10-04/integration.md) · [Checksum workflow](https://github.com/ZoOtMcNoOt/yap/pull/253)
+Export a saved connection proposal and its two cited excerpts for Git review. The package records a proposal. An independent reviewer approves the source change before a curator can publish it. Export and source checking shipped in PR #205. PR #253 adds the export checksum and keyboard handoff. [Integration record](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/evidence/connection-review-export/2026-10-04/integration.md) · [Checksum workflow](https://github.com/ZoOtMcNoOt/yap/pull/253)
 
 ## Export a proposal
 

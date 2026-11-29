@@ -1,85 +1,47 @@
-# Verification Evidence
+# Verification evidence
 
-- [Timed speaker export integration](timed-speaker-export/2026-10-05/integration.md): PR #210 reviewed `12088dea`, seven export/five warmup-repair outcomes, six-green-job run572 attempt1, tree-equal fetched main and preserved tag; original failures retained.
-- [Ogg FLAC integration](ogg-flac-import/2026-10-05/integration.md): PR #211 reviewed `c3beeb90`, seven software outcomes, six-green-job run573 attempt1, ordered tree-equal integration and preserved tag; actual inference/playback qualification remains open.
+For present desktop behavior and unresolved work, see [current status](../CURRENT-STATUS.md) and the [active queue](../plans/active/2026-10-02-yap-project-hill-climb.md#what-to-work-on-now). The records below identify the software revision, test environment and limits of each result.
 
-- [Bounded embedding integration](knowledge-embedding-batches/2026-10-05/integration.md): PR #209 reviewed head `996109b9`, six-green-job run 568 attempt 1, identical fetched main tree, preserved tag and clean branch/worktree retirement; prior browser failures retained.
-- [Desktop rebuild integration](knowledge-rebuild/2026-10-04/integration.md): PR #208 reviewed six-job green receipt and tree-equal main proof.
+## Product workflows
 
-- [Reviewed embedding integration](knowledge-embedding-generation/2026-10-04/integration.md): PR #207 exact-head six-green-job receipt, identical main tree, preserved head and browser interaction correction.
-- [Reviewed embedding generation](knowledge-embedding-generation/2026-10-04/verification.md): bounded authenticated source-to-vector operator journey, actual PostgreSQL/HTTP checks and model limits.
-- [Reviewed backlog integration](connection-review-export/2026-10-04/integration.md): PR #205 exact-head six-green-job receipt, identical main tree and preserved head.
+| Workflow | Verification |
+| --- | --- |
+| Import a recording | [File integrity](imported-audio-integrity/2026-10-02-verification.md) · [FLAC](flac-import/2026-10-02-verification.md) · [Ogg Vorbis](ogg-import/2026-10-02-verification.md) · [Ogg FLAC](ogg-flac-import/2026-10-05/verification.md) · [M4A and MP4](aac-import/2026-10-03/verification.md) |
+| Review and export text | [Original transcript](transcript-export/2026-10-02-verification.md) · [Accepted correction](accepted-correction-export/2026-10-03/verification.md) · [Earlier revisions](accepted-correction-selection/2026-10-03/verification.md) · [Correction recovery](accepted-correction-recovery/2026-10-03/verification.md) · [Interrupted export](transcript-export-recovery/2026-10-03/verification.md) · [Output directory](export-directory-ownership/2026-10-03/verification.md) · [Speaker and timing export](timed-speaker-export/2026-10-05/verification.md) |
+| Set up dictation | [Model files](model-lifecycle/2026-10-02-verification.md) · [Personal terminology](personal-terminology/2026-10-02-verification.md) · [Shared terminology](shared-terminology/2026-10-03-verification.md) |
+| Review a connection | [Connections](knowledge-connections/2026-10-03/verification.md) · [Account changes](connection-owned-knowledge/2026-10-03-verification.md) · [Propose](curator-connections/2026-10-03/verification.md) · [List saved proposals](saved-connection-proposals/2026-10-03/verification.md) · [Inspect sources](connection-proposal-inspection/2026-10-03/verification.md) · [Discard](connection-proposal-discard/2026-10-03/verification.md) · [Export](connection-review-export/2026-10-03/verification.md) · [Check against Git](connection-review-source-check/2026-10-03/verification.md) |
+| Rebuild knowledge | [Prepare sources](knowledge-source-preparation/2026-10-04/verification.md) · [Staging descriptors](knowledge-staging-descriptor/2026-10-04/verification.md) · [Embedding inputs](knowledge-embedding-source-integrity/2026-10-04/verification.md) · [Generate embeddings](knowledge-embedding-generation/2026-10-04/verification.md) · [Batch generation](knowledge-embedding-batches/2026-10-05/verification.md) · [Publish](knowledge-publication/2026-10-04/verification.md) · [Rebuild from desktop](knowledge-rebuild/2026-10-04/verification.md) · [Retained rollback](knowledge-rollback-api/2026-10-04/verification.md) · [Rollback integrity](knowledge-rollback-integrity/2026-10-03/verification.md) |
+| Desktop interface | [Screen review](design-refresh/2026-10-03/review.md) · [Interaction checks](ui-completion/2026-10-02-acceptance.md) · [Design references](ui-completion/2026-10-02-design-references.md) |
+| Dependencies and integration | [Desktop dependencies](dependency-refresh/2026-10-03/verification.md) · [Server dependencies](server-dependencies/2026-10-03/verification.md) · [Dependency fixes](dependency-remediation/2026-10-07/verification.md) · [GLib backport](glib-backport/2026-10-07/verification.md) · [PostgreSQL CI](governed-postgres-ci/2026-10-03/verification.md) · [Branch history](repository-consolidation/2026-10-03/verification.md) · [Repository maintenance](repository-maintenance/2026-10-05/verification.md) |
+| Implementation reviews | [Governed knowledge findings](governed-knowledge-maintainability/FINDINGS.md) · [Verification](governed-knowledge-maintainability/VERIFICATION.md) · [Executable ownership findings](executable-ownership-review/FINDINGS.md) · [File inventory](executable-ownership-review/FILE-INVENTORY.md) · [Verification](executable-ownership-review/VERIFICATION.md) |
 
-Evidence records bind implementation/status claims to exact revisions,
-commands, environments, and observed boundaries. They must distinguish focused
-development checks from a one-time phase/checkpoint gate.
+## Server roles
 
-Current architecture-review evidence:
+| Role | Verified workflow | Product checks |
+| --- | --- | --- |
+| Archivist | [Workflow](archivist-ingestion/VERIFICATION.md) | [Product checks](archivist-product-vertical/VERIFICATION.md) |
+| Librarian | [Workflow](librarian-permission-safe-evidence/VERIFICATION.md) | [Product checks](librarian-product-vertical/VERIFICATION.md) |
+| Analyst | [Workflow](analyst-grounded-cited-answers/VERIFICATION.md) | [Product checks](analyst-product-vertical/VERIFICATION.md) |
+| Curator | [Workflow](curator-knowledge-proposals/VERIFICATION.md) | [Product checks](curator-product-vertical/VERIFICATION.md) |
+| Coordinator | [Workflow](coordinator-proposal-bundles/VERIFICATION.md) | [Product checks](coordinator-product-vertical/VERIFICATION.md) |
+| Auditor | [Workflow](auditor-source-cited-review-findings/VERIFICATION.md) | [Product checks](auditor-product-vertical/VERIFICATION.md) |
+| Student | [Workflow](student-learning/VERIFICATION.md) | [Product checks](student-product-vertical/VERIFICATION.md) |
+| Scribe | [Transcript correction](scribe-transcript-correction/VERIFICATION.md) | [Accepted revisions](accepted-correction-recovery/2026-10-03/verification.md) |
 
-- [Archivist ingestion verification](archivist-ingestion/VERIFICATION.md)
-- [Archivist product-vertical verification](archivist-product-vertical/VERIFICATION.md)
-- [Agent admission profile-capacity verification](agent-admission-profile-capacity/VERIFICATION.md)
-- [Analyst grounded cited-answer verification](analyst-grounded-cited-answers/VERIFICATION.md)
-- [Analyst product-vertical verification](analyst-product-vertical/VERIFICATION.md)
-- [Auditor source-cited review-findings verification](auditor-source-cited-review-findings/VERIFICATION.md)
-- [Auditor product-vertical verification](auditor-product-vertical/VERIFICATION.md)
-- [Coordinator proposal-bundle verification](coordinator-proposal-bundles/VERIFICATION.md)
-- [Coordinator product-vertical verification](coordinator-product-vertical/VERIFICATION.md)
-- [Curator knowledge-proposal verification](curator-knowledge-proposals/VERIFICATION.md)
-- [Curator product-vertical verification](curator-product-vertical/VERIFICATION.md)
-- [Librarian permission-safe evidence verification](librarian-permission-safe-evidence/VERIFICATION.md)
-- [Librarian product-vertical verification](librarian-product-vertical/VERIFICATION.md)
-- [Student learning-question verification](student-learning/VERIFICATION.md)
-- [Student product-vertical verification](student-product-vertical/VERIFICATION.md)
-- [Scribe transcript-correction verification](scribe-transcript-correction/VERIFICATION.md)
-- [Governed-knowledge maintainability findings](governed-knowledge-maintainability/FINDINGS.md)
-- [Governed-knowledge maintainability verification](governed-knowledge-maintainability/VERIFICATION.md)
-- [Executable ownership findings](executable-ownership-review/FINDINGS.md)
-- [Reviewed file inventory](executable-ownership-review/FILE-INVENTORY.md)
-- [Checked-head verification](executable-ownership-review/VERIFICATION.md)
+[Admission and capacity checks](agent-admission-profile-capacity/VERIFICATION.md) cover shared model admission.
 
-Current product-completion evidence:
+## October integration history
 
-- [Dependency refresh and Tao session-lock handoff](dependency-refresh/2026-10-03/verification.md)
+The original records include the reviewed revisions, exact commands, failed attempts and subsequent merges.
 
-- [Original transcript export](transcript-export/2026-10-02-verification.md)
-- [Personal terminology](personal-terminology/2026-10-02-verification.md)
-- [Shared terminology](shared-terminology/2026-10-03-verification.md)
-- [Imported audio integrity](imported-audio-integrity/2026-10-02-verification.md)
-- [FLAC import](flac-import/2026-10-02-verification.md)
-- [Ogg Vorbis import](ogg-import/2026-10-02-verification.md)
-- [AAC in M4A/MP4: native timing and recording flows](aac-import/2026-10-03/verification.md)
-- [Model lifecycle source verification](model-lifecycle/2026-10-02-verification.md)
-- [UI acceptance and qualification handoff](ui-completion/2026-10-02-acceptance.md)
-- [Shared design refresh, screen review and motion](design-refresh/2026-10-03/review.md)
-- [Knowledge connections: storage, contract and screens](knowledge-connections/2026-10-03/verification.md)
-- [Connection-owned Knowledge views](connection-owned-knowledge/2026-10-03-verification.md)
-- [Curator connection proposals and review screens](curator-connections/2026-10-03/verification.md)
-- [Accepted correction reopening and offline recovery](accepted-correction-recovery/2026-10-03/verification.md)
-- [Accepted correction UTF-8 export](accepted-correction-export/2026-10-03/verification.md)
-- [Saved connection source inspection](connection-proposal-inspection/2026-10-03/verification.md)
-- [Owned connection proposal discard](connection-proposal-discard/2026-10-03/verification.md): confirmation, retained history, atomic auditing and uncertain-delivery recovery.
-- [Repository consolidation and preserved branch history](repository-consolidation/2026-10-03/verification.md)
-- [Mobbin design references](ui-completion/2026-10-02-design-references.md)
-- [Connection review export](connection-review-export/2026-10-03/verification.md): native new-file export, recovery and responsive screens.
-- [Connection review source check](connection-review-source-check/2026-10-03/verification.md): complete-bundle matching and a read-only operator command.
-- [Published-vector rollback integrity](knowledge-rollback-integrity/2026-10-03/verification.md): retained projections and concurrent-write refusal.
+| Merged change | Records at the original revision |
+| --- | --- |
+| [Review package (#205)](https://github.com/ZoOtMcNoOt/yap/pull/205) | [Merge](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/evidence/connection-review-export/2026-10-04/integration.md) · [Review fixes](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/evidence/connection-review-export/2026-10-04/review-verification.md) |
+| [Rollback (#206)](https://github.com/ZoOtMcNoOt/yap/pull/206) | [Merge](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/evidence/knowledge-rollback-api/2026-10-04/integration.md) |
+| [Embedding generation (#207)](https://github.com/ZoOtMcNoOt/yap/pull/207) | [Merge](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/evidence/knowledge-embedding-generation/2026-10-04/integration.md) · [Browser checks](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/evidence/knowledge-embedding-generation/2026-10-04/browser-verification.md) · [Review fixes](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/evidence/knowledge-embedding-generation/2026-10-04/review-verification.md) |
+| [Desktop rebuild (#208)](https://github.com/ZoOtMcNoOt/yap/pull/208) | [Merge](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/evidence/knowledge-rebuild/2026-10-04/integration.md) · [Review fixes](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/evidence/knowledge-rebuild/2026-10-04/review-verification.md) |
+| [Embedding batches (#209)](https://github.com/ZoOtMcNoOt/yap/pull/209) | [Merge](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/evidence/knowledge-embedding-batches/2026-10-05/integration.md) · [Browser runner recovery](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/evidence/knowledge-embedding-batches/2026-10-05/browser-runner-recovery.md) · [Review fixes](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/evidence/knowledge-embedding-batches/2026-10-05/review-verification.md) |
+| [Timed speaker export (#210)](https://github.com/ZoOtMcNoOt/yap/pull/210) | [Merge](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/evidence/timed-speaker-export/2026-10-05/integration.md) · [Warmup cleanup](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/evidence/timed-speaker-export/2026-10-05/warmup-destruction-repair.md) · [Windows path check](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/evidence/timed-speaker-export/2026-10-05/windows-path-renewal.md) |
+| [Ogg FLAC (#211)](https://github.com/ZoOtMcNoOt/yap/pull/211) | [Merge](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/evidence/ogg-flac-import/2026-10-05/integration.md) |
 
-- [Earlier accepted correction selection](accepted-correction-selection/2026-10-03/verification.md): offline reading/copy/export, history ownership and responsive screens.
-- [Transcript export completion and recovery](transcript-export-recovery/2026-10-03/verification.md): post-commit uncertainty, strict receipts and destination-inspection guidance.
-
-- [Reviewed generation publication](knowledge-publication/2026-10-04/verification.md): authenticated inspection, guarded activation and recovery.
-
-- [Rebuild staging descriptor consistency](knowledge-staging-descriptor/2026-10-04/verification.md): valid retries and refusal without repair.
-
-- [Reviewed source preparation](knowledge-source-preparation/2026-10-04/verification.md): pinned deployment configuration, explicit admission/staging and recovery.
-
-- [Embedding preparation source integrity](knowledge-embedding-source-integrity/2026-10-04/verification.md): current source/admission validation before vector updates, including an observed lock wait.
-
-Do not commit private scans, scan identifiers, sensitive audio/transcripts, raw
-host snapshots, credentials, or enterprise configuration. Public evidence may
-record hashes, versions, counts, redacted outcomes, and explicit limitations.
-
-- [Authenticated retained-generation rollback](knowledge-rollback-api/2026-10-04/verification.md): explicit operator recovery with reviewed ownership, atomic audit and real SQL/concurrency checks.
-
-- [Desktop reviewed-source rebuilding](knowledge-rebuild/2026-10-04/verification.md): native authenticated preparation, explicit activation, retained restore and uncertain-delivery recovery.
+Keep public evidence to versions, hashes, counts, redacted outcomes and test limits. Keep private scans, credentials, recordings, transcripts, host snapshots and enterprise configuration outside the repository.

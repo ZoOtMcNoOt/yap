@@ -56,7 +56,7 @@ enterprise identity and physical-platform promotion remain open. No dependencies
 or model assets are acquired. The entire roadmap stays active.
 
 
-[Independent review correction](review-verification.md) records actual late-dispatch
+[Independent review correction](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/evidence/knowledge-embedding-batches/2026-10-05/review-verification.md) records actual late-dispatch
 reproductions and the shared worker expiry/cancellation correction. Final source
 passes all 165 required SQL cases, 215 skip-free portable cases and full isolated
 server discovery (1,678 passes/162 declared exclusions). Independent re-review

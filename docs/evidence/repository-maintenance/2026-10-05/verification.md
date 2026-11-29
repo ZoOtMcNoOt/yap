@@ -56,7 +56,7 @@ its actual built binary and no skip.
 ## Corrected combined native and clean-checkout renewal
 
 The reviewed source at `d3d5a3123fb58ca696a1f3528913693b3132bf55` includes
-PR #210's [cancelled-load destruction repair](../../timed-speaker-export/2026-10-05/warmup-destruction-repair.md).
+PR #210's [cancelled-load destruction repair](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/evidence/timed-speaker-export/2026-10-05/warmup-destruction-repair.md).
 Full native renewal passes 1,409 units and all 27 integrations, with 12 declared
 fixture/model ignores (2m12s compilation, 30.51s units). All-target Clippy passes
 `-D clippy::all` (25.58s), retaining the previously reported Linux platform warnings.

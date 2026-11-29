@@ -58,7 +58,7 @@ The first hosted run on `465c5df055c9a07b10186da59320c0a66852a4a5`,
 passed 1,400 Windows units but failed the inherited timed-export receipt assertion
 (canonical destination versus temporary-directory 8.3 alias), with 12 declared
 fixture ignores. It receives no full native gate credit. The descendant now
-includes PR #210’s [canonical assertion correction](../../timed-speaker-export/2026-10-05/windows-path-renewal.md)
-and PR #209’s [isolated bundled browser runner](../../knowledge-embedding-batches/2026-10-05/browser-runner-recovery.md).
+includes PR #210’s [canonical assertion correction](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/evidence/timed-speaker-export/2026-10-05/windows-path-renewal.md)
+and PR #209’s [isolated bundled browser runner](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/evidence/knowledge-embedding-batches/2026-10-05/browser-runner-recovery.md).
 Neither changes the Ogg decoder or its acceptance assertions. Full hosted
 renewal on the independently reviewed corrected head remains required.
