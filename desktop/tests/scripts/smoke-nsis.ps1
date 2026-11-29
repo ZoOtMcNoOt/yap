@@ -194,7 +194,7 @@ function Test-InstalledWorkspace {
       $reader = Join-Path $PSScriptRoot "read-installed-history.ps1"
       $reference = Join-Path $desktopRoot "../verification/fixtures/package-profile/local-dictation/live-s-package-dictation.txt"
       Invoke-BoundedProcess -FilePath "$env:SystemRoot/System32/WindowsPowerShell/v1.0/powershell.exe" -ArgumentList @(
-        "-NoProfile", "-NonInteractive", "-STA", "-File", "`"$reader`"", "-WindowHandle", $window.ToInt64(), "-ReferenceFile", "`"$reference`""
+        "-NoProfile", "-NonInteractive", "-STA", "-File", "`"$reader`"", "-WindowHandle", $window.ToInt64(), "-ReferenceFile", "`"$reference`"", "-BackupFile", "`"$recoveryBackup`""
       ) -Label "Read the reinstalled transcript through Windows UI Automation"
     }
     [InstalledWorkspace]::Minimize($window, $LaunchTimeoutSeconds)
@@ -250,8 +250,15 @@ if (
 Test-PackageProfile verify
 Invoke-BoundedProcess -FilePath $installer.FullName -ArgumentList @("/S") -Label "Stock NSIS reinstall"
 $reinstalled = if ($CheckOfflineHistory) {
-  & (Join-Path $PSScriptRoot "test-installed-history-offline.ps1") -AppExecutable $appExecutable `
-    -BrowserExecutables $firstInstall.browserExecutables -CheckWorkspace { Test-InstalledWorkspace -ReadHistory }
+  $recoveryBackup = Join-Path ([IO.Path]::GetTempPath()) ("Yap revision " + [Guid]::NewGuid() + ".json")
+  & $python $profileCheck prepare-recovery $appDataRoot --backup $recoveryBackup | Out-Host
+  if ($LASTEXITCODE -ne 0) { throw "Could not prepare the disposable revision backup." }
+  try {
+    & (Join-Path $PSScriptRoot "test-installed-history-offline.ps1") -AppExecutable $appExecutable `
+      -BrowserExecutables $firstInstall.browserExecutables -CheckWorkspace { Test-InstalledWorkspace -ReadHistory }
+  } finally {
+    Remove-Item -LiteralPath $recoveryBackup
+  }
 } else {
   Test-InstalledWorkspace
 }

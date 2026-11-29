@@ -312,7 +312,7 @@ fn timed_out_recovery_retains_its_capacity_until_the_filesystem_worker_exits() {
             },
         )
         .await;
-        assert!(result.unwrap_err().contains("timed out"));
+        assert!(result.unwrap_err().to_string().contains("timed out"));
         assert_eq!(worker_readers.available_permits(), 0);
         let result = run_recovery_read(
             PathBuf::from("other-source"),
@@ -321,7 +321,7 @@ fn timed_out_recovery_retains_its_capacity_until_the_filesystem_worker_exits() {
             |_| panic!("a second filesystem worker was admitted"),
         )
         .await;
-        assert!(result.unwrap_err().contains("being read"));
+        assert!(result.unwrap_err().to_string().contains("being read"));
         release.send(()).unwrap();
         let acquired = tokio::time::timeout(
             Duration::from_secs(1),
@@ -338,7 +338,7 @@ fn timed_out_recovery_retains_its_capacity_until_the_filesystem_worker_exits() {
             |_| Err("a fresh read was admitted".into()),
         )
         .await;
-        assert_eq!(result.unwrap_err(), "a fresh read was admitted");
+        assert_eq!(result.unwrap_err().to_string(), "a fresh read was admitted");
     });
 }
 

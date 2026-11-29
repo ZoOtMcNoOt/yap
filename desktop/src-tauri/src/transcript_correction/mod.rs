@@ -12,7 +12,7 @@ use crate::server_connector::{
     ServerConnector, TranscriptCorrectionConnectionLease,
 };
 
-mod revision;
+pub(crate) mod revision;
 mod source;
 
 #[cfg(test)]
@@ -305,13 +305,19 @@ pub(crate) async fn read_accepted_transcript_correction(
     window: tauri::WebviewWindow,
     output_path: String,
     revision: Option<u64>,
-) -> Result<RecoveredTranscriptCorrection, String> {
+) -> Result<RecoveredTranscriptCorrection, revision::HistoryError> {
     crate::authorization::ensure_main(&window)?;
     run_recovery_read(
         PathBuf::from(output_path),
         RECOVERY_READ.clone(),
         SOURCE_READ_TIMEOUT,
-        move |path| revision::read_accepted_transcript_correction(&path, revision),
+        move |path| {
+            revision::read_accepted_transcript_correction_with_reader(
+                &path,
+                revision,
+                read_trusted_transcript_correction_source,
+            )
+        },
     )
     .await
 }
@@ -320,8 +326,10 @@ async fn run_recovery_read(
     path: PathBuf,
     readers: Arc<tokio::sync::Semaphore>,
     deadline: Duration,
-    read: impl FnOnce(PathBuf) -> Result<RecoveredTranscriptCorrection, String> + Send + 'static,
-) -> Result<RecoveredTranscriptCorrection, String> {
+    read: impl FnOnce(PathBuf) -> Result<RecoveredTranscriptCorrection, revision::HistoryError>
+        + Send
+        + 'static,
+) -> Result<RecoveredTranscriptCorrection, revision::HistoryError> {
     let permit = readers
         .try_acquire_owned()
         .map_err(|_| "Saved correction history is being read. Try again shortly.".to_string())?;

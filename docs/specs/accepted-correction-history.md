@@ -1,6 +1,6 @@
 # Read earlier accepted corrections
 
-**Owner:** Grant McNatt. **Status:** Six of seven software outcomes checked locally; reviewed hosted integration pending.
+**Owner** Grant McNatt
 
 Choose an earlier accepted transcript revision to read, copy or export its exact
 text. This works offline with a trusted saved transcript; it runs no correction
@@ -46,15 +46,14 @@ retries automatically or removes a file to turn an uncertain result into a failu
 
 | What happens | Recovery |
 | --- | --- |
-| History cannot be read or a selected revision is missing | Use **Retry saved corrections**. Original and revision files stay intact. |
+| One earlier revision is missing | Choose **Restore revision N from backup…** and open its original correction JSON backup. Cancel leaves History ready to try again. |
+| History cannot be read | Use **Retry saved corrections** after checking the original and its revision files. |
 | History changes while choosing an export destination | Use **Refresh saved corrections**, review the selected text, then export again. |
 | Destination already exists or is unavailable | Choose another new filename or folder. |
 | Export could not be confirmed | Check the chosen destination first; a file may exist. Retry only explicitly. |
 | You switch transcripts or revisions during a read | Yap hides stale text and ignores that read's late result. |
 
-Yap refuses damaged or inconsistent history as a whole; selecting an older entry
-cannot bypass a damaged later one. It does not silently fall back to another
-revision or modify files to make a read succeed.
+The next saved revision records the exact bytes expected for a single missing predecessor. Yap checks that digest and the original transcript before writing. A text export cannot serve as a correction backup. If the latest revision or several revisions are missing, this build cannot reconstruct them. After a successful restore, History rereads the whole chain before enabling Copy and Export.
 
 ## Source and history checks
 
@@ -77,8 +76,4 @@ records actual folder-substitution checks and platform limits.
 records local checks and screen captures. [Export recovery](../evidence/transcript-export-recovery/2026-10-03/verification.md) records its separate verification status. Earlier
 [latest-only recovery](../evidence/accepted-correction-recovery/2026-10-03/verification.md)
 and [export](../evidence/accepted-correction-export/2026-10-03/verification.md)
-receipts remain historical. The selection increment's complete Linux browser
-regression passed; export recovery renews 38 related cases. Reviewed hosted
-integration is pending. Physical Windows picker, clipboard and filesystem behavior need target
-checks. No model quality is qualified; timed/speaker exports and explicit history
-repair remain in the [project queue](../plans/active/2026-10-02-yap-project-hill-climb.md).
+receipts cover the earlier implementations. The [active queue](../plans/active/2026-10-02-yap-project-hill-climb.md) tracks installed checks and further recovery work.

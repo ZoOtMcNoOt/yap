@@ -254,13 +254,24 @@ export function TranscriptCorrectionPanel({
             {saved.error ? (
               <Alert variant="destructive">
                 <AlertDescription>
-                  {saved.error} Your original and correction files are
-                  unchanged.
+                  {saved.restoreError ?? saved.error}
                 </AlertDescription>
               </Alert>
             ) : null}
+            {saved.missingRevision ? (
+              <Button
+                className="w-fit"
+                disabled={saved.restoring}
+                onClick={() => void saved.restore()}
+                type="button"
+                variant="outline"
+              >
+                Restore revision {saved.missingRevision} from backup…
+              </Button>
+            ) : null}
             {saved.error ? (
               <Button
+                disabled={saved.restoring}
                 className="w-fit"
                 onClick={() => void saved.reload()}
                 type="button"

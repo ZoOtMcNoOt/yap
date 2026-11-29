@@ -14,6 +14,8 @@ use super::{
     TrustedTranscriptCorrectionSource,
 };
 
+pub(crate) mod restore;
+
 const REVISION_SCHEMA_VERSION: u16 = 1;
 const MAXIMUM_REVISIONS: usize = 64;
 const MAXIMUM_REVISION_BYTES: usize = 192 * 1024;
@@ -67,6 +69,46 @@ pub(crate) struct RecoveredTranscriptCorrection {
     pub(crate) accepted_revision: Option<PublishedTranscriptCorrection>,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub(crate) enum HistoryError {
+    Missing {
+        #[serde(rename = "missingRevision")]
+        missing_revision: u64,
+    },
+    Message(String),
+}
+
+impl std::fmt::Display for HistoryError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Missing { missing_revision } => write!(
+                f,
+                "Saved correction revision {missing_revision} is missing from the sequence."
+            ),
+            Self::Message(message) => f.write_str(message),
+        }
+    }
+}
+
+impl From<String> for HistoryError {
+    fn from(message: String) -> Self {
+        Self::Message(message)
+    }
+}
+
+impl From<&str> for HistoryError {
+    fn from(message: &str) -> Self {
+        Self::Message(message.into())
+    }
+}
+
+impl From<HistoryError> for String {
+    fn from(error: HistoryError) -> Self {
+        error.to_string()
+    }
+}
+
 pub(crate) fn read_accepted_transcript_correction(
     output_path: &Path,
     selected_revision: Option<u64>,
@@ -76,13 +118,14 @@ pub(crate) fn read_accepted_transcript_correction(
         selected_revision,
         read_trusted_transcript_correction_source,
     )
+    .map_err(Into::into)
 }
 
-fn read_accepted_transcript_correction_with_reader(
+pub(super) fn read_accepted_transcript_correction_with_reader(
     output_path: &Path,
     selected_revision: Option<u64>,
     mut read_source: impl FnMut(&Path) -> Result<TrustedTranscriptCorrectionSource, String>,
-) -> Result<RecoveredTranscriptCorrection, String> {
+) -> Result<RecoveredTranscriptCorrection, HistoryError> {
     let _publication = CORRECTION_PUBLICATION
         .lock()
         .map_err(|_| "Saved transcript corrections are unavailable.".to_string())?;
@@ -111,7 +154,7 @@ fn read_accepted_transcript_correction_with_reader(
         schema_version: 1,
         output_path: source.output_path.display().to_string(),
         source_revision_sha256: source.source_revision_sha256.clone(),
-        source_sha256: sha256_text(&source.text),
+        source_sha256: correction_sha256(&source.text),
         revision_count: revisions.len() as u64,
         accepted_revision: selected.map(project),
     })
@@ -177,22 +220,24 @@ pub(crate) fn live_transcript_correction_artifacts_for_deletion(
     };
     let owner = correction_owner(&source)?;
     cleanup_stale_revision_staging(source.kind, &source.output_path, &owner)?;
-    load_revision_chain(&source, &owner).map(|revisions| {
-        revisions
-            .into_iter()
-            .map(|loaded| {
-                (
-                    loaded
-                        .path
-                        .file_name()
-                        .and_then(|value| value.to_str())
-                        .expect("validated live correction has a UTF-8 name")
-                        .to_owned(),
-                    loaded.sha256,
-                )
-            })
-            .collect()
-    })
+    load_revision_chain(&source, &owner)
+        .map_err(String::from)
+        .map(|revisions| {
+            revisions
+                .into_iter()
+                .map(|loaded| {
+                    (
+                        loaded
+                            .path
+                            .file_name()
+                            .and_then(|value| value.to_str())
+                            .expect("validated live correction has a UTF-8 name")
+                            .to_owned(),
+                        loaded.sha256,
+                    )
+                })
+                .collect()
+        })
 }
 
 fn publish_transcript_correction_revision_with_reader<ReadSource>(
@@ -217,13 +262,13 @@ where
     let owner = correction_owner(source)?;
     cleanup_stale_revision_staging(source.kind, &source.output_path, &owner)?;
     let revisions = load_revision_chain(source, &owner)?;
-    let corrected_sha256 = sha256_text(corrected_text);
+    let corrected_sha256 = correction_sha256(corrected_text);
     if let Some(existing) = revisions
         .iter()
         .find(|existing| existing.revision.request_id == request_id)
     {
         if existing.revision.source_revision_sha256 != source.source_revision_sha256
-            || existing.revision.source_sha256 != sha256_text(&source.text)
+            || existing.revision.source_sha256 != correction_sha256(&source.text)
             || existing.revision.terminology_snapshot_sha256 != terminology_snapshot_sha256
             || existing.revision.corrected_sha256 != corrected_sha256
             || existing.revision.corrected_text != corrected_text
@@ -252,13 +297,18 @@ where
             .map_err(|_| "Failed to timestamp transcript correction revision.".to_string())?,
         request_id: request_id.to_owned(),
         source_revision_sha256: source.source_revision_sha256.clone(),
-        source_sha256: sha256_text(&source.text),
+        source_sha256: correction_sha256(&source.text),
         terminology_snapshot_sha256: terminology_snapshot_sha256.to_owned(),
         previous_correction_sha256: revisions.last().map(|loaded| loaded.sha256.clone()),
         corrected_sha256,
         corrected_text: corrected_text.to_owned(),
     };
-    validate_revision(&revision, revision_number, revisions.last(), Some(source))?;
+    validate_revision(
+        &revision,
+        revision_number,
+        revisions.last().map(|prior| prior.sha256.as_str()),
+        source,
+    )?;
     let bytes = serde_json::to_vec(&revision)
         .map_err(|_| "Failed to encode transcript correction revision.".to_string())?;
     if bytes.len() > MAXIMUM_REVISION_BYTES {
@@ -327,39 +377,71 @@ fn correction_owner(source: &TrustedTranscriptCorrectionSource) -> Result<PathBu
 fn load_revision_chain(
     source: &TrustedTranscriptCorrectionSource,
     owner: &Path,
-) -> Result<Vec<LoadedRevision>, String> {
+) -> Result<Vec<LoadedRevision>, HistoryError> {
     let paths = revision_paths(source.kind, &source.output_path, owner)?;
-    let mut result = Vec::with_capacity(paths.len());
-    for (index, path) in paths.into_iter().enumerate() {
-        let expected_revision = index as u64 + 1;
-        let metadata = fs::symlink_metadata(&path)
-            .map_err(|_| "Failed to inspect transcript correction revision.".to_string())?;
-        if !metadata.is_file()
-            || crate::bounded_file::metadata_is_link_or_reparse(&metadata)
-            || metadata.len() == 0
-            || metadata.len() > MAXIMUM_REVISION_BYTES as u64
-        {
-            return Err("A transcript correction revision is not bounded.".into());
+    if let Some(missing_revision) = first_gap(&paths) {
+        if single_gap(&paths) == Some(missing_revision) {
+            return Err(HistoryError::Missing { missing_revision });
         }
-        let admission = crate::audio::recording::admit_regular_artifact(&path)?;
-        let (text, sha256) = admission.read_and_hash()?;
-        let revision: TranscriptCorrectionRevision = serde_json::from_str(&text)
-            .map_err(|_| "A transcript correction revision is incompatible.".to_string())?;
-        validate_revision(&revision, expected_revision, result.last(), Some(source))?;
-        result.push(LoadedRevision {
-            revision,
-            sha256,
-            path,
-        });
+        return Err(format!(
+            "Saved correction revision {missing_revision} is missing from the sequence."
+        )
+        .into());
+    }
+    let mut result: Vec<LoadedRevision> = Vec::with_capacity(paths.len());
+    for (number, path) in paths {
+        let loaded = load_revision(number, path)?;
+        validate_revision(
+            &loaded.revision,
+            number,
+            result.last().map(|prior| prior.sha256.as_str()),
+            source,
+        )?;
+        result.push(loaded);
     }
     Ok(result)
+}
+
+fn load_revision(number: u64, path: PathBuf) -> Result<LoadedRevision, String> {
+    let metadata = fs::symlink_metadata(&path)
+        .map_err(|_| format!("Could not inspect saved correction revision {number}."))?;
+    if !metadata.is_file()
+        || crate::bounded_file::metadata_is_link_or_reparse(&metadata)
+        || metadata.len() == 0
+        || metadata.len() > MAXIMUM_REVISION_BYTES as u64
+    {
+        return Err(format!("Saved correction revision {number} must be a nonempty regular file within the size limit."));
+    }
+    let bytes = crate::bounded_file::read_bytes(&path, MAXIMUM_REVISION_BYTES)
+        .map_err(|_| format!("Could not read saved correction revision {number} consistently."))?;
+    let revision = serde_json::from_slice(&bytes)
+        .map_err(|_| format!("Saved correction revision {number} has an unreadable format."))?;
+    Ok(LoadedRevision {
+        revision,
+        sha256: correction_sha256(&bytes),
+        path,
+    })
+}
+
+fn first_gap(paths: &[(u64, PathBuf)]) -> Option<u64> {
+    paths
+        .iter()
+        .zip(1_u64..)
+        .find_map(|((number, _), expected)| (*number != expected).then_some(expected))
+}
+
+fn single_gap(paths: &[(u64, PathBuf)]) -> Option<u64> {
+    let last = paths.last()?.0;
+    (last == paths.len() as u64 + 1 && last <= MAXIMUM_REVISIONS as u64)
+        .then(|| first_gap(paths))
+        .flatten()
 }
 
 fn validate_revision(
     revision: &TranscriptCorrectionRevision,
     expected_revision: u64,
-    previous: Option<&LoadedRevision>,
-    current_source: Option<&TrustedTranscriptCorrectionSource>,
+    previous_sha256: Option<&str>,
+    source: &TrustedTranscriptCorrectionSource,
 ) -> Result<(), String> {
     let timestamp_valid = revision.created_at_utc.ends_with('Z')
         && revision.created_at_utc.len() <= 64
@@ -372,17 +454,17 @@ fn validate_revision(
         || !valid_sha256(&revision.source_revision_sha256)
         || !valid_sha256(&revision.source_sha256)
         || !valid_sha256(&revision.terminology_snapshot_sha256)
-        || revision.previous_correction_sha256 != previous.map(|loaded| loaded.sha256.clone())
-        || revision.corrected_sha256 != sha256_text(&revision.corrected_text)
+        || revision.previous_correction_sha256.as_deref() != previous_sha256
+        || revision.corrected_sha256 != correction_sha256(&revision.corrected_text)
         || revision.corrected_sha256 == revision.source_sha256
         || validate_corrected_text_shape(&revision.corrected_text).is_err()
-        || current_source.is_some_and(|source| {
-            revision.source_revision_sha256 != source.source_revision_sha256
-                || revision.source_sha256 != sha256_text(&source.text)
-                || revision.corrected_text == source.text
-        })
+        || revision.source_revision_sha256 != source.source_revision_sha256
+        || revision.source_sha256 != correction_sha256(&source.text)
+        || revision.corrected_text == source.text
     {
-        return Err("A transcript correction revision conflicts with its source history.".into());
+        return Err(format!(
+            "Saved correction revision {expected_revision} conflicts with its source history."
+        ));
     }
     Ok(())
 }
@@ -391,7 +473,7 @@ fn revision_paths(
     kind: TranscriptCorrectionSourceKind,
     output_path: &Path,
     owner: &Path,
-) -> Result<Vec<PathBuf>, String> {
+) -> Result<Vec<(u64, PathBuf)>, String> {
     let mut paths = Vec::new();
     for entry in fs::read_dir(owner)
         .map_err(|error| format!("Failed to read transcript correction history: {error}"))?
@@ -428,14 +510,7 @@ fn revision_paths(
         return Err("Transcript correction history is too large.".into());
     }
     paths.sort_by_key(|(revision, _)| *revision);
-    if paths
-        .iter()
-        .enumerate()
-        .any(|(index, (revision, _))| *revision != index as u64 + 1)
-    {
-        return Err("Transcript correction revisions are not a complete sequence.".into());
-    }
-    Ok(paths.into_iter().map(|(_, path)| path).collect())
+    Ok(paths)
 }
 
 fn revision_file_name(
@@ -526,8 +601,8 @@ fn project(loaded: &LoadedRevision) -> PublishedTranscriptCorrection {
     }
 }
 
-fn sha256_text(value: &str) -> String {
-    Sha256::digest(value.as_bytes())
+fn correction_sha256(value: impl AsRef<[u8]>) -> String {
+    Sha256::digest(value.as_ref())
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()
@@ -779,6 +854,7 @@ mod tests {
                 selected,
                 |path| super::super::source::read_live_source_from_dir(path, &self.data),
             )
+            .map_err(Into::into)
         }
     }
 
@@ -838,7 +914,10 @@ mod tests {
         }
         let first_bytes = fs::read(&first.revision_path).unwrap();
         fs::write(&last.revision_path, "damaged but preserved").unwrap();
-        assert!(fixture.recover_revision(Some(1)).is_err());
+        assert_eq!(
+            fixture.recover_revision(Some(1)).unwrap_err(),
+            "Saved correction revision 2 has an unreadable format."
+        );
         assert_eq!(fs::read(&first.revision_path).unwrap(), first_bytes);
         assert_eq!(
             fs::read_to_string(&last.revision_path).unwrap(),
@@ -859,14 +938,15 @@ mod tests {
         fs::write(&first.revision_path, &forged).unwrap();
         let mut successor: serde_json::Value =
             serde_json::from_slice(&fs::read(&last.revision_path).unwrap()).unwrap();
-        successor["previousCorrectionSha256"] = serde_json::Value::String(sha256_text(&forged));
+        successor["previousCorrectionSha256"] =
+            serde_json::Value::String(correction_sha256(&forged));
         let successor = serde_json::to_string(&successor).unwrap();
         fs::write(&last.revision_path, &successor).unwrap();
         for selection in [None, Some(1), Some(2)] {
             assert!(fixture
                 .recover_revision(selection)
                 .unwrap_err()
-                .contains("source history"));
+                .contains("revision 1 conflicts with its source history"));
         }
         assert_eq!(fs::read_to_string(&first.revision_path).unwrap(), forged);
         assert_eq!(fs::read_to_string(&last.revision_path).unwrap(), successor);
@@ -1049,7 +1129,7 @@ mod tests {
         assert_eq!(fixture.recover().unwrap(), accepted);
     }
 
-    fn source(directory: &Path) -> TrustedTranscriptCorrectionSource {
+    pub(super) fn source(directory: &Path) -> TrustedTranscriptCorrectionSource {
         let output_path = directory.join("live-s-correction-test.txt");
         fs::write(&output_path, "Dose is twenty five mg.\n").unwrap();
         TrustedTranscriptCorrectionSource {
@@ -1061,7 +1141,7 @@ mod tests {
         }
     }
 
-    fn test_directory(label: &str) -> PathBuf {
+    pub(super) fn test_directory(label: &str) -> PathBuf {
         let directory = std::env::temp_dir().join(format!(
             "yap-transcript-correction-{label}-{}",
             std::process::id()
@@ -1077,9 +1157,10 @@ mod tests {
         read_accepted_transcript_correction_with_reader(&source.output_path, None, |_| {
             Ok(source.clone())
         })
+        .map_err(Into::into)
     }
 
-    fn accept(
+    pub(super) fn accept(
         source: &TrustedTranscriptCorrectionSource,
         id: &str,
         text: &str,
@@ -1106,7 +1187,7 @@ mod tests {
         let second_bytes = fs::read(&second.revision_path).unwrap();
         let loaded = recover(&source).unwrap();
         assert_eq!(loaded.output_path, source.output_path.display().to_string());
-        assert_eq!(loaded.source_sha256, sha256_text(&source.text));
+        assert_eq!(loaded.source_sha256, correction_sha256(&source.text));
         assert_eq!(loaded.accepted_revision, Some(second.clone()));
         assert_eq!(recover(&source).unwrap(), loaded);
         assert_eq!(
@@ -1167,7 +1248,10 @@ mod tests {
                     }
                 })
             });
-        assert!(result.unwrap_err().contains("changed while reading"));
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("changed while reading"));
         assert_eq!(fs::read_dir(&directory).unwrap().count(), 2);
         fs::remove_dir_all(directory).unwrap();
     }
@@ -1202,7 +1286,10 @@ mod tests {
         assert_eq!(fs::read(&first.revision_path).unwrap(), b"{}");
         fs::write(&first.revision_path, &bytes).unwrap();
         fs::remove_file(&first.revision_path).unwrap();
-        assert!(recover(&source).unwrap_err().contains("complete sequence"));
+        assert_eq!(
+            recover(&source).unwrap_err(),
+            "Saved correction revision 1 is missing from the sequence."
+        );
         assert!(Path::new(&second.revision_path).exists());
         assert_eq!(
             fs::read_to_string(&source.output_path).unwrap(),
@@ -1226,7 +1313,9 @@ mod tests {
         fs::remove_file(staging).unwrap();
         let bytes = fs::read(&first.revision_path).unwrap();
         fs::write(&first.revision_path, vec![b'x'; MAXIMUM_REVISION_BYTES + 1]).unwrap();
-        assert!(recover(&source).unwrap_err().contains("not bounded"));
+        assert!(recover(&source)
+            .unwrap_err()
+            .contains("must be a nonempty regular file"));
         fs::write(&first.revision_path, &bytes).unwrap();
         for index in 2..=65 {
             fs::write(
@@ -1251,7 +1340,9 @@ mod tests {
         let first = accept(&source, "accepted-first", "Dose is 25 mg.");
         fs::remove_file(&first.revision_path).unwrap();
         symlink(&source.output_path, &first.revision_path).unwrap();
-        assert!(recover(&source).unwrap_err().contains("not bounded"));
+        assert!(recover(&source)
+            .unwrap_err()
+            .contains("must be a nonempty regular file"));
         assert!(fs::symlink_metadata(&first.revision_path)
             .unwrap()
             .file_type()

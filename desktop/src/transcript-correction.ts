@@ -108,6 +108,16 @@ export async function exportAcceptedTranscriptCorrection(
   return result;
 }
 
+export class MissingCorrectionRevision extends Error {
+  constructor(readonly revision: number) {
+    super(`Saved correction revision ${revision} is missing from the sequence.`);
+  }
+}
+
+export function restoreMissingTranscriptCorrection(outputPath: string, revision: number) {
+  return invoke<boolean>("restore_missing_transcript_correction", { outputPath, revision });
+}
+
 export async function readAcceptedTranscriptCorrection(
   outputPath: string,
   selectedRevision: number | null = null,
@@ -123,7 +133,15 @@ export async function readAcceptedTranscriptCorrection(
   const result = await invoke<RecoveredTranscriptCorrection>(
     "read_accepted_transcript_correction",
     { outputPath, revision: selectedRevision },
-  );
+  ).catch((error: unknown) => {
+    if (typeof error === "object" && error !== null && "missingRevision" in error) {
+      const number = error.missingRevision;
+      if (typeof number === "number" && Number.isSafeInteger(number) && number >= 1 && number < 64) {
+        throw new MissingCorrectionRevision(number);
+      }
+    }
+    throw error;
+  });
   const sha = (value: unknown): value is string =>
     typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
   if (

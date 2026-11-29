@@ -1,5 +1,5 @@
 #requires -Version 5.1
-param([Parameter(Mandatory)][long]$WindowHandle, [Parameter(Mandatory)][string]$ReferenceFile)
+param([Parameter(Mandatory)][long]$WindowHandle, [Parameter(Mandatory)][string]$ReferenceFile, [Parameter(Mandatory)][string]$BackupFile)
 
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName UIAutomationClient
@@ -40,9 +40,8 @@ function Press-Button([string]$Label) {
   $button = Wait-Control $Label ([Windows.Automation.ControlType]::Button)
   $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
-function Open-ExportDialog([string]$Label, [string]$Title) {
+function Open-HistoryDialog([string]$Label, [string]$ExpectedTitle) {
   Press-Button $Label
-  $expectedTitle = "$Title $([char]0x2014) choose a new file"
   $deadline = [Diagnostics.Stopwatch]::StartNew()
   while ($deadline.Elapsed.TotalSeconds -lt 15) {
     $handle = [HistoryDesktop]::GetLastActivePopup([IntPtr]$WindowHandle)
@@ -55,12 +54,12 @@ function Open-ExportDialog([string]$Label, [string]$Title) {
     }
     Start-Sleep -Milliseconds 100
   }
-  throw "The installed workspace did not open its native transcript export dialog."
+  throw "The installed workspace did not open its native file dialog."
 }
 
-function Set-ExportFilename([IntPtr]$Dialog, [string]$Destination) {
+function Set-PickerFilename([IntPtr]$Dialog, [string]$Destination) {
   # Alt+N focuses File name in the English Windows common dialog, including its editable combo box.
-  if ([HistoryDesktop]::GetForegroundWindow() -ne $Dialog) { throw "The native Save dialog lost focus." }
+  if ([HistoryDesktop]::GetForegroundWindow() -ne $Dialog) { throw "The native file dialog lost focus." }
   [Windows.Forms.SendKeys]::SendWait("%n")
   [Windows.Forms.Clipboard]::SetText($Destination)
   [Windows.Forms.SendKeys]::SendWait("^a^v")
@@ -82,8 +81,8 @@ function Test-HistoryExport([string]$Label, [string]$Title, [string]$Filename, [
   $destination = Join-Path $directory.FullName $Filename
   try {
     foreach ($action in "Cancel", "Save") {
-      $picker = Open-ExportDialog $Label $Title
-      Set-ExportFilename $picker $destination
+      $picker = Open-HistoryDialog $Label "$Title $([char]0x2014) choose a new file"
+      Set-PickerFilename $picker $destination
       if ([HistoryDesktop]::GetForegroundWindow() -ne $picker) { throw "The native Save dialog lost focus before $action." }
       $key = if ($action -eq "Cancel") { "{ESC}" } else { "{ENTER}" }
       [Windows.Forms.SendKeys]::SendWait($key)
@@ -203,6 +202,17 @@ if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "
 [Windows.Forms.SendKeys]::SendWait("{ESC}")
 Press-Button "Review recording tone-mono-vorbis.webm"
 Press-Button "Review corrections"
+$restore = "Restore revision 1 from backup$([char]0x2026)"
+foreach ($action in "Cancel", "Open") {
+  $picker = Open-HistoryDialog $restore "Choose the backup for correction revision 1"
+  if ($action -eq "Open") { Set-PickerFilename $picker $BackupFile }
+  if ([HistoryDesktop]::GetForegroundWindow() -ne $picker) { throw "The correction backup picker lost focus." }
+  $key = if ($action -eq "Cancel") { "{ESC}" } else { "{ENTER}" }
+  [Windows.Forms.SendKeys]::SendWait($key)
+  $timer = [Diagnostics.Stopwatch]::StartNew()
+  while ([HistoryDesktop]::IsWindow($picker) -and $timer.Elapsed.TotalSeconds -lt 10) { Start-Sleep -Milliseconds 100 }
+  if ([HistoryDesktop]::IsWindow($picker)) { throw "The backup picker stayed open after $action." }
+}
 $revisions = Join-Path $PSScriptRoot "../../src-tauri/tests/fixtures/accepted-word-timings/transcript-corrections"
 foreach ($number in 2, 1) {
   if ($number -eq 1) {
@@ -216,3 +226,4 @@ foreach ($number in 2, 1) {
   $revision = Get-Content -Raw -Encoding utf8 -LiteralPath $file | ConvertFrom-Json
   Test-HistoryExport "Export saved correction" "Export saved correction" "transcript-corrected-r$number.txt" ([Text.Encoding]::UTF8.GetBytes($revision.correctedText))
 }
+Write-Host "Restored the missing first correction offline and exported both revisions."

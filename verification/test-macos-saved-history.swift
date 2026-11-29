@@ -85,6 +85,21 @@ func key(_ code: CGKeyCode, flags: CGEventFlags = []) throws {
     up.post(tap: .cghidEventTap)
 }
 
+func goToPath(_ path: String) throws {
+    try key(5, flags: [.maskCommand, .maskShift])
+    try waitFor("Go to Folder field") {
+        guard let item = attribute(app, kAXFocusedUIElementAttribute),
+              CFGetTypeID(item) == AXUIElementGetTypeID() else { return false }
+        let field = item as! AXUIElement
+        guard let role = attribute(field, kAXRoleAttribute) as? String,
+              [kAXTextFieldRole, kAXComboBoxRole].contains(role),
+              let value = attribute(field, kAXValueAttribute) as? String,
+              !value.hasPrefix("transcript") else { return false }
+        return AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, path as CFString) == .success
+    }
+    try key(36)
+}
+
 func exerciseExport(_ exportLabel: String, directory target: URL, cancelled: String, saved: String) throws {
     let directory = target.path
     let folder = target.lastPathComponent
@@ -98,18 +113,7 @@ func exerciseExport(_ exportLabel: String, directory target: URL, cancelled: Str
     }
     try clickButton(exportLabel)
     try waitFor("native Save button") { find(app, role: kAXButtonRole, label: "Save") != nil }
-    try key(5, flags: [.maskCommand, .maskShift])
-    try waitFor("Go to Folder field") {
-        guard let item = attribute(app, kAXFocusedUIElementAttribute),
-              CFGetTypeID(item) == AXUIElementGetTypeID() else { return false }
-        let field = item as! AXUIElement
-        guard let role = attribute(field, kAXRoleAttribute) as? String,
-              [kAXTextFieldRole, kAXComboBoxRole].contains(role),
-              let value = attribute(field, kAXValueAttribute) as? String,
-              !value.hasPrefix("transcript") else { return false }
-        return AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, directory as CFString) == .success
-    }
-    try key(36)
+    try goToPath(directory)
     try waitFor("the chosen export directory") {
         find(app, role: kAXPopUpButtonRole, label: folder) != nil ||
             find(app, role: kAXButtonRole, label: folder) != nil ||
@@ -131,7 +135,7 @@ case ["stop"]:
     try clickButton("Stop")
 default:
     let exporting = CommandLine.arguments[2] == "review-and-export"
-    guard (exporting && CommandLine.arguments.count == 6) ||
+    guard (exporting && CommandLine.arguments.count == 7) ||
         (CommandLine.arguments[2] == "review" && CommandLine.arguments.count == 5) else {
         throw HistoryFailure("Expected settings, start, stop, review or review-and-export")
     }
@@ -202,6 +206,19 @@ default:
         try key(53)
         try clickButton("Review recording tone-mono-vorbis.webm")
         try clickButton("Review corrections")
+        let restoreLabel = "Restore revision 1 from backup…"
+        try clickButton(restoreLabel)
+        try clickButton("Cancel")
+        try clickButton(restoreLabel)
+        try waitFor("native Open button") { find(app, role: kAXButtonRole, label: "Open") != nil }
+        try goToPath(CommandLine.arguments[6])
+        try waitFor("selected revision backup") {
+            if find(app, role: kAXStaticTextRole, label: "Saved accepted revision 2") != nil { return true }
+            guard let open = find(app, role: kAXButtonRole, label: "Open"),
+                  attribute(open, kAXEnabledAttribute) as? Bool == true else { return false }
+            try press(open, "Open the revision backup")
+            return true
+        }
         for number in [2, 1] {
             if number == 1 {
                 try waitFor("accepted revision selector") {

@@ -3,7 +3,9 @@ import { toast } from "sonner";
 import type { AcceptedCorrectionExportAction } from "@/hooks/use-transcript-file-actions";
 
 import {
+  MissingCorrectionRevision,
   readAcceptedTranscriptCorrection,
+  restoreMissingTranscriptCorrection,
   type RecoveredTranscriptCorrection,
 } from "@/transcript-correction";
 
@@ -45,6 +47,9 @@ export function useAcceptedTranscriptCorrection({
     loading: boolean;
     view?: RecoveredTranscriptCorrection;
     error?: string;
+    missingRevision?: number;
+    restoring?: boolean;
+    restoreError?: string;
   }>({ source: "", selection: null, loading: false });
 
   const reload = useCallback(async () => {
@@ -96,6 +101,7 @@ export function useAcceptedTranscriptCorrection({
           prior.source === source && prior.publication === publication
             ? prior.view
             : undefined,
+        missingRevision: cause instanceof MissingCorrectionRevision ? cause.revision : undefined,
         error: cause instanceof Error ? cause.message : String(cause),
       }));
     } finally {
@@ -131,6 +137,28 @@ export function useAcceptedTranscriptCorrection({
     epochRef.current += 1;
     setSelection({ source, publication, revision: nextRevision });
   };
+  const restore = async () => {
+    if (!owned || !snapshot.missingRevision || snapshot.restoring) return;
+    const epoch = ++epochRef.current;
+    setSnapshot((prior) => ({ ...prior, restoring: true, restoreError: undefined }));
+    const current = () => epochRef.current === epoch && currentSourceRef.current === source;
+    try {
+      const restored = await restoreMissingTranscriptCorrection(source, snapshot.missingRevision);
+      if (!current()) return;
+      if (restored) {
+        toast.success(`Restored correction revision ${snapshot.missingRevision}`);
+        await reload();
+      } else {
+        setSnapshot((prior) => ({ ...prior, restoring: false }));
+      }
+    } catch (cause) {
+      if (current()) setSnapshot((prior) => ({
+        ...prior,
+        restoring: false,
+        restoreError: cause instanceof Error ? cause.message : String(cause),
+      }));
+    }
+  };
   const copy = useCallback(async () => {
     if (!revision) return;
     const epoch = epochRef.current;
@@ -161,6 +189,10 @@ export function useAcceptedTranscriptCorrection({
     loading: Boolean(source && (!owned || snapshot.loading)),
     error: owned ? (snapshot.error ?? "") : "",
     reload,
+    restore,
+    missingRevision: owned ? snapshot.missingRevision : undefined,
+    restoring: owned && snapshot.restoring,
+    restoreError: owned ? snapshot.restoreError : undefined,
     copy,
     exportRevision,
   };

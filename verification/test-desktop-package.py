@@ -67,6 +67,10 @@ def main() -> None:
         command = [executable]
         if args.macos_app and args.check_saved_history:
             command = [*macos_offline_prefix(), executable]
+        backup = Path(directory).resolve() / "Saved revision 1.json"
+        if args.check_saved_history:
+            subprocess.run([sys.executable, Path(__file__).with_name("package-profile.py"),
+                            "prepare-recovery", profile, "--backup", backup], check=True)
         process = subprocess.Popen(
             command,
             env=env,
@@ -100,11 +104,11 @@ def main() -> None:
                 if args.macos_app:
                     subprocess.run(
                         ["swift", str(checks / "test-macos-saved-history.swift"), str(process.pid),
-                         "review-and-export", "live-s-package-dictation", str(reference), str(export_dir)],
+                         "review-and-export", "live-s-package-dictation", str(reference), str(export_dir), str(backup)],
                         check=True, timeout=120,
                     )
                 else:
-                    verify_debian_history(process.pid, reference, destination)
+                    verify_debian_history(process.pid, reference, destination, backup)
                 if destination.read_bytes() != reference.read_bytes():
                     raise RuntimeError("The exported file differs from the original saved transcript")
                 subtitle = Path(directory).resolve() / "Subtitle exports/transcript.vtt"
@@ -119,6 +123,7 @@ def main() -> None:
                     revision = revisions / f"correction-{number:020d}.json"
                     if correction.read_bytes() != json.loads(revision.read_bytes())["correctedText"].encode("utf-8"):
                         raise RuntimeError(f"The exported text differs from accepted revision {number}")
+                print("Restored the missing first correction offline and exported both revisions.", flush=True)
                 print("Native Cancel and Save preserved original text, both accepted revisions, WebVTT and timed speaker JSON.", flush=True)
         finally:
             try:
@@ -164,7 +169,8 @@ else:
     return prefix
 
 
-def verify_debian_history(pid: int, reference: Path, destination: Path) -> None:
+def verify_debian_history(pid: int, reference: Path, destination: Path, backup: Path) -> None:
+    import pyatspi
     from desktop_accessibility import has_text, wait_for
 
     name = "live-s-package-dictation"
@@ -232,6 +238,20 @@ def verify_debian_history(pid: int, reference: Path, destination: Path) -> None:
     subprocess.run(["xdotool", "key", "Escape"], check=True, timeout=5)
     press("Review recording tone-mono-vorbis.webm")
     press("Review corrections")
+    restore = "Restore revision 1 from backup…"
+    for action in ("Cancel", "Open"):
+        wait_for("available restore action", lambda n: is_button(n, restore) and n.getState().contains(pyatspi.STATE_ENABLED))
+        press(restore)
+        wait_for("native correction backup picker", lambda n: n.getRoleName() == "file chooser"
+                 and n.name == "Choose the backup for correction revision 1")
+        if action == "Cancel":
+            subprocess.run(["xdotool", "key", "Escape"], check=True, timeout=5)
+        else:
+            subprocess.run(["xdotool", "key", "ctrl+l"], check=True, timeout=5)
+            wait_for("backup filename field", lambda n: n.getRoleName() == "entry" and n.getState().contains(
+                pyatspi.STATE_FOCUSED))
+            subprocess.run(["xdotool", "type", "--clearmodifiers", str(backup)], check=True, timeout=5)
+            subprocess.run(["xdotool", "key", "Return"], check=True, timeout=5)
     for number in (2, 1):
         if number == 1:
             selector = wait_for("revision selector", lambda n: n.getRoleName() == "combo box" and n.name == "Accepted revision")
