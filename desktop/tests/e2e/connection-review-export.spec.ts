@@ -71,12 +71,35 @@ for (const width of [360,720,1440])
     await page.evaluate(() => navigator.clipboard.writeText("after leaving the file path"));
     await page.keyboard.press("ControlOrMeta+c");
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("after leaving the file path");
+    for (const [action, expected] of [["Copy checksum", "c".repeat(64)], ["Copy file path", path]]) {
+      await page.getByRole("button", { name: action, exact: true }).click();
+      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(expected);
+    }
     const calls = await page.evaluate(() => (globalThis as any).__proposalInspection.calls);
     expect(calls.filter((call:any) => call.command === "export_connection_review_package").map((call:any) => call.args))
       .toEqual([{proposalId:proposalReference,generationSha256:"a".repeat(64),authorityRevision:"1"}]);
     expect(calls.some((call:any) => call.args.request?.action === "discard")).toBe(false);
     expect(await page.evaluate(() => (globalThis as any).__knowledgeJourney.mutations)).toEqual([]);
   });
+
+test("denied clipboard access selects the confirmed receipt value for keyboard copy", async ({ page }) => {
+  await enter(page);
+  await button(page).click();
+  await page.getByRole("button", { name: "Saved file and checksum" }).click();
+  await page.evaluate(() => {
+    Object.defineProperty(navigator.clipboard, "writeText", {
+      value: async () => { throw new DOMException("Clipboard disabled", "NotAllowedError"); },
+    });
+  });
+  const checksum = page.getByRole("textbox", { name: "Review package SHA-256" });
+  await page.getByRole("button", { name: "Copy checksum", exact: true }).click();
+  await expect(checksum).toBeFocused();
+  expect(await checksum.evaluate((el: HTMLInputElement) => el.value.slice(el.selectionStart!, el.selectionEnd!))).toBe(await checksum.inputValue());
+  await page.getByRole("button", { name: "Copy file path", exact: true }).click();
+  const path = page.getByRole("region", { name: "Saved file path" });
+  await expect(path).toBeFocused();
+  expect(await page.evaluate(() => getSelection()?.toString())).toBe(await path.textContent());
+});
 
 test("cancelling or choosing an unavailable filename preserves the last confirmed review export",async({page}) => {
   await enter(page);

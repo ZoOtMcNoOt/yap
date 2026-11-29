@@ -5,7 +5,7 @@ import {
   useConnectionProposal,
   type ProposalHandoff,
 } from "./use-connection-proposal";
-import { CopyProposalReference } from "./copy-proposal-reference";
+import { CopyProposalReference, CopyReviewValue } from "./copy-proposal-reference";
 import { SourceCitation } from "./source-citation";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
@@ -38,6 +38,8 @@ export function ConnectionProposalPanel({
 }) {
   const proposal = useConnectionProposal(snapshot, handoff);
   const view = proposal.view;
+  const checksumField = useRef<HTMLInputElement>(null);
+  const pathField = useRef<HTMLPreElement>(null);
   const detail = useRef<HTMLElement>(null);
   const inspectionOrigin = useRef<Element | null>(null);
   function inspect(open: () => void) {
@@ -232,11 +234,11 @@ export function ConnectionProposalPanel({
                       <label className="mt-2 block text-sm" htmlFor="exported-package-sha">
                         Review package SHA-256
                       </label>
-                      <Input id="exported-package-sha" readOnly value={proposal.exportMessage.saved.packageSha256}
+                      <Input ref={checksumField} id="exported-package-sha" readOnly value={proposal.exportMessage.saved.packageSha256}
                         className="font-mono text-xs" onFocus={(event) => event.currentTarget.select()} />
                       <p className="mt-3 text-sm" id="exported-file-path-label">Saved file path</p>
                       <pre
-                        aria-labelledby="exported-file-path-label" role="region" tabIndex={0}
+                        ref={pathField} aria-labelledby="exported-file-path-label" role="region" tabIndex={0}
                         className="mt-1 max-h-32 overflow-y-auto whitespace-pre-wrap break-all rounded-sm font-mono text-xs leading-5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                         onFocus={(event) => window.getSelection()?.selectAllChildren(event.currentTarget)}
                         onBlur={(event) => {
@@ -245,6 +247,10 @@ export function ConnectionProposalPanel({
                               event.currentTarget.contains(selection.focusNode)) selection.removeAllRanges();
                         }}
                       >{proposal.exportMessage.saved.path}</pre>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <CopyReviewValue name="Checksum" value={proposal.exportMessage.saved.packageSha256} fallbackField={checksumField} />
+                        <CopyReviewValue name="File path" value={proposal.exportMessage.saved.path} fallbackField={pathField} />
+                      </div>
                     </CollapsibleContent>
                   </Collapsible>
                 ) : null}

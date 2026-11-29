@@ -9,7 +9,7 @@ Export a saved connection proposal and its two cited excerpts for Git review. Th
 1. Open **Knowledge → Review proposals** with a ready organization connection and knowledge browsing access. Load your saved proposals and open one. In the checksum build, **Copy proposal reference** copies its full ID. If clipboard access is unavailable, use Ctrl+C or ⌘C on the selected reference.
 2. Read the rationale and both cited excerpts. In the checksum build, Tab moves through **Source 1 details**, **Source 2 details** and **Export review package…**. Enter opens the focused control.
 3. Export to a new file outside Yap’s data folder. Choose a destination whose readers may access both excerpts. Yap adds `.json` when you omit the extension and preserves existing files.
-4. In the checksum build, Tab from Export to **Saved file and checksum** and expand it. Tab to **Review package SHA-256** or **Saved file path**, then press Ctrl+C or ⌘C. Give the reviewer the file and send the checksum through a separate trusted channel.
+4. In the checksum build, Tab from Export to **Saved file and checksum** and expand it. Choose **Copy checksum** or **Copy file path**. You can also Tab to either value and press Ctrl+C or ⌘C. Give the reviewer the file and send the checksum through a separate trusted channel.
 
 ## If export does not finish
 

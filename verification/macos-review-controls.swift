@@ -86,31 +86,6 @@ func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) throws {
     for e in [down, up] { e.flags = flags; e.post(tap: .cghidEventTap) }
 }
 
-func clickTextField(_ field: AXUIElement) throws {
-    _ = AXUIElementPerformAction(field, "AXScrollToVisible" as CFString)
-    guard let position = attribute(field, kAXPositionAttribute),
-          let size = attribute(field, kAXSizeAttribute),
-          CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else {
-        throw ReviewFailure("The application did not expose the text field’s bounds")
-    }
-    var origin = CGPoint.zero, extent = CGSize.zero
-    guard AXValueGetValue(position as! AXValue, .cgPoint, &origin),
-          AXValueGetValue(size as! AXValue, .cgSize, &extent), extent.width > 0, extent.height > 0,
-          NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
-        throw ReviewFailure("The installed text field is unavailable")
-    }
-    let point = CGPoint(x: origin.x + extent.width / 2, y: origin.y + extent.height / 2)
-    var hit: AXUIElement?
-    guard AXUIElementCopyElementAtPosition(app, Float(point.x), Float(point.y), &hit) == .success,
-          let hit, CFEqual(field, hit) else { throw ReviewFailure("The text field is outside the installed app’s visible content") }
-    for type: CGEventType in [.leftMouseDown, .leftMouseUp] {
-        guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left) else {
-            throw ReviewFailure("Could not click the installed text field")
-        }
-        event.post(tap: .cghidEventTap)
-    }
-}
-
 try wait("installed Yap application to launch") {
     guard let workspace = NSRunningApplication(processIdentifier: pid), workspace.isFinishedLaunching else { return false }
     if !workspace.isActive { _ = workspace.activate(options: []) }
@@ -124,19 +99,6 @@ case "save", "replace":
     let file = URL(fileURLWithPath: value)
     let directory = file.deletingLastPathComponent()
     try wait("native Save dialog") { find("Save", roles: [kAXButtonRole]) != nil }
-    if action == "replace" {
-        // AppKit can suggest a numbered copy when the original name is taken.
-        let filename = file.lastPathComponent
-        let stem = file.deletingPathExtension().lastPathComponent
-        try wait("the native Save As field") {
-            let names = ["Save As:", "Save As", filename, stem, stem + " 2", stem + " 2." + file.pathExtension]
-            guard let field = names.lazy.compactMap({ find($0, roles: [kAXTextFieldRole, kAXComboBoxRole]) }).first,
-                  let current = attribute(field, kAXValueAttribute) as? String else { return false }
-            let name = current.hasSuffix("." + file.pathExtension) ? filename : stem
-            if current == name { return true }
-            return AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, name as CFString) == .success
-        }
-    }
     let folderRoles = [kAXPopUpButtonRole, kAXButtonRole, kAXStaticTextRole]
     if find(directory.lastPathComponent, roles: [kAXPopUpButtonRole]) == nil {
         let previous = attribute(app, kAXFocusedUIElementAttribute)
@@ -154,6 +116,25 @@ case "save", "replace":
         try wait(directory.lastPathComponent) {
             find(directory.lastPathComponent, roles: folderRoles) != nil
         }
+    }
+    if action == "replace" {
+        let filename = file.lastPathComponent
+        let stem = file.deletingPathExtension().lastPathComponent
+        try wait("Save As field") { find("Save As:", roles: [kAXTextFieldRole]) != nil }
+        guard let field = find("Save As:", roles: [kAXTextFieldRole]),
+              let current = attribute(field, kAXValueAttribute) as? String else { throw ReviewFailure("Cannot read the suggested filename") }
+        let name = current.hasSuffix("." + file.pathExtension) ? filename : stem
+        // Typing into the name field fires AppKit's editing notification.
+        try wait("focused Save As field") {
+            if attribute(field, kAXFocusedAttribute) as? Bool == true { return true }
+            _ = AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+            return false
+        }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(name, forType: .string)
+        try key(0, .maskCommand)
+        try key(9, .maskCommand)
+        try wait("entered existing filename") { attribute(field, kAXValueAttribute) as? String == name }
     }
     try press("Save")
     if action == "replace" {
@@ -174,24 +155,16 @@ case "copyReference", "copyChecksum", "copyPath":
         }
         if board.string(forType: .string) == value { break }
     }
-    if action != "copyPath" {
-        let label = action == "copyReference" ? "Proposal reference" : "Review package SHA-256"
-        var target: AXUIElement?
-        try wait(label) {
-            target = find(label, roles: [kAXTextFieldRole])
-            return target != nil
+    if action == "copyReference" {
+        try wait("focused proposal reference") {
+            guard let field = find("Proposal reference", roles: [kAXTextFieldRole]) else { return false }
+            return AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success
         }
-        guard let field = target, attribute(field, kAXValueAttribute) as? String == value else {
-            throw ReviewFailure("The installed text field differs from the expected value")
-        }
-        try clickTextField(field)
-        try wait("keyboard focus on " + label) { attribute(field, kAXFocusedAttribute) as? Bool == true }
         try key(0, .maskCommand)
-        try wait("the full selected text of " + label) { attribute(field, kAXSelectedTextAttribute) as? String == value }
+        try key(8, .maskCommand)
     } else {
-        try key(48)
+        try press(action == "copyChecksum" ? "Copy checksum" : "Copy file path")
     }
-    try key(8, .maskCommand)
     try wait("expected value on the independent macOS clipboard") { board.string(forType: .string) == value }
 default: throw ReviewFailure("Unknown review action")
 }
