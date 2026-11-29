@@ -1,0 +1,255 @@
+"""Check the installed Debian client or a built macOS app on its native host."""
+
+import argparse
+import configparser
+import json
+import os
+import plistlib
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--macos-app", type=Path)
+    parser.add_argument("--test-home", type=Path, help="Reuse the disposable user's default profile")
+    parser.add_argument("--check-saved-history", action="store_true", help="Read the saved transcript from the reinstalled workspace")
+    args = parser.parse_args()
+    if args.check_saved_history and not args.test_home:
+        parser.error("--check-saved-history requires the disposable home with the saved profile")
+    source = Path(__file__).resolve().parents[1] / "desktop/src-tauri"
+    config = json.loads((source / "tauri.conf.json").read_text())
+    if sys.platform == "darwin" and args.macos_app:
+        contents = args.macos_app.resolve(strict=True) / "Contents"
+        with (contents / "Info.plist").open("rb") as metadata:
+            info = plistlib.load(metadata)
+        if info["CFBundleIdentifier"] != config["identifier"]:
+            raise ValueError("Packaged app has the wrong identity")
+        with (source / "Info.plist").open("rb") as metadata:
+            expected = plistlib.load(metadata)["NSMicrophoneUsageDescription"]
+        if not expected.strip() or info.get("NSMicrophoneUsageDescription") != expected:
+            raise ValueError("Packaged app is missing its microphone permission text")
+        executable = contents / "MacOS" / info["CFBundleExecutable"]
+        resources = contents / "Resources"
+    elif sys.platform == "linux" and args.macos_app is None:
+        entry = configparser.ConfigParser(interpolation=None)
+        entry.read("/usr/share/applications/Yap.desktop")
+        if entry["Desktop Entry"]["Exec"] != "yap-desktop":
+            raise ValueError("Installed launcher points to the wrong executable")
+        executable = Path("/usr/bin/yap-desktop")
+        resources = Path("/usr/lib/Yap")
+    else:
+        parser.error("use --macos-app on macOS or install the .deb on Linux")
+
+    for original, packaged in config["bundle"]["resources"].items():
+        if (source / original).read_bytes() != (resources / packaged).read_bytes():
+            raise ValueError(f"Packaged resource differs: {packaged}")
+
+    with tempfile.TemporaryDirectory(prefix="yap-package-") as directory:
+        profile = Path(directory).resolve()
+        env = {**os.environ, "YAP_APP_DATA_DIR": str(profile)}
+        if args.test_home:
+            home = args.test_home.resolve(strict=True)
+            env["HOME"] = str(home)
+            for key in ("YAP_APP_DATA_DIR", "XDG_DATA_HOME", "LOCALAPPDATA"):
+                env.pop(key, None)
+            data_dir = "Library/Application Support" if sys.platform == "darwin" else ".local/share"
+            profile = home / data_dir / config["identifier"]
+        if args.check_saved_history and sys.platform == "linux":
+            env.update(NO_AT_BRIDGE="0", GTK_MODULES="gail:atk-bridge")
+        log = profile / "logs/yap.log"
+        previous_starts = log.read_text().count(" app start") if log.exists() else 0
+        command = [executable]
+        if args.macos_app and args.check_saved_history:
+            command = [*macos_offline_prefix(), executable]
+        process = subprocess.Popen(
+            command,
+            env=env,
+            start_new_session=True,
+        )
+        try:
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline:
+                if process.poll() is not None:
+                    raise RuntimeError(
+                        f"Packaged app exited during startup: {process.returncode}"
+                    )
+                if (
+                    log.exists()
+                    and log.read_text().count(" app start") > previous_starts
+                    and (sys.platform != "linux" or linux_window_is_visible())
+                ):
+                    break
+                time.sleep(0.25)
+            else:
+                raise RuntimeError("Packaged app did not start in its expected profile")
+            time.sleep(3)
+            if process.poll() is not None:
+                raise RuntimeError("Packaged app exited immediately after startup")
+            if args.check_saved_history:
+                checks = Path(__file__).resolve().parent
+                reference = checks / "fixtures/package-profile/local-dictation/live-s-package-dictation.txt"
+                export_dir = Path(directory).resolve() / "History exports"
+                export_dir.mkdir()
+                destination = export_dir / "transcript-export.txt"
+                if args.macos_app:
+                    subprocess.run(
+                        ["swift", str(checks / "test-macos-saved-history.swift"), str(process.pid),
+                         "review-and-export", "live-s-package-dictation", str(reference), str(export_dir)],
+                        check=True, timeout=120,
+                    )
+                else:
+                    verify_debian_history(process.pid, reference, destination)
+                if destination.read_bytes() != reference.read_bytes():
+                    raise RuntimeError("The exported file differs from the original saved transcript")
+                subtitle = Path(directory).resolve() / "Subtitle exports/transcript.vtt"
+                if subtitle.read_bytes() != (checks / "fixtures/package-profile/meeting.vtt").read_bytes():
+                    raise RuntimeError("The subtitle file differs from the expected timed speaker cue")
+                print("Native Save and Cancel preserved the original UTF-8 transcript and exported the expected WebVTT bytes.", flush=True)
+        finally:
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait()
+            except ProcessLookupError:
+                process.wait()
+        if args.macos_app:
+            subprocess.run(
+                [
+                    "swift", str(Path(__file__).with_name("test-macos-reopen.swift")),
+                    str(args.macos_app.resolve()), str(Path(directory) / "hidden-launch"),
+                ],
+                check=True,
+                timeout=120,
+            )
+    print(f"Verified package resources and fresh-profile startup on {sys.platform}.")
+
+
+def macos_offline_prefix() -> list[str]:
+    prefix = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network-outbound (remote ip))"]
+    # A live listener distinguishes a policy denial from a missing server.
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        port = listener.getsockname()[1]
+        with socket.create_connection(("127.0.0.1", port), timeout=2):
+            pass
+        probe = """import errno, socket, sys
+try:
+    socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=2)
+except OSError as error:
+    if error.errno not in (errno.EPERM, errno.EACCES):
+        raise
+else:
+    raise SystemExit("The Mac offline profile allowed an IP connection")
+"""
+        subprocess.run([*prefix, sys.executable, "-c", probe, str(port)], check=True, timeout=10)
+    print("Verified the macOS outbound IP denial before opening saved History.", flush=True)
+    return prefix
+
+
+def verify_debian_history(pid: int, reference: Path, destination: Path) -> None:
+    from desktop_accessibility import has_text, wait_for
+
+    name = "live-s-package-dictation"
+    review = f"Review recording {name}"
+
+    def is_button(node, label):
+        return node.getRoleName() == "button" and node.name == label
+
+    button = wait_for(
+        "onboarding or saved recording",
+        lambda n: is_button(n, "Skip for now") or is_button(n, review),
+    )
+    if button.name == "Skip for now":
+        if not button.queryAction().doAction(0):
+            raise RuntimeError("Could not dismiss onboarding")
+    search = wait_for("History search", lambda n: n.getRoleName() == "entry" and n.name == "Search past transcripts")
+    subprocess.run(
+        ["xdotool", "search", "--onlyvisible", "--pid", str(pid), "--name", "^Yap$", "windowfocus", "--sync"],
+        check=True, timeout=5,
+    )
+    if not search.queryComponent().grabFocus():
+        raise RuntimeError("Could not focus the History search field")
+    subprocess.run(["xdotool", "key", "asciitilde"], check=True, timeout=5)
+    wait_for("typed History query", lambda n: n.name == "Search past transcripts" and has_text(n, "~"))
+    wait_for("empty filtered History", lambda n: has_text(n, "No recordings match that search."))
+    clear = wait_for("Clear search", lambda n: is_button(n, "Clear search"))
+    if not clear.queryAction().doAction(0):
+        raise RuntimeError("Could not clear the History filter")
+    button = wait_for(review, lambda n: is_button(n, review))
+    if not button.queryAction().doAction(0):
+        raise RuntimeError("Could not open the saved recording from History")
+    wait_for("transcript action", lambda n: is_button(n, f"Open transcript for {name}"))
+    text = reference.read_text()
+    wait_for("complete saved transcript", lambda n: has_text(n, text))
+    copy = wait_for("copy transcript", lambda n: is_button(n, f"Copy transcript for {name}"))
+    if not copy.queryComponent().grabFocus():
+        raise RuntimeError("Could not focus Copy in the transcript review")
+    subprocess.run(["xdotool", "key", "space"], check=True, timeout=5)
+    wait_for("copy confirmation", lambda n: has_text(n, "Transcript copied"))
+    copied = subprocess.run(
+        ["xclip", "-selection", "clipboard", "-out"], capture_output=True, check=True, timeout=5,
+    )
+    if copied.stdout != reference.read_bytes():
+        raise RuntimeError("Copy from History changed the saved transcript")
+    print("Installed Debian History reopened the saved transcript and copied its complete text to the X11 clipboard.")
+
+    verify_gtk_export(f"Export original transcript for {name}", "Export original transcript", destination,
+                      "Export cancelled", "Transcript exported")
+    subprocess.run(["xdotool", "key", "Escape"], check=True, timeout=5)
+    timed = wait_for("saved meeting", lambda n: is_button(n, "Review recording meeting.wav"))
+    if not timed.queryAction().doAction(0):
+        raise RuntimeError("Could not open the saved meeting")
+    subtitle = destination.parent.parent / "Subtitle exports/transcript.vtt"
+    subtitle.parent.mkdir()
+    verify_gtk_export("Export WebVTT subtitles for meeting.wav", "Export subtitles", subtitle,
+                      "Subtitle export cancelled", "Subtitles exported")
+
+
+def verify_gtk_export(label: str, title: str, destination: Path, cancelled: str, saved: str) -> None:
+    from desktop_accessibility import descendants, has_text, wait_for
+
+    def open_picker():
+        export = wait_for(label, lambda n: n.getRoleName() == "button" and n.name == label)
+        if not export.queryAction().doAction(0):
+            raise RuntimeError("Could not open the native export dialog from History")
+        return wait_for("native Save dialog", lambda n: n.getRoleName() == "file chooser"
+                        and n.name == f"{title} — choose a new file")
+
+    for action in ("Cancel", "Save"):
+        picker = open_picker()
+        name = next(n for n in descendants(picker) if has_text(n, destination.name))
+        if not name.queryEditableText().setTextContents(str(destination)):
+            raise RuntimeError("Could not enter the export filename")
+        button = next(n for n in descendants(picker) if n.getRoleName() == "button" and n.name == action)
+        if not button.queryAction().doAction(0):
+            raise RuntimeError(f"Could not choose {action} in the native dialog")
+        if action == "Cancel":
+            wait_for("cancelled export", lambda n: has_text(n, cancelled))
+            if any(destination.parent.iterdir()):
+                raise RuntimeError("Cancelling export created a file")
+    wait_for("saved export", lambda n: has_text(n, saved))
+
+
+def linux_window_is_visible() -> bool:
+    result = subprocess.run(
+        ["xwininfo", "-name", "Yap"],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=3,
+        env={**os.environ, "LC_ALL": "C"},
+    )
+    return result.returncode == 0 and "Map State: IsViewable" in result.stdout
+
+
+if __name__ == "__main__":
+    main()

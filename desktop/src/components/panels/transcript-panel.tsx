@@ -127,6 +127,7 @@ export function TranscriptPanel({
     : undefined;
   const speakerPage = speakerProjection?.mode === "attributed" ? speakerProjection : undefined;
   const transcriptText = projectTranscriptText(text);
+  const isMac = navigator.platform.startsWith("Mac");
 
   useEffect(() => {
     setSpeakerPageIndex(0);
@@ -168,7 +169,7 @@ export function TranscriptPanel({
                     {" "}
                     ·{" "}
                     <KbdGroup className="inline-flex align-middle">
-                      <Kbd>Ctrl</Kbd>
+                      <Kbd>{isMac ? "Command" : "Ctrl"}</Kbd>
                       <Kbd>Shift</Kbd>
                       <Kbd>C</Kbd>
                     </KbdGroup>{" "}
@@ -205,6 +206,7 @@ export function TranscriptPanel({
               role="group"
             >
               <Button
+                aria-keyshortcuts={isMac ? "Meta+Shift+C" : "Control+Shift+C"}
                 aria-label={`${hasSeparateSpeakerTranscript ? "Copy plain-text transcript" : "Copy transcript"} for ${item.name}`}
                 onClick={() => void onCopy(item)}
                 size="sm"
@@ -381,6 +383,8 @@ export function TranscriptPanel({
                   </div>
                 ) : (
                   <pre
+                    aria-label="Transcript text"
+                    role="region"
                     className="whitespace-pre-wrap break-words font-sans text-[15px] leading-7 text-foreground"
                     data-testid={speakerProjection?.mode === "plain" ? "single-speaker-transcript" : undefined}
                   >

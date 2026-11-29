@@ -1,0 +1,200 @@
+// Operate the installed Yap workspace through macOS Accessibility.
+import AppKit
+import ApplicationServices
+import Foundation
+
+struct HistoryFailure: LocalizedError {
+    let errorDescription: String?
+    init(_ message: String) { errorDescription = message }
+}
+
+func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+    var value: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else {
+        return nil
+    }
+    return value
+}
+
+func find(_ root: AXUIElement, role: String, label: String) -> AXUIElement? {
+    var pending = [root]
+    while let element = pending.popLast() {
+        if attribute(element, kAXRoleAttribute) as? String == role {
+            for name in [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute] {
+                if let text = attribute(element, name) as? String,
+                   text.trimmingCharacters(in: .whitespacesAndNewlines) == label {
+                    return element
+                }
+            }
+        }
+        if let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] {
+            pending.append(contentsOf: children.reversed())
+        }
+    }
+    return nil
+}
+
+func waitFor(_ detail: String, _ ready: () throws -> Bool) throws {
+    let limit = ProcessInfo.processInfo.systemUptime + 20
+    repeat {
+        if try ready() { return }
+        Thread.sleep(forTimeInterval: 0.2)
+    } while ProcessInfo.processInfo.systemUptime < limit
+    throw HistoryFailure("Did not find \(detail) in the installed Yap workspace")
+}
+
+func press(_ button: AXUIElement, _ label: String) throws {
+    let result = AXUIElementPerformAction(button, kAXPressAction as CFString)
+    guard result == .success else {
+        throw HistoryFailure("Could not activate \(label) (AX error \(result.rawValue))")
+    }
+}
+
+guard CommandLine.arguments.count >= 3, let pid = Int32(CommandLine.arguments[1]) else {
+    throw HistoryFailure("Expected the installed Yap process ID and workspace action")
+}
+guard AXIsProcessTrusted() else {
+    throw HistoryFailure("The runner has not granted Accessibility access to the installed Yap workspace")
+}
+let app = AXUIElementCreateApplication(pid)
+
+func clickButton(_ label: String) throws {
+    var dismissed = false
+    try waitFor(label) {
+        if !dismissed, let skip = find(app, role: kAXButtonRole, label: "Skip for now") {
+            try press(skip, "Skip for now")
+            dismissed = true
+            return false
+        }
+        guard let button = find(app, role: kAXButtonRole, label: label),
+              attribute(button, kAXEnabledAttribute) as? Bool == true else { return false }
+        try press(button, label)
+        return true
+    }
+}
+
+func key(_ code: CGKeyCode, flags: CGEventFlags = []) throws {
+    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+          let down = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true),
+          let up = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false) else {
+        throw HistoryFailure("The installed app must own keyboard focus while choosing the export folder")
+    }
+    down.flags = flags
+    up.flags = flags
+    down.post(tap: .cghidEventTap)
+    up.post(tap: .cghidEventTap)
+}
+
+func exerciseExport(_ exportLabel: String, directory target: URL, cancelled: String, saved: String) throws {
+    let directory = target.path
+    let folder = target.lastPathComponent
+    try clickButton(exportLabel)
+    try clickButton("Cancel")
+    try waitFor("cancelled export") {
+        find(app, role: kAXStaticTextRole, label: cancelled) != nil
+    }
+    guard try FileManager.default.contentsOfDirectory(atPath: directory).isEmpty else {
+        throw HistoryFailure("Cancelling export created a file")
+    }
+    try clickButton(exportLabel)
+    try waitFor("native Save button") { find(app, role: kAXButtonRole, label: "Save") != nil }
+    try key(5, flags: [.maskCommand, .maskShift])
+    try waitFor("Go to Folder field") {
+        guard let item = attribute(app, kAXFocusedUIElementAttribute),
+              CFGetTypeID(item) == AXUIElementGetTypeID() else { return false }
+        let field = item as! AXUIElement
+        guard let role = attribute(field, kAXRoleAttribute) as? String,
+              [kAXTextFieldRole, kAXComboBoxRole].contains(role),
+              let value = attribute(field, kAXValueAttribute) as? String,
+              !value.hasPrefix("transcript") else { return false }
+        return AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, directory as CFString) == .success
+    }
+    try key(36)
+    try waitFor("the chosen export directory") {
+        find(app, role: kAXPopUpButtonRole, label: folder) != nil ||
+            find(app, role: kAXButtonRole, label: folder) != nil ||
+            find(app, role: kAXStaticTextRole, label: folder) != nil
+    }
+    try clickButton("Save")
+    try waitFor("saved export") {
+        find(app, role: kAXStaticTextRole, label: saved) != nil
+    }
+}
+
+switch Array(CommandLine.arguments.dropFirst(2)) {
+case ["settings"]:
+    try clickButton("Settings")
+    try clickButton("General")
+case ["start"]:
+    try clickButton("Start")
+case ["stop"]:
+    try clickButton("Stop")
+default:
+    let exporting = CommandLine.arguments[2] == "review-and-export"
+    guard (exporting && CommandLine.arguments.count == 6) ||
+        (CommandLine.arguments[2] == "review" && CommandLine.arguments.count == 5) else {
+        throw HistoryFailure("Expected settings, start, stop, review or review-and-export")
+    }
+    let recording = CommandLine.arguments[3]
+    let reference = try String(contentsOfFile: CommandLine.arguments[4], encoding: .utf8)
+    let displayed = reference.trimmingCharacters(in: .whitespacesAndNewlines)
+    try waitFor("editable History search") {
+        if let skip = find(app, role: kAXButtonRole, label: "Skip for now") {
+            try press(skip, "Skip for now")
+            return false
+        }
+        guard let window = find(app, role: kAXWindowRole, label: "Yap"),
+              let search = find(window, role: kAXTextFieldRole, label: "Search past transcripts"),
+              let workspace = NSRunningApplication(processIdentifier: pid) else { return false }
+        if !workspace.isActive {
+            _ = workspace.activate(options: [])
+            return false
+        }
+        let raised = AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+        let focused = AXUIElementSetAttributeValue(search, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+        guard raised == .success, focused == .success else {
+            throw HistoryFailure("Could not raise the Yap window and focus History (AX errors \(raised.rawValue), \(focused.rawValue))")
+        }
+        return true
+    }
+    try waitFor("focused History search") {
+        guard let search = find(app, role: kAXTextFieldRole, label: "Search past transcripts"),
+              attribute(search, kAXFocusedAttribute) as? Bool == true else { return false }
+        let edited = AXUIElementSetAttributeValue(search, kAXValueAttribute as CFString, "~" as CFString)
+        guard edited == .success else { throw HistoryFailure("Could not edit the focused History search (AX error \(edited.rawValue))") }
+        return true
+    }
+    try waitFor("empty filtered History") {
+        find(app, role: kAXStaticTextRole, label: "No recordings match that search.") != nil
+    }
+    try clickButton("Clear search")
+    try clickButton("Review recording \(recording)")
+    try waitFor("saved transcript and its open action") {
+        find(app, role: kAXButtonRole, label: "Open transcript for \(recording)") != nil &&
+            find(app, role: kAXStaticTextRole, label: displayed) != nil
+    }
+    if exporting {
+        let pasteboard = NSPasteboard.general
+        let before = pasteboard.changeCount
+        try clickButton("Copy transcript for \(recording)")
+        try waitFor("the complete saved transcript on the pasteboard") {
+            guard pasteboard.changeCount != before, let copied = pasteboard.string(forType: .string) else {
+                return false
+            }
+            return copied.utf8.elementsEqual(reference.utf8)
+        }
+        print("Copy in installed History wrote the full transcript to the Mac pasteboard.")
+
+        let directory = CommandLine.arguments[5]
+        let exportLabel = "Export original transcript for \(recording)"
+        let root = URL(fileURLWithPath: directory)
+        try exerciseExport(exportLabel, directory: root, cancelled: "Export cancelled", saved: "Transcript exported")
+        try key(53)
+        try clickButton("Review recording meeting.wav")
+        let subtitles = root.deletingLastPathComponent().appendingPathComponent("Subtitle exports")
+        try FileManager.default.createDirectory(at: subtitles, withIntermediateDirectories: false)
+        try exerciseExport("Export WebVTT subtitles for meeting.wav", directory: subtitles,
+                           cancelled: "Subtitle export cancelled", saved: "Subtitles exported")
+    }
+    print("The installed Mac client reopened \(recording) from History and displayed the complete transcript.")
+}

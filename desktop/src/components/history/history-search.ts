@@ -1,18 +1,18 @@
-import { shouldSearchTranscriptBodies, type PreviewSearchFailureState } from "@/lib/history-preview-loader";
+import type { PreviewSearchFailureState } from "@/lib/history-preview-loader";
 
 const noUnavailablePreviewPaths: ReadonlySet<string> = new Set();
 
 export type HistorySearchFailureState = PreviewSearchFailureState;
 
-export function normalizeHistorySearchQuery(query: string) {
-  return query.trim().toLowerCase();
+export function normalizeHistorySearchText(text: string) {
+  return text.normalize("NFC").toLowerCase();
 }
 
-export function historySearchFailurePathsForQuery(
+export function historySearchFailurePaths(
   failure: HistorySearchFailureState,
-  query: string,
+  searchBodies: boolean,
 ) {
-  return shouldSearchTranscriptBodies(query)
+  return searchBodies
     ? failure.paths
     : noUnavailablePreviewPaths;
 }
@@ -36,16 +36,16 @@ export function isHistoryBodySearchPending({
   terminalOutputPaths = new Set<string>(),
   hasPreviewLoader,
   outputPaths,
-  query,
+  searchBodies,
 }: {
   cachedOutputPaths: ReadonlySet<string>;
   terminalOutputPaths?: ReadonlySet<string>;
   hasPreviewLoader: boolean;
   outputPaths: readonly string[];
-  query: string;
+  searchBodies: boolean;
 }) {
   return hasPreviewLoader
-    && shouldSearchTranscriptBodies(query)
+    && searchBodies
     && outputPaths.some(
       (outputPath) => !cachedOutputPaths.has(outputPath) && !terminalOutputPaths.has(outputPath),
     );

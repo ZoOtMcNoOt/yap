@@ -1,0 +1,201 @@
+#requires -Version 5.1
+param([Parameter(Mandatory)][long]$WindowHandle, [Parameter(Mandatory)][string]$ReferenceFile)
+
+$ErrorActionPreference = "Stop"
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type @"
+using System.Runtime.InteropServices;
+public static class HistoryDesktop {
+  [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
+  [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr window);
+  [DllImport("user32.dll")] public static extern bool IsWindow(System.IntPtr window);
+  [DllImport("user32.dll")] public static extern System.IntPtr GetLastActivePopup(System.IntPtr owner);
+}
+"@
+
+$workspace = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$WindowHandle)
+function Find-Control([string]$Name, [Windows.Automation.ControlType]$Type) {
+  $byName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Name)
+  $byType = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, $Type)
+  return $workspace.FindFirst([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.AndCondition]::new($byName, $byType))
+}
+function Wait-Control([string]$Label, [Windows.Automation.ControlType]$Type) {
+  $deadline = [Diagnostics.Stopwatch]::StartNew()
+  while ($deadline.Elapsed.TotalSeconds -lt 30) {
+    $skip = Find-Control "Skip for now" ([Windows.Automation.ControlType]::Button)
+    if ($skip -and $skip.Current.IsEnabled -and -not $skip.Current.IsOffscreen) {
+      $skip.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    } else {
+      $control = Find-Control $Label $Type
+      if ($control -and $control.Current.IsEnabled -and -not $control.Current.IsOffscreen) { return $control }
+    }
+    Start-Sleep -Milliseconds 150
+  }
+  throw "The installed workspace did not expose '$Label'."
+}
+function Press-Button([string]$Label) {
+  $button = Wait-Control $Label ([Windows.Automation.ControlType]::Button)
+  $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+function Open-ExportDialog([string]$Label, [string]$Title) {
+  Press-Button $Label
+  $expectedTitle = "$Title $([char]0x2014) choose a new file"
+  $deadline = [Diagnostics.Stopwatch]::StartNew()
+  while ($deadline.Elapsed.TotalSeconds -lt 15) {
+    $handle = [HistoryDesktop]::GetLastActivePopup([IntPtr]$WindowHandle)
+    if ($handle -ne [IntPtr]::Zero -and $handle -ne [IntPtr]$WindowHandle) {
+      $picker = [Windows.Automation.AutomationElement]::FromHandle($handle)
+      if ($picker.Current.Name -ceq $expectedTitle -and $picker.Current.ProcessId -eq $workspace.Current.ProcessId) {
+        if ([HistoryDesktop]::GetForegroundWindow() -eq $handle) { return $handle }
+        $null = [HistoryDesktop]::SetForegroundWindow($handle)
+      }
+    }
+    Start-Sleep -Milliseconds 100
+  }
+  throw "The installed workspace did not open its native transcript export dialog."
+}
+
+function Set-ExportFilename([IntPtr]$Dialog, [string]$Destination) {
+  # Alt+N focuses File name in the English Windows common dialog, including its editable combo box.
+  if ([HistoryDesktop]::GetForegroundWindow() -ne $Dialog) { throw "The native Save dialog lost focus." }
+  [Windows.Forms.SendKeys]::SendWait("%n")
+  [Windows.Forms.Clipboard]::SetText($Destination)
+  [Windows.Forms.SendKeys]::SendWait("^a^v")
+  $before = [HistoryDesktop]::GetClipboardSequenceNumber()
+  [Windows.Forms.SendKeys]::SendWait("^a^c")
+  $timer = [Diagnostics.Stopwatch]::StartNew()
+  while ($timer.Elapsed.TotalSeconds -lt 5) {
+    if ([HistoryDesktop]::GetClipboardSequenceNumber() -ne $before -and [Windows.Forms.Clipboard]::GetText() -ceq $Destination) {
+      return
+    }
+    Start-Sleep -Milliseconds 100
+  }
+  $focused = [Windows.Automation.AutomationElement]::FocusedElement
+  throw "The native filename selection did not match the chosen path (focused control: $($focused.Current.ControlType.ProgrammaticName), ID $($focused.Current.AutomationId))."
+}
+
+function Test-HistoryExport([string]$Label, [string]$Title, [string]$Filename, [string]$Reference) {
+  $directory = [IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ("Yap History " + [Guid]::NewGuid())))
+  $destination = Join-Path $directory.FullName $Filename
+  try {
+    foreach ($action in "Cancel", "Save") {
+      $picker = Open-ExportDialog $Label $Title
+      Set-ExportFilename $picker $destination
+      if ([HistoryDesktop]::GetForegroundWindow() -ne $picker) { throw "The native Save dialog lost focus before $action." }
+      $key = if ($action -eq "Cancel") { "{ESC}" } else { "{ENTER}" }
+      [Windows.Forms.SendKeys]::SendWait($key)
+      $timer = [Diagnostics.Stopwatch]::StartNew()
+      while ([HistoryDesktop]::IsWindow($picker) -and $timer.Elapsed.TotalSeconds -lt 10) { Start-Sleep -Milliseconds 100 }
+      if ([HistoryDesktop]::IsWindow($picker)) { throw "The native Save dialog stayed open after $action." }
+      $null = Wait-Control $Label ([Windows.Automation.ControlType]::Button)
+      if ($action -eq "Cancel") {
+        if ($directory.GetFileSystemInfos().Count) { throw "Cancelling export created a file." }
+        Write-Host "Cancelled the selected Windows destination and returned to the review."
+      }
+    }
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    while (-not [IO.File]::Exists($destination) -and $timer.Elapsed.TotalSeconds -lt 10) { Start-Sleep -Milliseconds 100 }
+    $bytes = [IO.File]::ReadAllBytes($destination)
+    $original = [IO.File]::ReadAllBytes($Reference)
+    if (-not [Collections.StructuralComparisons]::StructuralEqualityComparer.Equals($bytes, $original)) {
+      throw "The exported $Filename differs from its reference file."
+    }
+    Write-Host "The Windows native Save dialog exported the expected $Filename bytes."
+  } finally {
+    if ([IO.File]::Exists($destination)) { [IO.File]::Delete($destination) }
+    $directory.Delete()
+  }
+}
+
+function Read-TranscriptRegion($Region) {
+  $ancestor = $Region
+  while ($ancestor) {
+    $pattern = $null
+    if ($ancestor.TryGetCurrentPattern([Windows.Automation.TextPattern]::Pattern, [ref]$pattern)) {
+      if ($ancestor.Equals($Region)) {
+        $pattern.DocumentRange.GetText(-1)
+      } else {
+        try {
+          $range = $pattern.RangeFromChild($Region)
+          if ($range) { $range.GetText(-1) }
+        } catch [System.ArgumentException] {
+          # The provider can still expose text through the region's children.
+        }
+      }
+    }
+    if ($ancestor.Current.ControlType -eq [Windows.Automation.ControlType]::Document) { break }
+    $ancestor = [Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($ancestor)
+  }
+  $textType = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Text)
+  $leaves = $Region.FindAll([Windows.Automation.TreeScope]::Descendants, $textType)
+  return ($leaves | ForEach-Object { $_.Current.Name }) -join " "
+}
+
+$recording = "live-s-package-dictation"
+$reference = [IO.File]::ReadAllText($ReferenceFile)
+$search = Wait-Control "Search past transcripts" ([Windows.Automation.ControlType]::Edit)
+$search.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue([string][char]0x03A9)
+$null = Wait-Control "No recordings match that search." ([Windows.Automation.ControlType]::Text)
+Press-Button "Clear search"
+Press-Button "Review recording $recording"
+$regionName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, "Transcript text")
+$dialogName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $recording)
+$actionName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, "Open transcript for $recording")
+$buttonType = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+$openAction = [Windows.Automation.AndCondition]::new($actionName, $buttonType)
+$expected = ($reference -replace '\s+', ' ').Trim()
+$deadline = [Diagnostics.Stopwatch]::StartNew()
+$foundAction = $false
+$foundRegion = $false
+$observedLength = 0
+$matched = $false
+:ReadReview while ($deadline.Elapsed.TotalSeconds -lt 30) {
+  try {
+    $containers = $workspace.FindAll([Windows.Automation.TreeScope]::Descendants, $dialogName)
+    foreach ($container in $containers) {
+      if ($container.Current.IsOffscreen) { continue }
+      $action = $container.FindFirst([Windows.Automation.TreeScope]::Descendants, $openAction)
+      if (-not $action -or -not $action.Current.IsEnabled -or $action.Current.IsOffscreen) { continue }
+      $foundAction = $true
+      $region = $container.FindFirst([Windows.Automation.TreeScope]::Descendants, $regionName)
+      if (-not $region -or $region.Current.IsOffscreen) { continue }
+      $foundRegion = $true
+      foreach ($candidate in @(Read-TranscriptRegion $region)) {
+        $actual = (([string]$candidate) -replace '\s+', ' ').Trim()
+        $observedLength = [Math]::Max($observedLength, $actual.Length)
+        if ($actual -ceq $expected) {
+          $matched = $true
+          break ReadReview
+        }
+      }
+    }
+  } catch [Windows.Automation.ElementNotAvailableException] {
+    # WebView2 replaced the accessible subtree during navigation.
+  }
+  Start-Sleep -Milliseconds 150
+}
+if (-not $matched) {
+  throw "History verification timed out. Open action=$foundAction, visible transcript region=$foundRegion, text length=$observedLength, expected length=$($expected.Length)."
+}
+
+$before = [HistoryDesktop]::GetClipboardSequenceNumber()
+Press-Button "Copy transcript for $recording"
+$copyDeadline = [Diagnostics.Stopwatch]::StartNew()
+do {
+  if ([HistoryDesktop]::GetClipboardSequenceNumber() -ne $before) {
+    $copied = [Windows.Forms.Clipboard]::GetText([Windows.Forms.TextDataFormat]::UnicodeText)
+    if ($copied.Replace("`r`n", "`n") -ceq $reference.Replace("`r`n", "`n")) { break }
+  }
+  if ($copyDeadline.Elapsed.TotalSeconds -ge 10) { throw "Copy from installed History did not put the complete saved transcript on the Windows clipboard." }
+  Start-Sleep -Milliseconds 100
+} while ($true)
+Write-Host "Installed Windows History displayed and copied the complete saved transcript."
+Test-HistoryExport "Export original transcript for $recording" "Export original transcript" "transcript-export.txt" $ReferenceFile
+if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The recording review lost focus before closing." }
+[Windows.Forms.SendKeys]::SendWait("{ESC}")
+Press-Button "Review recording meeting.wav"
+$subtitleReference = Join-Path (Split-Path (Split-Path $ReferenceFile -Parent) -Parent) "meeting.vtt"
+Test-HistoryExport "Export WebVTT subtitles for meeting.wav" "Export subtitles" "transcript.vtt" $subtitleReference
