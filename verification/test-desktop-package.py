@@ -256,7 +256,10 @@ def verify_debian_history(pid: int, reference: Path, destination: Path, backup: 
                              and n.getState().contains(pyatspi.STATE_FOCUSED))
             if not field.queryEditableText().setTextContents(str(backup)):
                 raise RuntimeError("Could not enter the correction backup path")
-            subprocess.run(["xdotool", "key", "Return"], check=True, timeout=5)
+            open_button = wait_for("enabled Open button", lambda n: n.getRoleName() == "button"
+                                   and n.name == "Open" and n.getState().contains(pyatspi.STATE_ENABLED))
+            if not open_button.queryAction().doAction(0):
+                raise RuntimeError("Could not open the selected revision backup")
     for number in (2, 1):
         if number == 1:
             selector = wait_for("revision selector", lambda n: n.getRoleName() == "combo box" and n.name == "Accepted revision")
