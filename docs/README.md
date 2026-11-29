@@ -60,6 +60,4 @@ exports, terminology, model lifecycle, knowledge workflows and UI changes. Use
 the [changelog](../CHANGELOG.md) for the change history, the
 [research index](research/README.md) for investigations, and the
 [archive](archive/README.md) for earlier plans and implementation narratives.
-The [server implementation history](archive/implementation-evidence/2026-10-03-server-implementation-history.md)
-preserves its full earlier README, including qualification receipts and evaluation
-commands; use the [server guide](../server/README.md) for current setup.
+Earlier server qualification receipts and evaluation commands are in the [pinned server history](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/archive/implementation-evidence/2026-10-03-server-implementation-history.md).

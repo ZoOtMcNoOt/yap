@@ -86,7 +86,7 @@ test("plans in active/ are not claimed complete, and completed plans are not cla
 test("relative links in the product, design and project documentation resolve", () => {
   const offenders = [];
   const linkPattern = /\]\((?!https?:|mailto:|#)([^)#\s]+)/g;
-  const entryPoints = ["README.md", "PRODUCT.md", "DESIGN.md", "AGENTS.md"];
+  const entryPoints = ["README.md", "PRODUCT.md", "DESIGN.md", "AGENTS.md", "server/README.md"];
   for (const file of [...markdownFiles(docsRoot), ...entryPoints.map((name) => path.join(repoRoot, name))]) {
     // Fenced code blocks legitimately contain ](... shapes that are not links.
     const text = readFileSync(file, "utf8").replace(/```[\s\S]*?```/g, "");
