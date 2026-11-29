@@ -9,6 +9,9 @@ Add-Type @"
 using System.Runtime.InteropServices;
 public static class HistoryDesktop {
   [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
+  [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr window);
+  [DllImport("user32.dll")] public static extern bool IsWindow(System.IntPtr window);
   [DllImport("user32.dll")] public static extern System.IntPtr GetLastActivePopup(System.IntPtr owner);
 }
 "@
@@ -46,7 +49,8 @@ function Open-ExportDialog([string]$Recording) {
     if ($handle -ne [IntPtr]::Zero -and $handle -ne [IntPtr]$WindowHandle) {
       $picker = [Windows.Automation.AutomationElement]::FromHandle($handle)
       if ($picker.Current.Name -ceq $title -and $picker.Current.ProcessId -eq $workspace.Current.ProcessId) {
-        return $picker
+        if ([HistoryDesktop]::GetForegroundWindow() -eq $handle) { return $handle }
+        $null = [HistoryDesktop]::SetForegroundWindow($handle)
       }
     }
     Start-Sleep -Milliseconds 100
@@ -54,20 +58,23 @@ function Open-ExportDialog([string]$Recording) {
   throw "The installed workspace did not open its native transcript export dialog."
 }
 
-function Wait-PickerControl($Picker, [Windows.Automation.ControlType]$Type, [string]$Id, [string]$Label) {
-  $byId = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, $Id)
-  $byName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Label)
-  $byType = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, $Type)
-  $condition = [Windows.Automation.AndCondition]::new($byType, [Windows.Automation.OrCondition]::new($byId, $byName))
-  $deadline = [Diagnostics.Stopwatch]::StartNew()
-  do {
-    $control = $Picker.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
-    if ($control -and $control.Current.IsEnabled -and -not $control.Current.IsOffscreen) { return $control }
+function Set-ExportFilename([IntPtr]$Dialog, [string]$Destination) {
+  # Alt+N focuses File name in the English Windows common dialog, including its editable combo box.
+  if ([HistoryDesktop]::GetForegroundWindow() -ne $Dialog) { throw "The native Save dialog lost focus." }
+  [Windows.Forms.SendKeys]::SendWait("%n")
+  [Windows.Forms.Clipboard]::SetText($Destination)
+  [Windows.Forms.SendKeys]::SendWait("^a^v")
+  $before = [HistoryDesktop]::GetClipboardSequenceNumber()
+  [Windows.Forms.SendKeys]::SendWait("^a^c")
+  $timer = [Diagnostics.Stopwatch]::StartNew()
+  while ($timer.Elapsed.TotalSeconds -lt 5) {
+    if ([HistoryDesktop]::GetClipboardSequenceNumber() -ne $before -and [Windows.Forms.Clipboard]::GetText() -ceq $Destination) {
+      return
+    }
     Start-Sleep -Milliseconds 100
-  } while ($deadline.Elapsed.TotalSeconds -lt 15)
-  $available = $Picker.FindAll([Windows.Automation.TreeScope]::Descendants, $byType)
-  $ids = ($available | ForEach-Object { $_.Current.AutomationId }) -join ", "
-  throw "The native Save dialog did not expose $Label (expected ID $Id, available $($Type.ProgrammaticName) IDs: $ids)."
+  }
+  $focused = [Windows.Automation.AutomationElement]::FocusedElement
+  throw "The native filename selection did not match the chosen path (focused control: $($focused.Current.ControlType.ProgrammaticName), ID $($focused.Current.AutomationId))."
 }
 
 function Test-TranscriptExport([string]$Recording) {
@@ -76,20 +83,21 @@ function Test-TranscriptExport([string]$Recording) {
   try {
     foreach ($action in "Cancel", "Save") {
       $picker = Open-ExportDialog $Recording
-      $filename = Wait-PickerControl $picker ([Windows.Automation.ControlType]::Edit) "1001" "File name:"
-      $value = $filename.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
-      $value.SetValue($destination)
-      if ($value.Current.Value -cne $destination) { throw "The native Save dialog did not accept the chosen path." }
-      $id = if ($action -eq "Cancel") { "2" } else { "1" }
-      $button = Wait-PickerControl $picker ([Windows.Automation.ControlType]::Button) $id $action
-      $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+      Set-ExportFilename $picker $destination
+      if ([HistoryDesktop]::GetForegroundWindow() -ne $picker) { throw "The native Save dialog lost focus before $action." }
+      $key = if ($action -eq "Cancel") { "{ESC}" } else { "{ENTER}" }
+      [Windows.Forms.SendKeys]::SendWait($key)
+      $timer = [Diagnostics.Stopwatch]::StartNew()
+      while ([HistoryDesktop]::IsWindow($picker) -and $timer.Elapsed.TotalSeconds -lt 10) { Start-Sleep -Milliseconds 100 }
+      if ([HistoryDesktop]::IsWindow($picker)) { throw "The native Save dialog stayed open after $action." }
+      $null = Wait-Control "Export original transcript for $Recording" ([Windows.Automation.ControlType]::Button)
       if ($action -eq "Cancel") {
-        $null = Wait-Control "Export cancelled" ([Windows.Automation.ControlType]::Text)
         if ($directory.GetFileSystemInfos().Count) { throw "Cancelling export created a file." }
         Write-Host "Cancelled the selected Windows destination and returned to the review."
       }
     }
-    $null = Wait-Control "Transcript exported" ([Windows.Automation.ControlType]::Text)
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    while (-not [IO.File]::Exists($destination) -and $timer.Elapsed.TotalSeconds -lt 10) { Start-Sleep -Milliseconds 100 }
     if ((Get-FileHash -LiteralPath $destination).Hash -cne (Get-FileHash -LiteralPath $ReferenceFile).Hash) {
       throw "The exported file differs from the original saved transcript."
     }
