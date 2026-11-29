@@ -65,7 +65,7 @@ def run(bundle, models, switch):
     audio = REPO / fixture["path"]
     require(digest(audio) == fixture["sha256"], "Speech fixture hash differs from the model lock")
     offline = load_script("test-desktop-package").macos_offline_prefix()
-    check_session = load_script("check-installed-dictation").check_session
+    dictation = load_script("check-installed-dictation")
     with tempfile.TemporaryDirectory(prefix="yap-installed-mac-") as work:
         profile = Path(work) / "profile"
         profile.mkdir(mode=0o700)
@@ -123,12 +123,30 @@ def run(bundle, models, switch):
             stem = warm.name.removesuffix(".transcript.r1.json")
             require(stem != cold_stem, "The warm recording reused the cold session")
             commit = recordings / f"{stem}.commit.json"
-            before = check_session(commit)
+            # Replay the captured WAV before the disposable profile is removed. Only scores leave the runner.
+            saved = recordings / f"{stem}.wav"
+            replay = subprocess.run(
+                ["cargo", "run", "--offline", "--locked", "--example", "nemotron_profile", "--", "--batch", saved],
+                cwd=REPO / "desktop/src-tauri", env={**env, "YAP_APP_DATA_DIR": str(Path(work) / "replay")},
+                check=True, capture_output=True, text=True, timeout=120,
+            )
+            decoded = json.loads(replay.stdout)
+            require(decoded["input"] == str(saved) and decoded["samples"] == len(read_fixture_pcm(saved)) // 2,
+                    "The replay must cover the complete saved recording")
+            live = read_json(warm)["transcript"]
+            reference = fixture["goldenTranscript"]
+            replay_text = decoded["transcript"]
+            agree = dictation.tokenize_wer_words(live) == dictation.tokenize_wer_words(replay_text)
+            print(f"Licensed fixture word error was {dictation.word_error_rate(reference, live):.2%} live "
+                  f"and {dictation.word_error_rate(reference, replay_text):.2%} on saved WAV replay. "
+                  f"Live and replay words agree: {agree}",
+                  flush=True)
+            before = dictation.check_session(commit)
             require(not list(recordings.glob("*.wav.part")), "A stopped session retained a partial audio file")
 
         with launch(executable, env, offline) as app:
             perform(app, "review", stem, recordings / f"{stem}.txt")
-            require(check_session(commit) == before, "Saved recording changed on offline restart")
+            require(dictation.check_session(commit) == before, "Saved recording changed on offline restart")
             for path, original_hash in cold_hashes.items():
                 require(digest(path) == original_hash, f"Cold-stop {path.name} changed on restart")
             require(not list(recordings.glob(f"{cold_stem}.transcript.*")) and not (recordings / f"{cold_stem}.txt").exists(),
