@@ -37,7 +37,11 @@ queued and leaves saved reading and local controls available.
 
 ## Where the project stands
 
-Yap targets Windows, macOS and Linux desktops. Hardware-free checks cover the shared interface, file preparation and database workflows. The installer checks exercise each native package. Physical inputs, transcription quality and enterprise deployment need their own evidence. [Current status](docs/CURRENT-STATUS.md)
+Yap is in active development. UI journeys, native boundaries, file preparation and
+database workflows can be tested without model hardware. Actual transcription
+quality, installed behavior on Windows, macOS and Linux, and enterprise deployment require qualification
+in their intended environments. [Current status](docs/CURRENT-STATUS.md) records
+the checks and remaining work.
 
 Start with a WAV, MP3, FLAC, Ogg or supported M4A/MP4 recording. The [format guide](PRODUCT.md#recording-formats) lists the supported audio profiles and container restrictions.
 
@@ -79,7 +83,8 @@ pnpm --dir desktop test:e2e
 ```
 
 The [cloud guide](docs/runbooks/cloud-development.md) covers native builds,
-local PostgreSQL and server checks. The [desktop guide](desktop/README.md) covers client setup and the [server guide](server/README.md) covers service configuration.
+local PostgreSQL and server checks. Start with [desktop development](desktop/README.md)
+for Windows, macOS and Linux installers, or [server development](server/README.md) for service configuration.
 These development checks do not need a GPU or model weights.
 
 ## Find your way around
