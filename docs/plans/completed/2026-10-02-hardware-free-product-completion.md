@@ -54,7 +54,7 @@ The first increment is **first-run setup → Transcribe → readable transcript 
 
 ### 2. Complete the core user journey
 
-- [x] Reconcile intended features and open decisions from the product/architecture documents, [prior roadmap](../../archive/implementation-evidence/roadmap-2026-08-14.md), and [prior decision queue](../archived/2026-07-17-voiceos-decision-evidence-queue.md) into the current roadmap, retaining source links and explicit dispositions. The current roadmap retains the feature inventory and all 27 open-question identifiers with dispositions; nothing is retired by archiving.
+- [x] Reconcile intended features and open decisions from the product/architecture documents, [prior roadmap](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/archive/implementation-evidence/roadmap-2026-08-14.md), and [prior decision queue](../archived/2026-07-17-voiceos-decision-evidence-queue.md) into the current roadmap, retaining source links and explicit dispositions. The current roadmap retains the feature inventory and all 27 open-question identifiers with dispositions; nothing is retired by archiving.
 - [x] Establish the initial running-UI audit and record concrete gaps below. Continue auditing completion states in each increment.
 - [x] Fix first-run setup: missing models must be actionable, setup must be skippable, and typed practice text must not claim verified dictation/privacy.
 - [x] Finish Home and transcript history: useful empty/loading state, search, selection, readable transcripts, shipped copy/open/reveal, and recovery actions. Dedicated export stays explicit later work in the roadmap.
