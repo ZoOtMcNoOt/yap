@@ -6,7 +6,7 @@
 
 Yap targets Windows, macOS and Linux desktops. The [active queue](plans/active/2026-10-02-yap-project-hill-climb.md#what-to-work-on-now) lists the next product checks and their blockers. The [roadmap](roadmap/ROADMAP.md) retains all 31 decisions, including conditional features and model qualification.
 
-The buffered desktop client reopened a fresh, word-exact recording offline on Debian. On Apple silicon, two of three fresh recordings reopened with all 23 words and continuous audio. The third lost 1,536 input frames. Windows reopened saved dictation after reinstall. Its hosted runner lacked an input for fresh capture. [Installed Mac trials](https://github.com/ZoOtMcNoOt/yap/actions/runs/46267297147/job/141360022396)
+The buffered client reopened fresh dictation offline on Debian and Apple silicon. Across six installed Mac sessions, five preserved every frame. Four matched the 23-word reference, one had two word errors, and one lost microphone audio. Both Debian checks matched all 23 words and preserved the saved files through restart. Windows reopened saved dictation after reinstall. Fresh capture still needs an available Windows input. [Capture results](https://github.com/ZoOtMcNoOt/yap/pull/257)
 
 The October UI milestone exercised **30/30 defined areas**. Its acceptance record identifies the fixture and native checks for each. [UI evidence](evidence/ui-completion/2026-10-02-acceptance.md)
 
