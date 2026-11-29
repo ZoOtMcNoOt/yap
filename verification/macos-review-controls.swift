@@ -38,7 +38,11 @@ func find(_ label: String, roles: [String] = [], pressable: Bool = false) -> AXU
             let expanded = (attribute(element, kAXExpandedAttribute) as? Bool).map { " expanded=\($0)" } ?? ""
             observedControls.insert("\(role) \(names.first ?? "(unnamed)")\(expanded)")
         } else if let name = names.first, [kAXButtonRole, kAXRadioButtonRole, kAXCheckBoxRole, "AXTab"].contains(role) {
-            observedControls.insert(name)
+            if ["Save", "Replace"].contains(name) {
+                observedControls.insert("\(name) enabled=\(String(describing: attribute(element, kAXEnabledAttribute) as? Bool))")
+            } else {
+                observedControls.insert(name)
+            }
         }
         if roles.isEmpty || roles.contains(role) {
             if let text = attribute(element, kAXValueAttribute) as? String { names.append(text) }
@@ -86,6 +90,34 @@ func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) throws {
     for e in [down, up] { e.flags = flags; e.post(tap: .cghidEventTap) }
 }
 
+func clickPickerButton(_ label: String) throws {
+    var center: CGPoint?
+    try wait("enabled picker button \(label)") {
+        guard let button = find(label, roles: [kAXButtonRole]),
+              attribute(button, kAXEnabledAttribute) as? Bool == true,
+              let position = attribute(button, kAXPositionAttribute),
+              let size = attribute(button, kAXSizeAttribute),
+              CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else { return false }
+        var origin = CGPoint.zero
+        var bounds = CGSize.zero
+        guard AXValueGetValue(position as! AXValue, .cgPoint, &origin),
+              AXValueGetValue(size as! AXValue, .cgSize, &bounds),
+              bounds.width > 0, bounds.height > 0 else { return false }
+        center = CGPoint(x: origin.x + bounds.width / 2, y: origin.y + bounds.height / 2)
+        return true
+    }
+    guard let center, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+        throw ReviewFailure("The installed app lost the picker before clicking \(label)")
+    }
+    for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+        guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: center, mouseButton: .left) else {
+            throw ReviewFailure("Could not click picker button \(label)")
+        }
+        event.setIntegerValueField(.mouseEventClickState, value: 1)
+        event.post(tap: .cghidEventTap)
+    }
+}
+
 try wait("installed Yap application to launch") {
     guard let workspace = NSRunningApplication(processIdentifier: pid), workspace.isFinishedLaunching else { return false }
     if !workspace.isActive { _ = workspace.activate(options: []) }
@@ -124,19 +156,24 @@ case "save", "replace":
         guard let field = find("Save As:", roles: [kAXTextFieldRole]),
               let current = attribute(field, kAXValueAttribute) as? String else { throw ReviewFailure("Cannot read the suggested filename") }
         let name = current.hasSuffix("." + file.pathExtension) ? filename : stem
-        // Typing into the name field fires AppKit's editing notification.
-        try wait("focused Save As field") {
-            if attribute(field, kAXFocusedAttribute) as? Bool == true { return true }
-            _ = AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue)
-            return false
+        FileHandle.standardError.write(Data("Save As field contained '\(current)'; existing filename is '\(name)'\n".utf8))
+        if current != name {
+            try wait("focused Save As field") {
+                if attribute(field, kAXFocusedAttribute) as? Bool == true { return true }
+                _ = AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+                return false
+            }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(name, forType: .string)
+            try key(0, .maskCommand)
+            try key(9, .maskCommand)
+            try wait("entered existing filename") { attribute(field, kAXValueAttribute) as? String == name }
+            try key(48)
         }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(name, forType: .string)
-        try key(0, .maskCommand)
-        try key(9, .maskCommand)
-        try wait("entered existing filename") { attribute(field, kAXValueAttribute) as? String == name }
+        try clickPickerButton("Save")
+    } else {
+        try press("Save")
     }
-    try press("Save")
     if action == "replace" {
         try wait("replacement confirmation or a refused export") {
             if let confirmation = find("Replace", roles: [kAXButtonRole]) {
