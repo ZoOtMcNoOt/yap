@@ -29,11 +29,11 @@ Additional formats are tracked on the [roadmap](docs/roadmap/ROADMAP.md). AAC di
 - **Knowledge** — cited search/answers and human review of proposals/conflicts
 - **Settings and Help** — setup, recovery, and concise guidance
 
-Transcript history lives on Home. Review offers copy, open, reveal and **Export text** for the original UTF-8 transcript. Export creates a new file outside Yap data and preserves existing files. If completion is unconfirmed, a file may already exist: check the destination before explicitly retrying. This guidance also applies to saved-correction exports. Timed/speaker JSON export is software verified and merged through PR #210; subtitle conversion and alignment of saved free-text corrections remain separate planned outcomes.
+Transcript history lives on Home. Review offers copy, open, reveal and **Export text** for the original UTF-8 transcript. Export creates a new file outside Yap data and preserves existing files. If completion is unconfirmed, a file may already exist: check the destination before explicitly retrying. This guidance also applies to saved-correction exports. Timed-speaker JSON merged in [#210](https://github.com/ZoOtMcNoOt/yap/pull/210). Installed development builds also export WebVTT and recover source word times for uniquely matched corrections. Those changes await integration. [History and timing checks](https://github.com/ZoOtMcNoOt/yap/pull/259)
 
-Correct requests source-bound suggestions through Scribe on the connected organization server. **Save revision** accepts edits separately and preserves raw ASR. Reopening starts with the latest accepted revision; **Accepted revision** can select an earlier one for offline reading, copying and **Export saved correction**. Reading an older revision does not replace the latest acceptance. A new acceptance resets selection to latest. Export revalidates the selected revision and source/history after destination selection. Unsaved suggestions stay separate; damaged history reports an error without replacing files. [Selection guidance and local verification](docs/specs/accepted-correction-history.md) retain the remaining integration and target checks.
+In **Correct**, Scribe can suggest edits to a connected recording. **Save revision** keeps the edit alongside the original ASR transcript. History opens the latest accepted version. Choose an earlier revision to read, copy or export it offline. Yap checks the selected source and revision again after you choose a destination. [Revision selection, damaged files and recovery](docs/specs/accepted-correction-history.md)
 
-The integrated Knowledge workspace provides Search sources, Ask a question, Connections, Review proposals, Review conflicts and a reviewer-owned Rebuild task for explicit reviewed-source inspection, staging, embedding preparation, publication and retained restore; it cannot certify Git review or turn a proposal into canonical source. Connections explores permission-filtered, source-cited relationships; proposed connections require two exact source excerpts and remain separate from canonical knowledge. Review proposals reopens a saved connection by reference, with its direction, rationale and exact cited sources; opening it does not publish knowledge. Tasks retain drafts and pending work across tabs; citations show exact excerpts and source revision/range details. The supported roles are:
+In **Knowledge**, search approved sources, ask a question, explore connections or review conflicts. A saved proposal shows its direction, rationale and two cited excerpts with their source revisions. Reviewers export it for independent Git review. An authorized curator can then stage approved sources, prepare embeddings, publish a generation or restore a retained one. Drafts and pending work survive a change of tab. [Review packages](docs/specs/connection-review-package.md) · [Rebuild](docs/specs/knowledge-rebuild.md)
 
 | Role | User-facing outcome |
 | --- | --- |
@@ -46,44 +46,19 @@ The integrated Knowledge workspace provides Search sources, Ask a question, Conn
 | Coordinator | Assemble a noncanonical proposal bundle for human review. |
 | Auditor | Report source-cited findings without changing knowledge or scheduling actions. |
 
-Credentials, source admission, authorization, transport, and durable jobs remain native/server-owned. Staging, proposals, bundles, and reports do not activate knowledge. Failed remote work leaves local reading and setup available; background completion offers an explicit review action instead of changing workspaces.
+The native client and private server own credentials, source admission, permissions, transport and durable jobs. Local reading and setup remain available during an outage. Completed background jobs offer a review action and keep the current workspace open.
 
 Settings separates local dictation from the optional organization connection and sign-in. Help explains language choice, routing, storage, corrections, and human review. Setup can be skipped and retried before models or services are available.
 
-Settings → Personalization manages personal and explicitly configured team/organization preferred spellings, variants, language and sensitivity through the authenticated server ledger. Scope discovery provides trusted labels and separate viewing/editing permissions; team membership and organization administrator roles remain operator-owned. Creation retries preserve identity; edit conflicts require comparing the latest version; deletion preserves history and existing snapshots. Offline failures retain drafts, while sign-out clears private loaded data. Native connection revisions prevent old drafts from being submitted under another server/account. Terminology management works without correction models; saving terms does not enable correction or promise provider-specific ASR effectiveness. ADR 0028’s four deterministic projection contracts are delivered. Automatic directory synchronization, broader administration, supported provider/workflow integration and provider effectiveness remain in the [project queue](docs/plans/active/2026-10-02-yap-project-hill-climb.md).
+**Settings → Personalization** manages preferred spellings, variants, language and sensitivity. Personal, team and organization scopes use the server’s view and edit permissions. Offline drafts stay with their account. Sign-out clears private data from the screen. The terminology contract covers retry, version conflicts, deletion and frozen snapshots. Directory administration and recognition quality by provider remain in the active queue. [Terminology contract](docs/specs/terminology-api.md) · [Model-independent terminology](docs/adr/0028-model-independent-terminology-authority.md)
 
-Qualification history is preserved in the [product snapshot](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/archive/implementation-evidence/product-2026-08-14.md) and [evidence index](docs/evidence/README.md). Those receipts establish their recorded server boundaries; they do not establish a current native/renderer round trip, live enterprise identity exchange, or renewed model qualification. The [roadmap](docs/roadmap/ROADMAP.md) retains intended formats, export, personalization, speaker identity, and the full Voice OS direction.
+The [active queue](docs/plans/active/2026-10-02-yap-project-hill-climb.md) tracks unmerged features and desktop, model and enterprise qualification. The [evidence index](docs/evidence/README.md) records tested revisions and environments. [Earlier product qualification](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/archive/implementation-evidence/product-2026-08-14.md)
 
-## Brand Personality
+## Interaction priorities
 
-Calm, direct, private, warm, fast to understand. Three words: **quiet**, **capable**, **local**.
+The main action follows the recording. Drop a file, see where it will run, follow progress or cancel, then read, copy or export the transcript. Show processing details when they explain a decision or a recovery step. Live capture starts explicitly. An import retains its organization-server route during an outage.
 
-Voice is operational and plain — short labels like "Drop recordings" or "Transcript ready," not product essays on every screen. Confidence comes from clarity and visible progress, not from hype or technical jargon. The app should feel like a polished consumer utility: sparse navigation, one obvious action at a time, document-like transcript surfaces.
-
-Reference feel (specific traits, not category buckets):
-
-- **Wispr Flow** — practical sparse nav and compact status, adapted for batch files rather than live mic input
-- **Figma-style tools** — soft canvas, one generous work surface, secondary details tucked away until needed
-
-Emotional goal: users trust the visible route — local fallback on this device, server work on org-owned hardware — and that the tool disappears into the task.
-
-## Anti-references
-
-- Always-listening mic UX or live-only dictation (Wispr-style realtime capture is not the whole product)
-- SaaS dashboard density — this is a file-to-transcript tool, not an analytics hub
-- Marketing landing page inside the app: giant hero copy, gradient blobs, decorative sections, nested card grids
-- Developer-first chrome: leading with model IDs, Python paths, GPU jargon, or auth mechanism details on the main screen
-- Generic beige AI utility aesthetic with no identity (anonymous cream canvas with no purposeful accent discipline)
-- Modal-heavy flows where inline or progressive disclosure would suffice
-- Cloud-upload patterns that hide where files are processed
-
-## Design Principles
-
-1. **Drop audio, get text.** Every screen should reinforce the core loop; secondary capabilities (correction, knowledge staging, history, setup) support it, they don't compete with it.
-2. **The transcript is the reward.** When transcription completes, the text surface becomes the hero; copy, export and reveal actions stay adjacent to the content.
-3. **Trusted route, stated simply.** Distinguish local dictation readiness from server availability. Imported recordings retain their organization-server route during outages; no status label may imply an automatic local switch.
-4. **One primary action per state.** Empty → drop; queued → wait for the trusted route; running → progress + cancel; done → read, copy, or reveal. Avoid competing primary buttons.
-5. **Technical setup is secondary.** Model, auth, runner, and output path belong in details/status areas until something needs attention.
+Use plain labels such as “Drop recordings” and “Transcript ready.” Product voice, visual references, responsive layout, motion and component guidance live in the [design system](DESIGN.md#overview).
 
 ## Accessibility & Inclusion
 
