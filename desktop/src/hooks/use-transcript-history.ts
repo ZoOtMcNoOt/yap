@@ -183,14 +183,17 @@ export function useTranscriptHistory() {
   }, []);
 
   const forgetHistoryEntry = useCallback((outputPath: string) => {
-    const next = removeTranscriptHistory(historyRef.current, outputPath);
-    try {
-      writeTranscriptHistory(next);
-    } catch (error) {
-      console.warn("Transcript history removal could not be saved.", error);
-      toast.warning("Transcript history removal could not be saved.");
+    const cached = readTranscriptHistory();
+    const remaining = removeTranscriptHistory(cached, outputPath);
+    if (remaining.length < cached.length) {
+      try {
+        writeTranscriptHistory(remaining);
+      } catch (error) {
+        console.warn("Transcript history removal could not be saved.", error);
+        toast.warning("Transcript history removal could not be saved.");
+      }
     }
-    replaceHistory(next);
+    replaceHistory(removeTranscriptHistory(historyRef.current, outputPath));
   }, [replaceHistory]);
 
   return {
