@@ -20,7 +20,12 @@ updates:
       - dependency-name: windows-future
         versions:
           - ">=0.100.0"
+      # Keep routine updates on 0.28 while reqwest-websocket 0.6 requires its WebSocketConfig.
+      - dependency-name: tungstenite
+        update-types: ["version-update:semver-minor"]
+      # Keep routine updates on CPAL 0.16 until saved devices, input formats and overrun recovery are qualified.
       - dependency-name: cpal
+        update-types: ["version-update:semver-minor"]
         versions:
           - 0.18.0
           - 0.18.1
