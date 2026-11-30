@@ -1176,6 +1176,7 @@ fn nonzero_origin_opus_offers_recovery_and_preserves_the_excerpt() {
     )
     .err()
     .expect("the selected excerpt needs a new source");
+    drop(file);
     assert_eq!(error, PreparationError::NonzeroOpusStart);
     assert!(error
         .recovery_message()
