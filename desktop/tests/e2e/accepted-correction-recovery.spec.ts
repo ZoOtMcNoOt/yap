@@ -16,7 +16,7 @@ test("accepting the same corrected text again refreshes the saved revision", asy
   await fixture(page, "setStatus", "complete");
   await page.getByRole("button", { name: "Save revision", exact: true }).click();
   await expect(page.getByText("Saved accepted revision 2", { exact: true })).toBeVisible();
-  await page.getByRole("combobox", { name: "Accepted revision", exact: true }).selectOption("1");
+  await page.getByRole("combobox", { name: "Accepted revision", exact: true }).press("End");
   await expect(page.getByText("Saved accepted revision 1", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Run again", exact: true }).click();
   await fixture(page, "setStatus", "complete");

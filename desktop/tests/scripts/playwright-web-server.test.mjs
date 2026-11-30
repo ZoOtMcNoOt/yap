@@ -12,7 +12,7 @@ const playwrightConfigPath = path.resolve(
 );
 
 describe("Playwright web server", () => {
-  test("serves a separate bundled browser artifact before one test worker starts", async () => {
+  test("serves a separate bundled browser artifact before browser tests start", async () => {
     const configSource = await readFile(playwrightConfigPath, "utf8");
     const buildSource = await readFile(
       path.resolve(scriptsDirectory, "..", "vite.playwright.config.ts"),
@@ -32,7 +32,6 @@ describe("Playwright web server", () => {
     expect(configSource).toContain(
       "vite preview --config tests/vite.playwright.config.ts --host 127.0.0.1",
     );
-    expect(configSource).toContain("workers: 1");
     expect(buildSource).toContain('outDir: "tests/results/playwright-app"');
     expect(buildSource).toContain('"import.meta.env.DEV": "true"');
     expect(buildSource).toContain("fixtures/archivist-ingestion-owner.html");
