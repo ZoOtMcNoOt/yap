@@ -30,7 +30,7 @@
       "files": [
         {
           "path": "desktop/src-tauri/src/audio/preprocess.rs",
-          "sha256": "c4840de3751cfd798cb75ac25bb4b42d14e020cc36b0d8615c680ea3e99ecaae",
+          "sha256": "b79c6ab55367257f2bbc9e274d381f2bcfbd01f597d34dd1b6d14917108d515a",
           "derivedFrom": "Sources/LiveAudioLevelNormalizer.swift"
         },
         {

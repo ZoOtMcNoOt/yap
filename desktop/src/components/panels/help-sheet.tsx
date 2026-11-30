@@ -68,7 +68,7 @@ export function HelpSheet({
               ],
               [
                 "Which recordings can I import?",
-                "WAV, MP3, FLAC and Ogg Vorbis/FLAC are supported. M4A and MP4 need one mono or stereo AAC-LC audio track. Fragmented files, complex edits and other codecs need conversion first; your original stays unchanged.",
+                "For WAV, choose 16-bit PCM with one or two channels at 8–192 kHz. You can also import MP3, FLAC and Ogg Vorbis/FLAC. M4A and MP4 need one mono or stereo AAC-LC audio track. Fragmented files, complex edits and other codecs need conversion first; your original stays unchanged.",
               ],
               [
                 "Why is my recording waiting?",

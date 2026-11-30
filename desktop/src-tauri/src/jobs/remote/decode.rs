@@ -1,11 +1,4 @@
-//! Decodes a compressed import into the canonical mono PCM16 16 kHz WAV that
-//! the rest of the pipeline already admits.
-//!
-//! The hardened parser in `wav.rs` stays the admission boundary for untrusted
-//! containers. This module never widens it: it produces a Yap-owned canonical
-//! file, and that file is then inspected, frozen, hashed and chunked by the
-//! unchanged path. What the source was is recorded as evidence rather than
-//! being reported as an identity normalization.
+//! Normalize selected recordings to mono PCM16 at 16 kHz. Canonical WAV uses the identity path.
 
 use super::PreparationError;
 use std::{
@@ -23,7 +16,9 @@ use symphonia::core::{
     io::{MediaSource, MediaSourceStream, ReadOnlySource},
 };
 
+mod canonical;
 mod mpeg4_timing;
+mod pcm16;
 mod temp;
 use crate::audio::preprocess::{downmix_to_mono, f32_to_i16, LinearResampler};
 use temp::DecodedFile;
@@ -32,7 +27,7 @@ pub(super) const CANONICAL_SAMPLE_RATE_HZ: u32 = 16_000;
 /// Four hours at the canonical rate, matching the WAV admission ceiling. A
 /// small compressed file can describe far more audio than it occupies, so this
 /// is enforced while decoding rather than after.
-const MAX_SOURCE_DURATION_SECONDS: u64 = 4 * 60 * 60;
+pub(super) const MAX_SOURCE_DURATION_SECONDS: u64 = 4 * 60 * 60;
 const MAX_OUTPUT_SAMPLES: u64 = MAX_SOURCE_DURATION_SECONDS * CANONICAL_SAMPLE_RATE_HZ as u64;
 // At most one second of input and 4,096 frames per call. At the minimum
 // legal rate (1 Hz), one retained interpolation frame adds at most another
@@ -40,8 +35,7 @@ const MAX_OUTPUT_SAMPLES: u64 = MAX_SOURCE_DURATION_SECONDS * CANONICAL_SAMPLE_R
 const MAX_INPUT_CHUNK_FRAMES: usize = 4_096;
 const MAX_RESAMPLED_CHUNK_SAMPLES: usize = 32_768;
 
-/// Extensions this build can decode. `wav` is absent on purpose: canonical WAV
-/// goes straight to the hardened parser and is never re-encoded.
+/// Containers handled by the compressed-audio reader. WAV uses its own RIFF parser.
 pub(super) const DECODABLE_EXTENSIONS: &[&str] = &["mp3", "flac", "ogg", "m4a", "mp4"];
 
 pub(super) fn is_decodable_extension(path: &Path) -> bool {
@@ -151,7 +145,6 @@ fn decode_to_canonical_wav(
     let expected_content_frames = content_range
         .map(|range| range.end - range.start)
         .or(expected_source_frames);
-    let input_chunk_frames = (source_sample_rate_hz as usize).min(MAX_INPUT_CHUNK_FRAMES);
     let channel_count = parameters
         .channels
         .as_ref()
@@ -167,21 +160,9 @@ fn decode_to_canonical_wav(
         )
         .map_err(|_| "imported audio uses an unsupported codec".to_string())?;
 
-    let mut writer = hound::WavWriter::new(
-        std::io::BufWriter::new(destination),
-        hound::WavSpec {
-            channels: 1,
-            sample_rate: CANONICAL_SAMPLE_RATE_HZ,
-            bits_per_sample: 16,
-            sample_format: hound::SampleFormat::Int,
-        },
-    )
-    .map_err(|error| format!("failed to create decoded audio: {error}"))?;
-
-    let mut resampler = LinearResampler::new(source_sample_rate_hz, CANONICAL_SAMPLE_RATE_HZ);
-    let mut source_frame_count = 0_u64;
+    let mut output =
+        canonical::CanonicalAudio::new(destination, source_sample_rate_hz, channel_count)?;
     let mut media_frame_count = 0_u64;
-    let mut output_sample_count = 0_u64;
     loop {
         ensure_active()?;
         let packet = match format.next_packet() {
@@ -245,21 +226,9 @@ fn decode_to_canonical_wav(
         } else {
             &interleaved[..]
         };
-        source_frame_count = source_frame_count
-            .checked_add((interleaved.len() / channel_count) as u64)
-            .ok_or_else(|| "imported audio frame count is out of range".to_string())?;
-        validate_source_duration(source_frame_count, source_sample_rate_hz)?;
-        let mono = downmix_to_mono(interleaved, channel_count);
-        for chunk in mono.chunks(input_chunk_frames) {
-            ensure_active()?;
-            let resampled = resampler.push(chunk);
-            write_resampled_audio(&mut writer, &resampled, &mut output_sample_count)?;
-        }
+        output.push(interleaved, ensure_active)?;
     }
-    if output_sample_count == 0 {
-        return Err("imported audio decoded to no audio".into());
-    }
-    if expected_content_frames.is_some_and(|expected| expected != source_frame_count)
+    if expected_content_frames.is_some_and(|expected| expected != output.frames)
         || (is_mpeg4 && Some(media_frame_count) != expected_source_frames)
     {
         return Err(PreparationError::DamagedAudio(
@@ -273,21 +242,7 @@ fn decode_to_canonical_wav(
     }
 
     ensure_active()?;
-    write_resampled_audio(&mut writer, &resampler.finish(), &mut output_sample_count)?;
-
-    // finalize patches the RIFF and data lengths, which is the part that most
-    // wants a library rather than a hand-rolled seek back over the header.
-    writer
-        .finalize()
-        .map_err(|error| format!("failed to finalize decoded audio: {error}"))?;
-
-    Ok(DecodedSource {
-        source_codec,
-        source_sample_rate_hz,
-        source_channels: channel_count as u16,
-        source_frame_count,
-        output_sample_count,
-    })
+    Ok(output.finish(source_codec)?)
 }
 
 fn validate_source_duration(frames: u64, sample_rate: u32) -> Result<(), String> {
@@ -382,9 +337,8 @@ impl DecodedImport {
     }
 }
 
-/// Decodes `source_path` when it is a compressed import, or returns `None` when
-/// it is already canonical and belongs to the hardened parser unchanged.
-pub(in crate::jobs) fn decode_import_if_compressed(
+/// Return a private normalized WAV when the selected recording needs conversion.
+pub(in crate::jobs) fn normalize_import_if_needed(
     source_path: &Path,
     source: &std::fs::File,
     expected: &crate::media_protocol::MediaSourceFingerprint,
@@ -392,14 +346,31 @@ pub(in crate::jobs) fn decode_import_if_compressed(
     spool_root: &Path,
     mut ensure_active: impl FnMut() -> Result<(), String>,
 ) -> Result<Option<DecodedImport>, PreparationError> {
-    if !is_decodable_extension(source_path) {
+    let is_wav = source_path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("wav"));
+    if !is_wav && !is_decodable_extension(source_path) {
         return Ok(None);
     }
     ensure_active()?;
     crate::media_protocol::verify_opened_media_source(source, expected)?;
+    let wav = if is_wav {
+        let mut input = source.try_clone().map_err(|error| error.to_string())?;
+        let layout = super::wav::inspect_pcm16_source(&mut input, &mut ensure_active)?;
+        if layout.is_canonical() {
+            return Ok(None);
+        }
+        Some((input, layout))
+    } else {
+        None
+    };
     let mut owned = DecodedFile::create(spool_root, job_id)?;
-    let evidence =
-        decode_to_canonical_wav(source_path, source, &mut owned.file, &mut ensure_active)?;
+    let evidence = match wav {
+        Some((input, layout)) => {
+            pcm16::normalize(input, layout, &mut owned.file, &mut ensure_active)?
+        }
+        None => decode_to_canonical_wav(source_path, source, &mut owned.file, &mut ensure_active)?,
+    };
     ensure_active()?;
     crate::media_protocol::verify_opened_media_source(source, expected)?;
     Ok(Some(DecodedImport {

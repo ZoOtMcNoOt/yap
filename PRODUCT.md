@@ -12,7 +12,7 @@ Keep the recording and transcript in view. Show model, sign-in and processing de
 
 ### Recording formats
 
-Imported audio is normalized to mono PCM16 at 16 kHz for the server. Supported inputs include canonical mono PCM16/16 kHz WAV, MP3, FLAC and the following container profiles.
+Imported audio is normalized to mono PCM16 at 16 kHz for the server. Supported inputs include mono or stereo 16-bit PCM WAV at 8–192 kHz, MP3, FLAC and the following container profiles.
 
 | Container | Supported audio |
 | --- | --- |
