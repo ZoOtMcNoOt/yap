@@ -227,8 +227,64 @@ test("unconfirmed original export retains readable text and inspected-destinatio
   }
 });
 
+test("copying a saved transcript beyond the preview limit preserves the complete source", async ({ page, context }) => {
+  const transcript = "Opening paragraph. " + "word ".repeat(40_000) + "Final sentence.";
+  await installExportBridge(page, transcript);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const dialog = await review(page);
+  await expect(dialog.locator("pre")).toContainText("Copy the full text or open the file.");
+  await dialog.getByRole("button", { name: "Copy transcript for restored.mp3" }).click();
+  await expect(page.getByText("Transcript copied", { exact: true })).toBeVisible();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied.length).toBe(transcript.length);
+  expect(copied).toBe(transcript);
+});
+
+test("a failed source read keeps the clipboard after History has cached a preview", async ({ page, context }) => {
+  await installExportBridge(page);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const dialog = await review(page);
+  await expect(dialog.locator("pre")).toHaveText(journeyTranscript);
+  await page.evaluate(async () => {
+    await navigator.clipboard.writeText("previous clipboard");
+    (globalThis as unknown as { __recordingJourney: { setReadFails(value: boolean): void } })
+      .__recordingJourney.setReadFails(true);
+  });
+  await dialog.getByRole("button", { name: "Copy transcript for restored.mp3" }).click();
+  await expect(page.getByText("Copy failed", { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("previous clipboard");
+});
+
+test("clipboard denial handles a late source failure", async ({ page }) => {
+  await installExportBridge(page);
+  const dialog = await review(page);
+  await expect(dialog.locator("pre")).toHaveText(journeyTranscript);
+  const errors: Error[] = [];
+  page.on("pageerror", (error) => errors.push(error));
+  await page.evaluate(() => {
+    const host = globalThis as unknown as {
+      __TAURI_INTERNALS__: { invoke(command: string, args?: unknown): Promise<unknown> };
+      failCopyRead: () => void;
+    };
+    const invoke = host.__TAURI_INTERNALS__.invoke;
+    host.__TAURI_INTERNALS__.invoke = (command, args) => command === "read_text_file"
+      ? new Promise((_, reject) => { host.failCopyRead = () => reject(new Error("Source unavailable")); })
+      : invoke(command, args);
+    Object.defineProperty(navigator.clipboard, "write", {
+      value: () => Promise.reject(new DOMException("Denied", "NotAllowedError")),
+    });
+  });
+  await dialog.getByRole("button", { name: "Copy transcript for restored.mp3" }).click();
+  await expect(page.getByText("Copy failed", { exact: true })).toBeVisible();
+  await page.evaluate(async () => {
+    (globalThis as unknown as { failCopyRead(): void }).failCopyRead();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  });
+  expect(errors).toEqual([]);
+});
+
 test("saved transcript with a null character keeps the clipboard and exports the complete source", async ({ context, page }) => {
-  const original = "First\u0000second 知識 🦀";
+  const original = "First " + "word ".repeat(40_000) + "\u0000second 知識 🦀";
   await installExportBridge(page, original);
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/");

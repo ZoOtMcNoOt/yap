@@ -24,7 +24,7 @@ function item(id: string): RecordingJobView {
 
 function TranscriptCorrectionOwnerFixture() {
   const [selected, setSelected] = useState("meeting-one");
-  const files = useTranscriptFileActions(async () => "");
+  const files = useTranscriptFileActions();
   return (
     <>
       <button onClick={() => setSelected("meeting-two")} type="button">

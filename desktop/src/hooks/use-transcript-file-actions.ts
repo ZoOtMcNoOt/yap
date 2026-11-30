@@ -25,8 +25,6 @@ export type AcceptedCorrectionExportFailure = {
   isCurrentRead?: () => boolean;
 };
 
-type TranscriptTextLoader = (path: string) => Promise<string>;
-
 const exportUnconfirmed =
   "Export could not be confirmed. Check the selected destination before trying again; the file may already have been saved.";
 
@@ -38,9 +36,11 @@ function exportSourceError(cause: unknown) {
   }
 }
 
-export function useTranscriptFileActions(
-  loadTranscriptText: TranscriptTextLoader,
-) {
+async function writePlainTextItem(data: Promise<Blob>) {
+  await navigator.clipboard.write([new ClipboardItem({ "text/plain": data })]);
+}
+
+export function useTranscriptFileActions() {
   const exporting = useRef(false);
   const [exportBusy, setExportBusy] = useState(false);
   const [exportFailure, setExportFailure] = useState<{
@@ -162,18 +162,24 @@ export function useTranscriptFileActions(
   async function copyTranscript(item: RecordingJobView) {
     if (!item.outputPath) return;
 
+    const nullCharacter = new Error("Use Export to keep the null characters in this transcript.");
     try {
-      const text = await loadTranscriptText(item.outputPath);
-      if (text.includes("\0")) {
-        toast.error("Use Export to keep the null characters in this transcript.");
-        return;
+      const source = invoke<string>("read_text_file", { path: item.outputPath }).then((text) => {
+        if (text.includes("\0")) throw nullCharacter;
+        return text;
+      });
+      let text: string;
+      if (typeof ClipboardItem === "function" && typeof navigator.clipboard?.write === "function") {
+        // Start the write in the user gesture. Observe the data even if WebKit refuses the item.
+        const data = source.then((value) => new Blob([value], { type: "text/plain" }));
+        [text] = await Promise.all([source, data, writePlainTextItem(data)]);
+      } else {
+        text = await source;
+        await navigator.clipboard.writeText(text);
       }
-      await navigator.clipboard.writeText(text);
-      toast.success(
-        text.trim() ? "Transcript copied" : "Empty transcript copied",
-      );
-    } catch {
-      toast.error("Copy failed");
+      toast.success(text.trim() ? "Transcript copied" : "Empty transcript copied");
+    } catch (error) {
+      toast.error(error === nullCharacter ? nullCharacter.message : "Copy failed");
     }
   }
 
