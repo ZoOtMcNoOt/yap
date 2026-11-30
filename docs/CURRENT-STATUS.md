@@ -1,42 +1,12 @@
-# Current status
+# Desktop product status
 
-**Reviewed November 29, 2026.** Project owner: Grant McNatt.
+Yap targets Windows, macOS and Linux. These November 2026 results come from development installers. The active plan tracks what still needs implementation, independent review, hardware or an organization deployment. [Active plan](plans/active/2026-10-02-yap-project-hill-climb.md#what-to-work-on-now) · [Roadmap decisions](roadmap/ROADMAP.md)
 
-## Current goal
-
-Yap targets Windows, macOS and Linux desktops. The [active queue](plans/active/2026-10-02-yap-project-hill-climb.md#what-to-work-on-now) lists the next product checks and their blockers. The [roadmap](roadmap/ROADMAP.md) retains all 31 decisions, including conditional features and model qualification.
-
-Debian and Apple silicon reopened fresh dictation offline. Mac capture sometimes lost audio. Windows reopened recordings after reinstall and still needs a fresh capture with an input device. [Installed capture trials](https://github.com/ZoOtMcNoOt/yap/pull/257)
-
-The October UI checks covered all 30 defined areas. The acceptance record identifies which used fixtures and which exercised the native client. [UI evidence](evidence/ui-completion/2026-10-02-acceptance.md)
-
-## Reproduce development checks
-
-Use the [cloud development runbook](runbooks/cloud-development.md) for locked builds, native tests, the browser suite and isolated server verification. The [October development baseline](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/CURRENT-STATUS.md#development-environment) preserves the toolchain, exclusions and test counts for that revision.
-
-## Current integration work
-
-The October maintenance pass merged. The November pass included comments and tests, fixed late replies replacing completed results and corrected the digest shared by the native client and the Auditor. Those changes await integration. [October merge](https://github.com/ZoOtMcNoOt/yap/pull/212) · [Review and verification summary](https://github.com/ZoOtMcNoOt/yap/pull/252)
-
-Home opens a complete recording from its preview. In History, Command+Shift+C on Mac and Ctrl+Shift+C on Windows and Linux copied the full saved transcript to the clipboard on all three installed clients. [History PR](https://github.com/ZoOtMcNoOt/yap/pull/251) · [Installer checks](https://github.com/ZoOtMcNoOt/yap/actions/runs/46240115331)
-
-On Windows x64, Apple silicon and Debian, History recovered damaged corrections from matching backups and exported the restored text and its source word times offline. Substituted words on Debian remained exportable as text. [Three-platform installer run](https://github.com/ZoOtMcNoOt/yap/actions/runs/46285037321) · [Earlier Mac capture gap](https://github.com/ZoOtMcNoOt/yap/actions/runs/46281126198/job/141403302369)
-
-In Knowledge, a reviewer can copy a saved proposal’s reference or export both citations for independent Git review. The active queue records the installer and clipboard checks by platform. Production publication still needs an independent review under the organization’s identity and permissions. [Installer results](plans/active/2026-10-02-yap-project-hill-climb.md#what-to-work-on-now) · [Review package PR](https://github.com/ZoOtMcNoOt/yap/pull/253)
-
-The [integration record through PR #211](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/CURRENT-STATUS.md#latest-completed-increments) retains the earlier results and per-PR receipts.
-
-## Remaining verification boundary
-
-| Capability | Remaining work and what it needs |
+| Workflow | What the installed checks established |
 | --- | --- |
-| Desktop capture and delivery | Qualify physical inputs, shortcuts and cross-app delivery on each OS. |
-| Server dictation | Debian received a final transcript from an authenticated test service. Verify installed recovery on Windows and Mac, then recognition on the deployed service. |
-| Models and capacity | Measure language and speaker accuracy on licensed recordings, and sustained latency, memory and concurrency on target hardware. |
-| Organization sign-in | Windows has an opt-in Web Account Manager adapter awaiting approval. macOS and Linux still need approved native adapters and implementation. Tenant registration and test accounts are needed to qualify sign-in, expiry and revocation. [Identity decision](adr/0016-auth-identity-bridge.md) |
-| Enterprise deployment | Check identity, permissions, certificates, private network access and recovery against the organization's configured services. |
-| Release | Pass review and required checks on the exact integration commit, then verify signed production installers. |
+| Dictation | Debian and Apple silicon reopened fresh recordings offline. All three recordings in the latest Mac trial had continuous audio, and two matched the full reference transcript. Windows x64 reopened saved dictation after reinstall. Its runner had no microphone for a fresh capture. [Capture results](https://github.com/ZoOtMcNoOt/yap/actions/runs/46320328083) |
+| History | All three desktops copied the full saved transcript, restored a matching correction backup and exported text, subtitles and available source-word timings offline. [Clipboard](https://github.com/ZoOtMcNoOt/yap/actions/runs/46240115331) · [Recovery and export](https://github.com/ZoOtMcNoOt/yap/actions/runs/46285037321) |
+| Import queue | All three desktops recovered an unreadable queue through Retry queue. Windows x64 and Apple silicon reopened the saved transcript after clearing failed imports and restarting. Both completed rows and all 12 checked files matched. Debian repeated recovery offline and preserved three rows and 11 files. [Queue fix](https://github.com/ZoOtMcNoOt/yap/pull/260) · [Installer results](https://github.com/ZoOtMcNoOt/yap/actions/runs/46325834213) |
+| Knowledge | All three desktops exported both citations from a saved proposal and preserved the file after a cancelled save or refused overwrite. Publication with an independent reviewer still needs the deployment’s identity and permissions. [Review-package checks](https://github.com/ZoOtMcNoOt/yap/actions/runs/46309789154) |
 
-## Historical evidence
-
-Earlier detailed qualification and merge receipts remain in the [2026-08-14 status snapshot](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/archive/implementation-evidence/current-status-2026-08-14.md), [roadmap snapshot](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/archive/implementation-evidence/roadmap-2026-08-14.md), and [evidence index](evidence/README.md). The [current architecture](architecture/CURRENT-ARCHITECTURE.md), accepted ADRs, contracts, security boundaries, and third-party provenance remain applicable.
+The [development runbook](runbooks/cloud-development.md) reproduces the checks. The [evidence index](evidence/README.md) includes the 30-area [UI baseline](evidence/ui-completion/2026-10-02-acceptance.md). Earlier maintenance, integration and qualification receipts are in the [November 29 snapshot](https://github.com/ZoOtMcNoOt/yap/blob/da9d4c94418babed269763e544201630dc429aaa/docs/CURRENT-STATUS.md).
