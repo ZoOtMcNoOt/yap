@@ -81,6 +81,8 @@ def exercise_recording_picker(executable, root, launch, control, copy_transcript
         ("lossless.ogg", "tone-48k-mono-flac.ogg"),
         ("voice.m4a", "tone-44k-stereo.m4a"),
         ("voice.mp4", "tone-44k-stereo.m4a"),
+        ("video.mp4", "tone-video.mp4"),
+        ("exported second track.wav", "chosen-second-track.wav"),
     ):
         path = sources / display_name
         path.write_bytes((fixtures / fixture).read_bytes())
@@ -88,6 +90,13 @@ def exercise_recording_picker(executable, root, launch, control, copy_transcript
     tone = (sources / "intact.mp3").read_bytes()
     damaged = sources / "damaged.mp3"
     damaged.write_bytes(tone[:2555] + b"\xff" * 32 + tone[2587:])
+
+    refused = {damaged: "intact copy"}
+    for name in ("mixed-audio.mp4", "mixed-ogg.ogg"):
+        path = sources / name
+        path.write_bytes((fixtures / name).read_bytes())
+        refused[path] = "one audio track"
+    recovery = {}
 
     def hashes():
         return {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in sources.iterdir()}
@@ -133,13 +142,16 @@ def exercise_recording_picker(executable, root, launch, control, copy_transcript
                             time.sleep(.15)
                         raise AssertionError((path.name, expected, rows))
 
-                    pick(damaged)
-                    failed = wait_job(damaged, "failed")
-                    assert "intact copy" in failed[2] and "Choose files" in failed[2] and failed[3] is None, failed
-                    control(app, "press", "Select " + damaged.name)
-                    control(app, "text", failed[2])
-                    assert (jobs.creates, jobs.uploads, len(processor.recordings)) == (0, 0, 0)
-                    assert db.execute("SELECT COUNT(*) FROM client_preflight_artifacts WHERE job_id=?", (failed[0],)).fetchone() == (0,)
+                    for path, instruction in refused.items():
+                        pick(path)
+                        failed = wait_job(path, "failed")
+                        assert instruction in failed[2] and "Choose files" in failed[2] and failed[3] is None, failed
+                        recovery[path] = failed[2]
+                        control(app, "press", "Select " + path.name)
+                        control(app, "text", failed[2])
+                        assert (jobs.creates, jobs.uploads, len(processor.recordings)) == (0, 0, 0)
+                        assert db.execute("SELECT COUNT(*) FROM client_preflight_artifacts WHERE job_id=?", (failed[0],)).fetchone() == (0,)
+
                     for index, path in enumerate(accepted):
                         pick(path)
                         control(app, "press", "Confirm language")
@@ -148,16 +160,22 @@ def exercise_recording_picker(executable, root, launch, control, copy_transcript
                         saved, received = processor.recordings[index]
                         assert Path(completed[3]).read_text(encoding="utf-8").strip() == saved
                         assert any(received), path.name
-                        if path == wav:
-                            assert received == pcm
+                        if path.suffix == ".wav":
+                            with wave.open(str(path), "rb") as original:
+                                assert received == original.readframes(original.getnframes())
+                        if path.name == "video.mp4":
+                            # This video was muxed with the same AAC recording as voice.m4a.
+                            reference = processor.recordings[accepted.index(sources / "voice.m4a")][1]
+                            assert received == reference
                     assert jobs.creates == jobs.uploads == len(accepted)
         finally:
             server.shutdown()
             thread.join()
     with launch(executable, profile) as app:
         control(app, "press", "Transcribe")
-        control(app, "press", "Select " + damaged.name)
-        control(app, "text", failed[2])
+        for path, instruction in recovery.items():
+            control(app, "press", "Select " + path.name)
+            control(app, "text", instruction)
         control(app, "press", "Retry connection")
         control(app, "text", "Recording server unavailable")
         with create_server(reconnect_settings, job_service=jobs, asr_capabilities=catalog) as restored:
@@ -168,7 +186,7 @@ def exercise_recording_picker(executable, root, launch, control, copy_transcript
                 control(app, "press", "Choose files")
                 control(app, "cancel", "Choose recordings")
                 control(app, "press", "Select " + damaged.name)
-                control(app, "text", failed[2])
+                control(app, "text", recovery[damaged])
             finally:
                 restored.shutdown()
                 worker.join()
@@ -181,8 +199,8 @@ def exercise_recording_picker(executable, root, launch, control, copy_transcript
     assert jobs.creates == jobs.uploads == len(processor.recordings) == len(accepted)
     with closing(sqlite3.connect((profile / "jobs.sqlite3").as_uri() + "?mode=ro", uri=True)) as db:
         assert dict(db.execute("SELECT status, COUNT(*) FROM recording_jobs GROUP BY status")) == {
-            "complete": len(accepted), "failed": 1,
+            "complete": len(accepted), "failed": len(refused),
         }
     assert hashes() == originals
-    print(f"Picker Cancel created no jobs. Damaged MP3 sent no audio. Each of {len(accepted)} valid files completed once, "
-          "the WAV matched all 16000 PCM bytes, all transcripts copied offline and all source hashes matched. Retry connection restored the picker without rewriting server settings or adding jobs.", flush=True)
+    print(f"Picker Cancel created no jobs. Damaged MP3 and both multi-track recordings sent no audio. Each of {len(accepted)} valid files completed once, "
+          "the video audio and the exported second track matched their reference PCM, all transcripts copied offline and all source hashes matched. Retry connection restored the picker without rewriting server settings or adding jobs.", flush=True)
