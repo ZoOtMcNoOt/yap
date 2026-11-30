@@ -114,10 +114,13 @@ test("History finds words beyond the native preview and retries an unreadable tr
   await search.fill("CAFÉ");
   await expect(row).toBeVisible();
   await expect(row).toContainText("after the preview.");
+  await row.click();
+  const review = page.getByRole("dialog", { name: "restored.mp3" });
+  await expect(review.locator("pre")).toHaveText(transcript);
+  await page.keyboard.press("Escape");
+  await expect(review).toHaveCount(0);
   await page.getByRole("button", { name: "Clear search" }).click();
   await expect(row).toContainText("🚲".repeat(599) + "c");
-  await row.click();
-  await expect(page.getByRole("dialog", { name: "restored.mp3" }).locator("pre")).toHaveText(transcript);
 });
 
 test("a late full transcript read cannot restore a result for an earlier History query", async ({ page }) => {
