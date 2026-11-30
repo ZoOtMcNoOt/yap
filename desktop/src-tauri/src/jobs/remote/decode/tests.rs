@@ -19,18 +19,15 @@ fn decode_to_canonical_wav(
         .map_err(|error| error.to_string())
 }
 
-fn decode_import_if_compressed(
+fn normalize_import_if_needed(
     source: &Path,
     job_id: &str,
     root: &Path,
     active: impl FnMut() -> Result<(), String>,
 ) -> Result<Option<DecodedImport>, String> {
-    if !is_decodable_extension(source) {
-        return Ok(None);
-    }
     let fingerprint = crate::media_protocol::inspect_media_source(source)?;
     let file = crate::media_protocol::open_unchanged_media_source(source, &fingerprint)?;
-    super::decode_import_if_compressed(source, &file, &fingerprint, job_id, root, active)
+    super::normalize_import_if_needed(source, &file, &fingerprint, job_id, root, active)
         .map_err(|error| error.to_string())
 }
 
@@ -184,7 +181,7 @@ fn inconsistent_mp3_trim_metadata_is_refused_without_panicking_or_staging() {
     // Keep the real encoder delay/padding but declare zero total frames.
     bytes[info + 8..info + 12].fill(0);
     std::fs::write(&source, &bytes).unwrap();
-    let error = match decode_import_if_compressed(&source, "bad-trim", &directory, || Ok(())) {
+    let error = match normalize_import_if_needed(&source, "bad-trim", &directory, || Ok(())) {
         Err(error) => error,
         Ok(_) => panic!("inconsistent declared trim bounds must be refused"),
     };
@@ -225,8 +222,7 @@ fn shortened_mp3_with_declared_duration_refuses_partial_audio_and_cleans_staging
         .unwrap();
     let shortened = &whole[..start + packet.data.len()];
     std::fs::write(&source, shortened).unwrap();
-    let error = match decode_import_if_compressed(&source, "short-declared", &directory, || Ok(()))
-    {
+    let error = match normalize_import_if_needed(&source, "short-declared", &directory, || Ok(())) {
         Err(error) => error,
         Ok(_) => panic!("declared duration must prevent acceptance of a shortened recording"),
     };
@@ -349,7 +345,7 @@ fn malformed_shortened_and_checksum_mismatched_flac_leave_no_decoded_copy() {
         let directory = scratch(label);
         let source = directory.join("recording.flac");
         std::fs::write(&source, &bytes).unwrap();
-        let error = match decode_import_if_compressed(&source, label, &directory, || Ok(())) {
+        let error = match normalize_import_if_needed(&source, label, &directory, || Ok(())) {
             Err(error) => error,
             Ok(_) => panic!("{label} must be refused"),
         };
@@ -369,7 +365,7 @@ fn cancelling_flac_decode_cleans_its_temporary_copy_and_preserves_source() {
     let original = std::fs::read(fixture("tone-44k-stereo.flac")).unwrap();
     std::fs::write(&source, &original).unwrap();
     let mut checks = 0;
-    let error = match decode_import_if_compressed(&source, "cancel-flac", &directory, || {
+    let error = match normalize_import_if_needed(&source, "cancel-flac", &directory, || {
         checks += 1;
         if checks >= 3 {
             Err("cancelled".into())
@@ -404,7 +400,7 @@ fn a_damaged_packet_refuses_partial_audio_and_cleans_its_temporary_copy() {
     let directory = scratch("damaged-packet");
     let damaged = directory.join("damaged.mp3");
     let original = crate::jobs::test_media::write_damaged_mp3_fixture(&damaged);
-    let error = match decode_import_if_compressed(&damaged, "damaged-job", &directory, || Ok(())) {
+    let error = match normalize_import_if_needed(&damaged, "damaged-job", &directory, || Ok(())) {
         Err(error) => error,
         Ok(_) => panic!("damaged packets must not produce an accepted partial recording"),
     };
@@ -560,7 +556,7 @@ fn decoding_never_overwrites_or_removes_a_preexisting_temporary_path() {
     let occupied = directory.join(format!(".occupied-decoded-{}.wav", std::process::id()));
     let retained = b"unrelated retained data";
     std::fs::write(&occupied, retained).unwrap();
-    let decoded = decode_import_if_compressed(
+    let decoded = normalize_import_if_needed(
         &fixture("tone-44k-gapless.mp3"),
         "occupied",
         &directory,
@@ -576,7 +572,7 @@ fn decoding_never_overwrites_or_removes_a_preexisting_temporary_path() {
     assert_eq!(std::fs::read(&occupied).unwrap(), retained);
     let bad_source = directory.join("bad.mp3");
     std::fs::write(&bad_source, b"bad recording").unwrap();
-    assert!(decode_import_if_compressed(&bad_source, "occupied", &directory, || Ok(())).is_err());
+    assert!(normalize_import_if_needed(&bad_source, "occupied", &directory, || Ok(())).is_err());
     assert_eq!(std::fs::read(&occupied).unwrap(), retained);
     std::fs::remove_dir_all(directory).unwrap();
 }
@@ -589,7 +585,7 @@ fn a_planted_temporary_link_cannot_redirect_decoded_audio() {
     std::fs::write(&target, b"retained data").unwrap();
     let link = directory.join(format!(".linked-decoded-{}.wav", std::process::id()));
     std::os::unix::fs::symlink(&target, &link).unwrap();
-    let decoded = decode_import_if_compressed(
+    let decoded = normalize_import_if_needed(
         &fixture("tone-44k-gapless.mp3"),
         "linked",
         &directory,
@@ -635,7 +631,7 @@ fn reservation_refuses_occupied_files_and_directories_without_cleanup() {
 #[test]
 fn retained_handle_survives_path_replacement_and_cleanup_retains_the_replacement() {
     let directory = scratch("retained-handle");
-    let decoded = decode_import_if_compressed(
+    let decoded = normalize_import_if_needed(
         &fixture("tone-44k-gapless.mp3"),
         "retained",
         &directory,
@@ -663,7 +659,7 @@ fn retained_handle_survives_path_replacement_and_cleanup_retains_the_replacement
 fn cancelling_an_attempt_preserves_another_attempt_and_the_original() {
     let directory = scratch("cancel-owned");
     let original = std::fs::read(fixture("tone-44k-gapless.mp3")).unwrap();
-    let decoded = decode_import_if_compressed(
+    let decoded = normalize_import_if_needed(
         &fixture("tone-44k-gapless.mp3"),
         "same-job",
         &directory,
@@ -673,7 +669,7 @@ fn cancelling_an_attempt_preserves_another_attempt_and_the_original() {
     .unwrap();
     let other_path = decoded.path.clone();
     let mut saw_new_file = false;
-    let result = decode_import_if_compressed(
+    let result = normalize_import_if_needed(
         &fixture("tone-44k-gapless.mp3"),
         "same-job",
         &directory,
@@ -704,7 +700,7 @@ fn cancelling_an_attempt_preserves_another_attempt_and_the_original() {
 fn decoded_plaintext_is_private() {
     use std::os::unix::fs::PermissionsExt;
     let directory = scratch("private-mode");
-    let decoded = decode_import_if_compressed(
+    let decoded = normalize_import_if_needed(
         &fixture("tone-44k-gapless.mp3"),
         "private",
         &directory,
@@ -728,7 +724,7 @@ fn decoded_plaintext_is_private() {
 #[test]
 fn invalid_job_identifiers_cannot_reserve_plaintext_outside_the_spool() {
     let directory = scratch("invalid-job");
-    let result = decode_import_if_compressed(
+    let result = normalize_import_if_needed(
         &fixture("tone-44k-gapless.mp3"),
         "../outside",
         &directory,
@@ -754,7 +750,7 @@ fn fifo_source_is_refused_without_waiting_and_owned_plaintext_is_cleaned() {
     let spool = directory.clone();
     let (send, receive) = std::sync::mpsc::channel();
     let reader = std::thread::spawn(move || {
-        let failed = decode_import_if_compressed(&source, "fifo", &spool, || Ok(())).is_err();
+        let failed = normalize_import_if_needed(&source, "fifo", &spool, || Ok(())).is_err();
         send.send(failed).unwrap();
     });
     let result = receive.recv_timeout(std::time::Duration::from_secs(1));
@@ -824,7 +820,7 @@ fn excessive_declared_duration_fails_before_decoding_and_keeps_source() {
     let packed = (packed & !((1_u64 << 36) - 1)) | 50_000;
     original[18..26].copy_from_slice(&packed.to_be_bytes());
     std::fs::write(&source, &original).unwrap();
-    let error = match decode_import_if_compressed(&source, "too-long", &directory, || Ok(())) {
+    let error = match normalize_import_if_needed(&source, "too-long", &directory, || Ok(())) {
         Err(error) => error,
         Ok(_) => panic!("declared excessive duration must be refused"),
     };
@@ -896,7 +892,7 @@ fn zero_rate_flac_is_refused_without_plaintext_or_source_changes() {
     let packed = u64::from_be_bytes(original[18..26].try_into().unwrap()) & ((1_u64 << 44) - 1);
     original[18..26].copy_from_slice(&packed.to_be_bytes());
     std::fs::write(&source, &original).unwrap();
-    assert!(decode_import_if_compressed(&source, "zero-rate", &directory, || Ok(())).is_err());
+    assert!(normalize_import_if_needed(&source, "zero-rate", &directory, || Ok(())).is_err());
     assert_eq!(std::fs::read(&source).unwrap(), original);
     assert_eq!(std::fs::read_dir(&directory).unwrap().count(), 1);
     std::fs::remove_dir_all(directory).unwrap();
@@ -912,7 +908,7 @@ fn a_source_substitution_after_admission_never_selects_different_audio() {
     let replacement = std::fs::read(fixture("tone-44k-stereo.flac")).unwrap();
     std::fs::write(&source, &original).unwrap();
     let mut replaced = false;
-    let result = decode_import_if_compressed(&source, "substitution", &directory, || {
+    let result = normalize_import_if_needed(&source, "substitution", &directory, || {
         if !replaced && std::fs::read_dir(&directory).unwrap().count() > 1 {
             std::fs::rename(&source, &admitted).unwrap();
             std::fs::write(&source, &replacement).unwrap();
@@ -941,7 +937,7 @@ fn a_same_length_metadata_change_during_decode_refuses_the_result() {
     let original = std::fs::read(fixture("silence-1hz.flac")).unwrap();
     std::fs::write(&source, &original).unwrap();
     let mut changed = false;
-    let result = decode_import_if_compressed(&source, "mutation", &directory, || {
+    let result = normalize_import_if_needed(&source, "mutation", &directory, || {
         let visible_output = std::fs::read_dir(&directory)
             .unwrap()
             .flatten()
@@ -979,7 +975,7 @@ fn compressed_source_path_is_a_hint_and_never_reopened() {
     file.seek(SeekFrom::End(0)).unwrap();
     let absent_hint = directory.join("no-longer-present.flac");
     assert!(!absent_hint.exists());
-    let decoded = super::decode_import_if_compressed(
+    let decoded = super::normalize_import_if_needed(
         &absent_hint,
         &file,
         &fingerprint,
@@ -1010,7 +1006,7 @@ fn a_mismatched_source_handle_and_fingerprint_fail_before_staging() {
         .unwrap()
         .0;
     let spool = directory.join("spool");
-    assert!(super::decode_import_if_compressed(
+    assert!(super::normalize_import_if_needed(
         &source,
         &file,
         &fingerprint,
@@ -1097,7 +1093,7 @@ fn damaged_middle_page_and_missing_ending_cannot_become_partial_vorbis_results()
         let source = directory.join("recording.ogg");
         std::fs::write(&source, &bytes).unwrap();
         assert!(
-            decode_import_if_compressed(&source, label, &directory, || Ok(())).is_err(),
+            normalize_import_if_needed(&source, label, &directory, || Ok(())).is_err(),
             "{label}"
         );
         assert_eq!(std::fs::read(&source).unwrap(), bytes);
@@ -1112,7 +1108,7 @@ fn ogg_opus_is_refused_without_claiming_vorbis_support_for_every_codec() {
     let source = directory.join("recording.ogg");
     let original = std::fs::read(fixture("tone-opus.ogg")).unwrap();
     std::fs::write(&source, &original).unwrap();
-    let error = match decode_import_if_compressed(&source, "opus", &directory, || Ok(())) {
+    let error = match normalize_import_if_needed(&source, "opus", &directory, || Ok(())) {
         Err(error) => error,
         Ok(_) => panic!("Opus is not an enabled decoder"),
     };
@@ -1150,7 +1146,7 @@ fn chained_or_multiple_vorbis_tracks_are_refused_without_silently_omitting_audio
         let source = directory.join("recording.ogg");
         std::fs::write(&source, &bytes).unwrap();
         assert!(
-            decode_import_if_compressed(&source, label, &directory, || Ok(())).is_err(),
+            normalize_import_if_needed(&source, label, &directory, || Ok(())).is_err(),
             "{label}"
         );
         assert_eq!(std::fs::read(&source).unwrap(), bytes);
@@ -1214,14 +1210,10 @@ fn mixed_audio_tracks_are_refused_before_a_partial_result_can_be_prepared() {
         let fingerprint = crate::media_protocol::inspect_media_source(&source).unwrap();
         let file =
             crate::media_protocol::open_unchanged_media_source(&source, &fingerprint).unwrap();
-        let result = super::decode_import_if_compressed(
-            &source,
-            &file,
-            &fingerprint,
-            "mixed",
-            &root,
-            || Ok(()),
-        );
+        let result =
+            super::normalize_import_if_needed(&source, &file, &fingerprint, "mixed", &root, || {
+                Ok(())
+            });
         let error = match result {
             Err(error) => error,
             Ok(_) => panic!("a partial import was admitted for {name}"),
@@ -1282,7 +1274,7 @@ fn aac_unsupported_or_damaged_inputs_preserve_sources_and_other_files() {
         let source = root.join("input.m4a");
         std::fs::write(&source, &bytes).unwrap();
         std::fs::write(root.join("unrelated.part"), b"retain").unwrap();
-        let result = decode_import_if_compressed(&source, "aac-invalid", &root, || Ok(()));
+        let result = normalize_import_if_needed(&source, "aac-invalid", &root, || Ok(()));
         assert!(result.is_err(), "{label} unexpectedly decoded");
         assert_eq!(std::fs::read(&source).unwrap(), bytes);
         assert_eq!(
@@ -1305,7 +1297,7 @@ fn aac_cancellation_retains_original_and_reclaims_only_its_temp_file() {
     std::fs::write(&source, &original).unwrap();
     std::fs::write(root.join("unrelated.part"), b"retain").unwrap();
     let mut checks = 0;
-    let result = decode_import_if_compressed(&source, "aac-cancel", &root, || {
+    let result = normalize_import_if_needed(&source, "aac-cancel", &root, || {
         checks += 1;
         if checks >= 12 {
             Err("cancelled during AAC decode".into())
@@ -1343,7 +1335,7 @@ fn refuse_damaged_ogg_flac(label: &str, bytes: &[u8]) {
     let directory = scratch(label);
     let source = directory.join("recording.ogg");
     std::fs::write(&source, bytes).unwrap();
-    let result = decode_import_if_compressed(&source, label, &directory, || Ok(()));
+    let result = normalize_import_if_needed(&source, label, &directory, || Ok(()));
     let accepted_frames = result
         .as_ref()
         .ok()
@@ -1399,7 +1391,7 @@ fn ogg_flac_cancellation_and_retry_preserve_the_original_and_owned_cleanup() {
     assert_eq!(result.unwrap_err(), "cancelled");
     assert_eq!(std::fs::read(&source).unwrap(), original);
     assert_eq!(std::fs::read_dir(&directory).unwrap().count(), 2);
-    let decoded = decode_import_if_compressed(&source, "retry-flac-ogg", &directory, || Ok(()))
+    let decoded = normalize_import_if_needed(&source, "retry-flac-ogg", &directory, || Ok(()))
         .unwrap()
         .unwrap();
     assert_eq!(decoded.evidence.source_frame_count, 96_000);
@@ -1440,3 +1432,5 @@ fn ogg_flac_conflicting_header_count_and_complete_ending_are_refused() {
     whole[22..26].copy_from_slice(&crc.crc().to_le_bytes());
     refuse_damaged_ogg_flac("flac-conflicting-header", &whole);
 }
+
+mod pcm16;

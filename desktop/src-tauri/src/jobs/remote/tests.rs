@@ -140,8 +140,8 @@ fn advisory_vad_finish_propagates_cancellation_instead_of_encoding_a_model_error
 #[test]
 fn client_intake_matches_the_server_four_hour_pcm_ceiling() {
     let four_hours = 16_000_u64 * 2 * 4 * 60 * 60;
-    assert!(validate_pcm_data_bytes(four_hours).is_ok());
-    assert!(validate_pcm_data_bytes(four_hours + 2).is_err());
+    assert!(validate_pcm_data_bytes(four_hours, 16_000, 1).is_ok());
+    assert!(validate_pcm_data_bytes(four_hours + 2, 16_000, 1).is_err());
 }
 
 #[test]
@@ -1047,7 +1047,7 @@ fn verify_decoded_source_manifest(fixture_name: &str) {
     let fingerprint = crate::media_protocol::inspect_media_source(&fixture).unwrap();
     let admitted =
         crate::media_protocol::open_unchanged_media_source(&fixture, &fingerprint).unwrap();
-    let decoded = super::decode_import_if_compressed(
+    let decoded = super::normalize_import_if_needed(
         &fixture,
         &admitted,
         &fingerprint,

@@ -203,7 +203,8 @@ pub struct LinearResampler {
     buffered: Vec<f32>,
     source_rate: u32,
     target_rate: u32,
-    cursor: f64,
+    // Position in the buffered source, in units of 1 / target_rate frames.
+    phase: u64,
 }
 
 impl LinearResampler {
@@ -215,7 +216,7 @@ impl LinearResampler {
             buffered: Vec::new(),
             source_rate,
             target_rate,
-            cursor: 0.0,
+            phase: 0,
         }
     }
 
@@ -238,28 +239,30 @@ impl LinearResampler {
     pub fn finish(&mut self) -> Vec<f32> {
         let output = self.drain_output(true);
         self.buffered.clear();
-        self.cursor = 0.0;
+        self.phase = 0;
         output
     }
 
     fn drain_output(&mut self, end_of_stream: bool) -> Vec<f32> {
-        let step = self.source_rate as f64 / self.target_rate as f64;
+        let denominator = u64::from(self.target_rate);
         let mut output = Vec::new();
-        while self.cursor < self.buffered.len() as f64 {
-            let base = self.cursor.floor() as usize;
-            let frac = (self.cursor - base as f64) as f32;
-            if !end_of_stream && frac != 0.0 && base + 1 >= self.buffered.len() {
+        while self.phase / denominator < self.buffered.len() as u64 {
+            let base = (self.phase / denominator) as usize;
+            let remainder = self.phase % denominator;
+            if !end_of_stream && remainder != 0 && base + 1 >= self.buffered.len() {
                 break;
             }
             let a = self.buffered[base];
             let b = self.buffered.get(base + 1).copied().unwrap_or(a);
-            output.push(a + (b - a) * frac);
-            self.cursor += step;
+            let fraction = (remainder as f64 / denominator as f64) as f32;
+            output.push(a + (b - a) * fraction);
+            self.phase += u64::from(self.source_rate);
         }
-        let drop_count = (self.cursor.floor() as usize).min(self.buffered.len().saturating_sub(1));
+        let drop_count =
+            (self.phase / denominator).min(self.buffered.len().saturating_sub(1) as u64) as usize;
         if drop_count > 0 {
             self.buffered.drain(..drop_count);
-            self.cursor -= drop_count as f64;
+            self.phase -= drop_count as u64 * denominator;
         }
         output
     }

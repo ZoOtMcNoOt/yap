@@ -179,16 +179,13 @@ pub(super) fn prepare_client_preflight_for_resources(
             }
             crate::recording_access::RecordingJobSourceError::Unsafe(message) => message,
         })?;
-        // The selected file is fingerprint-checked first either way. A
-        // compressed import is then decoded into a Yap-owned canonical WAV and
-        // that file becomes the source, so the hardened parser below still sees
-        // canonical bytes and its admission rules are untouched.
+        // Convert from the fingerprint-checked handle before freezing the canonical audio.
         let mut source = crate::media_protocol::open_unchanged_media_source(
             &validated.canonical_path,
             &validated.fingerprint,
         )?;
         remote::reset_unattached_spool(job_id, resources.remote_jobs_directory())?;
-        let decoded = remote::decode_import_if_compressed(
+        let decoded = remote::normalize_import_if_needed(
             &validated.canonical_path,
             &source,
             &validated.fingerprint,
@@ -408,7 +405,7 @@ fn prepare_next_queued_job_impl(
             })?
             .catalog_revision();
         remote::reset_unattached_spool(&job_id, remote_jobs_directory)?;
-        let decoded = remote::decode_import_if_compressed(
+        let decoded = remote::normalize_import_if_needed(
             &validated.canonical_path,
             &source,
             &validated.fingerprint,
