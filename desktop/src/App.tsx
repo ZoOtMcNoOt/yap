@@ -81,7 +81,7 @@ export default function App() {
     acceptedExportFailure,
     openAppPath,
     revealPath,
-  } = useTranscriptFileActions(loadTranscriptText);
+  } = useTranscriptFileActions();
   const {
     captureNativeHistoryReconciliation,
     forgetHistoryEntry,

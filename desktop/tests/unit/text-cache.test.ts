@@ -26,7 +26,7 @@ describe("text cache", () => {
 
     expect(cache).toEqual({
       "a.txt": "a",
-      "big.txt": "Transcript is too large to preview in the app. Open it from disk instead.",
+      "big.txt": "Transcript is too large to preview. Copy the full text or open the file.",
     });
   });
 
@@ -44,7 +44,7 @@ describe("text cache", () => {
 
     expect(cache).toEqual({
       "a.txt": "a",
-      "big.txt": "Transcript is too large to preview in the app. Open it from disk instead.",
+      "big.txt": "Transcript is too large to preview. Copy the full text or open the file.",
       "b.txt": "b",
     });
   });
@@ -66,7 +66,7 @@ describe("text cache", () => {
     const cache = rememberTexts({ "huge.txt": "x".repeat(100) }, [], 10, 80, 100);
 
     expect(cache["huge.txt"]).toBe(
-      "Transcript is too large to preview in the app. Open it from disk instead.",
+      "Transcript is too large to preview. Copy the full text or open the file.",
     );
   });
 

@@ -171,7 +171,7 @@ describe("history preview loader", () => {
     );
 
     expect(text).toBe(
-      "Transcript is too large to preview in the app. Open it from disk instead.",
+      "Transcript is too large to preview. Copy the full text or open the file.",
     );
     expect(loaded).toEqual([text]);
   });

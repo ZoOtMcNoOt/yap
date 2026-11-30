@@ -2,7 +2,7 @@ const defaultMaxEntries = 8;
 const defaultMaxChars = 200_000;
 const defaultMaxTotalChars = 400_000;
 const oversizedTranscriptMessage =
-  "Transcript is too large to preview in the app. Open it from disk instead.";
+  "Transcript is too large to preview. Copy the full text or open the file.";
 
 export function boundTextForCache(text: string, maxChars = defaultMaxChars) {
   const limit = Math.max(0, maxChars);
