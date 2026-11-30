@@ -12,7 +12,7 @@ Keep the recording and transcript in view. Show model, sign-in and processing de
 
 ### Recording formats
 
-Imported audio is normalized to mono PCM16 at 16 kHz for the server. Supported inputs include mono or stereo 16-bit PCM WAV at 8–192 kHz, MP3, FLAC and the following container profiles.
+Imported audio is normalized to mono PCM16 at 16 kHz for the server. WAV imports accept classic RIFF PCM (format tag 1) with 16-bit samples, one or two channels and rates of 8–192 kHz. WAVEX and floating-point recordings require a PCM export. The importer also supports MP3, FLAC and the following container profiles.
 
 | Container | Supported audio |
 | --- | --- |
