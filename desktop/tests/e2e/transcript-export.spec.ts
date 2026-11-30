@@ -80,7 +80,9 @@ for (const [platform, modifier, key] of [
     await page.keyboard.press(`${key}+Alt+Shift+C`);
     await page.keyboard.press(`${key}+Shift+C`);
     expect(await intercepted.jsonValue()).toEqual([false, false, true]);
-    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(journeyTranscript);
+    await expect.poll(() => page.evaluate(async () =>
+      (await navigator.clipboard.readText()).replace(/\r\n/g, "\n"),
+    )).toBe(journeyTranscript);
   });
 }
 

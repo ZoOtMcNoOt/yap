@@ -80,9 +80,18 @@ fn stereo_wave_preserves_every_downmixed_sample_in_the_canonical_payload() {
         },
     )
     .unwrap();
-    for n in 0..16_000 {
-        original.write_sample((n % 5_000 - 3_000) as i16).unwrap();
-        original.write_sample((n % 5_000 - 1_000) as i16).unwrap();
+    let mut expected = Vec::new();
+    for (left, right) in (i16::MIN..=i16::MAX).map(|sample| (sample, sample)).chain([
+        (i16::MIN, i16::MAX),
+        (-4, 1),
+        (32760, 32767),
+        (2, 3),
+    ]) {
+        original.write_sample(left).unwrap();
+        original.write_sample(right).unwrap();
+        let sum = i32::from(left) + i32::from(right);
+        let average = ((sum + sum.signum()) / 2) as i16;
+        expected.extend_from_slice(&average.to_le_bytes());
     }
     original.finalize().unwrap();
     let before = std::fs::read(&path).unwrap();
@@ -91,13 +100,10 @@ fn stereo_wave_preserves_every_downmixed_sample_in_the_canonical_payload() {
         .unwrap();
     let mut file = decoded.open_source().unwrap();
     let layout = crate::jobs::remote::wav::inspect_pcm_wav(&mut file, &mut || Ok(())).unwrap();
-    assert_eq!(layout.data_bytes, 32_000);
+    assert_eq!(layout.data_bytes, expected.len() as u64);
     let mut audio = vec![0; layout.data_bytes as usize];
     file.seek(SeekFrom::Start(layout.data_offset)).unwrap();
     file.read_exact(&mut audio).unwrap();
-    let expected: Vec<u8> = (0..16_000)
-        .flat_map(|n| ((n % 5_000 - 2_000) as i16).to_le_bytes())
-        .collect();
     assert_eq!(audio, expected);
     assert_eq!(std::fs::read(&path).unwrap(), before);
     drop(file);

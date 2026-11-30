@@ -160,8 +160,12 @@ fn decode_to_canonical_wav(
         )
         .map_err(|_| "imported audio uses an unsupported codec".to_string())?;
 
-    let mut output =
-        canonical::CanonicalAudio::new(destination, source_sample_rate_hz, channel_count)?;
+    let mut output = canonical::CanonicalAudio::new(
+        destination,
+        source_sample_rate_hz,
+        channel_count,
+        f32_to_i16,
+    )?;
     let mut media_frame_count = 0_u64;
     loop {
         ensure_active()?;
@@ -259,6 +263,7 @@ fn write_resampled_audio(
     writer: &mut hound::WavWriter<impl std::io::Write + Seek>,
     samples: &[f32],
     output_count: &mut u64,
+    encode: fn(f32) -> i16,
 ) -> Result<(), String> {
     if samples.len() > MAX_RESAMPLED_CHUNK_SAMPLES {
         return Err("imported audio exceeded its resampling work bound".into());
@@ -269,7 +274,7 @@ fn write_resampled_audio(
         .ok_or_else(|| "imported audio decodes to more than the four-hour ceiling".to_string())?;
     for sample in samples {
         writer
-            .write_sample(f32_to_i16(*sample))
+            .write_sample(encode(*sample))
             .map_err(|error| format!("failed to write decoded audio: {error}"))?;
     }
     *output_count = next_count;

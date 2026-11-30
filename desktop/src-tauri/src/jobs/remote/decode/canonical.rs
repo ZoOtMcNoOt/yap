@@ -8,6 +8,7 @@ pub(super) struct CanonicalAudio<'a> {
     channels: usize,
     pub(super) frames: u64,
     output_samples: u64,
+    encode: fn(f32) -> i16,
 }
 
 impl<'a> CanonicalAudio<'a> {
@@ -15,6 +16,7 @@ impl<'a> CanonicalAudio<'a> {
         destination: &'a mut std::fs::File,
         rate: u32,
         channels: usize,
+        encode: fn(f32) -> i16,
     ) -> Result<Self, String> {
         let writer = hound::WavWriter::new(
             std::io::BufWriter::new(destination),
@@ -33,6 +35,7 @@ impl<'a> CanonicalAudio<'a> {
             channels,
             frames: 0,
             output_samples: 0,
+            encode,
         })
     }
 
@@ -53,6 +56,7 @@ impl<'a> CanonicalAudio<'a> {
                 &mut self.writer,
                 &self.resampler.push(chunk),
                 &mut self.output_samples,
+                self.encode,
             )?;
         }
         Ok(())
@@ -66,6 +70,7 @@ impl<'a> CanonicalAudio<'a> {
             &mut self.writer,
             &self.resampler.finish(),
             &mut self.output_samples,
+            self.encode,
         )?;
         self.writer
             .finalize()

@@ -57,6 +57,12 @@ jobs:
         run: |
           python3 verification/stage-desktop-speech-runtime.py "$SHERPA_PLATFORM" "$RUNNER_TEMP"
           echo "SHERPA_ONNX_ARCHIVE_DIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Stage verified Windows speech runtime
+        if: runner.os == 'Windows'
+        run: |
+          python verification/stage-desktop-speech-runtime.py ${{ matrix.sherpa_platform }} "$env:RUNNER_TEMP"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "SHERPA_ONNX_ARCHIVE_DIR=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
       - name: Build native desktop package
         if: runner.os != 'Windows'
         working-directory: desktop/src-tauri
@@ -129,12 +135,6 @@ jobs:
         if: runner.os == 'macOS'
         run: bash verification/test-macos-dmg.sh desktop/src-tauri/target/debug/bundle/dmg/*.dmg --live
 
-      - name: Stage verified Windows speech runtime
-        if: runner.os == 'Windows'
-        run: |
-          python verification/stage-desktop-speech-runtime.py ${{ matrix.sherpa_platform }} "$env:RUNNER_TEMP"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          "SHERPA_ONNX_ARCHIVE_DIR=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
       - name: Build Windows NSIS debug package
         if: runner.os == 'Windows'
         working-directory: desktop

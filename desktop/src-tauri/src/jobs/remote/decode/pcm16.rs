@@ -16,7 +16,10 @@ pub(super) fn normalize(
         .seek(SeekFrom::Start(wav.data_offset))
         .map_err(|e| e.to_string())?;
     let channels = usize::from(wav.channels);
-    let mut output = CanonicalAudio::new(destination, wav.sample_rate, channels)?;
+    // Keep PCM16 sample units through downmix and resampling so every input level can round-trip.
+    let mut output = CanonicalAudio::new(destination, wav.sample_rate, channels, |sample| {
+        sample.round() as i16
+    })?;
     let mut bytes = vec![0; MAX_INPUT_CHUNK_FRAMES * channels * 2];
     let mut samples = Vec::with_capacity(bytes.len() / 2);
     let mut remaining = wav.data_bytes;
@@ -30,7 +33,7 @@ pub(super) fn normalize(
         samples.extend(
             bytes[..size]
                 .chunks_exact(2)
-                .map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32768.0),
+                .map(|b| f32::from(i16::from_le_bytes([b[0], b[1]]))),
         );
         output.push(&samples, active)?;
         remaining -= size as u64;
