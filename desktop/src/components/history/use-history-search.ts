@@ -6,7 +6,8 @@ import {
   normalizeHistorySearchText,
   type HistorySearchFailureState,
 } from "@/components/history/history-search";
-import { maxTranscriptHistoryEntries, type TranscriptHistoryEntry } from "@/history-model";
+import { useFullTranscriptSearch } from "@/components/history/use-full-transcript-search";
+import { historyTranscriptPreviewChars, maxTranscriptHistoryEntries, type TranscriptHistoryEntry } from "@/history-model";
 import {
   createPreviewSearchGenerationGuard,
   createPreviewSearchLoader,
@@ -16,7 +17,7 @@ import {
   prunePreviewSearchFailures,
   shouldSearchTranscriptBodies,
 } from "@/lib/history-preview-loader";
-import { isAudioOnlySavedRecording, isRecoverableTranscriptHistoryEntry } from "@/native-history";
+import { isAudioOnlySavedRecording, isRecoverableTranscriptHistoryEntry, isUntrustedNativeLiveTranscriptHistoryEntry } from "@/native-history";
 import { pruneTextCache, rememberText, rememberTexts } from "@/lib/text-cache";
 
 const maxHistoryPreviewCacheEntries = maxTranscriptHistoryEntries;
@@ -60,6 +61,7 @@ export function useHistorySearch({
   const searchableEntries = useMemo(() => previewSearchEntries(entries), [entries]);
   const entriesWithTranscript = useMemo(
     () => searchableEntries.filter((entry) => !isAudioOnlySavedRecording(entry)
+      && !isUntrustedNativeLiveTranscriptHistoryEntry(entry)
       && !(isRecoverableTranscriptHistoryEntry(entry) && entry.sourcePath === entry.outputPath)),
     [searchableEntries],
   );
@@ -249,7 +251,7 @@ export function useHistorySearch({
     searchableOutputPathSet,
   ]);
 
-  const filteredEntries = useMemo(() => {
+  const previewMatches = useMemo(() => {
     return normalizedQuery
       ? searchableEntries.filter((entry) =>
           normalizeHistorySearchText(
@@ -259,12 +261,36 @@ export function useHistorySearch({
       : searchableEntries;
   }, [normalizedQuery, previewTextByPath, searchBodies, searchableEntries]);
 
+  const previewMatchPaths = useMemo(
+    () => new Set(previewMatches.map((entry) => entry.outputPath)),
+    [previewMatches],
+  );
+  const pathsBeyondPreview = useMemo(() => {
+    if (!searchBodies) return [];
+    return entriesWithTranscript.flatMap(({ outputPath }) => {
+      const preview = previewTextByPath[outputPath];
+      if (previewMatchPaths.has(outputPath) || !preview || preview.length < historyTranscriptPreviewChars) return [];
+      return Array.from(preview).length >= historyTranscriptPreviewChars ? [outputPath] : [];
+    });
+  }, [searchBodies, entriesWithTranscript, previewMatchPaths, previewTextByPath]);
+  const full = useFullTranscriptSearch({
+    paths: pathsBeyondPreview,
+    catalog: searchableOutputPathSet,
+    query: normalizedQuery,
+    retry: retryGeneration,
+    previewsPending: indexingBodies,
+  });
+
   return {
-    filteredEntries,
-    indexingBodies,
+    filteredEntries: full.matches.size
+      ? searchableEntries.filter((entry) => previewMatchPaths.has(entry.outputPath) || full.matches.has(entry.outputPath))
+      : previewMatches,
+    indexingBodies: indexingBodies || full.pending,
     loadPreviewText,
     previewTextByPath,
     retrySearchFailures,
-    unavailablePreviewPaths,
+    unavailablePreviewPaths: full.unavailable.size
+      ? new Set([...unavailablePreviewPaths, ...full.unavailable])
+      : unavailablePreviewPaths,
   };
 }

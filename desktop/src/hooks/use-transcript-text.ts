@@ -1,6 +1,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useCallback, useRef, useState } from "react";
 
+import { historyTranscriptPreviewChars } from "@/history-model";
 import { rememberText } from "@/lib/text-cache";
 
 export function useTranscriptText() {
@@ -58,7 +59,7 @@ export function useTranscriptText() {
 
   const loadTranscriptPreviewText = useCallback(async (path: string) => {
     if (!isTauri()) return "";
-    return invoke<string>("read_text_preview", { maxChars: 600, path });
+    return invoke<string>("read_text_preview", { maxChars: historyTranscriptPreviewChars, path });
   }, []);
 
   return {

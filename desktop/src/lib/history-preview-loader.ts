@@ -65,16 +65,16 @@ type PreviewSearchLoadOptions<Entry extends PreviewTextEntry> = {
   signal?: AbortSignal;
 };
 
-type LoadOutcome =
+type LoadOutcome<Value> =
   | { status: "cancelled" }
   | { status: "failed" }
-  | { status: "loaded"; text: string };
+  | { status: "loaded"; value: Value };
 
 type ScheduledRead = {
   start: () => void;
 };
 
-function createPreviewReadScheduler(concurrency: number) {
+export function createHistoryReadScheduler<Value>(concurrency: number) {
   const queue: ScheduledRead[] = [];
   let activeReads = 0;
 
@@ -84,8 +84,8 @@ function createPreviewReadScheduler(concurrency: number) {
     }
   }
 
-  function read(loadText: () => Promise<string>, signal?: AbortSignal) {
-    return new Promise<LoadOutcome>((resolve) => {
+  function read(load: () => Promise<Value>, signal?: AbortSignal) {
+    return new Promise<LoadOutcome<Value>>((resolve) => {
       if (signal?.aborted) {
         resolve({ status: "cancelled" });
         return;
@@ -95,7 +95,7 @@ function createPreviewReadScheduler(concurrency: number) {
       let started = false;
       let scheduledRead: ScheduledRead;
 
-      const settle = (outcome: LoadOutcome) => {
+      const settle = (outcome: LoadOutcome<Value>) => {
         if (settled) return;
         settled = true;
         signal?.removeEventListener("abort", onAbort);
@@ -118,15 +118,15 @@ function createPreviewReadScheduler(concurrency: number) {
 
           started = true;
           activeReads += 1;
-          let pending: Promise<string>;
+          let pending: Promise<Value>;
           try {
-            pending = Promise.resolve(loadText());
+            pending = Promise.resolve(load());
           } catch (error) {
             pending = Promise.reject(error);
           }
           void pending
             .then(
-              (text) => settle({ status: "loaded", text }),
+              (value) => settle({ status: "loaded", value }),
               () => settle({ status: "failed" }),
             )
             .then(() => {
@@ -152,7 +152,7 @@ async function loadPreviewSearchEntriesWithScheduler<Entry extends PreviewTextEn
     onBatch,
     signal,
   }: PreviewSearchLoadOptions<Entry>,
-  scheduler: ReturnType<typeof createPreviewReadScheduler>,
+  scheduler: ReturnType<typeof createHistoryReadScheduler<string>>,
 ) {
   let batch: PreviewSearchBatch = { failedOutputPaths: [], loaded: [] };
   let flushTimeout: ReturnType<typeof setTimeout> | undefined;
@@ -196,7 +196,7 @@ async function loadPreviewSearchEntriesWithScheduler<Entry extends PreviewTextEn
       const outcome = await scheduler.read(() => loadText(entry), signal);
       if (outcome.status === "cancelled") return;
       if (outcome.status === "loaded") {
-        batch.loaded.push({ outputPath: entry.outputPath, text: outcome.text });
+        batch.loaded.push({ outputPath: entry.outputPath, text: outcome.value });
       } else {
         batch.failedOutputPaths.push(entry.outputPath);
       }
@@ -222,7 +222,7 @@ async function loadPreviewSearchEntriesWithScheduler<Entry extends PreviewTextEn
 }
 
 export function createPreviewSearchLoader() {
-  const scheduler = createPreviewReadScheduler(historyPreviewSearchConcurrency);
+  const scheduler = createHistoryReadScheduler<string>(historyPreviewSearchConcurrency);
   return {
     load<Entry extends PreviewTextEntry>(options: PreviewSearchLoadOptions<Entry>) {
       return loadPreviewSearchEntriesWithScheduler(options, scheduler);

@@ -32,6 +32,104 @@ test("History finds canonically equivalent recording names and transcript text",
   await expect(page.getByRole("dialog", { name: filename, exact: true }).locator("pre")).toHaveText(transcript);
 });
 
+async function holdNextHistoryRead(page: Page, command: "read_text_file" | "read_text_preview", replacement?: string) {
+  await page.evaluate(({ command, replacement }) => {
+    const host = window as unknown as {
+      __TAURI_INTERNALS__: { invoke(command: string, args?: unknown): Promise<unknown> };
+      releaseHistoryRead?: () => void;
+    };
+    const invoke = host.__TAURI_INTERNALS__.invoke;
+    let hold = true;
+    host.__TAURI_INTERNALS__.invoke = async (requested, args) => {
+      if (hold && requested === command) {
+        hold = false;
+        await new Promise<void>((resolve) => { host.releaseHistoryRead = resolve; });
+        if (replacement !== undefined) return replacement;
+      }
+      return invoke(requested, args);
+    };
+  }, { command, replacement });
+}
+
+async function releaseHistoryRead(page: Page) {
+  await page.evaluate(async () => {
+    (window as unknown as { releaseHistoryRead(): void }).releaseHistoryRead();
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  });
+}
+
+test("History finds words beyond the native preview and retries an unreadable transcript", async ({ page }) => {
+  const transcript = "🚲".repeat(599) + "cafe\u0301 after the preview.";
+  await installRecordingJourneyBridge(page, "complete", undefined, transcript);
+  await page.goto("/");
+  const search = page.getByRole("textbox", { name: "Search past transcripts" });
+  const row = page.getByRole("button", { name: "Review recording restored.mp3", exact: true });
+  const retry = page.getByRole("button", { name: "Retry search" });
+  await expect(row).toBeVisible();
+  await expect(page.getByText("🚲".repeat(599) + "c", { exact: true })).toBeAttached();
+  await page.evaluate(() => {
+    const bridge = (window as unknown as { __recordingJourney: { setReadFails(value: boolean): void } }).__recordingJourney;
+    bridge.setReadFails(true);
+  });
+
+  await search.fill("restored");
+  await expect(row).toBeVisible();
+  await search.fill("CAFÉ");
+  await expect(retry).toBeVisible();
+  await expect(row).toHaveCount(0);
+  const fullReads = () => page.evaluate(() => (
+    window as unknown as { __recordingJourney: { getFullTranscriptReads(): number } }
+  ).__recordingJourney.getFullTranscriptReads());
+  const failedReads = await fullReads();
+  await restoreTranscriptReads(page);
+  await search.fill("after the preview");
+  await expect(retry).toBeVisible();
+  expect(await fullReads()).toBe(failedReads);
+  await retry.click();
+  await expect(row).toBeVisible();
+  await expect(retry).toHaveCount(0);
+
+  const successfulReads = await fullReads();
+  await holdNextHistoryRead(page, "read_text_preview", "A different short transcript.");
+  await page.evaluate(async () => {
+    const host = window as unknown as {
+      __TAURI_INTERNALS__: { invoke(command: string): Promise<unknown> };
+      __recordingJourney: { setState(status: string): void };
+    };
+    await host.__TAURI_INTERNALS__.invoke("recording_jobs_pick_imports");
+    host.__recordingJourney.setState("complete");
+  });
+  await page.waitForFunction(() => "releaseHistoryRead" in window);
+  await expect(row).toBeVisible();
+  await releaseHistoryRead(page);
+  await expect(row).toBeVisible();
+  expect(await fullReads()).toBe(successfulReads);
+  await search.fill("missing from the entire file");
+  await expect(page.getByText("No recordings match that search.", { exact: true })).toBeVisible();
+  await expect(row).toHaveCount(0);
+  await search.fill("CAFÉ");
+  await expect(row).toBeVisible();
+  await row.click();
+  await expect(page.getByRole("dialog", { name: "restored.mp3" }).locator("pre")).toHaveText(transcript);
+});
+
+test("a late full transcript read cannot restore a result for an earlier History query", async ({ page }) => {
+  await installRecordingJourneyBridge(page, "complete", undefined, "prefix ".repeat(100) + "closing paragraph");
+  await page.goto("/");
+  const search = page.getByRole("textbox", { name: "Search past transcripts" });
+  const row = page.getByRole("button", { name: "Review recording restored.mp3", exact: true });
+  await expect(row).toBeVisible();
+  await holdNextHistoryRead(page, "read_text_file");
+  await search.fill("closing paragraph");
+  await page.waitForFunction(() => "releaseHistoryRead" in window);
+  await search.fill("never recorded");
+  const empty = page.getByText("No recordings match that search.", { exact: true });
+  await expect(empty).toBeVisible();
+  await releaseHistoryRead(page);
+  await expect(empty).toBeVisible();
+  await expect(row).toHaveCount(0);
+});
+
 async function openUnreadableHistorySearch(page: Page, transcript = journeyTranscript) {
   await installRecordingJourneyBridge(page, "queued_server", undefined, transcript);
   await page.goto("/");
