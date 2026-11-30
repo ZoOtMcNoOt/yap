@@ -375,8 +375,8 @@ presentation frames, and retains the final sample across movie-clock rounding.
 No edit means no invented priming trim. Video is ignored; multiple audio tracks,
 fragments, unsupported codecs and complex edits are refused. Source hashes,
 canonical manifests, cancellation and cleanup retain their existing owners.
-[AAC evidence](../evidence/aac-import/2026-10-03/verification.md) records limits;
-model/Windows qualification and distribution patent clearance remain open.
+[AAC evidence](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/evidence/aac-import/2026-10-03/verification.md) records decoder limits. See [desktop status](../CURRENT-STATUS.md) for installer results.
+Model qualification and distribution patent clearance remain open.
 
 ## Merged Phase 6 implementation
 
