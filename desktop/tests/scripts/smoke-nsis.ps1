@@ -4,6 +4,7 @@
 param(
   [string]$BundleDirectory = "",
   [string]$ExpectedInstallerSha256 = "",
+  [string]$ProductRoot = "",
   [switch]$CheckConnectionReview,
   [switch]$CheckImportQueue,
   [ValidateRange(1, 900)]
@@ -29,6 +30,10 @@ if (-not ($isHostedDisposable -or $isExplicitDisposable)) {
 
 $desktopRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\.."))
 $repoRoot = [System.IO.Path]::GetFullPath((Join-Path $desktopRoot ".."))
+if ([string]::IsNullOrWhiteSpace($ProductRoot)) {
+  $ProductRoot = $repoRoot
+}
+$ProductRoot = (Resolve-Path -LiteralPath $ProductRoot).Path
 if ([string]::IsNullOrWhiteSpace($BundleDirectory)) {
   $BundleDirectory = Join-Path $desktopRoot "src-tauri\target\release\bundle\nsis"
 }
@@ -156,7 +161,7 @@ foreach ($resourceName in @(
     "THIRD_PARTY_NOTICES.md",
     "THIRD_PARTY_PROVENANCE.json"
   )) {
-  $expectedResource = Join-Path $repoRoot $resourceName
+  $expectedResource = Join-Path $ProductRoot $resourceName
   $installedResource = Join-Path $installLocation $resourceName
   foreach ($path in @($expectedResource, $installedResource)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {

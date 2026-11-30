@@ -36,7 +36,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          ref: 4c16a25a62ac346ac3460c3d21af818977daab12
+          ref: 4cf67011426c0a61df3880d5f29268eb6bb02fd8
           path: product
       - name: Load the installed History fixtures
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -81,7 +81,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         working-directory: desktop
-        run: ./tests/scripts/smoke-nsis.ps1 -BundleDirectory "$env:GITHUB_WORKSPACE/product/desktop/src-tauri/target/debug/bundle/nsis" -CheckImportQueue
+        run: ./tests/scripts/smoke-nsis.ps1 -BundleDirectory "$env:GITHUB_WORKSPACE/product/desktop/src-tauri/target/debug/bundle/nsis" -ProductRoot "$env:GITHUB_WORKSPACE/product" -CheckImportQueue
       - name: Exercise the installed macOS app
         if: runner.os == 'macOS'
         shell: bash
