@@ -69,12 +69,6 @@ export async function installRecordingJourneyBridge(page: Page, restoredStatus?:
           }
           emit("recording-jobs-changed", null);
         },
-        renameRecording(id: string, name: string) {
-          const job = jobs.find((entry) => entry.id === id);
-          if (!job) throw new Error("Unknown fixture recording");
-          job.name = name;
-          emit("recording-jobs-changed", null);
-        },
         setReadFails(fails: boolean) { readFails = fails; },
         openWorkspace(action: string) { emit("open-workspace", action); },
         emitNativeEvent(event: string, payload: unknown) { emit(event, payload); },

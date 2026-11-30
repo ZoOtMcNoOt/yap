@@ -266,14 +266,20 @@ export function useHistorySearch({
     [previewMatches],
   );
   const pathsBeyondPreview = useMemo(() => {
-    if (!searchBodies || indexingBodies) return [];
+    if (!searchBodies) return [];
     return entriesWithTranscript.flatMap(({ outputPath }) => {
       const preview = previewTextByPath[outputPath];
       if (previewMatchPaths.has(outputPath) || !preview || preview.length < historyTranscriptPreviewChars) return [];
       return Array.from(preview).length >= historyTranscriptPreviewChars ? [outputPath] : [];
     });
-  }, [searchBodies, indexingBodies, entriesWithTranscript, previewMatchPaths, previewTextByPath]);
-  const full = useFullTranscriptSearch(pathsBeyondPreview, searchableOutputPathSet, normalizedQuery, retryGeneration);
+  }, [searchBodies, entriesWithTranscript, previewMatchPaths, previewTextByPath]);
+  const full = useFullTranscriptSearch({
+    paths: pathsBeyondPreview,
+    catalog: searchableOutputPathSet,
+    query: normalizedQuery,
+    retry: retryGeneration,
+    previewsPending: indexingBodies,
+  });
 
   return {
     filteredEntries: full.matches.size

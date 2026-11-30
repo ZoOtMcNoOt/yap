@@ -11,7 +11,13 @@ type FullSearchCache = {
   failed: Set<string>;
 };
 
-export function useFullTranscriptSearch(paths: string[], catalog: ReadonlySet<string>, query: string, retry: number) {
+export function useFullTranscriptSearch({ paths, catalog, query, retry, previewsPending }: {
+  paths: string[];
+  catalog: ReadonlySet<string>;
+  query: string;
+  retry: number;
+  previewsPending: boolean;
+}) {
   const [scheduler] = useState(() => createHistoryReadScheduler<boolean>(2));
   const [settledQuery, setSettledQuery] = useState("");
   const [cache, setCache] = useState<FullSearchCache>(() => ({
@@ -52,7 +58,7 @@ export function useFullTranscriptSearch(paths: string[], catalog: ReadonlySet<st
   }, [paths, query, retry, cache]);
 
   useEffect(() => {
-    if (!batchKey || query !== settledQuery) return;
+    if (!batchKey || previewsPending || query !== settledQuery) return;
     const controller = new AbortController();
     const { signal } = controller;
     const batch: string[] = JSON.parse(batchKey);
@@ -74,7 +80,7 @@ export function useFullTranscriptSearch(paths: string[], catalog: ReadonlySet<st
       });
     });
     return () => controller.abort();
-  }, [batchKey, query, retry, scheduler, settledQuery]);
+  }, [batchKey, previewsPending, query, retry, scheduler, settledQuery]);
 
   return { matches, unavailable, pending: Boolean(batchKey) };
 }
