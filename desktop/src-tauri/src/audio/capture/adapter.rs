@@ -107,9 +107,8 @@ pub(super) fn stream_callback_boundary(
     let samples = buffer_capacity_samples(config.buffer_size, config.channels)?;
     let packets = match config.buffer_size {
         cpal::BufferSize::Default => DEFAULT_CAPTURE_PACKETS,
-        cpal::BufferSize::Fixed(_) => {
-            (FIXED_BUFFER_SAMPLE_BUDGET / samples).clamp(MIN_CAPTURE_PACKETS, MAX_FIXED_CAPTURE_PACKETS)
-        }
+        cpal::BufferSize::Fixed(_) => (FIXED_BUFFER_SAMPLE_BUDGET / samples)
+            .clamp(MIN_CAPTURE_PACKETS, MAX_FIXED_CAPTURE_PACKETS),
     };
     new_callback_boundary(config.channels, config.sample_rate.0, samples, packets, 0)
 }
