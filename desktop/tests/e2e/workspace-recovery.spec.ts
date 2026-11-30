@@ -39,6 +39,22 @@ for (const recovery of ["delayed", "retry"] as const) {
   });
 }
 
+test("an offline rejected import leads to connection recovery and then the picker", async ({ page }) => {
+  await installQueuedServerBridge(page, "offline", { connectionRecovery: "retry", rejectedImport: true });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Transcribe", exact: true }).click();
+  await page.getByRole("button", { name: "Select offline-interview.wav" }).click();
+  await page.getByRole("button", { name: "Show import options" }).click();
+  await expect(page.getByRole("heading", { name: "Recording server unavailable" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Retry transcription" })).toHaveCount(0);
+  await page.evaluate(() => {
+    const fixture = globalThis as unknown as { __queuedServerBoundaryTest: { finishHealthCheck(): void } };
+    fixture.__queuedServerBoundaryTest.finishHealthCheck();
+  });
+  await page.getByRole("button", { name: "Retry connection" }).click();
+  await expect(page.getByRole("button", { name: "Choose another file" })).toBeEnabled();
+});
+
 test("Knowledge task tabs retain drafts and support keyboard navigation when services are unavailable", async ({ page }) => {
   await page.setViewportSize({ width: 1122, height: 740 });
   await page.emulateMedia({ reducedMotion: "reduce" });

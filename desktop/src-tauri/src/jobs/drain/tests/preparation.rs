@@ -67,7 +67,15 @@ fn damaged_import_fails_its_exact_job_before_attaching_a_server_manifest() {
         .unwrap();
     let failed = resources.ledger().get_job(&job.job_id).unwrap().unwrap();
     assert_eq!(failed.status, RecordingJobStatus::Failed);
-    assert_eq!(failed.error_code.as_deref(), Some("PREPROCESSING_FAILED"));
+    assert_eq!(failed.error_code.as_deref(), Some("SOURCE_FILE_REJECTED"));
+    assert!(crate::jobs::RecordingJobView::from_record(&failed).requires_new_source);
+    let mut legacy = failed.clone();
+    for code in ["CLIENT_PREFLIGHT_FAILED", "PREPROCESSING_FAILED"] {
+        legacy.error_code = Some(code.into());
+        assert!(crate::jobs::RecordingJobView::from_record(&legacy).requires_new_source);
+    }
+    legacy.error_message = Some("Temporary preparation failure".into());
+    assert!(!crate::jobs::RecordingJobView::from_record(&legacy).requires_new_source);
     assert_eq!(
         failed.error_message.as_deref(),
         error.detail.recovery_message()

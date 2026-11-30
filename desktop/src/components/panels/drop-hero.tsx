@@ -1,4 +1,4 @@
-import { type DragEvent } from "react";
+import { type DragEvent, type Ref } from "react";
 import { CloudArrowUp as UploadCloud } from "@phosphor-icons/react/CloudArrowUp";
 
 import { Badge } from "@/components/ui/badge";
@@ -68,6 +68,8 @@ function recordingImportPrompt(
 }
 
 export function DropHero({
+  canPickFiles,
+  headingRef,
   dragging,
   onDragLeave,
   onDragOver,
@@ -83,6 +85,8 @@ export function DropHero({
   languageOptions,
   selectedLanguageOptionId,
 }: {
+  canPickFiles: boolean;
+  headingRef: Ref<HTMLHeadingElement>;
   dragging: boolean;
   onDragLeave: () => void;
   onDragOver: (event: DragEvent<HTMLElement>) => void;
@@ -98,10 +102,6 @@ export function DropHero({
   languageOptions: RecordingImportLanguageOption[];
   selectedLanguageOptionId: string | null;
 }) {
-  const languageReady = languageOptions.some(
-    (option) => option.id === selectedLanguageOptionId,
-  );
-
   const prompt = languageOptions.length ? null : recordingImportPrompt(
     serverState, loadingLanguages, onOpenSettings, onRetryConnection, onReloadLanguages,
   );
@@ -121,7 +121,7 @@ export function DropHero({
           <UploadCloud className="text-primary" />
         </div>
         <div aria-live="polite" className="max-w-md">
-          <h2 className="text-lg font-semibold tracking-tight">{prompt?.title ?? "Drop recordings here"}</h2>
+          <h2 className="text-lg font-semibold tracking-tight" ref={headingRef} tabIndex={-1}>{prompt?.title ?? "Drop recordings here"}</h2>
           {(!prompt || prompt.description) && <p className="mt-1.5 text-sm leading-6 text-muted-foreground">
             {prompt ? prompt.description : `Supported files: ${acceptedFormats}. Dropped files use your primary language.`}
           </p>}
@@ -148,11 +148,11 @@ export function DropHero({
           </Select>
         </div> : null}
         {prompt?.action ? <Button onClick={prompt.action} type="button">{prompt.label}</Button> : null}
-        {!prompt && !languageReady ? (
+        {!prompt && !canPickFiles ? (
           <p className="text-sm text-muted-foreground">Choose a recording language to add files.</p>
         ) : null}
         <div className="flex flex-wrap items-center justify-center gap-3">
-          {languageOptions.length ? <Button disabled={!languageReady} onClick={onPickFiles} type="button">
+          {languageOptions.length ? <Button disabled={!canPickFiles} onClick={onPickFiles} type="button">
             <UploadCloud data-icon="inline-start" />
             Choose files
           </Button> : null}

@@ -14,6 +14,7 @@ export async function installQueuedServerBridge(
     suggestedLanguage?: string;
     connectionRecovery?: "delayed" | "retry";
     serverRefreshNeverSettles?: boolean;
+    rejectedImport?: boolean;
   } = {},
 ) {
   await page.addInitScript(
@@ -29,6 +30,7 @@ export async function installQueuedServerBridge(
       suggestedLanguage,
       connectionRecovery,
       serverRefreshNeverSettles,
+      rejectedImport,
     }) => {
       Object.defineProperty(globalThis, "isTauri", { value: true });
       const calls: string[] = [];
@@ -104,7 +106,9 @@ export async function installQueuedServerBridge(
         sessionMode: "meeting",
         sessionOrigin: "importedFile",
         sourcePath: `C:\\recordings\\${state}-interview.wav`,
-        status: "queued_server",
+        status: rejectedImport ? "failed" : "queued_server",
+        requiresNewSource: rejectedImport,
+        error: rejectedImport ? "Export one audio track and choose the new file." : undefined,
       };
       const languageCatalog = {
         catalogRevision: "language-picker-keyboard-test-catalog-v1",
@@ -391,6 +395,7 @@ export async function installQueuedServerBridge(
       primaryLanguageCheckFails: options.primaryLanguageCheckFails ?? false,
       suggestedLanguage: options.suggestedLanguage ?? "en-US",
       connectionRecovery: options.connectionRecovery,
+      rejectedImport: options.rejectedImport,
       serverRefreshNeverSettles: options.serverRefreshNeverSettles ?? false,
       state: serverState,
     },

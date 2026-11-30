@@ -15,6 +15,7 @@ export async function installRecordingJourneyBridge(page: Page, restoredStatus?:
       outputPath?: string;
       status: string;
       error?: string;
+      requiresNewSource?: boolean;
       route: string;
       sessionMode: string;
       sessionOrigin: string;
@@ -39,6 +40,7 @@ export async function installRecordingJourneyBridge(page: Page, restoredStatus?:
     let nextId = 1000;
     let failure = queueFailure;
     let readFails = false;
+    let cancelPicker = false;
     let rejectedDismissal: string | undefined;
     const emit = (event: string, payload: unknown) => {
       for (const [id, listener] of listeners) {
@@ -52,10 +54,12 @@ export async function installRecordingJourneyBridge(page: Page, restoredStatus?:
         mutations,
         setQueueFailure(value?: "snapshot") { failure = value; },
         failNextDismissal(jobId: string) { rejectedDismissal = jobId; },
-        setState(status: string) {
+        cancelNextPick() { cancelPicker = true; },
+        setState(status: string, requiresNewSource = false) {
           const job = jobs.at(-1);
           if (!job) throw new Error("Pick a recording before advancing its fixture.");
           job.status = status;
+          job.requiresNewSource = requiresNewSource;
           job.error = status === "failed" ? "The server stopped before producing a result." : undefined;
           if (status === "complete") {
             job.outputPath = `C:\\Yap\\remote-jobs\\${job.id}\\transcript.txt`;
@@ -98,6 +102,7 @@ export async function installRecordingJourneyBridge(page: Page, restoredStatus?:
         return jobs.filter((job) => !["complete", "partial", "cancelled"].includes(job.status));
       }
       if (command === "recording_jobs_pick_imports") {
+        if (cancelPicker) { cancelPicker = false; return []; }
         mutations.push({ command, args });
         const job: Job = {
           id: `journey-${jobs.length + 1}`,

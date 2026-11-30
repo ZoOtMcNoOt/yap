@@ -56,6 +56,7 @@ export type RecordingJobView = {
   playbackPath?: string;
   outputPath?: string;
   error?: string;
+  requiresNewSource?: boolean;
   name: string;
   sessionMode: "dictation" | "meeting";
   sessionOrigin: "liveCapture" | "importedFile";

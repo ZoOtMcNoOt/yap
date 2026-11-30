@@ -46,6 +46,7 @@ function reportRecordingAction(action: () => unknown, message: string) {
 export default function App() {
   const [status, setStatus] = useState("Starting");
   const [recordingLanguageOptionId, setRecordingLanguageOptionId] = useState<string | null>(null);
+  const importHeadingRef = useRef<HTMLHeadingElement>(null);
   const queueFailureRef = useRef<HTMLDivElement>(null);
   const settingsRefreshRef = useRef<() => Promise<void>>(async () => undefined);
   const {
@@ -193,9 +194,11 @@ export default function App() {
         : null;
     });
   }, [importLanguageOptions, primaryLanguageBcp47]);
+  const selectedImportLanguage = importLanguageOptions.find(({ id }) => id === recordingLanguageOptionId);
+  const canPickFiles = Boolean(selectedImportLanguage && languageCatalog?.catalogRevision);
   const addRecordings = useCallback(async () => {
     const catalogRevision = languageCatalog?.catalogRevision;
-    const option = importLanguageOptions.find(({ id }) => id === recordingLanguageOptionId);
+    const option = selectedImportLanguage;
     if (!option || !catalogRevision) {
       throw new Error("Confirm a currently supported recording language in Settings first.");
     }
@@ -209,8 +212,7 @@ export default function App() {
     languageCatalog?.catalogRevision,
     openWorkspace,
     pickImportedRecordings,
-    importLanguageOptions,
-    recordingLanguageOptionId,
+    selectedImportLanguage,
     selectQueueItem,
   ]);
   const confirmQueuedLanguage = useCallback(async (jobId: string, languageBcp47: string) => {
@@ -354,6 +356,9 @@ export default function App() {
     <div className="h-full min-w-0">
       <TranscriptPanel
         failureRef={queueFailureRef}
+        replacementAction={canPickFiles
+          ? { label: "Choose another file", run: pickFiles }
+          : { label: "Show import options", run: () => importHeadingRef.current?.focus() }}
         exportBusy={exportBusy}
         onExportTimed={onExportTimed}
         timedExportError={timedExportError}
@@ -420,6 +425,8 @@ export default function App() {
 
       {workspaceView === "transcribe" ? (
         <DropHero
+          canPickFiles={canPickFiles}
+          headingRef={importHeadingRef}
           dragging={recordingDrop.dragging}
           onDragLeave={recordingDrop.onDragLeave}
           onDragOver={recordingDrop.onDragOver}

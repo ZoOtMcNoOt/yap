@@ -162,17 +162,14 @@ impl RemoteJobDrain {
         recovery_message: Option<&'static str>,
         updated_at_ms: u64,
     ) -> Result<(), JobLedgerError> {
+        let (code, message) = crate::jobs::remote::preparation_failure(
+            "PREPROCESSING_FAILED",
+            "The recording could not be prepared. Check the file, then select it again.",
+            recovery_message,
+        );
         self.resources
             .ledger()
-            .record_remote_error(
-                job_id,
-                "PREPROCESSING_FAILED",
-                recovery_message.unwrap_or(
-                    "The recording could not be prepared. Check the file, then select it again.",
-                ),
-                None,
-                updated_at_ms,
-            )
+            .record_remote_error(job_id, code, message, None, updated_at_ms)
             .map(|_| ())
     }
 

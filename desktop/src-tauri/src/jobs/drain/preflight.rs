@@ -162,14 +162,15 @@ fn persist_preparation_failure(
             if current.status == RecordingJobStatus::Preflighting
                 && !current.cancellation_requested =>
         {
-            drain.resources.ledger().fail_client_preflight(
-                job_id,
+            let (code, message) = remote::preparation_failure(
                 "CLIENT_PREFLIGHT_FAILED",
-                error.recovery_message().unwrap_or(
-                    "The selected recording could not be prepared safely for language review.",
-                ),
-                now_ms,
-            )?;
+                "The selected recording could not be prepared safely for language review.",
+                error.recovery_message(),
+            );
+            drain
+                .resources
+                .ledger()
+                .fail_client_preflight(job_id, code, message, now_ms)?;
             Ok(ClientPreflightProgress::Advanced)
         }
         _ => Ok(ClientPreflightProgress::Advanced),

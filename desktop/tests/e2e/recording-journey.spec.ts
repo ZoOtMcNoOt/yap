@@ -388,6 +388,29 @@ for (const format of ["ogg", "m4a", "mp4"])
     await expect(page.getByText("No audio queued")).toBeVisible();
   });
 
+test("a rejected recording opens the picker and cancellation preserves the failed selection", async ({ page }) => {
+  await installRecordingJourneyBridge(page, "failed", "exported track.wav");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Transcribe", exact: true }).click();
+  await page.evaluate(() => (window as any).__recordingJourney.setState("failed", true));
+  await page.getByRole("button", { name: "Select restored.mp3" }).click();
+
+  const choose = page.getByRole("button", { name: "Choose another file", exact: true });
+  await expect(choose).toBeVisible();
+  await expect(page.getByRole("button", { name: "Retry transcription" })).toHaveCount(0);
+  await page.evaluate(() => (window as any).__recordingJourney.cancelNextPick());
+  await choose.click();
+  await expect(choose).toBeVisible();
+  await expect(page.getByRole("button", { name: "Select exported track.wav" })).toHaveCount(0);
+
+  await choose.click();
+  await expect(page.getByRole("button", { name: "Select exported track.wav" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Select restored.mp3" })).toBeVisible();
+  await expect(choose).toHaveCount(0);
+  const mutations = await page.evaluate(() => (window as any).__recordingJourney.mutations.map((m: { command: string }) => m.command));
+  expect(mutations).not.toContain("recording_job_retry");
+});
+
 test("opening a failed queue row brings its recovery message into view", async ({ page }) => {
   await page.setViewportSize({ width: 920, height: 540 });
   await installRecordingJourneyBridge(page, "failed");

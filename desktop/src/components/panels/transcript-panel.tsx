@@ -1,5 +1,6 @@
 import { Copy } from "@phosphor-icons/react/Copy";
 import { DownloadSimple } from "@phosphor-icons/react/DownloadSimple";
+import { FolderOpen } from "@phosphor-icons/react/FolderOpen";
 import { FileText } from "@phosphor-icons/react/FileText";
 import { Books } from "@phosphor-icons/react/Books";
 import { Question as HelpCircle } from "@phosphor-icons/react/Question";
@@ -46,6 +47,7 @@ export function TranscriptPanel({
   exportBusy,
   exportError,
   failureRef,
+  replacementAction,
   item,
   knowledgeStaging,
   languageLabelReview,
@@ -70,6 +72,7 @@ export function TranscriptPanel({
   exportBusy?: boolean;
   exportError?: string;
   failureRef?: Ref<HTMLDivElement>;
+  replacementAction?: { label: string; run: () => void };
   item?: RecordingJobView;
   knowledgeStaging?: {
     active: boolean;
@@ -99,6 +102,7 @@ export function TranscriptPanel({
   const output = item?.outputPath;
   const isDone = isRecordingFinished(item?.status);
   const isRunning = item ? isRecordingActive(item.status) : false;
+  const chooseSource = item?.requiresNewSource ? replacementAction : undefined;
   const isError = item?.status === "failed";
   const [speakerPageIndex, setSpeakerPageIndex] = useState(0);
   const hasSeparateSpeakerTranscript = speakerTranscript?.status !== undefined
@@ -381,9 +385,9 @@ export function TranscriptPanel({
                   <HelpCircle />
                   <AlertDescription>{item.error}</AlertDescription>
                 </Alert>
-                <Button className="w-fit" onClick={() => onRetry(item.id)} type="button">
-                  <RotateCcw data-icon="inline-start" />
-                  Retry transcription
+                <Button className="w-fit" onClick={chooseSource?.run ?? (() => onRetry(item.id))} type="button">
+                  {chooseSource ? <FolderOpen data-icon="inline-start" /> : <RotateCcw data-icon="inline-start" />}
+                  {chooseSource?.label ?? "Retry transcription"}
                 </Button>
               </div>
             ) : item ? (
