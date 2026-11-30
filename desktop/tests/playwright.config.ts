@@ -29,7 +29,7 @@ export default defineConfig({
   outputDir: "./results/playwright",
   testDir: "./e2e",
   timeout: 20_000,
-  workers: 1,
+  workers: process.env.GITHUB_ACTIONS === "true" ? 2 : 1,
   use: {
     baseURL: testUrl,
     screenshot: "only-on-failure",
