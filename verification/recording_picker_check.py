@@ -158,12 +158,6 @@ def exercise_recording_picker(executable, root, launch, control, copy_transcript
         control(app, "press", "Transcribe")
         control(app, "press", "Select " + damaged.name)
         control(app, "text", failed[2])
-        control(app, "press", "Home")
-        for path, (text, _) in zip(accepted, processor.recordings, strict=True):
-            control(app, "press", "Review recording " + path.name)
-            copy_transcript(app, f"Copy transcript for {path.name}", text)
-            control(app, "press", "Close")
-        control(app, "press", "Transcribe")
         control(app, "press", "Retry connection")
         control(app, "text", "Recording server unavailable")
         with create_server(reconnect_settings, job_service=jobs, asr_capabilities=catalog) as restored:
@@ -178,6 +172,11 @@ def exercise_recording_picker(executable, root, launch, control, copy_transcript
             finally:
                 restored.shutdown()
                 worker.join()
+        control(app, "press", "Home")
+        for path, (text, _) in zip(accepted, processor.recordings, strict=True):
+            control(app, "press", "Review recording " + path.name)
+            copy_transcript(app, f"Copy transcript for {path.name}", text)
+            control(app, "press", "Close")
     assert [path.read_bytes() for path in connector_files] == connection_before
     assert jobs.creates == jobs.uploads == len(processor.recordings) == len(accepted)
     with closing(sqlite3.connect((profile / "jobs.sqlite3").as_uri() + "?mode=ro", uri=True)) as db:

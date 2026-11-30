@@ -68,16 +68,19 @@ def exercise(executable, root):
         clear_clipboard = ["pbcopy"]
     elif sys.platform == "win32":
         driver = ["pwsh", "-NoProfile", "-NonInteractive", "-STA", "-File", str(CHECKS / "windows-review-controls.ps1")]
-        clear_clipboard = ["pwsh", "-NoProfile", "-STA", "-Command", 'Set-Clipboard -Value "Pending import review"']
-        paste = ["pwsh", "-NoProfile", "-STA", "-Command", "[Console]::Write((Get-Clipboard -Raw))"]
     else:
         raise RuntimeError("Expected an installed macOS or Windows client")
 
-    def control(proc, action, name):
+    def control(proc, action, name, *args):
         print(action, name, flush=True)
-        subprocess.run([*driver, str(proc.pid), action, name], timeout=60, check=True)
+        subprocess.run([*driver, str(proc.pid), action, name, *args], timeout=60, check=True)
+
+    clear_trigger_action = "pressKey" if sys.platform == "win32" else "press"
 
     def copy_transcript(app, button, expected):
+        if sys.platform == "win32":
+            control(app, "copyTranscript", button, expected)
+            return
         subprocess.run(clear_clipboard, input="Pending import review", text=True, check=True)
         control(app, "press", button)
         for _ in range(15):
@@ -113,13 +116,13 @@ def exercise(executable, root):
             for name in FILES:
                 control(app, "text", name)
             assert statuses() == ["failed", "failed"] and snapshot(profile, db) == original
-            control(app, "press", "Clear")
+            control(app, clear_trigger_action, "Clear")
             control(app, "press", "Clear queue")
             control(app, "text", PARTIAL)
             assert statuses() == ["failed", "cancelled"], statuses()
             with db:
                 db.execute("DROP TRIGGER fixture_reject_first")
-            control(app, "press", "Clear")
+            control(app, clear_trigger_action, "Clear")
             control(app, "press", "Clear queue")
             control(app, "text", "No audio queued")
             assert statuses() == ["cancelled", "cancelled"], statuses()

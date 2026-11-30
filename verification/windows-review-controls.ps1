@@ -1,6 +1,6 @@
 #requires -Version 7.4
 #requires -PSEdition Core
-param([int]$AppPid, [string]$Action, [string]$Value)
+param([int]$AppPid, [string]$Action, [string]$Value, [string]$Expected)
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
 Add-Type -TypeDefinition @"
@@ -64,6 +64,11 @@ function Press($Control) {
     $null = Wait-For "focused review control" { $Control.Current.HasKeyboardFocus }
     [Windows.Forms.SendKeys]::SendWait("{ENTER}")
 }
+function Press-Key($Control) {
+    $Control.SetFocus()
+    $null = Wait-For "keyboard focus on $($Control.Current.Name)" { $Control.Current.HasKeyboardFocus }
+    [Windows.Forms.SendKeys]::SendWait(" ")
+}
 function Picker([string]$Title = "Export connection review $([char]0x2014) choose a new file") {
     Wait-For "owned $Title dialog" {
         $popup = [ReviewWindow]::GetLastActivePopup([IntPtr]$handle)
@@ -74,7 +79,7 @@ function Picker([string]$Title = "Export connection review $([char]0x2014) choos
     }
 }
 switch ($Action) {
-    "press" {
+    { $_ -in "press", "pressKey" } {
         Focus-Window $handle
         $firstRun = @{ dismissed = $false }
         $control = Wait-For $Value {
@@ -87,7 +92,28 @@ switch ($Action) {
             if ($item -and $item.Current.IsOffscreen -and $item.Current.IsKeyboardFocusable) { $item.SetFocus() }
             if ($item -and $item.Current.IsEnabled) { $item }
         }
-        Press $control
+        if ($Action -eq "pressKey") {
+            Press-Key $control
+        } else {
+            Press $control
+        }
+    }
+    "copyTranscript" {
+        Focus-Window $handle
+        $recording = $Value -creplace '^Copy (?:plain-text )?transcript for ', ''
+        $name = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $recording)
+        $button = Wait-For "transcript Copy inside the $recording review dialog" {
+            foreach ($candidate in $workspace.FindAll([Windows.Automation.TreeScope]::Descendants, $name)) {
+                if (-not (Element $candidate "Close" ([Windows.Automation.ControlType]::Button))) { continue }
+                $copy = Element $candidate $Value ([Windows.Automation.ControlType]::Button)
+                if ($copy -and $copy.Current.IsEnabled) { return $copy }
+            }
+        }
+        $null = Wait-For "writable clipboard" { [Windows.Forms.Clipboard]::SetText("Pending import review"); return $true }
+        Press-Key $button
+        $null = Wait-For "saved transcript on the independent Windows clipboard" {
+            [Windows.Forms.Clipboard]::GetText().TrimEnd([char[]]"`r`n") -ceq $Expected
+        }
     }
     "text" { $null = Wait-For $Value { Element $workspace $Value } }
     "cancel" { $dialog = Picker $Value; Focus-Window $dialog; [Windows.Forms.SendKeys]::SendWait("{ESC}") }
