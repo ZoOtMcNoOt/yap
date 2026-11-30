@@ -388,6 +388,22 @@ for (const format of ["ogg", "m4a", "mp4"])
     await expect(page.getByText("No audio queued")).toBeVisible();
   });
 
+test("opening a failed queue row brings its recovery message into view", async ({ page }) => {
+  await page.setViewportSize({ width: 920, height: 540 });
+  await installRecordingJourneyBridge(page, "failed");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Transcribe", exact: true }).click();
+  const select = page.getByRole("button", { name: "Select restored.mp3" });
+  await select.focus();
+  await page.keyboard.press("Enter");
+
+  const recovery = page.getByRole("alert").filter({ hasText: "The server stopped before producing a result." });
+  await expect(recovery.getByText("The server stopped before producing a result.", { exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(recovery).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Retry transcription" })).toBeFocused();
+});
+
 test("clearing imports continues after one failure and retries only the remaining recording", async ({ page }) => {
   await installRecordingJourneyBridge(page, "failed");
   await page.goto("/");

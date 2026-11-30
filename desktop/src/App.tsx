@@ -46,6 +46,7 @@ function reportRecordingAction(action: () => unknown, message: string) {
 export default function App() {
   const [status, setStatus] = useState("Starting");
   const [recordingLanguageOptionId, setRecordingLanguageOptionId] = useState<string | null>(null);
+  const queueFailureRef = useRef<HTMLDivElement>(null);
   const settingsRefreshRef = useRef<() => Promise<void>>(async () => undefined);
   const {
     clearTranscriptText,
@@ -281,7 +282,12 @@ export default function App() {
           onConfirmLanguage={confirmQueuedLanguage}
           onRemove={(id) => reportRecordingAction(() => removeItem(id), "Could not remove recording")}
           onReveal={(path) => void revealPath(path)}
-          onSelect={selectQueueItem}
+          onSelect={(id) => {
+            selectQueueItem(id);
+            if (queue.some((item) => item.id === id && item.status === "failed")) {
+              requestAnimationFrame(() => queueFailureRef.current?.focus());
+            }
+          }}
           queue={queue}
           languageOptions={languageOptions}
           selectedId={selectedId}
@@ -347,6 +353,7 @@ export default function App() {
   const workspaceTranscriptPane = showTranscript ? (
     <div className="h-full min-w-0">
       <TranscriptPanel
+        failureRef={queueFailureRef}
         exportBusy={exportBusy}
         onExportTimed={onExportTimed}
         timedExportError={timedExportError}

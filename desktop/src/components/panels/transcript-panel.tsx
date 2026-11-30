@@ -4,7 +4,7 @@ import { FileText } from "@phosphor-icons/react/FileText";
 import { Books } from "@phosphor-icons/react/Books";
 import { Question as HelpCircle } from "@phosphor-icons/react/Question";
 import { ArrowCounterClockwise as RotateCcw } from "@phosphor-icons/react/ArrowCounterClockwise";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode, type Ref } from "react";
 
 import { RecordingPlayer } from "@/components/playback/recording-player";
 import { recordingActivityDescription, recordingActivityLabel } from "@/components/playback/recording-status";
@@ -45,6 +45,7 @@ export function TranscriptPanel({
   elapsedSeconds,
   exportBusy,
   exportError,
+  failureRef,
   item,
   knowledgeStaging,
   languageLabelReview,
@@ -68,6 +69,7 @@ export function TranscriptPanel({
   elapsedSeconds: number;
   exportBusy?: boolean;
   exportError?: string;
+  failureRef?: Ref<HTMLDivElement>;
   item?: RecordingJobView;
   knowledgeStaging?: {
     active: boolean;
@@ -375,7 +377,7 @@ export function TranscriptPanel({
               )
             ) : isError ? (
               <div className="flex flex-col gap-4">
-                <Alert variant="destructive">
+                <Alert ref={failureRef} tabIndex={-1} variant="destructive">
                   <HelpCircle />
                   <AlertDescription>{item.error}</AlertDescription>
                 </Alert>
