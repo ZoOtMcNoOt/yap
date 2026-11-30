@@ -31,11 +31,11 @@ tauri-plugin-dialog = "2"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "system-proxy"] }
 reqwest-websocket = { version = "=0.6.0", default-features = false }
 futures-util = { version = "0.3.32", default-features = false, features = ["sink"] }
-tungstenite = { version = "=0.28.0", default-features = false, features = ["handshake"] }
+tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
 sha2 = "0.11"
 tokio = { version = "1", features = ["io-util", "macros", "process", "sync", "time"] }
 tauri-plugin-global-shortcut = "2"
-cpal = "0.16"
+cpal = "0.17"
 # MPL-2.0 decoder sources/notices are inventoried. AAC distribution patent
 # clearance remains a separate release decision; local development verifies IO.
 symphonia = { version = "=0.6.1", default-features = false, features = ["mp3", "flac", "ogg", "vorbis", "aac", "isomp4"] }
