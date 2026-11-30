@@ -12,7 +12,7 @@ fn panicked_capture_worker_join_is_reported() {
 }
 
 #[test]
-fn delayed_worker_preserves_a_second_of_microphone_audio() {
+fn delayed_worker_preserves_two_seconds_of_microphone_audio() {
     let config = cpal::StreamConfig {
         channels: CHANNELS,
         sample_rate: cpal::SampleRate(48_000),
@@ -20,7 +20,7 @@ fn delayed_worker_preserves_a_second_of_microphone_audio() {
     };
     let (mut callback, ports) = stream_callback_boundary(&config).unwrap();
     const FRAMES: usize = 512;
-    const PACKETS: usize = 94;
+    const PACKETS: usize = 188;
     const SAMPLES_PER_PACKET: usize = FRAMES * CHANNELS as usize;
     let sample_count = PACKETS * SAMPLES_PER_PACKET;
     let input: Vec<f32> = (0..sample_count)
