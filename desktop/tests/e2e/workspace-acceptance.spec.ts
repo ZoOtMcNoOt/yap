@@ -194,6 +194,7 @@ for (const identityProblem of ["unavailable", "delayed"] as const) {
 }
 
 test("organization registration can be saved without an enabled sign-in provider", async ({ page }) => {
+  await page.setViewportSize({ width: 780, height: 520 });
   await installWorkspaceAcceptanceBridge(page, { identityProblem: "noProvider" });
   await page.goto("/");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
@@ -214,6 +215,11 @@ test("organization registration can be saved without an enabled sign-in provider
   await expect(settings.getByText("Provider unavailable", { exact: true })).toBeVisible();
   await expect(settings.getByRole("button", { name: "Sign in", exact: true })).toBeDisabled();
   await expect(settings.getByRole("button", { name: "Sign out", exact: true })).toBeDisabled();
+  for (const width of [640, 960, 1280]) {
+    await page.setViewportSize({ width, height: 700 });
+    await expect(settings.getByText("Provider unavailable", { exact: true })).toBeVisible();
+    await expect(settings.getByLabel("Microsoft Entra tenant ID")).toHaveValue("11111111-1111-1111-1111-111111111111");
+  }
   const commands = (await calls(page)).slice(beforeSave).map((entry) => entry.command);
   expect(commands).toContain("set_server_settings");
   expect(commands).not.toContain("sign_in_to_server");
