@@ -258,7 +258,10 @@ describe("Yap desktop shell", () => {
     expect(bridge.hasTauriInternals).toBe(true);
     expect(bridge.hasWdioTauri).toBe(true);
 
-    const heading = await $("h1");
+    const skipOnboarding = await $("button=Skip for now");
+    await skipOnboarding.waitForDisplayed();
+    await skipOnboarding.click();
+    const heading = await $("h1=Welcome back");
     await heading.waitForDisplayed();
     expect(await heading.getText()).toContain("Welcome back");
   });
@@ -326,7 +329,7 @@ describe("Yap desktop shell", () => {
 
   it("reports an enforced CSP violation for a disallowed remote script", async () => {
     await browser.tauri.switchWindow("main");
-    const violation = await browser.executeAsync((done) => {
+    const violation = await browser.execute(() => new Promise((resolve) => {
       const probeUrl = "https://example.invalid/yap-csp-probe.js";
       const script = document.createElement("script");
       let settled = false;
@@ -337,7 +340,7 @@ describe("Yap desktop shell", () => {
         window.clearTimeout(timeout);
         document.removeEventListener("securitypolicyviolation", onViolation);
         script.remove();
-        done(result);
+        resolve(result);
       };
       const onViolation = (event) => {
         const blockedURI = String(event.blockedURI ?? "");
@@ -356,7 +359,7 @@ describe("Yap desktop shell", () => {
       document.addEventListener("securitypolicyviolation", onViolation);
       script.src = probeUrl;
       document.head.append(script);
-    });
+    }));
 
     expect(violation.error).toBeUndefined();
     expect(violation.blockedURI).toContain("yap-csp-probe.js");

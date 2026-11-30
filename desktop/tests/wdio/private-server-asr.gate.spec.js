@@ -42,21 +42,21 @@ function requireEnvironment(name) {
 }
 
 async function invoke(command, args = {}) {
-  const result = await browser.executeAsync((commandName, commandArgs, done) => {
+  const result = await browser.execute(async (commandName, commandArgs) => {
     const invokeCommand = window.__TAURI__?.core?.invoke;
     if (typeof invokeCommand !== "function") {
-      done({ error: "Tauri invoke bridge unavailable", ok: false });
-      return;
+      return { error: "Tauri invoke bridge unavailable", ok: false };
     }
-    invokeCommand(commandName, commandArgs).then(
-      (value) => done({ ok: true, value }),
-      (error) => done({
+    try {
+      return { ok: true, value: await invokeCommand(commandName, commandArgs) };
+    } catch (error) {
+      return {
         error: typeof error === "object" && error && "code" in error
           ? String(error.code)
           : "native command failed",
         ok: false,
-      }),
-    );
+      };
+    }
   }, command, args);
   if (!result?.ok) {
     throw new Error(`Tauri command ${command} failed: ${result?.error ?? "unknown error"}`);
