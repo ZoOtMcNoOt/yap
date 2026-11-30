@@ -9,6 +9,7 @@ async function installPlaybackBridge(
   paths: string[],
   restoreDelayMs = 0,
   durationSeconds = mediaDuration,
+  transcript = "",
 ) {
   const playbackWav = Buffer.from(makeTestToneWav({ durationMs: 100 }));
   await page.route("http://127.0.0.1:43123/media/**", (route) => route.fulfill({
@@ -16,7 +17,7 @@ async function installPlaybackBridge(
     contentType: "audio/wav",
     status: 200,
   }));
-  await page.addInitScript(({ mediaDuration, paths, restoreDelayMs }) => {
+  await page.addInitScript(({ mediaDuration, paths, restoreDelayMs, transcript }) => {
     Object.defineProperty(globalThis, "isTauri", { value: true });
 
     const currentTimes = new WeakMap<HTMLMediaElement, number>();
@@ -136,7 +137,7 @@ async function installPlaybackBridge(
           if (command === "list_local_compute_targets") return [{ id: "auto", label: "Auto", selected: true }];
           if (command === "history_catalog") return { maintenanceWarnings: [], sessions: [] };
           if (command === "resolve_owned_live_transcript_paths") return [];
-          if (command === "read_text_file" || command === "read_text_preview") return "";
+          if (command === "read_text_file" || command === "read_text_preview") return transcript;
           if (command === "recording_jobs_snapshot") return structuredClone(state.jobs);
           if (command === "recording_job_cancel") {
             const index = state.jobs.findIndex((job) => job.id === args.jobId);
@@ -171,7 +172,7 @@ async function installPlaybackBridge(
         },
       },
     });
-  }, { mediaDuration: durationSeconds, paths, restoreDelayMs });
+  }, { mediaDuration: durationSeconds, paths, restoreDelayMs, transcript });
 }
 
 async function seedTranscriptHistory(page: Page, count: number) {
@@ -278,4 +279,35 @@ test("history playback is admitted only after selecting one entry", async ({ pag
   await expect.poll(() => page.evaluate(() =>
     (globalThis as unknown as { __playbackTest: { released: string[] } })
       .__playbackTest.released.length)).toBe(1);
+});
+
+test("History can scroll to the end of a transcript with playback at minimum window size", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 480 });
+  const transcript = Array.from({ length: 80 }, (_, i) => `Saved line ${i + 1}`).join("\n");
+  await installPlaybackBridge(page, [], 0, mediaDuration, transcript);
+  await seedTranscriptHistory(page, 1);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Review recording history-0" }).click();
+
+  const dialog = page.getByRole("dialog", { name: "history-0" });
+  const text = dialog.getByRole("region", { name: "Transcript text" });
+  const player = dialog.getByRole("region", { name: "Recording playback" });
+  await expect(player).toBeInViewport();
+  await expect(text).toHaveText(transcript);
+  const dialogBounds = (await dialog.boundingBox())!;
+  const bottom = dialogBounds.y + dialogBounds.height;
+  const textBottom = async () => {
+    const bounds = (await text.boundingBox())!;
+    return bounds.y + bounds.height;
+  };
+  await page.mouse.move(dialogBounds.x + dialogBounds.width / 2, bottom - 12);
+  await page.mouse.wheel(0, 5000);
+  await expect.poll(textBottom).toBeLessThanOrEqual(bottom);
+
+  await dialog.getByRole("region", { name: "Recording review content" }).focus();
+  await page.keyboard.press("Control+Home");
+  await expect(player).toBeInViewport();
+  await page.keyboard.press("Control+End");
+  await expect.poll(textBottom).toBeLessThanOrEqual(bottom);
+  await expect(dialog.getByRole("button", { name: "Copy transcript for history-0" })).toBeInViewport();
 });

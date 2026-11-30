@@ -116,6 +116,8 @@ export function TranscriptPanel({
   textError?: string;
   variant?: "panel" | "modal";
 }) {
+  const modal = variant === "modal";
+  const TranscriptArea = modal ? "div" : ScrollArea;
   const output = item?.outputPath;
   const isDone = isRecordingFinished(item?.status);
   const isRunning = item ? isRecordingActive(item.status) : false;
@@ -158,13 +160,13 @@ export function TranscriptPanel({
   return (
     <Card
       className={cn(
-        variant === "modal"
+        modal
           ? "flex h-full min-h-0 min-w-0 flex-col gap-0 rounded-none bg-background py-0"
           : "surface-workspace-inset flex min-h-[420px] min-w-0 flex-col bg-card py-0 xl:sticky xl:top-5 xl:min-h-[calc(100vh-180px)]",
         className,
       )}
     >
-      <CardHeader className={cn("gap-3 border-b", variant === "modal" ? "p-8 pb-6" : "p-4 sm:p-5")}>
+      <CardHeader className={cn("gap-3 border-b", modal ? "p-8 pb-6" : "p-4 sm:p-5")}>
         <div className="min-w-0">
           <CardTitle className="truncate text-lg">{item?.name ?? "Transcript"}</CardTitle>
           <CardDescription>
@@ -307,13 +309,18 @@ export function TranscriptPanel({
           )}
         </div>
       ) : null}
-      <CardContent className="flex min-h-0 flex-1 flex-col p-0">
+      <CardContent
+        aria-label={modal ? "Recording review content" : undefined}
+        className={cn("flex min-h-0 flex-1 flex-col p-0", modal && "overflow-y-auto *:shrink-0")}
+        role={modal ? "region" : undefined}
+        tabIndex={modal ? 0 : undefined}
+      >
         {item ? (
           <RecordingPlayer item={item} onOpen={onOpen} onReveal={onReveal} variant={variant} />
         ) : null}
         {languageLabelReview}
-        <ScrollArea className="min-h-[280px] flex-1 bg-[var(--surface-transcript)]">
-          <div className={cn("min-h-[280px]", variant === "modal" ? "p-8 pt-7" : "p-5")}>
+        <TranscriptArea className={cn("min-h-[280px] bg-[var(--surface-transcript)]", modal ? "grow" : "flex-1")}>
+          <div className={cn("min-h-[280px]", modal ? "p-8 pt-7" : "p-5")}>
             {item?.status === "partial" && item.error ? (
               <Alert className="mb-5">
                 <HelpCircle />
@@ -467,7 +474,7 @@ export function TranscriptPanel({
               </Empty>
             )}
           </div>
-        </ScrollArea>
+        </TranscriptArea>
       </CardContent>
     </Card>
   );
