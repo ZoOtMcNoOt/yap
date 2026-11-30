@@ -9,7 +9,7 @@ import time
 import pyatspi
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "product/verification"))
-from desktop_accessibility import has_text, wait_for
+from desktop_accessibility import descendants, has_text, wait_for
 
 
 def press(label):
@@ -56,7 +56,7 @@ def drive(action, label):
                 press("Skip for now")
         press(label)
     elif action == "text":
-        wait_for(label, lambda node: has_text(node, label))
+        wait_for(label, lambda node: node.name in (label, f"Select {label}") or has_text(node, label))
     elif action == "cancel":
         window = file_chooser()
         subprocess.run(["xdotool", "key", "Escape"], check=True)
@@ -81,4 +81,10 @@ def drive(action, label):
 if __name__ == "__main__":
     pid, action, label = sys.argv[1:]
     os.kill(int(pid), 0)
-    drive(action, label)
+    try:
+        drive(action, label)
+    except RuntimeError:
+        controls = [(node.getRoleName(), node.name) for node in descendants(pyatspi.Registry.getDesktop(0))
+                    if node.getRoleName() in ("button", "combo box", "push button", "list item") and node.name]
+        print(f"Controls on the test display: {controls[-40:]}", file=sys.stderr)
+        raise

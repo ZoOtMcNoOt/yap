@@ -150,6 +150,7 @@ def exercise_recording_picker(executable, root, launch, control, copy_transcript
         ("vorbis.ogg", "tone-44k-stereo.ogg"),
         ("lossless.ogg", "tone-48k-mono-flac.ogg"),
         ("mono note.oga", "tone-opus.ogg"),
+        ("mono note.ogg", "tone-opus.ogg"),
         ("stereo note.opus", "tone-short-packets.opus"),
         ("voice.m4a", "tone-44k-stereo.m4a"),
         ("voice.mp4", "tone-44k-stereo.m4a"),
@@ -169,6 +170,9 @@ def exercise_recording_picker(executable, root, launch, control, copy_transcript
     surround_opus = sources / "surround.opus"
     surround_opus.write_bytes((fixtures / "silence-surround.opus").read_bytes())
     refused[surround_opus] = "mono or stereo audio track"
+    renamed = sources / "renamed.opus"
+    renamed.write_bytes((fixtures / "tone-44k-stereo.ogg").read_bytes())
+    refused[renamed] = "matching extension"
     for name in ("mixed-audio.mp4", "mixed-ogg.ogg"):
         path = sources / name
         path.write_bytes((fixtures / name).read_bytes())
@@ -261,6 +265,10 @@ def exercise_recording_picker(executable, root, launch, control, copy_transcript
                             # This video was muxed with the same AAC recording as voice.m4a.
                             reference = processor.recordings[accepted.index(sources / "voice.m4a")][1]
                             assert received == reference
+                        if path.name == "mono note.ogg":
+                            reference = processor.recordings[accepted.index(sources / "mono note.oga")][1]
+                            assert received == reference
+                            print("Mono Opus uploaded byte-identical audio from .ogg and .oga.", flush=True)
                     assert jobs.creates == jobs.uploads == len(accepted)
         finally:
             server.shutdown()
@@ -315,5 +323,5 @@ def exercise_recording_picker(executable, root, launch, control, copy_transcript
     assert hashes() == originals
     print("Choosing another file kept each rejected job on Cancel and imported the separate second-track export once. "
           "Both historical refusal codes and the current code kept their recovery actions after restart.", flush=True)
-    print(f"Picker Cancel created no jobs. Damaged MP3, three-channel WAV and both multi-track recordings sent no audio. Each of {len(accepted)} valid files completed once, "
+    print(f"Picker Cancel created no jobs. All {len(refused)} refused recordings stayed local. Each of {len(accepted)} valid files completed once, "
           "the video audio and the exported second track matched their reference PCM, all transcripts copied offline and all source hashes matched. Retry connection restored the picker without rewriting server settings or adding jobs.", flush=True)
