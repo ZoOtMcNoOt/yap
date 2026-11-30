@@ -101,11 +101,12 @@ test("recording Help explains which WAV exports the picker accepts", async ({ pa
   const help = page.getByRole("dialog");
   await help.getByText("Which recordings can I import?", { exact: true }).click();
   await expect(help.getByText(/16-bit PCM with one or two channels at 8–192 kHz/)).toBeVisible();
+  await expect(help.getByText(/\.opus for mono or stereo Opus/)).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "Choose files", exact: true })).toBeEnabled();
 });
 
-for (const format of ["wav", "flac", "ogg", "m4a", "mp4"]) {
+for (const format of ["wav", "flac", "ogg", "opus", "m4a", "mp4"]) {
   test(`${format.toUpperCase()} guidance and its queued result retain the selected file through History`, async ({
     page,
   }) => {
@@ -116,7 +117,7 @@ for (const format of ["wav", "flac", "ogg", "m4a", "mp4"]) {
       .click();
     await expect(
       page.getByText(
-        "Supported files: 16-bit PCM WAV, MP3, FLAC, Ogg Vorbis/FLAC and M4A/MP4 (AAC-LC).",
+        "Supported files: 16-bit PCM WAV, MP3, FLAC, Ogg Vorbis/FLAC/Opus (.ogg, .oga, .opus) and M4A/MP4 (AAC-LC).",
         { exact: false },
       ),
     ).toBeVisible();

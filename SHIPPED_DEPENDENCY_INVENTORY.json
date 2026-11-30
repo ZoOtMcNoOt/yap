@@ -4044,6 +4044,22 @@
         ]
       },
       {
+        "name": "opusic-sys",
+        "version": "0.7.7",
+        "licenseExpression": "BSD-3-Clause",
+        "licenseTerms": [
+          "BSD-3-Clause"
+        ],
+        "reviewDisposition": "mapped-to-shipped-license-family",
+        "noticeDisposition": "exact-installed-notice-files",
+        "noticeDocuments": [
+          {
+            "sourceFile": "LICENSE",
+            "sha256": "01e1167d54a096d123cf6dfbbeb19587278845c6481d2d66d545669846079551"
+          }
+        ]
+      },
+      {
         "name": "ort",
         "version": "2.0.0-rc.15",
         "licenseExpression": "MIT OR Apache-2.0",
@@ -5540,6 +5556,27 @@
           {
             "sourceFile": "LICENSE",
             "sha256": "c76f740d1521b9bed9ca7a04ad526c310493c62621b1341d623b431736533b30"
+          }
+        ]
+      },
+      {
+        "name": "symphonia-adapter-libopus",
+        "version": "0.3.0",
+        "licenseExpression": "MIT OR Apache-2.0",
+        "licenseTerms": [
+          "Apache-2.0",
+          "MIT"
+        ],
+        "reviewDisposition": "mapped-to-shipped-license-family",
+        "noticeDisposition": "exact-installed-notice-files",
+        "noticeDocuments": [
+          {
+            "sourceFile": "LICENSE-APACHE",
+            "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+          },
+          {
+            "sourceFile": "LICENSE-MIT",
+            "sha256": "4a3e283bb0a033eb42a8dcddf380ec2013bc97ea323b71b0d18575827078e143"
           }
         ]
       },

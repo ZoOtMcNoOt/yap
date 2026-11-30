@@ -56,7 +56,7 @@ export function HelpSheet({
           <StatusRow
             icon={FolderOpen}
             label="Reveal"
-            value="Shows the saved transcript in File Explorer."
+            value="Opens the saved transcript’s folder in your file manager."
             wrap
           />
           <section aria-label="Common questions" className="mt-2 grid gap-2">
@@ -68,7 +68,7 @@ export function HelpSheet({
               ],
               [
                 "Which recordings can I import?",
-                "For WAV, choose 16-bit PCM with one or two channels at 8–192 kHz. You can also import MP3, FLAC and Ogg Vorbis/FLAC. M4A and MP4 need one mono or stereo AAC-LC audio track. Fragmented files, complex edits and other codecs need conversion first; your original stays unchanged.",
+                "For WAV, choose 16-bit PCM with one or two channels at 8–192 kHz. You can also import MP3, FLAC and Ogg recordings. Use .ogg or .oga for Vorbis, FLAC or Opus, or .opus for mono or stereo Opus. Opus clips need a timeline starting at zero. M4A and MP4 need one mono or stereo AAC-LC audio track. Fragmented files, complex edits and other codecs need conversion first; your original stays unchanged.",
               ],
               [
                 "Why is my recording waiting?",

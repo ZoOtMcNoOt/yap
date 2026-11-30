@@ -8,7 +8,7 @@ use std::{
 
 use symphonia::core::{
     codecs::audio::{
-        well_known::{CODEC_ID_AAC, CODEC_ID_FLAC},
+        well_known::{CODEC_ID_AAC, CODEC_ID_FLAC, CODEC_ID_OPUS},
         AudioCodecParameters, AudioDecoderOptions,
     },
     errors::Error as SymphoniaError,
@@ -18,6 +18,7 @@ use symphonia::core::{
 
 mod canonical;
 mod mpeg4_timing;
+mod ogg_opus;
 mod pcm16;
 mod temp;
 use crate::audio::preprocess::{downmix_to_mono, f32_to_i16, LinearResampler};
@@ -36,14 +37,23 @@ const MAX_INPUT_CHUNK_FRAMES: usize = 4_096;
 const MAX_RESAMPLED_CHUNK_SAMPLES: usize = 32_768;
 
 pub(in crate::jobs) const RECORDING_IMPORT_EXTENSIONS: &[&str] =
-    &["wav", "mp3", "flac", "ogg", "m4a", "mp4"];
+    &["wav", "mp3", "flac", "ogg", "oga", "opus", "m4a", "mp4"];
 
 pub(in crate::jobs) fn recording_import_extension(path: &Path) -> Option<&'static str> {
     let extension = path.extension()?.to_str()?;
     RECORDING_IMPORT_EXTENSIONS
         .iter()
         .copied()
-        .find(|allowed| extension.eq_ignore_ascii_case(allowed))
+        .find(|candidate| extension.eq_ignore_ascii_case(candidate))
+}
+
+fn compressed_container(path: &Path) -> Option<&'static str> {
+    match recording_import_extension(path)? {
+        "wav" => None,
+        "m4a" | "mp4" => Some("isomp4"),
+        "oga" | "opus" => Some("ogg"),
+        name => Some(name),
+    }
 }
 
 /// What the decode observed about the source, for the normalization record.
@@ -68,12 +78,9 @@ fn decode_to_canonical_wav(
         .map_err(|error| format!("failed to access imported audio: {error}"))?;
     file.seek(SeekFrom::Start(0))
         .map_err(|error| format!("failed to seek imported audio: {error}"))?;
-    let is_mpeg4 = source_path
-        .extension()
-        .and_then(|value| value.to_str())
-        .is_some_and(|value| {
-            value.eq_ignore_ascii_case("m4a") || value.eq_ignore_ascii_case("mp4")
-        });
+    let container = compressed_container(source_path)
+        .ok_or_else(|| "Choose a supported compressed recording.".to_string())?;
+    let is_mpeg4 = container == "isomp4";
     let timing = if is_mpeg4 {
         Some(mpeg4_timing::MovieTiming::read(&mut file, ensure_active)?)
     } else {
@@ -92,15 +99,17 @@ fn decode_to_canonical_wav(
         &hint,
         is_mpeg4,
     )?;
-    if is_mpeg4 && format.format_info().short_name != "isomp4" {
-        return Err("M4A/MP4 recording is not an ISO MP4 container".into());
+    if format.format_info().short_name != container {
+        return Err(PreparationError::ContainerMismatch(
+            "The recording container does not match its filename extension.",
+        ));
     }
     let (initial_track, parameters) = audio_track(format.as_ref())?;
     let initial_declared_frames = initial_track.num_frames;
     if is_mpeg4 && parameters.codec != CODEC_ID_AAC {
         return Err("M4A/MP4 recordings require one AAC-LC audio track".into());
     }
-    let is_ogg = format.format_info().short_name == "ogg";
+    let is_ogg = container == "ogg";
     if is_ogg {
         // Ogg duration is declared by final granule positions, not a bitrate
         // estimate. Let its reader inspect the ending on the admitted handle.
@@ -132,7 +141,21 @@ fn decode_to_canonical_wav(
     let source_sample_rate_hz = parameters
         .sample_rate
         .ok_or_else(|| "imported audio does not declare a sample rate".to_string())?;
-    validate_source_duration(expected_source_frames.unwrap_or(0), source_sample_rate_hz)?;
+    let mut opus = (is_ogg && parameters.codec == CODEC_ID_OPUS)
+        .then(|| ogg_opus::OpusContent::from_track(track, parameters))
+        .transpose()?;
+    if recording_import_extension(source_path) == Some("opus") && opus.is_none() {
+        return Err(PreparationError::ContainerMismatch(
+            "An .opus recording must contain an Ogg Opus audio track.",
+        ));
+    }
+    validate_source_duration(
+        opus.as_ref()
+            .map(|content| content.frames)
+            .or(expected_source_frames)
+            .unwrap_or(0),
+        source_sample_rate_hz,
+    )?;
     let content_range = timing
         .as_ref()
         .map(|timing| {
@@ -145,6 +168,7 @@ fn decode_to_canonical_wav(
         .transpose()?;
     let expected_content_frames = content_range
         .map(|range| range.end - range.start)
+        .or_else(|| opus.as_ref().map(|content| content.frames))
         .or(expected_source_frames);
     let channel_count = parameters
         .channels
@@ -154,12 +178,16 @@ fn decode_to_canonical_wav(
     if channel_count == 0 || channel_count > 8 {
         return Err("imported audio declares an unsupported channel count".into());
     }
-    let mut decoder = symphonia::default::get_codecs()
-        .make_audio_decoder(
-            parameters,
-            &AudioDecoderOptions::default().gapless(true).verify(is_flac),
-        )
-        .map_err(|_| "imported audio uses an unsupported codec".to_string())?;
+    let mut decoder = if let Some(content) = &opus {
+        content.decoder(parameters)?
+    } else {
+        symphonia::default::get_codecs()
+            .make_audio_decoder(
+                parameters,
+                &AudioDecoderOptions::default().gapless(true).verify(is_flac),
+            )
+            .map_err(|_| "imported audio uses an unsupported codec".to_string())?
+    };
 
     let mut output = canonical::CanonicalAudio::new(
         destination,
@@ -187,6 +215,9 @@ fn decode_to_canonical_wav(
         if packet.track_id != track_id {
             continue;
         }
+        if opus.is_some() && packet.data.is_empty() {
+            return Err("Ogg Opus contains an empty audio packet.".into());
+        }
         let decoded = match decoder.decode(&packet) {
             Ok(decoded) => decoded,
             // Omitting a damaged packet would shorten the recording while
@@ -207,7 +238,9 @@ fn decode_to_canonical_wav(
         }
         let mut interleaved = vec![0.0_f32; decoded.samples_interleaved()];
         decoded.copy_to_slice_interleaved(&mut interleaved);
-        let interleaved = if let Some(range) = content_range {
+        let interleaved = if let Some(opus) = &mut opus {
+            opus.content(&packet, &mut interleaved, channel_count)?
+        } else if let Some(range) = content_range {
             let frames = packet.dur.get();
             let end = media_frame_count
                 .checked_add(frames)

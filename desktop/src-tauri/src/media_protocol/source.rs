@@ -319,7 +319,10 @@ fn media_mime(path: &Path) -> Option<&'static str> {
         Some("video/mp4")
     } else if extension.eq_ignore_ascii_case("flac") {
         Some("audio/flac")
-    } else if extension.eq_ignore_ascii_case("ogg") {
+    } else if extension.eq_ignore_ascii_case("ogg")
+        || extension.eq_ignore_ascii_case("oga")
+        || extension.eq_ignore_ascii_case("opus")
+    {
         Some("audio/ogg")
     } else if extension.eq_ignore_ascii_case("webm") {
         Some("video/webm")
