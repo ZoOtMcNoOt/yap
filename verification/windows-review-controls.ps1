@@ -90,7 +90,6 @@ switch ($Action) {
         Press $control
     }
     "text" { $null = Wait-For $Value { Element $workspace $Value } }
-    "escape" { Focus-Window ([IntPtr]$handle); [Windows.Forms.SendKeys]::SendWait("{ESC}") }
     "cancel" { $dialog = Picker $Value; Focus-Window $dialog; [Windows.Forms.SendKeys]::SendWait("{ESC}") }
     { $_ -in "save", "replace", "open" } {
         $dialog = if ($Action -ceq "open") { Picker "Choose recordings" } else { Picker }

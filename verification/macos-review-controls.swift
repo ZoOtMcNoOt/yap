@@ -109,7 +109,6 @@ try wait("installed Yap application to launch") {
 switch action {
 case "press": try press(value)
 case "text": try wait(value) { find(value, roles: [kAXStaticTextRole]) != nil }
-case "escape": try key(53)
 case "cancel": try press("Cancel")
 case "open":
     try wait("native Open dialog") { find("Open", roles: [kAXButtonRole]) != nil }

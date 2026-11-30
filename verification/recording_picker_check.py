@@ -145,6 +145,6 @@ def exercise_recording_picker(executable, root, launch, control, copy_transcript
         for path, (text, _) in zip((wav, mp3), processor.recordings, strict=True):
             control(app, "press", "Review recording " + path.name)
             copy_transcript(app, f"Copy transcript for {path.name}", text)
-            control(app, "escape", "")
+            control(app, "press", "Close")
     assert hashes() == originals
     print("Picker Cancel created no jobs. Damaged MP3 sent no audio. Two valid imports completed once, the WAV matched all 16000 PCM bytes, and both transcripts reopened after the service stopped.", flush=True)
