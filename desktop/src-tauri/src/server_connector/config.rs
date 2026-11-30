@@ -119,6 +119,23 @@ pub fn save(settings: &ServerSettings) -> Result<ServerSettings, ConfigError> {
     save_to_path(settings, &settings_path(), allow_insecure_private_server())
 }
 
+pub(super) fn load_sign_out_preference(path: &Path) -> bool {
+    match read_persisted_bytes(path) {
+        Ok(None) => false,
+        Ok(Some(bytes)) => serde_json::from_slice::<bool>(&bytes).unwrap_or(true),
+        Err(_) => true,
+    }
+}
+
+pub(super) fn save_sign_out_preference(path: &Path, signed_out: bool) -> Result<(), ConfigError> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(ConfigError::SaveIo)?;
+    }
+    let _lock = acquire_settings_lock(path)?;
+    let contents: &[u8] = if signed_out { b"true" } else { b"false" };
+    write_atomically_locked_with_hooks(path, contents, |_, _| Ok(()), |_| Ok(()))
+}
+
 pub(super) fn origin_is_approved(origin: &str) -> Result<bool, ConfigError> {
     origin_is_approved_at(
         &origin_approval_path(),

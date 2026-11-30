@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   projectServerConnectionTestMessage,
@@ -17,7 +17,9 @@ export type ServerSettingsDraftController = {
   clientId: string;
   enabled: boolean;
   error: string;
-  identity: ServerIdentityStatus;
+  identity: ServerIdentityStatus | null;
+  identityError: string;
+  retryIdentity: () => void;
   notice: string;
   loadState: "loading" | "ready" | "error";
   retryLoad: () => void;
@@ -44,21 +46,44 @@ function terseSettingsError(error: unknown, fallback: string) {
   return message.trim().split(/\r?\n/, 1)[0]?.slice(0, 160) || fallback;
 }
 
+function draftFromSettings(settings?: ServerSettings) {
+  return {
+    url: settings?.baseUrl ?? "",
+    enabled: settings?.enabled ?? false,
+    tenantId: settings?.authentication?.tenantId ?? "",
+    clientId: settings?.authentication?.clientId ?? "",
+    apiScope: settings?.authentication?.apiScope ?? "",
+  };
+}
+
 export function useServerSettingsDraft(open: boolean): ServerSettingsDraftController {
-  const [url, setUrl] = useState("");
-  const [enabled, setEnabled] = useState(false);
-  const [tenantId, setTenantId] = useState("");
-  const [clientId, setClientId] = useState("");
-  const [apiScope, setApiScope] = useState("");
-  const [identity, setIdentity] = useState<ServerIdentityStatus>({
-    configured: false,
-    signedIn: false,
-  });
+  const [draft, setDraft] = useState(() => draftFromSettings());
+  const { url, enabled, tenantId, clientId, apiScope } = draft;
+  const connectionCheck = useRef(0);
+  const [identity, setIdentity] = useState<ServerIdentityStatus | null>(null);
+  const [identityError, setIdentityError] = useState("");
+  const identityRead = useRef(0);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [loadState, setLoadState] = useState<"loading" | "ready" | "error">("loading");
   const [loadAttempt, setLoadAttempt] = useState(0);
+
+  const retryIdentity = useCallback(() => {
+    const read = ++identityRead.current;
+    setIdentity(null);
+    setIdentityError("");
+    void serverIdentityStatus().then(
+      (status) => {
+        if (read === identityRead.current) setIdentity(status);
+      },
+      (cause: unknown) => {
+        if (read === identityRead.current) {
+          setIdentityError(terseSettingsError(cause, "Could not read sign-in status."));
+        }
+      },
+    );
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -67,15 +92,11 @@ export function useServerSettingsDraft(open: boolean): ServerSettingsDraftContro
     setLoadState("loading");
     setError("");
     setNotice("");
-    void Promise.all([serverSettings(), serverIdentityStatus()])
-      .then(([settings, identityStatus]) => {
+    retryIdentity();
+    void serverSettings()
+      .then((settings) => {
         if (!active) return;
-        setUrl(settings.baseUrl ?? "");
-        setEnabled(settings.enabled);
-        setTenantId(settings.authentication?.tenantId ?? "");
-        setClientId(settings.authentication?.clientId ?? "");
-        setApiScope(settings.authentication?.apiScope ?? "");
-        setIdentity(identityStatus);
+        setDraft(draftFromSettings(settings));
         setLoadState("ready");
       })
       .catch((loadError: unknown) => {
@@ -89,17 +110,28 @@ export function useServerSettingsDraft(open: boolean): ServerSettingsDraftContro
       });
     return () => {
       active = false;
+      connectionCheck.current++;
+      identityRead.current++;
     };
-  }, [open, loadAttempt]);
+  }, [open, loadAttempt, retryIdentity]);
 
-  async function save() {
+  function editDraft(fields: Partial<typeof draft>) {
+    connectionCheck.current++;
+    setDraft((current) => ({ ...current, ...fields }));
+    setNotice("");
+    setError("");
+  }
+
+  async function save(refreshIdentity = true) {
+    const read = refreshIdentity ? ++identityRead.current : identityRead.current;
+    let saved: ServerSettings | null = null;
     setPending(true);
     setError("");
     setNotice("");
     try {
       const hasAuthenticationInput = [tenantId, clientId, apiScope]
         .some((value) => value.trim().length > 0);
-      const saved = await saveServerSettings({
+      saved = await saveServerSettings({
         schemaVersion: 2,
         enabled,
         baseUrl: url.trim() || null,
@@ -111,97 +143,103 @@ export function useServerSettingsDraft(open: boolean): ServerSettingsDraftContro
           }
           : null,
       });
-      setUrl(saved.baseUrl ?? "");
-      setEnabled(saved.enabled);
-      setTenantId(saved.authentication?.tenantId ?? "");
-      setClientId(saved.authentication?.clientId ?? "");
-      setApiScope(saved.authentication?.apiScope ?? "");
+      if (read !== identityRead.current) return null;
+      setDraft(draftFromSettings(saved));
       setNotice("Saved.");
       return saved;
     } catch (saveError) {
+      if (read !== identityRead.current) return null;
       setError(terseSettingsError(saveError, "Could not save server settings."));
       return null;
     } finally {
-      try {
-        setIdentity(await serverIdentityStatus());
-      } catch (statusError) {
-        setError((current) =>
-          current
-          || terseSettingsError(statusError, "Could not refresh server sign-in status.")
-        );
+      if (read === identityRead.current) {
+        setPending(false);
+        if (refreshIdentity || !saved) retryIdentity();
       }
-      setPending(false);
     }
   }
 
   async function testConnection() {
+    const check = ++connectionCheck.current;
     const saved = await save();
-    if (!saved || !saved.enabled) return;
+    if (!saved?.enabled || check !== connectionCheck.current) return;
     setPending(true);
     setNotice("Checking connection.");
     try {
-      setNotice(projectServerConnectionTestMessage(await testServerConnection()));
+      const state = await testServerConnection();
+      if (check === connectionCheck.current) setNotice(projectServerConnectionTestMessage(state));
     } catch (connectionError) {
+      if (check !== connectionCheck.current) return;
       setError(terseSettingsError(connectionError, "Connection check failed."));
       setNotice("");
     } finally {
-      setPending(false);
+      if (check === connectionCheck.current) setPending(false);
     }
   }
 
   async function signIn() {
-    const saved = await save();
-    if (!saved?.authentication) return;
+    const read = ++identityRead.current;
+    const saved = await save(false);
+    if (!saved?.authentication || read !== identityRead.current) return;
     setPending(true);
     setError("");
     setNotice("Opening Microsoft sign-in.");
     try {
       const status = await signInToServer();
+      if (read !== identityRead.current) return;
+      setIdentityError("");
       setIdentity(status);
       setNotice(status.signedIn ? "Signed in." : "Sign-in did not complete.");
     } catch (signInError) {
+      if (read !== identityRead.current) return;
       setError(terseSettingsError(signInError, "Could not sign in."));
       setNotice("");
-    } finally {
       setPending(false);
+      retryIdentity();
+    } finally {
+      if (read === identityRead.current) setPending(false);
     }
   }
 
   async function signOut() {
+    const read = ++identityRead.current;
     setPending(true);
     setError("");
     setNotice("");
     try {
       const status = await signOutOfServer();
+      if (read !== identityRead.current) return;
+      setIdentityError("");
       setIdentity(status);
-      setNotice("Signed out.");
+      setNotice(status.signedIn ? "The account is still signed in." : "Signed out.");
     } catch (signOutError) {
+      if (read !== identityRead.current) return;
       setError(terseSettingsError(signOutError, "Could not sign out."));
-    } finally {
       setPending(false);
+      retryIdentity();
+    } finally {
+      if (read === identityRead.current) setPending(false);
     }
   }
 
   return {
-    apiScope,
-    clientId,
-    enabled,
+    ...draft,
     error,
     identity,
+    identityError,
+    retryIdentity,
     notice,
     loadState,
     retryLoad: () => setLoadAttempt((attempt) => attempt + 1),
     pending,
     save,
-    setApiScope,
-    setClientId,
-    setTenantId,
-    setUrl,
+    setApiScope: (apiScope) => editDraft({ apiScope }),
+    setClientId: (clientId) => editDraft({ clientId }),
+    setTenantId: (tenantId) => editDraft({ tenantId }),
+    setUrl: (url) => editDraft({ url }),
     signIn,
     signOut,
-    tenantId,
     testConnection,
-    toggleEnabled: () => setEnabled((current) => !current),
-    url,
+    toggleEnabled: () => editDraft({ enabled: !enabled }),
   };
 }

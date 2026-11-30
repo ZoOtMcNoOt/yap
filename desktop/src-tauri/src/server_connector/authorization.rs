@@ -276,10 +276,12 @@ impl SessionGeneration {
         }
     }
 
-    fn cancel(&self) {
-        if !self.cancelled.swap(true, Ordering::AcqRel) {
+    fn cancel(&self) -> bool {
+        let was_open = !self.cancelled.swap(true, Ordering::AcqRel);
+        if was_open {
             self.cancelled_tx.send_replace(true);
         }
+        was_open
     }
 
     async fn cancelled(&self) {
@@ -363,11 +365,13 @@ impl AuthenticatedSession {
         }
     }
 
-    pub(super) async fn invalidate_and_wait(&self) {
-        if let Some(generation) = self.take_current() {
-            generation.cancel();
-            generation.wait_until_drained().await;
-        }
+    pub(super) async fn invalidate_and_wait(&self) -> bool {
+        let Some(generation) = self.take_current() else {
+            return false;
+        };
+        let was_open = generation.cancel();
+        generation.wait_until_drained().await;
+        was_open
     }
 
     pub(super) fn open_new_generation(&self) {

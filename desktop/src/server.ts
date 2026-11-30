@@ -20,6 +20,7 @@ export type ServerSettings = {
 
 export type ServerIdentityStatus = {
   configured: boolean;
+  providerEnabled: boolean;
   signedIn: boolean;
 };
 

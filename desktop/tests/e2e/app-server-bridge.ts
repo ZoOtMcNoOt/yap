@@ -331,7 +331,7 @@ export async function installQueuedServerBridge(
               return serverSettingsState;
             }
             if (command === "server_identity_status") {
-              return { configured: false, signedIn: false };
+              return { configured: false, providerEnabled: false, signedIn: false };
             }
             if (command === "live_status") return liveSnapshot;
             if (command === "record_live_hotkey") {
