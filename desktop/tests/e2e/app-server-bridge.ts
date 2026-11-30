@@ -12,6 +12,7 @@ export async function installQueuedServerBridge(
     primaryLanguageConfirmFailsOnce?: boolean;
     primaryLanguageCheckFails?: boolean;
     suggestedLanguage?: string;
+    delayServerReady?: boolean;
     serverRefreshNeverSettles?: boolean;
   } = {},
 ) {
@@ -26,6 +27,7 @@ export async function installQueuedServerBridge(
       primaryLanguageConfirmFailsOnce,
       primaryLanguageCheckFails,
       suggestedLanguage,
+      delayServerReady,
       serverRefreshNeverSettles,
     }) => {
       Object.defineProperty(globalThis, "isTauri", { value: true });
@@ -34,9 +36,11 @@ export async function installQueuedServerBridge(
       const serverCalls: Array<{ args: unknown; command: string }> = [];
       const shortcutCalls: Array<{ args: unknown; command: string }> = [];
       let localServerAvailable = localServerOffer;
+      const health = Promise.withResolvers<void>();
       Object.assign(globalThis, {
         __queuedServerBoundaryTest: {
           calls,
+          finishHealthCheck: health.resolve,
           languageCalls,
           serverCalls,
           setLocalServerAvailable: (available: boolean) => {
@@ -212,6 +216,9 @@ export async function installQueuedServerBridge(
               if (primaryLanguageCheckFails) {
                 throw new Error("Language settings could not be read.");
               }
+              if (delayServerReady && serverSnapshot.state !== "ready") {
+                return { ...primaryLanguageStatus, capabilityCatalog: null };
+              }
               return primaryLanguageStatus;
             }
             if (command === "confirm_primary_language") {
@@ -246,6 +253,11 @@ export async function installQueuedServerBridge(
             }
             if (command === "live_language_routing_status")
               return liveLanguageRoutingStatus;
+            if (command === "refresh_server_connection" && delayServerReady) {
+              await health.promise;
+              serverSnapshot = { ...serverSnapshot, state: "ready", errorCode: null,
+                capabilities: { ...serverSnapshot.capabilities, batchJobs: true, jobStatus: true } };
+            }
             if (
               command === "refresh_server_connection" &&
               serverRefreshNeverSettles
@@ -373,6 +385,7 @@ export async function installQueuedServerBridge(
         options.primaryLanguageConfirmFailsOnce ?? false,
       primaryLanguageCheckFails: options.primaryLanguageCheckFails ?? false,
       suggestedLanguage: options.suggestedLanguage ?? "en-US",
+      delayServerReady: options.delayServerReady ?? false,
       serverRefreshNeverSettles: options.serverRefreshNeverSettles ?? false,
       state: serverState,
     },

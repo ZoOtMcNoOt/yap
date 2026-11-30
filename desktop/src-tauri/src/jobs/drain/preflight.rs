@@ -14,10 +14,7 @@ use crate::{
     },
 };
 
-use super::{
-    preparation::{prepare_client_preflight_for_resources, PreprocessingStepError},
-    RemoteJobDrain,
-};
+use super::{preparation::prepare_client_preflight_for_resources, RemoteJobDrain};
 
 const CATALOG_RETRY_DELAY_MS: u64 = 30_000;
 const LID_RETRY_DELAY_MS: u64 = 2_000;
@@ -142,10 +139,10 @@ async fn prepare_local(
     match prepared {
         Ok(Ok(_)) => Ok(ClientPreflightProgress::Advanced),
         Ok(Err(error)) if error.is_cancelled() => Ok(ClientPreflightProgress::Advanced),
-        Ok(Err(error)) => persist_preparation_failure(drain, &job.job_id, &error, now_ms),
+        Ok(Err(error)) => persist_preparation_failure(drain, &job.job_id, error.detail, now_ms),
         Err(error) => {
             let detail = format!("client preprocessing worker failed: {error}");
-            persist_preparation_failure_message(drain, &job.job_id, &detail, now_ms)
+            persist_preparation_failure(drain, &job.job_id, detail, now_ms)
         }
     }
 }
@@ -153,20 +150,12 @@ async fn prepare_local(
 fn persist_preparation_failure(
     drain: &RemoteJobDrain,
     job_id: &str,
-    error: &PreprocessingStepError,
+    error: impl Into<remote::PreparationError>,
     now_ms: u64,
 ) -> Result<ClientPreflightProgress, ClientPreflightAdvanceError> {
-    persist_preparation_failure_message(drain, job_id, &error.to_string(), now_ms)
-}
-
-fn persist_preparation_failure_message(
-    drain: &RemoteJobDrain,
-    job_id: &str,
-    detail: &str,
-    now_ms: u64,
-) -> Result<ClientPreflightProgress, ClientPreflightAdvanceError> {
+    let error = error.into();
     crate::diagnostics::log(&format!(
-        "client recording preflight stopped before language review: {detail}"
+        "client recording preflight stopped before language review: {error}"
     ));
     match drain.resources.ledger().get_job(job_id)? {
         Some(current)
@@ -176,7 +165,9 @@ fn persist_preparation_failure_message(
             drain.resources.ledger().fail_client_preflight(
                 job_id,
                 "CLIENT_PREFLIGHT_FAILED",
-                "The selected recording could not be prepared safely for language review.",
+                error.recovery_message().unwrap_or(
+                    "The selected recording could not be prepared safely for language review.",
+                ),
                 now_ms,
             )?;
             Ok(ClientPreflightProgress::Advanced)
@@ -216,7 +207,7 @@ async fn promote(
         .ledger()
         .get_client_preflight_artifact(&job.job_id)?
     else {
-        return persist_preparation_failure_message(
+        return persist_preparation_failure(
             drain,
             &job.job_id,
             "confirmed client preflight has no durable artifact",
@@ -251,13 +242,11 @@ async fn promote(
                 .promote_client_preflight_to_remote(&job.job_id, &prepared, wall_now_ms())?;
             Ok(ClientPreflightProgress::Advanced)
         }
-        Ok(Err(detail)) => {
-            persist_preparation_failure_message(drain, &job.job_id, &detail, wall_now_ms())
-        }
-        Err(error) => persist_preparation_failure_message(
+        Ok(Err(detail)) => persist_preparation_failure(drain, &job.job_id, detail, wall_now_ms()),
+        Err(error) => persist_preparation_failure(
             drain,
             &job.job_id,
-            &format!("client preflight finalization worker failed: {error}"),
+            format!("client preflight finalization worker failed: {error}"),
             wall_now_ms(),
         ),
     }
@@ -307,14 +296,12 @@ async fn detect(
     .await;
     let preparation = match preparation {
         Ok(Ok(preparation)) => preparation,
-        Ok(Err(detail)) => {
-            return persist_preparation_failure_message(drain, &job.job_id, &detail, now_ms)
-        }
+        Ok(Err(detail)) => return persist_preparation_failure(drain, &job.job_id, detail, now_ms),
         Err(error) => {
-            return persist_preparation_failure_message(
+            return persist_preparation_failure(
                 drain,
                 &job.job_id,
-                &format!("language probe preparation worker failed: {error}"),
+                format!("language probe preparation worker failed: {error}"),
                 now_ms,
             )
         }
@@ -328,7 +315,7 @@ async fn detect(
             if source_samples != artifact.source_sample_count
                 || source_pcm_sha256 != artifact.source_pcm_sha256
             {
-                return persist_preparation_failure_message(
+                return persist_preparation_failure(
                     drain,
                     &job.job_id,
                     "manual language probe selection differs from its durable source identity",
@@ -438,7 +425,7 @@ async fn dispatch(
         match outcome {
             LanguagePreflightOutcome::Running { attempt } => attempt,
             _ => {
-                return persist_preparation_failure_message(
+                return persist_preparation_failure(
                     drain,
                     &job.job_id,
                     "durable LID request has no running stage",

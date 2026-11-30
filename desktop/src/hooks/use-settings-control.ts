@@ -78,6 +78,12 @@ export function useSettingsControl({
   };
 
   useEffect(() => {
+    if (serverState === "ready") {
+      void refreshPortsRef.current.loadPrimaryLanguage().catch(() => null);
+    }
+  }, [serverState, serverSnapshot.authorityRevision]);
+
+  useEffect(() => {
     fallbackEnabledRef.current = fallbackEnabled;
   }, [fallbackEnabled]);
 

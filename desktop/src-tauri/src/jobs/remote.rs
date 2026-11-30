@@ -1,6 +1,7 @@
 mod artifact_io;
 mod chunk;
 mod decode;
+mod input_error;
 mod language_label_corrections;
 mod preparation;
 mod preprocessing;
@@ -10,6 +11,7 @@ mod wav;
 
 pub(super) use chunk::read_prepared_chunk;
 pub(in crate::jobs) use decode::decode_import_if_compressed;
+pub(in crate::jobs) use input_error::PreparationError;
 pub(crate) use language_label_corrections::{
     append_language_label_correction, read_language_label_review, LanguageLabelCorrectionError,
     LanguageLabelReview,

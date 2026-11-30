@@ -7,6 +7,7 @@
 //! unchanged path. What the source was is recorded as evidence rather than
 //! being reported as an identity normalization.
 
+use super::PreparationError;
 use std::{
     io::{Seek, SeekFrom},
     path::Path,
@@ -65,7 +66,7 @@ fn decode_to_canonical_wav(
     source: &std::fs::File,
     destination: &mut std::fs::File,
     ensure_active: &mut impl FnMut() -> Result<(), String>,
-) -> Result<DecodedSource, String> {
+) -> Result<DecodedSource, PreparationError> {
     ensure_active()?;
     let mut file = source
         .try_clone()
@@ -187,7 +188,7 @@ fn decode_to_canonical_wav(
             Ok(Some(packet)) => packet,
             Ok(None) => break,
             Err(SymphoniaError::IoError(error)) => {
-                return Err(format!("failed to read imported audio: {error}"))
+                return Err(format!("failed to read imported audio: {error}").into())
             }
             // The stream changed shape mid-file. Continuing would decode the
             // remainder against stale parameters, so refuse rather than emit
@@ -195,7 +196,7 @@ fn decode_to_canonical_wav(
             Err(SymphoniaError::ResetRequired) => {
                 return Err("imported audio changes format mid-stream".into())
             }
-            Err(error) => return Err(format!("failed to read imported audio: {error}")),
+            Err(error) => return Err(format!("failed to read imported audio: {error}").into()),
         };
         if packet.track_id != track_id {
             continue;
@@ -205,11 +206,11 @@ fn decode_to_canonical_wav(
             // Omitting a damaged packet would shorten the recording while
             // claiming that normalization preserved its source timeline.
             Err(SymphoniaError::DecodeError(_)) => {
-                return Err(
-                    "imported audio contains a damaged packet; select an intact recording".into(),
-                );
+                return Err(PreparationError::DamagedAudio(
+                    "imported audio contains a damaged packet; select an intact recording",
+                ));
             }
-            Err(error) => return Err(format!("failed to decode imported audio: {error}")),
+            Err(error) => return Err(format!("failed to decode imported audio: {error}").into()),
         };
         let spec = decoded.spec();
         // downmix and resampling both use the header's values, so a mid-stream
@@ -261,10 +262,14 @@ fn decode_to_canonical_wav(
     if expected_content_frames.is_some_and(|expected| expected != source_frame_count)
         || (is_mpeg4 && Some(media_frame_count) != expected_source_frames)
     {
-        return Err("imported audio does not match its declared duration".into());
+        return Err(PreparationError::DamagedAudio(
+            "imported audio does not match its declared duration",
+        ));
     }
     if decoder.finalize().verify_ok == Some(false) {
-        return Err("imported audio failed its integrity check".into());
+        return Err(PreparationError::DamagedAudio(
+            "imported audio failed its integrity check",
+        ));
     }
 
     ensure_active()?;
@@ -382,7 +387,7 @@ pub(in crate::jobs) fn decode_import_if_compressed(
     job_id: &str,
     spool_root: &Path,
     mut ensure_active: impl FnMut() -> Result<(), String>,
-) -> Result<Option<DecodedImport>, String> {
+) -> Result<Option<DecodedImport>, PreparationError> {
     if !is_decodable_extension(source_path) {
         return Ok(None);
     }

@@ -14,6 +14,19 @@ test("correction and missing recording languages offer direct recovery actions",
   await expect(page.getByRole("dialog", { name: "Settings", exact: true })).toBeVisible();
 });
 
+test("recording imports become available when the server finishes connecting", async ({ page }) => {
+  await installQueuedServerBridge(page, "offline", { delayServerReady: true });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Transcribe", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Set up transcription" })).toBeVisible();
+  await page.evaluate(() => {
+    const fixture = globalThis as unknown as { __queuedServerBoundaryTest: { finishHealthCheck(): void } };
+    fixture.__queuedServerBoundaryTest.finishHealthCheck();
+  });
+  await expect(page.getByRole("button", { name: "Choose files" })).toBeEnabled();
+  await expect(page.getByRole("combobox", { name: "Recording language" })).toContainText("English");
+});
+
 test("Knowledge task tabs retain drafts and support keyboard navigation when services are unavailable", async ({ page }) => {
   await page.setViewportSize({ width: 1122, height: 740 });
   await page.emulateMedia({ reducedMotion: "reduce" });

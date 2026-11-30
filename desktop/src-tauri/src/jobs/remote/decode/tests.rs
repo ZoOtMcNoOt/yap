@@ -16,6 +16,7 @@ fn decode_to_canonical_wav(
     let (input, _) = crate::bounded_file::open_regular_file(source, u64::MAX)
         .map_err(|error| format!("failed to open imported audio: {error}"))?;
     super::decode_to_canonical_wav(source, &input, &mut file, active)
+        .map_err(|error| error.to_string())
 }
 
 fn decode_import_if_compressed(
@@ -30,6 +31,7 @@ fn decode_import_if_compressed(
     let fingerprint = crate::media_protocol::inspect_media_source(source)?;
     let file = crate::media_protocol::open_unchanged_media_source(source, &fingerprint)?;
     super::decode_import_if_compressed(source, &file, &fingerprint, job_id, root, active)
+        .map_err(|error| error.to_string())
 }
 
 fn fixture(name: &str) -> std::path::PathBuf {
@@ -71,7 +73,7 @@ fn cancel_after_plaintext(
     });
     drop(observer);
     drop(owned);
-    (result, observed_size)
+    (result.map_err(|error| error.to_string()), observed_size)
 }
 
 fn decode(name: &str) -> (DecodedSource, Vec<u8>) {
