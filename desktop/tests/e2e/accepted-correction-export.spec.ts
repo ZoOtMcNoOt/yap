@@ -45,14 +45,16 @@ async function installExportBridge(page: Page, preaccepted = true) {
         return base(command, args);
       fixture.calls.push({ command, args });
       if (command === "export_transcript")
-        return { status: "saved", path: "C:/Exports/original.txt" };
-      const request = args as { revision: number; correctedSha256: string };
+        return { status: "saved", path: "C:/Exports/original.txt", textSha256: (args as { reviewedSha256: string }).reviewedSha256 };
+      const request = args as { revision: number; correctedSha256: string; acceptedRevisionSha256: string };
       if (fixture.mode === "pending")
         await new Promise<void>((resolve) => {
           fixture.finish = resolve;
         });
       if (fixture.mode === "unconfirmed")
         throw "Export could not be confirmed. Check the selected destination before trying again; the file may already have been saved.";
+      if (fixture.mode === "damaged")
+        throw { sourceError: "Saved correction revision 2 has an unreadable format." };
       if (fixture.mode === "failed")
         throw "That file already exists. Choose a new filename; existing files are preserved.";
       if (fixture.mode === "cancelled") return { status: "cancelled" };
@@ -63,6 +65,7 @@ async function installExportBridge(page: Page, preaccepted = true) {
         path: `C:/Exports/transcript-corrected-r${request.revision}.txt`,
         revision: fixture.mode === "misbound" ? 3 : request.revision,
         correctedSha256: request.correctedSha256,
+        acceptedRevisionSha256: request.acceptedRevisionSha256,
       };
     };
   });
@@ -130,6 +133,7 @@ for (const width of [360, 1440]) {
           outputPath: "C:\\Yap\\remote-jobs\\planning\\transcript.txt",
           revision: 1,
           correctedSha256: "d".repeat(64),
+          acceptedRevisionSha256: "f".repeat(64),
         },
       },
     ]);
@@ -200,6 +204,21 @@ test("failed accepted export preserves review and permits explicit retry", async
   expect(await calls(page)).toHaveLength(2);
 });
 
+test("rereading the same revision clears a source failure without retrying the export", async ({ page }) => {
+  await installExportBridge(page);
+  await page.goto("/");
+  await openPlanning(page);
+  await change(page, "damaged");
+  await page.getByRole("button", { name: "Export saved correction", exact: true }).click();
+  const alert = page.getByRole("alert").filter({ hasText: "Saved correction revision 2 has an unreadable format." });
+  await expect(alert).toBeVisible();
+  await page.getByRole("button", { name: "Refresh saved corrections", exact: true }).click();
+  await expect(page.getByText("Saved accepted revision 1", { exact: true })).toBeVisible();
+  await expect(alert).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Refresh saved corrections", exact: true })).toHaveCount(0);
+  expect(await calls(page)).toHaveLength(1);
+});
+
 test("a newer accepted revision requires refresh before exporting the new snapshot", async ({
   page,
 }) => {
@@ -232,6 +251,7 @@ test("a newer accepted revision requires refresh before exporting the new snapsh
     outputPath: "C:\\Yap\\remote-jobs\\planning\\transcript.txt",
     revision: 2,
     correctedSha256: "e".repeat(64),
+    acceptedRevisionSha256: "f".repeat(64),
   });
 });
 
@@ -336,6 +356,9 @@ test("unconfirmed saved correction export retains its revision and explicit reco
       fullPage: true,
     });
   }
+  await page.getByRole("button", { name: "Refresh saved corrections", exact: true }).click();
+  await expect(page.getByText("Saved accepted revision 1", { exact: true })).toBeVisible();
+  await expect(alert).toBeVisible();
   await change(page, "saved");
   await button.click();
   await expect(

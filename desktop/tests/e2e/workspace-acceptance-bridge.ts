@@ -113,6 +113,7 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
         session.sourcePath = session.sourcePath.replace(/\.part$/, "");
         session.outputPath = session.sourcePath;
         session.recoveryState = "recovered";
+        session.captureCommitPath = session.sourcePath.replace(/\.wav$/, ".commit.json");
         session.warning = "Partial audio recovered. No transcript was produced.";
         return { ...session };
       }

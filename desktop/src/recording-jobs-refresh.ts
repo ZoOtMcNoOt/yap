@@ -34,47 +34,31 @@ export function createRecordingJobsRefreshCoordinator<T>(
   };
 }
 
-export type RecordingJobsStartupPhase = "subscribe" | "refresh";
-
 type RecordingJobsLifecycleOptions = {
-  failed: (error: Error, phase: RecordingJobsStartupPhase) => void;
   refresh: () => Promise<unknown>;
-  refreshFailed: (error: Error) => void;
+  subscribeFailed: () => void;
   subscribe: (handler: () => void) => Promise<() => void>;
 };
 
-function asError(error: unknown) {
-  return error instanceof Error ? error : new Error(String(error));
-}
-
 export function startRecordingJobsLifecycle({
-  failed,
   refresh,
-  refreshFailed,
+  subscribeFailed,
   subscribe,
 }: RecordingJobsLifecycleOptions) {
   let active = true;
   let unlisten: (() => void) | undefined;
-  let phase: RecordingJobsStartupPhase = "subscribe";
+  // The queue owner displays read failures for both event and manual refreshes.
+  const refreshIfActive = () => active ? refresh().catch(() => {}) : undefined;
 
   const settled = (async () => {
     try {
-      const subscribed = await subscribe(() => {
-        if (!active) return;
-        void refresh().catch((error) => {
-          if (active) refreshFailed(asError(error));
-        });
-      });
-      if (!active) {
-        subscribed();
-        return;
-      }
-      unlisten = subscribed;
-      phase = "refresh";
-      await refresh();
-    } catch (error) {
-      if (active) failed(asError(error), phase);
+      unlisten = await subscribe(refreshIfActive);
+    } catch {
+      if (active) subscribeFailed();
+      return;
     }
+    if (active) await refreshIfActive();
+    else unlisten();
   })();
 
   return {

@@ -1,3 +1,5 @@
+import type { TranscriptReviewFailure } from "@/hooks/use-transcript-file-actions";
+import type { TimedExportFormat } from "@/speaker-transcript-export";
 import gsap from "gsap";
 import {
   useEffect,
@@ -57,7 +59,7 @@ export function TranscriptReviewDialog({
   onCorrect,
   onExport,
   onExportTimed,
-  timedExportError,
+  speakerFailure,
   onOpen,
   onOpenChange,
   onOpenHelp,
@@ -79,8 +81,8 @@ export function TranscriptReviewDialog({
   onCopy: (item: RecordingJobView) => void;
   onCorrect?: () => void;
   onExport?: (item: RecordingJobView) => void;
-  onExportTimed?: () => void;
-  timedExportError?: string;
+  onExportTimed?: (format: TimedExportFormat) => void;
+  speakerFailure?: TranscriptReviewFailure;
   onOpen: (path: string) => void;
   onOpenChange: (open: boolean) => void;
   onOpenHelp?: () => void;
@@ -204,7 +206,7 @@ export function TranscriptReviewDialog({
               onCorrect={onCorrect}
               onExport={onExport}
               onExportTimed={onExportTimed}
-              timedExportError={timedExportError}
+              speakerFailure={speakerFailure}
               onOpen={onOpen}
               onOpenHelp={onOpenHelp}
               onRetry={onRetry}

@@ -237,7 +237,7 @@ export function loadPreviewSearchEntries<Entry extends PreviewTextEntry>(
 }
 
 export function shouldSearchTranscriptBodies(query: string) {
-  return query.trim().length >= minTranscriptBodySearchLength;
+  return Array.from(query.trim().normalize("NFC")).length >= minTranscriptBodySearchLength;
 }
 
 export function previewSearchEntries(entries: TranscriptHistoryEntry[]) {

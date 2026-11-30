@@ -19,7 +19,7 @@ fn pending_deletion_resumes_after_audio_was_removed_before_a_crash() {
         .complete
         .pop()
         .unwrap();
-    let intent = build_deletion_intent(&dir, &capture, "manual").unwrap();
+    let (intent, _) = build_deletion_intent(&dir, &capture, "manual").unwrap();
     let intent_name = deletion_intent_name(&session);
     write_deletion_intent(&dir.join(&intent_name), &intent).unwrap();
     recording::remove_regular_artifact_if_hash(
@@ -47,7 +47,7 @@ fn hash_mismatched_replacement_is_preserved_and_keeps_deletion_intent() {
         .complete
         .pop()
         .unwrap();
-    let intent = build_deletion_intent(&dir, &capture, "manual").unwrap();
+    let (intent, _) = build_deletion_intent(&dir, &capture, "manual").unwrap();
     let intent_name = deletion_intent_name(&session);
     write_deletion_intent(&dir.join(&intent_name), &intent).unwrap();
     let audio = &intent.artifacts[0];
@@ -75,7 +75,7 @@ fn identity_free_legacy_intent_never_deletes_a_same_content_replacement() {
         .complete
         .pop()
         .unwrap();
-    let mut intent = build_deletion_intent(&dir, &capture, "manual").unwrap();
+    let (mut intent, _) = build_deletion_intent(&dir, &capture, "manual").unwrap();
     let audio_name = intent
         .artifacts
         .iter()
@@ -127,7 +127,7 @@ fn deletion_intent_validation_rejects_partial_and_missing_identity_evidence() {
         .complete
         .pop()
         .unwrap();
-    let intent = build_deletion_intent(&dir, &capture, "manual").unwrap();
+    let (intent, _) = build_deletion_intent(&dir, &capture, "manual").unwrap();
 
     let mut missing_commit_identity = intent.clone();
     missing_commit_identity.commit_file_identity = None;
@@ -164,7 +164,7 @@ fn deletion_intent_resume_waits_for_an_existing_owner() {
         .complete
         .pop()
         .unwrap();
-    let intent = build_deletion_intent(&dir, &capture, "manual").unwrap();
+    let (intent, _) = build_deletion_intent(&dir, &capture, "manual").unwrap();
     let intent_name = deletion_intent_name(&session);
     write_deletion_intent(&dir.join(&intent_name), &intent).unwrap();
 

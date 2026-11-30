@@ -46,6 +46,17 @@ pub(crate) fn read_published_remote_transcript_text(
         .map(|bundle| bundle.text)
 }
 
+pub(crate) fn read_published_word_timings(
+    path: &std::path::Path,
+    source_revision_sha256: &str,
+) -> Result<Vec<crate::server_connector::batch::AlignedWord>, String> {
+    let bundle = remote::read_published_remote_result_bundle(path, &remote_jobs_directory())?;
+    if bundle.result_sha256 != source_revision_sha256 {
+        return Err("The original transcript changed. Refresh saved corrections.".into());
+    }
+    Ok(bundle.result.aligned_words)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PublishedRemoteTranscriptCorrectionSource {
     pub(crate) source_revision_sha256: String,

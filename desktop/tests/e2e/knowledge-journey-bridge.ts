@@ -123,16 +123,14 @@ export async function installKnowledgeJourneyBridge(
                     citationSha256: "b".repeat(64),
                     canonical: false,
                     requiresReview: true,
-                    items: [
-                      {
-                        proposalId: "proposal-1",
-                        proposalType: "summary",
-                        proposedContent: text,
-                        citations: [citation],
-                        citationSha256: "b".repeat(64),
-                        candidateSha256: "c".repeat(64),
-                      },
-                    ],
+                    items: items.map((source, index) => ({
+                      proposalId: (index + 1).toString().repeat(64),
+                      proposalType: "summary",
+                      proposedContent: source.text,
+                      citations: [source],
+                      citationSha256: "b".repeat(64),
+                      candidateSha256: "c".repeat(64),
+                    })),
                   }
                 : null,
           };
@@ -185,7 +183,7 @@ export async function installKnowledgeJourneyBridge(
           generationSha256: generation,
           evidenceSha256: "e".repeat(64),
           submissionId: "submission-1",
-          proposalId: status === "proposed" ? "proposal-1" : null,
+          proposalId: status === "proposed" ? "d".repeat(64) : null,
         };
       }
       Object.assign(globalThis, {

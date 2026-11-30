@@ -1,0 +1,257 @@
+{
+  "createRequest": {
+    "displayName": "meeting.wav",
+    "metadata": {
+      "sessionId": "s-completed-catalog",
+      "mode": "meeting",
+      "origin": "imported_file",
+      "triggerMode": "toggle",
+      "startedAtUtc": "2024-07-03T09:46:40Z",
+      "utcOffsetMinutesAtStart": null,
+      "localeHintBcp47": "en-US",
+      "countryCodeHint": null,
+      "preferredLanguagesBcp47": [
+        "en-US"
+      ],
+      "appVersion": "0.1.0",
+      "platform": "linux",
+      "privacyPolicyVersion": "development-only",
+      "retentionExpiresAtUtc": "2024-08-02T09:46:40Z"
+    },
+    "languageDecision": {
+      "mode": "fixed",
+      "languageBcp47": "en-US",
+      "disposition": "primary"
+    },
+    "asrCatalogRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "tracks": [
+      {
+        "trackId": "track-1",
+        "source": {
+          "kind": "imported",
+          "provenance": "unknown"
+        },
+        "deviceId": null,
+        "originalSampleRateHz": 16000,
+        "originalChannels": 1
+      }
+    ],
+    "route": "server_batch",
+    "captureManifest": {
+      "schemaVersion": 2,
+      "sessionId": "s-completed-catalog",
+      "sha256": "b94b06fd6fed5a52ef2f39d885b5be446a5ed41f3758ee4940f59288222bcc51",
+      "byteLength": 1611
+    },
+    "preprocessingEvidence": {
+      "schemaVersion": 2,
+      "normalization": {
+        "status": "complete",
+        "componentId": "yap-imported-audio-normalizer",
+        "componentRevision": "canonical-pcm16-normalization-v1",
+        "method": "canonical_pcm16_identity",
+        "inputSourceSha256": "e7531525a8818a3b06dc5c4e09269c351688352352117dc6caa3bba02d876112",
+        "sourcePcmSha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+        "outputPcmSha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+        "audioCodec": "pcm_s16le",
+        "sampleRateHz": 16000,
+        "channels": 1,
+        "sourceSampleCount": 160,
+        "outputSampleCount": 160,
+        "paddingSamples": 0,
+        "gainAppliedMilliDb": 0,
+        "samplesModified": 0,
+        "sourceTimePreserved": true
+      },
+      "vad": {
+        "status": "error",
+        "component": {
+          "id": "sherpa-onnx-silero-vad",
+          "revision": "sherpa-onnx-1.13.4",
+          "modelId": "k2-fsa/silero_vad.onnx",
+          "modelRevision": "github-release-asset-271935959",
+          "artifactSha256": "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6"
+        },
+        "sourceSampleCount": 160,
+        "intervals": [],
+        "errorCode": "artifact_unavailable"
+      }
+    },
+    "chunks": [
+      {
+        "replayKey": {
+          "schemaVersion": 1,
+          "sessionId": "s-completed-catalog",
+          "trackId": "track-1",
+          "sequenceStart": 0,
+          "sequenceEnd": 159
+        },
+        "contentIdentity": {
+          "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+          "byteLength": 320
+        },
+        "audioCodec": "pcm_s16le",
+        "sampleRateHz": 16000,
+        "channels": 1,
+        "startMs": 0,
+        "durationMs": 10
+      }
+    ]
+  },
+  "captureManifest": {
+    "schemaVersion": 2,
+    "sessionId": "s-completed-catalog",
+    "source": {
+      "displayName": "meeting.wav",
+      "sha256": "e7531525a8818a3b06dc5c4e09269c351688352352117dc6caa3bba02d876112",
+      "byteLength": 364
+    },
+    "preprocessing": {
+      "schemaVersion": 2,
+      "normalization": {
+        "status": "complete",
+        "componentId": "yap-imported-audio-normalizer",
+        "componentRevision": "canonical-pcm16-normalization-v1",
+        "method": "canonical_pcm16_identity",
+        "inputSourceSha256": "e7531525a8818a3b06dc5c4e09269c351688352352117dc6caa3bba02d876112",
+        "sourcePcmSha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+        "outputPcmSha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+        "audioCodec": "pcm_s16le",
+        "sampleRateHz": 16000,
+        "channels": 1,
+        "sourceSampleCount": 160,
+        "outputSampleCount": 160,
+        "paddingSamples": 0,
+        "gainAppliedMilliDb": 0,
+        "samplesModified": 0,
+        "sourceTimePreserved": true
+      },
+      "vad": {
+        "status": "error",
+        "component": {
+          "id": "sherpa-onnx-silero-vad",
+          "revision": "sherpa-onnx-1.13.4",
+          "modelId": "k2-fsa/silero_vad.onnx",
+          "modelRevision": "github-release-asset-271935959",
+          "artifactSha256": "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6"
+        },
+        "sourceSampleCount": 160,
+        "intervals": [],
+        "errorCode": "artifact_unavailable"
+      }
+    },
+    "languageDecision": {
+      "mode": "fixed",
+      "languageBcp47": "en-US",
+      "disposition": "primary"
+    },
+    "chunks": [
+      {
+        "replayKey": {
+          "schemaVersion": 1,
+          "sessionId": "s-completed-catalog",
+          "trackId": "track-1",
+          "sequenceStart": 0,
+          "sequenceEnd": 159
+        },
+        "contentIdentity": {
+          "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+          "byteLength": 320
+        },
+        "audioCodec": "pcm_s16le",
+        "sampleRateHz": 16000,
+        "channels": 1,
+        "startMs": 0,
+        "durationMs": 10
+      }
+    ]
+  },
+  "result": {
+    "sessionId": "s-completed-catalog",
+    "revision": 1,
+    "authority": "server_authoritative",
+    "createdAtUtc": "2026-07-14T21:00:02Z",
+    "captureManifestSha256": "b94b06fd6fed5a52ef2f39d885b5be446a5ed41f3758ee4940f59288222bcc51",
+    "previousResultSha256": null,
+    "status": "complete",
+    "language": {
+      "languageBcp47": "en-US",
+      "confidence": 0.98
+    },
+    "transcript": "Catalog result.",
+    "speakerResultSha256": "190f6d9853d1da038ed1331b8e0605f88c407a2eadbff94a61fdfcf57f3cadb1",
+    "alignment": {
+      "status": "unavailable",
+      "reason": "ALIGNMENT_PROVIDER_UNSUPPORTED",
+      "componentRevision": "joint-segment-timing-v1"
+    },
+    "alignedWords": [],
+    "modelProvenance": [
+      {
+        "modelId": "Trelis/tiron",
+        "revision": "90bc0a4d198cd5cf6679b0e478375ba3a0040575",
+        "calibrationRevision": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      }
+    ]
+  },
+  "speakerResult": {
+    "sessionId": "s-completed-catalog",
+    "revision": 1,
+    "authority": "server_authoritative",
+    "createdAtUtc": "2026-07-14T21:00:02Z",
+    "captureManifestSha256": "b94b06fd6fed5a52ef2f39d885b5be446a5ed41f3758ee4940f59288222bcc51",
+    "previousResultSha256": null,
+    "status": "complete",
+    "language": {
+      "languageBcp47": "en-US",
+      "confidence": 0.98
+    },
+    "runtimeLockSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "speakerTurns": [
+      {
+        "turnId": "turn-000001",
+        "startMs": 0,
+        "endMs": 10,
+        "text": "Catalog result.",
+        "attribution": {
+          "kind": "session_speaker",
+          "sessionSpeakerId": "speaker-1"
+        },
+        "confidence": null,
+        "supportingTrackIds": [
+          "track-1"
+        ],
+        "overlapGroupId": null
+      }
+    ],
+    "speakerCapacityDegradation": null,
+    "alignment": {
+      "status": "unavailable",
+      "reason": "ALIGNMENT_PROVIDER_UNSUPPORTED",
+      "componentRevision": "joint-segment-timing-v1"
+    },
+    "alignedWords": [],
+    "modelProvenance": [
+      {
+        "modelId": "Trelis/tiron",
+        "revision": "90bc0a4d198cd5cf6679b0e478375ba3a0040575",
+        "calibrationRevision": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      },
+      {
+        "modelId": "TrelisResearch/tiron",
+        "revision": "d249c5a81fc6e0f1ecd34fd30cf2519f06fe671c",
+        "calibrationRevision": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      },
+      {
+        "modelId": "speechbrain/spkrec-ecapa-voxceleb",
+        "revision": "0f99f2d0ebe89ac095bcc5903c4dd8f72b367286",
+        "calibrationRevision": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      },
+      {
+        "modelId": "yap/speaker-epoch-reconciliation",
+        "revision": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "calibrationRevision": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      }
+    ]
+  }
+}

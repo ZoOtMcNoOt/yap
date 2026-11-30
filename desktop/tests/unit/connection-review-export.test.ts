@@ -5,7 +5,7 @@ import { exportConnectionReviewPackage } from "@/knowledge-connections";
 const proposalId = "d".repeat(64);
 const generationSha256 = "a".repeat(64);
 const receipt = () => ({ authorityRevision: "1", proposalId, generationSha256,
-  result: { status: "saved", path: "/review/café.json" } });
+  result: { status: "saved", path: "/review/café.json", packageSha256: "c".repeat(64) } });
 const run = () => exportConnectionReviewPackage(proposalId, generationSha256, "1");
 beforeEach(() => { invokeMock.mockReset(); });
 it("sends only the displayed proposal, generation and connection authority", async () => {
@@ -23,7 +23,8 @@ it("wrong proposal, generation and malformed saved results remain unconfirmed", 
   for (const change of [
     { proposalId: "f".repeat(64) }, { generationSha256: "b".repeat(64) },
     { result: null }, { result: {status:"published"} },
-    ...["", "   ", "\t\n", 42, "bad\0path", "x".repeat(32769)].map(path => ({result:{status:"saved",path}})),
+    ...[undefined, 123, "f".repeat(63), "x".repeat(64)].map(packageSha256 => ({result:{...receipt().result,packageSha256}})),
+    ...["", "   ", "\t\n", 42, "bad\0path", "x".repeat(32769)].map(path => ({result:{...receipt().result,path}})),
   ]) {
     invokeMock.mockResolvedValue({...receipt(), ...change});
     await expect(run()).rejects.toEqual({code:"exportUnconfirmed"});

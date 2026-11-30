@@ -55,7 +55,7 @@ export function useSettingsControl({
   callbacksRef.current = { onStatusChange };
 
   const { refreshServerState, serverLabel, serverSnapshot, serverState } = useServerConnection();
-  const primaryLanguage = usePrimaryLanguage();
+  const primaryLanguage = usePrimaryLanguage(serverSnapshot.authorityRevision, serverState === "ready");
   const liveLanguageRouting = useLiveLanguageRouting();
   const live = useLiveControl();
   const vad = useSileroVadControl();
@@ -325,6 +325,7 @@ export function useSettingsControl({
     },
     live: {
       busy: live.liveBusy,
+      startPending: live.liveStartPending,
       clearPasteShortcut: live.clearLivePasteShortcut,
       clearShortcut: live.clearLiveShortcut,
       inputDevices: live.liveInputDevices,
@@ -343,6 +344,7 @@ export function useSettingsControl({
     },
     language: {
       confirm: confirmPrimaryLanguageSetting,
+      reload: primaryLanguage.load,
       error: primaryLanguage.error,
       localLanguages: primaryLanguage.localLanguages,
       pending: primaryLanguage.pending,
@@ -351,6 +353,7 @@ export function useSettingsControl({
     languageDetector,
     languageRouting: liveLanguageRouting,
     refresh,
+    refreshServerState,
     serverLabel,
     serverSnapshot,
     serverState,

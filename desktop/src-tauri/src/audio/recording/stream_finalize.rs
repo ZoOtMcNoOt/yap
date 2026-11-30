@@ -23,6 +23,7 @@ impl StreamingRecording {
             session_id: self.paths.session_id.clone(),
             status: CaptureStatus::Complete,
             committed: Some(CommittedCapture {
+                has_capture_gaps: !self.journal.timeline_gaps.is_empty(),
                 manifest,
                 directory: self.paths.directory.clone(),
             }),

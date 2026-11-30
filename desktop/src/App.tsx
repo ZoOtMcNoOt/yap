@@ -1,3 +1,4 @@
+import type { TimedExportFormat } from "@/speaker-transcript-export";
 import { isTauri } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -30,6 +31,7 @@ import { useTranscriptText } from "@/hooks/use-transcript-text";
 import { useTranscriptHistory } from "@/hooks/use-transcript-history";
 import { useWorkspaceNavigation } from "@/hooks/use-workspace-navigation";
 import { type TranscriptHistoryEntry } from "@/history-model";
+import { isAudioOnlySavedRecording, isRecoverableTranscriptHistoryEntry } from "@/native-history";
 import { isRecordingFinished } from "@/lib/recording-job";
 import { workspaceCopy } from "@/lib/workspace";
 import { fireAndReport } from "@/lib/fire-and-report";
@@ -46,6 +48,8 @@ function reportRecordingAction(action: () => unknown, message: string) {
 export default function App() {
   const [status, setStatus] = useState("Starting");
   const [recordingLanguageOptionId, setRecordingLanguageOptionId] = useState<string | null>(null);
+  const importHeadingRef = useRef<HTMLHeadingElement>(null);
+  const queueFailureRef = useRef<HTMLDivElement>(null);
   const settingsRefreshRef = useRef<() => Promise<void>>(async () => undefined);
   const {
     clearTranscriptText,
@@ -58,8 +62,11 @@ export default function App() {
   const {
     addRecordings: pickImportedRecordings,
     clearQueue,
+    clearing,
     confirmLanguage,
     queue,
+    queueStatus,
+    retryQueue,
     removeItem,
     retryItem,
   } = useRecordingJobs(clearTranscriptText);
@@ -85,6 +92,7 @@ export default function App() {
   const {
     activeRail,
     detailsOpen,
+    settingsTarget,
     helpOpen,
     onDetailsOpenChange,
     onHelpOpenChange,
@@ -112,7 +120,7 @@ export default function App() {
   } = useRecordingSelection({
     history, queue, reviewAvailable: workspaceView === "home" && !detailsOpen && !helpOpen,
   });
-  const speakerTranscript = useHistorySpeakerTranscript(displayedHistoryEntry);
+  const { detail: speakerTranscript, refresh: refreshSpeakerTranscript, invalidate: invalidateSpeakerTranscript } = useHistorySpeakerTranscript(displayedHistoryEntry);
   const speakerExportIdentity = displayedHistoryEntry?.origin === "remote" && displayedHistoryEntry.sessionId && speakerTranscript.status === "ready"
     ? { outputPath: displayedHistoryEntry.outputPath, sessionId: displayedHistoryEntry.sessionId, sourceResultSha256: speakerTranscript.sourceResultSha256 }
     : undefined;
@@ -122,23 +130,29 @@ export default function App() {
     speakerExportSelection.current = { key: speakerExportKey, version: speakerExportSelection.current.version + 1 };
   }
   const speakerExportScope = `${speakerExportKey}:${speakerExportSelection.current.version}`;
-  const onExportTimed = speakerExportIdentity ? () => {
+  const onExportTimed = speakerExportIdentity ? (format: TimedExportFormat) => {
     const selection = speakerExportSelection.current;
-    void exportTimedSpeakerTranscript(speakerExportIdentity, speakerExportScope, () => speakerExportSelection.current === selection);
+    void exportTimedSpeakerTranscript(speakerExportIdentity, format, speakerExportScope, () => speakerExportSelection.current === selection, invalidateSpeakerTranscript);
   } : undefined;
-  const timedExportError = speakerExportFailure?.scope === speakerExportScope ? speakerExportFailure.message : undefined;
+  const speakerFailure = speakerTranscript.status === "error" || speakerTranscript.status === "invalidated"
+    ? { message: speakerTranscript.message, refresh: refreshSpeakerTranscript }
+    : speakerExportFailure?.scope === speakerExportScope ? speakerExportFailure : undefined;
   const archivistEligible = selectedItem?.route === "serverBatch"
     && isRecordingFinished(selectedItem.status);
   const recordingDrop = useRecordingDrop();
   const onNativeTranscriptSaved = useCallback((entry: TranscriptHistoryEntry) => {
+    const audioOnly = isAudioOnlySavedRecording(entry);
+    const partial = isRecoverableTranscriptHistoryEntry(entry);
     toast[entry.warning ? "warning" : "success"](
-      entry.warning ?? (entry.origin === "remote" ? "Server transcript saved" : "Live transcript saved"),
+      entry.warning ?? (audioOnly ? "Recording saved" : entry.origin === "remote" ? "Server transcript saved" : "Live transcript saved"),
       {
         duration: 10000,
         description: entry.name,
         action: {
-          label: "Review transcript",
+          label: audioOnly ? "Open recording" : partial ? "View in Home" : "Review transcript",
           onClick: () => {
+            if (audioOnly) { void openAppPath(entry.sourcePath); return; }
+            if (partial) { openWorkspace("home"); return; }
             selectHistoryEntry(entry);
             openWorkspace("home");
             void loadTranscriptText(entry.outputPath).catch(() => undefined);
@@ -146,7 +160,7 @@ export default function App() {
         },
       },
     );
-  }, [loadTranscriptText, openWorkspace, selectHistoryEntry]);
+  }, [loadTranscriptText, openAppPath, openWorkspace, selectHistoryEntry]);
   const { catalogState, retryCatalog } = useHistoryCatalogSync({
     captureNativeHistoryReconciliation,
     onSaved: onNativeTranscriptSaved,
@@ -189,9 +203,11 @@ export default function App() {
         : null;
     });
   }, [importLanguageOptions, primaryLanguageBcp47]);
+  const selectedImportLanguage = importLanguageOptions.find(({ id }) => id === recordingLanguageOptionId);
+  const canPickFiles = Boolean(selectedImportLanguage && languageCatalog?.catalogRevision);
   const addRecordings = useCallback(async () => {
     const catalogRevision = languageCatalog?.catalogRevision;
-    const option = importLanguageOptions.find(({ id }) => id === recordingLanguageOptionId);
+    const option = selectedImportLanguage;
     if (!option || !catalogRevision) {
       throw new Error("Confirm a currently supported recording language in Settings first.");
     }
@@ -205,8 +221,7 @@ export default function App() {
     languageCatalog?.catalogRevision,
     openWorkspace,
     pickImportedRecordings,
-    importLanguageOptions,
-    recordingLanguageOptionId,
+    selectedImportLanguage,
     selectQueueItem,
   ]);
   const confirmQueuedLanguage = useCallback(async (jobId: string, languageBcp47: string) => {
@@ -225,14 +240,19 @@ export default function App() {
   const showKnowledge = workspaceView === "knowledge";
 
   useEffect(() => {
-    if (selectedItem?.outputPath && !transcriptTextErrors[selectedItem.outputPath]
+    if ((showTranscript || historyReviewOpen) && selectedItem?.outputPath && !transcriptTextErrors[selectedItem.outputPath]
       && !Object.prototype.hasOwnProperty.call(transcriptText, selectedItem.outputPath)) {
       void loadTranscriptText(selectedItem.outputPath).catch(() => toast.error("Preview unavailable"));
     }
-  }, [loadTranscriptText, selectedItem?.outputPath, transcriptText, transcriptTextErrors]);
+  }, [historyReviewOpen, loadTranscriptText, selectedItem?.outputPath, showTranscript, transcriptText, transcriptTextErrors]);
 
   function goToTranscribe() {
     openWorkspace("transcribe");
+  }
+
+  function showImportOptions() {
+    goToTranscribe();
+    requestAnimationFrame(() => importHeadingRef.current?.focus());
   }
 
   async function pickFiles() {
@@ -271,11 +291,19 @@ export default function App() {
     <>
       {showQueue ? (
         <QueuePanel
-          onClear={() => reportRecordingAction(clearQueue, "Could not clear queue")}
+          clearing={clearing}
+          queueStatus={queueStatus}
+          onRetryQueue={retryQueue}
+          onClear={(items) => reportRecordingAction(() => clearQueue(items), "Could not clear queue")}
           onConfirmLanguage={confirmQueuedLanguage}
           onRemove={(id) => reportRecordingAction(() => removeItem(id), "Could not remove recording")}
           onReveal={(path) => void revealPath(path)}
-          onSelect={selectQueueItem}
+          onSelect={(id) => {
+            selectQueueItem(id);
+            if (queue.some((item) => item.id === id && item.status === "failed")) {
+              requestAnimationFrame(() => queueFailureRef.current?.focus());
+            }
+          }}
           queue={queue}
           languageOptions={languageOptions}
           selectedId={selectedId}
@@ -313,7 +341,7 @@ export default function App() {
           item={selectedItem}
           onOpenHelp={() => openWorkspace("help")}
           onOpenHistory={() => openWorkspace("home")}
-          onOpenSettings={() => openWorkspace("details")}
+          onOpenSettings={() => openWorkspace("details", "server")}
           originalText={selectedItem?.outputPath ? transcriptText[selectedItem.outputPath] : undefined}
         />
       ) : null}
@@ -331,7 +359,7 @@ export default function App() {
             && settings.serverSnapshot.capabilities.coordinatorBundles}
           curatorAvailable={settings.serverSnapshot.state === "ready"
             && settings.serverSnapshot.capabilities.curatorProposals}
-          onOpenSettings={() => openWorkspace("details")}
+          onOpenSettings={() => openWorkspace("details", "server")}
           studentAvailable={settings.serverSnapshot.state === "ready"
             && settings.serverSnapshot.capabilities.studentQuestions}
         />
@@ -341,9 +369,13 @@ export default function App() {
   const workspaceTranscriptPane = showTranscript ? (
     <div className="h-full min-w-0">
       <TranscriptPanel
+        failureRef={queueFailureRef}
+        replacementAction={canPickFiles
+          ? { label: "Choose another file", run: pickFiles }
+          : { label: "Show import options", run: showImportOptions }}
         exportBusy={exportBusy}
         onExportTimed={onExportTimed}
-        timedExportError={timedExportError}
+        speakerFailure={speakerFailure}
         exportError={exportFailure?.path === selectedItem?.outputPath ? exportFailure?.message : undefined}
         onExport={exportTranscript}
         elapsedSeconds={0}
@@ -407,6 +439,8 @@ export default function App() {
 
       {workspaceView === "transcribe" ? (
         <DropHero
+          canPickFiles={canPickFiles}
+          headingRef={importHeadingRef}
           dragging={recordingDrop.dragging}
           onDragLeave={recordingDrop.onDragLeave}
           onDragOver={recordingDrop.onDragOver}
@@ -415,7 +449,11 @@ export default function App() {
           onLanguageChange={setRecordingLanguageOptionId}
           onOpenHelp={() => openWorkspace("help")}
           onPickFiles={() => void pickFiles()}
-          onOpenSettings={() => openWorkspace("details")}
+          onOpenSettings={() => openWorkspace("details", "server")}
+          serverState={settings.serverState}
+          loadingLanguages={settings.language.pending}
+          onRetryConnection={() => reportRecordingAction(settings.refreshServerState, "Could not retry the connection")}
+          onReloadLanguages={() => reportRecordingAction(settings.language.reload, "Could not load recording languages")}
           selectedLanguageOptionId={recordingLanguageOptionId}
         />
       ) : null}
@@ -441,7 +479,7 @@ export default function App() {
       </SidebarInset>
       <AppOverlays
         onExportTimed={onExportTimed}
-        timedExportError={timedExportError}
+        speakerFailure={speakerFailure}
         closeHistoryReview={closeHistoryReview}
         closeTranscriptPreview={closeTranscriptPreview}
         copyTranscript={copyTranscript}
@@ -449,6 +487,7 @@ export default function App() {
         exportBusy={exportBusy}
         exportFailure={exportFailure}
         detailsOpen={detailsOpen}
+        openServerSettings={settingsTarget === "server"}
         helpOpen={helpOpen}
         historyJob={historyJob}
         historyReviewOpen={workspaceView === "home" && historyReviewOpen && Boolean(selectedHistoryItem) && !detailsOpen && !helpOpen}

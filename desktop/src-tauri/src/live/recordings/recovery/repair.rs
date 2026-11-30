@@ -166,7 +166,7 @@ pub(in crate::live::recordings) fn saved_recovered_session(
         created_at_ms: committed_at_ms(&commit.committed_at_utc),
         warning: Some("Recovered partial recording.".into()),
         capture_commit_path: Some(stable_existing_path_string(&dir.join(commit_name))),
-        recovery_state: Some("recoverable".into()),
+        recovery_state: Some("recovered".into()),
     }))
 }
 

@@ -26,7 +26,7 @@ test("missing model first run has one modal and a usable route to the queue", as
   await expect(welcome).toContainText("Install or repair the local model in Settings");
   await welcome.getByRole("button", { name: "Open Transcribe" }).click();
   await expect(welcome).toHaveCount(0);
-  await expect(page.getByText("Drop recordings here")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Set up recording imports" })).toBeVisible();
   await expect(page.getByText("Waiting in queue", { exact: true })).toBeVisible();
   await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
   await expectNoImplicitSetup(page);

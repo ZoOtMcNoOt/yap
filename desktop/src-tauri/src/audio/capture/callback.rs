@@ -2,8 +2,6 @@ use std::sync::{mpsc, Arc};
 
 use crate::audio::{frame::GapCause, timeline::LossAccumulator};
 
-const CAPTURE_BUFFER_COUNT: usize = 8;
-
 pub struct CapturePacket {
     pub source_position_frames: u64,
     pub channels: u16,
@@ -41,8 +39,10 @@ pub(crate) fn new_callback_boundary(
     }
 
     let (packets, packet_receiver) = mpsc::sync_channel(packet_capacity);
-    let (return_sender, returned_buffers) = mpsc::sync_channel(CAPTURE_BUFFER_COUNT);
-    for _ in 0..CAPTURE_BUFFER_COUNT {
+    // A rendezvous receiver may hold a packet while the callback attempts its next send.
+    let buffer_count = packet_capacity.max(2);
+    let (return_sender, returned_buffers) = mpsc::sync_channel(buffer_count);
+    for _ in 0..buffer_count {
         let mut buffer = Vec::new();
         buffer
             .try_reserve_exact(buffer_capacity_samples)

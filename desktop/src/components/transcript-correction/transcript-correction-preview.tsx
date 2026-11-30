@@ -49,7 +49,7 @@ export function TranscriptCorrectionPreview({
       ? visibleTranscriptChange(original, corrected)
       : undefined;
   return (
-    <div className="min-w-0 overflow-hidden rounded-lg border bg-[var(--surface-transcript)] lg:grid lg:grid-cols-2 lg:divide-x">
+    <div className="min-w-0 overflow-hidden rounded-lg border bg-[var(--surface-transcript)] lg:grid lg:auto-cols-fr lg:grid-flow-col lg:divide-x">
       <PreviewColumn empty="No transcript selected." title="Original">
         {change ? (
           <>
@@ -68,27 +68,26 @@ export function TranscriptCorrectionPreview({
           original
         )}
       </PreviewColumn>
-      <PreviewColumn
-        empty="Run correction to create a source-bound revision."
-        title={correctedTitle}
-      >
-        {change ? (
-          <>
-            {change.before}
-            {change.corrected ? (
-              <ins
-                className="rounded bg-accent text-accent-foreground underline decoration-2 underline-offset-4"
-                title="Added text"
-              >
-                {change.corrected}
-              </ins>
-            ) : null}
-            {change.after}
-          </>
-        ) : (
-          corrected
-        )}
-      </PreviewColumn>
+      {corrected !== undefined ? (
+        <PreviewColumn title={correctedTitle}>
+          {change ? (
+            <>
+              {change.before}
+              {change.corrected ? (
+                <ins
+                  className="rounded bg-accent text-accent-foreground underline decoration-2 underline-offset-4"
+                  title="Added text"
+                >
+                  {change.corrected}
+                </ins>
+              ) : null}
+              {change.after}
+            </>
+          ) : (
+            corrected
+          )}
+        </PreviewColumn>
+      ) : null}
     </div>
   );
 }
@@ -99,7 +98,7 @@ function PreviewColumn({
   title,
 }: {
   children?: React.ReactNode;
-  empty: string;
+  empty?: string;
   title: string;
 }) {
   return (

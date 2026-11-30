@@ -3,6 +3,7 @@ import { toast } from "sonner";
 
 import {
   recoverableLiveSessionActionIdentity,
+  isRecoveredAudioRecording,
   savedSessionToTranscriptHistoryEntry,
   savedLiveSessionActionIdentity,
 } from "@/native-history";
@@ -96,7 +97,7 @@ export async function runRecoverHistoryEntry(
     const recovered = savedSessionToTranscriptHistoryEntry(saved);
     ports.replaceRecoveredHistoryEntry(entry.outputPath, recovered);
     ports.clearHistorySelectionIf(entry.outputPath);
-    ports.selectHistoryEntry(recovered);
+    if (!isRecoveredAudioRecording(recovered)) ports.selectHistoryEntry(recovered);
     runtime.showSuccess("Partial recording recovered");
   } catch (error) {
     runtime.showError(String(error || "Recovery failed"));

@@ -146,7 +146,7 @@ export function cancelKnowledgeConnections(requestId: string) {
 }
 export type ConnectionReviewExport =
   | { status: "cancelled" }
-  | { status: "saved"; path: string };
+  | { status: "saved"; path: string; packageSha256: string };
 export async function exportConnectionReviewPackage(
   proposalId: string,
   generationSha256: string,
@@ -164,6 +164,7 @@ export async function exportConnectionReviewPackage(
     !receipt.result ||
     (receipt.result.status !== "cancelled" && receipt.result.status !== "saved") ||
     (receipt.result.status === "saved" && (typeof receipt.result.path !== "string" ||
+      typeof receipt.result.packageSha256 !== "string" || !/^[0-9a-f]{64}$/.test(receipt.result.packageSha256) ||
       !receipt.result.path.trim() || receipt.result.path.length > 32_768 || receipt.result.path.includes("\0"))))
     throw { code: "exportUnconfirmed" };
   return receipt.result;

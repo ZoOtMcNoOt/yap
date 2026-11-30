@@ -194,6 +194,25 @@ describe("history action ordering", () => {
     ]);
   });
 
+  it("keeps the repaired History row when the interrupted WAV already had its final filename", async () => {
+    const { ports, runtime } = actionHarness();
+    const wav = "C:/Yap/live-123.wav";
+    const entry = historyEntry({ captureCommitPath: undefined, outputPath: wav, recoveryState: "recoverable" });
+    vi.mocked(runtime.recoverLiveSession).mockResolvedValueOnce({
+      name: entry.name,
+      sessionId: "123",
+      createdAtMs: Date.parse(entry.createdAt),
+      captureCommitPath: "C:/Yap/live-123.commit.json",
+      sourcePath: wav,
+      outputPath: wav,
+      recoveryState: "recovered",
+    });
+    await runRecoverHistoryEntry(entry, ports, runtime);
+    expect(ports.replaceRecoveredHistoryEntry).toHaveBeenCalledWith(wav, expect.objectContaining({ outputPath: wav }));
+    expect(ports.forgetHistoryEntry).not.toHaveBeenCalled();
+    expect(ports.selectHistoryEntry).not.toHaveBeenCalled();
+  });
+
   it("deletes a recoverable session before row, selection, and text cleanup", async () => {
     const { calls, ports, runtime } = actionHarness();
 
