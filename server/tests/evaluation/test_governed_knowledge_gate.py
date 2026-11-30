@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from contextlib import chdir, redirect_stderr, redirect_stdout
 import hashlib
+from io import StringIO
 import os
 from dataclasses import replace
 from pathlib import Path
@@ -107,12 +109,28 @@ class GovernedKnowledgeGateContractTests(unittest.TestCase):
             "testsRun": gate._EXPECTED_PORTABLE_TEST_COUNT,
             "unexpectedSuccesses": 0,
         }
-        gate._validate_portable_test_result(result)
+        gate.validate_portable_test_result(result)
         for field in ("expectedFailures", "skipped", "unexpectedSuccesses"):
             with self.subTest(field=field):
                 failed = {**result, field: 1}
                 with self.assertRaisesRegex(ValueError, "did not pass"):
-                    gate._validate_portable_test_result(failed)
+                    gate.validate_portable_test_result(failed)
+
+        runner = runpy.run_path(str(REPOSITORY_ROOT / "verification/run-governed-knowledge-portable-suite.py"))
+        for label in ("skipped", "expectedFailures"):
+            with self.subTest(runner=label):
+                outcome = unittest.TestResult()
+                outcome.testsRun = gate._EXPECTED_PORTABLE_TEST_COUNT
+                getattr(outcome, label).append((self, "qualification case"))
+                self.assertTrue(outcome.wasSuccessful())
+                with (
+                    chdir(REPOSITORY_ROOT / "server"),
+                    patch.object(sys, "path", sys.path.copy()),
+                    patch.object(unittest.TextTestRunner, "run", return_value=outcome),
+                    redirect_stdout(StringIO()),
+                    redirect_stderr(StringIO()),
+                ):
+                    self.assertNotEqual(runner["main"](), 0)
 
     def test_portable_identity_requires_the_database_runtime_packages(self) -> None:
         portable = runpy.run_path(

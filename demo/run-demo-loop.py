@@ -18,7 +18,7 @@ What it proves over plain HTTP against the shipping request path:
      handshake and refuses the same handshake without one.
 
 Transcription itself is reported as whatever the server says; against
-run-demo-server.py that is a processing failure naming the absent ASR runtime.
+run-demo-server.py that is ASR_WORKER_FAILED because the demo has no ASR runtime.
 """
 
 from __future__ import annotations
@@ -30,13 +30,11 @@ import time
 import urllib.error
 import urllib.request
 import uuid
-import wave
-from hashlib import sha256
 from pathlib import Path
 
+from demo_recording import prepare_recording
+
 DEMO_DIR = Path(__file__).resolve().parent
-REPO_ROOT = DEMO_DIR.parent
-FIXTURE_WAV = REPO_ROOT / "server" / "tests" / "fixtures" / "asr" / "2086-149220-0033.wav"
 BASE_URL = "http://127.0.0.1:18765"
 
 _FAILURES: list[str] = []
@@ -51,7 +49,7 @@ def _check(label: str, ok: bool, detail: str = "") -> None:
 
 def _token(identity: str) -> str:
     output = subprocess.run(
-        [str(DEMO_DIR / "run-demo-identity-provider.py"), "token", "--identity", identity],
+        [sys.executable, str(DEMO_DIR / "run-demo-identity-provider.py"), "token", "--identity", identity],
         check=True,
         capture_output=True,
         text=True,
@@ -89,122 +87,54 @@ def _request(
             return error.code, {}
 
 
-def _job_request(session_id: str, pcm: bytes, sample_rate: int) -> dict:
-    samples = len(pcm) // 2
-    duration_ms = samples * 1000 // sample_rate
-    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    expiry = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 7 * 86400))
-    track_id = "track-1"
-    return {
-        "displayName": "Demo loop: LibriSpeech 2086-149220-0033",
-        "metadata": {
-            "sessionId": session_id,
-            "mode": "meeting",
-            "origin": "imported_file",
-            "triggerMode": "toggle",
-            "startedAtUtc": now,
-            "utcOffsetMinutesAtStart": 0,
-            "localeHintBcp47": "en-US",
-            "countryCodeHint": "US",
-            "preferredLanguagesBcp47": ["en-US"],
-            "appVersion": "0.1.0",
-            "platform": "windows",
-            "privacyPolicyVersion": "development-only",
-            "retentionExpiresAtUtc": expiry,
-        },
-        "languageDecision": {
-            "mode": "fixed",
-            "languageBcp47": "en-US",
-            "disposition": "primary",
-        },
-        "tracks": [
-            {
-                "trackId": track_id,
-                "source": {"kind": "imported", "provenance": "unknown"},
-                "deviceId": None,
-                "originalSampleRateHz": sample_rate,
-                "originalChannels": 1,
-            }
-        ],
-        "route": "server_batch",
-        "captureManifest": {
-            "schemaVersion": 1,
-            "sessionId": session_id,
-            "sha256": sha256(pcm).hexdigest(),
-            "byteLength": len(pcm),
-        },
-        "chunks": [
-            {
-                "replayKey": {
-                    "schemaVersion": 1,
-                    "sessionId": session_id,
-                    "trackId": track_id,
-                    "sequenceStart": 0,
-                    "sequenceEnd": samples - 1,
-                },
-                "contentIdentity": {
-                    "sha256": sha256(pcm).hexdigest(),
-                    "byteLength": len(pcm),
-                },
-                "audioCodec": "pcm_s16le",
-                "sampleRateHz": sample_rate,
-                "channels": 1,
-                "startMs": 0,
-                "durationMs": duration_ms,
-            }
-        ],
-    }
-
-
 def main() -> None:
-    with wave.open(str(FIXTURE_WAV)) as reader:
-        assert reader.getnchannels() == 1 and reader.getsampwidth() == 2
-        sample_rate = reader.getframerate()
-        pcm = reader.readframes(reader.getnframes())
-    print(f"audio: {FIXTURE_WAV.name} — {len(pcm)} PCM bytes, {sample_rate} Hz")
+    session = f"s-demo-{uuid.uuid4().hex[:12]}"
+    request_body, pcm = prepare_recording(session)
+    (chunk,) = request_body["chunks"]
+    print(f"audio: {request_body['displayName']} — {len(pcm)} PCM bytes, {chunk['sampleRateHz']} Hz")
 
     alice = _token("alice")
     bob = _token("bob")
 
     print("\nalice submits the recording:")
-    # uuid, not a timestamp: a clock-second session id collides on back-to-back
-    # runs and the server rightly refuses the replayed upload keys with 409.
-    session = f"s-demo-{uuid.uuid4().hex[:12]}"
-    samples = len(pcm) // 2
     status, created = _request(
         "POST",
         "/v1/jobs",
         alice,
-        json.dumps(_job_request(session, pcm, sample_rate)).encode(),
+        json.dumps(request_body).encode(),
         idempotency_key=f"{session}-create",
     )
-    _check("job accepted", status == 202, f"status {status}")
-    job_id = created.get("jobId", "")
-    _check("job id issued", bool(job_id), job_id)
+    job_id = created.get("jobId")
+    if status != 202 or not job_id:
+        raise SystemExit(f"Demo job creation failed (HTTP {status}): {created}")
+    print(f"  job accepted: {job_id}")
 
+    replay = chunk["replayKey"]
+    track = replay["trackId"]
+    start = replay["sequenceStart"]
+    end = replay["sequenceEnd"]
     status, _ = _request(
         "PUT",
-        f"/v1/jobs/{job_id}/chunks/track-1/0-{samples - 1}",
+        f"/v1/jobs/{job_id}/chunks/{track}/{start}-{end}",
         alice,
         pcm,
         content_type="application/octet-stream",
-        idempotency_key=f"1/{session}/track-1/0/{samples - 1}",
+        idempotency_key=f"{replay['schemaVersion']}/{session}/{track}/{start}/{end}",
         extra_headers={
-            "X-Yap-Content-SHA256": sha256(pcm).hexdigest(),
-            "X-Yap-Audio-Codec": "pcm_s16le",
-            "X-Yap-Sample-Rate-Hz": str(sample_rate),
-            "X-Yap-Channels": "1",
+            "X-Yap-Content-SHA256": chunk["contentIdentity"]["sha256"],
+            "X-Yap-Audio-Codec": chunk["audioCodec"],
+            "X-Yap-Sample-Rate-Hz": str(chunk["sampleRateHz"]),
+            "X-Yap-Channels": str(chunk["channels"]),
         },
     )
     _check("audio uploaded byte-for-byte (hash-checked by the server)", status == 201, f"status {status}")
 
-    request_body = _job_request(session, pcm, sample_rate)
     status, committed = _request(
         "POST",
         f"/v1/jobs/{job_id}/commit",
         alice,
         json.dumps(
-            {"captureManifest": request_body["captureManifest"], "chunkCount": 1}
+            {"captureManifest": request_body["captureManifest"], "chunkCount": len(request_body["chunks"])}
         ).encode(),
         idempotency_key=f"{session}-commit",
     )
@@ -214,25 +144,30 @@ def main() -> None:
     outcome: dict = {}
     while time.monotonic() < deadline:
         status, outcome = _request("GET", f"/v1/jobs/{job_id}", alice)
-        if status == 200 and outcome.get("status") not in {"accepted", "processing"}:
+        if status == 200 and outcome.get("status") in {"complete", "partial", "failed", "cancelled"}:
             break
         time.sleep(0.5)
-    print(f"  server outcome for the job: {outcome.get('status')!r}")
+    job_status = outcome.get("status")
+    error_code = (outcome.get("error") or {}).get("code")
+    print(f"  server outcome for the job: {job_status!r}")
 
     status, result = _request("GET", f"/v1/jobs/{job_id}/result", alice)
     transcript = result.get("transcript") if status == 200 else None
-    if transcript:
-        print(f"  transcript: {json.dumps(transcript)[:200]}")
+    if job_status == "failed":
+        _check("demo worker reports its missing ASR runtime", error_code == "ASR_WORKER_FAILED", str(error_code))
+        _check("failed job has no transcript", status == 409, f"status {status}")
     else:
-        print(f"  no transcript (status {status}) — expected against the no-ASR demo server")
+        _check("transcription finished", job_status in {"complete", "partial"} and bool(transcript), f"status {status}")
+        if transcript:
+            print(f"  transcript: {json.dumps(transcript)[:200]}")
 
     print("\nbob must not see alice's job:")
     status, _ = _request("GET", f"/v1/jobs/{job_id}", bob)
-    _check("GET refused", status in {403, 404}, f"status {status}")
+    _check("GET refused", status == 404, f"status {status}")
     status, _ = _request("GET", f"/v1/jobs/{job_id}/result", bob)
-    _check("result refused", status in {403, 404}, f"status {status}")
+    _check("result refused", status == 404, f"status {status}")
     status, _ = _request("DELETE", f"/v1/jobs/{job_id}", bob)
-    _check("DELETE refused", status in {403, 404}, f"status {status}")
+    _check("DELETE refused", status == 404, f"status {status}")
 
     print("\nno token, same URL:")
     status, _ = _request("GET", f"/v1/jobs/{job_id}", None)

@@ -8,6 +8,7 @@ from pathlib import Path
 from yap_server.evaluation.governed_knowledge_gate import (
     _EXPECTED_PORTABLE_MODULES,
     _EXPECTED_PORTABLE_TEST_COUNT,
+    validate_portable_test_result,
 )
 
 
@@ -31,7 +32,14 @@ def main() -> int:
         "unexpectedSuccesses": len(result.unexpectedSuccesses),
     }
     print(json.dumps(summary, separators=(",", ":"), sort_keys=True))
-    return 0 if result.wasSuccessful() else 1
+    if not result.wasSuccessful():
+        return 1
+    try:
+        validate_portable_test_result(summary)
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
