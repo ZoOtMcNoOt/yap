@@ -73,12 +73,20 @@ export type RecoveredTranscriptCorrection = Readonly<{
   sourceSha256: string;
   revisionCount: number;
   acceptedRevision: PublishedTranscriptCorrection | null;
+  acceptedRevisionSha256: string | null;
 }>;
+
+export type AcceptedExportSelection = {
+  format: "text" | "wordTimings" | "backup";
+  acceptedRevisionSha256: string;
+};
 
 export async function exportAcceptedTranscriptCorrection(
   outputPath: string,
   revision: PublishedTranscriptCorrection,
+  selection: AcceptedExportSelection,
 ) {
+  const json = selection.format !== "text";
   const result = await invoke<
     | { status: "cancelled" }
     | {
@@ -86,18 +94,29 @@ export async function exportAcceptedTranscriptCorrection(
         path: string;
         revision: number;
         correctedSha256: string;
+        format?: AcceptedExportSelection["format"];
+        sourceRevisionSha256?: string;
+        acceptedRevisionSha256?: string;
       }
-  >("export_accepted_transcript_correction", {
-    outputPath,
-    revision: revision.revision,
-    correctedSha256: revision.correctedSha256,
-  });
+  >(json ? "export_accepted_revision_json" : "export_accepted_transcript_correction",
+    json ? {
+      outputPath,
+      selection: {
+        ...selection,
+        revision: revision.revision,
+        sourceRevisionSha256: revision.sourceRevisionSha256,
+        correctedSha256: revision.correctedSha256,
+      },
+    } : { outputPath, revision: revision.revision, correctedSha256: revision.correctedSha256, acceptedRevisionSha256: selection.acceptedRevisionSha256 },
+  );
   if (
     !result ||
     (result.status !== "cancelled" &&
       (result.status !== "saved" ||
         result.revision !== revision.revision ||
         result.correctedSha256 !== revision.correctedSha256 ||
+        result.acceptedRevisionSha256 !== selection.acceptedRevisionSha256 ||
+        (json && (result.format !== selection.format || result.sourceRevisionSha256 !== revision.sourceRevisionSha256)) ||
         typeof result.path !== "string" ||
         !result.path.trim()))
   ) {
@@ -106,6 +125,34 @@ export async function exportAcceptedTranscriptCorrection(
     );
   }
   return result;
+}
+
+export class DamagedCorrectionRevision extends Error {
+  constructor(readonly revision: number, message: string) {
+    super(message);
+  }
+}
+
+export class MissingCorrectionRevision extends Error {
+  constructor(readonly revision: number, count: number, damaged = 0) {
+    let message;
+    if (damaged > 0) {
+      message = `${count + damaged} saved revisions need recovery. Restore revision ${revision} next.`;
+    } else if (count === 1) {
+      message = `Saved correction revision ${revision} is missing from the sequence.`;
+    } else {
+      message = `${count} saved revisions are missing. Restore revision ${revision} next.`;
+    }
+    super(message);
+  }
+}
+
+export function checkDamagedRevisionBackup(outputPath: string, revision: number) {
+  return invoke<string | null>("check_damaged_revision_backup", { outputPath, revision });
+}
+
+export function restoreMissingTranscriptCorrection(outputPath: string, revision: number) {
+  return invoke<boolean>("restore_missing_transcript_correction", { outputPath, revision });
 }
 
 export async function readAcceptedTranscriptCorrection(
@@ -123,7 +170,26 @@ export async function readAcceptedTranscriptCorrection(
   const result = await invoke<RecoveredTranscriptCorrection>(
     "read_accepted_transcript_correction",
     { outputPath, revision: selectedRevision },
-  );
+  ).catch((error: unknown) => {
+    if (typeof error === "object" && error !== null && "missingRevision" in error) {
+      const number = error.missingRevision;
+      const count = "missingCount" in error ? error.missingCount : 1;
+      if (typeof number === "number" && Number.isSafeInteger(number) && number >= 1 && number <= 64 &&
+          typeof count === "number" && Number.isSafeInteger(count) && count >= 1 && count <= number) {
+        const damaged = "damagedCount" in error ? error.damagedCount : 0;
+        if (typeof damaged === "number" && Number.isSafeInteger(damaged) && damaged >= 0 && count + damaged <= number) {
+          throw new MissingCorrectionRevision(number, count, damaged);
+        }
+      }
+    }
+    if (typeof error === "object" && error !== null && "damagedRevision" in error &&
+        typeof error.damagedRevision === "number" && Number.isSafeInteger(error.damagedRevision) &&
+        error.damagedRevision >= 1 && error.damagedRevision <= 64 &&
+        "message" in error && typeof error.message === "string") {
+      throw new DamagedCorrectionRevision(error.damagedRevision, error.message);
+    }
+    throw error;
+  });
   const sha = (value: unknown): value is string =>
     typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
   if (
@@ -136,6 +202,7 @@ export async function readAcceptedTranscriptCorrection(
     result.revisionCount < 0 ||
     result.revisionCount > 64 ||
     (result.acceptedRevision === null) !== (result.revisionCount === 0) ||
+    (result.revisionCount === 0 ? result.acceptedRevisionSha256 !== null : !sha(result.acceptedRevisionSha256)) ||
     (selectedRevision !== null && result.acceptedRevision === null) ||
     result.acceptedRevision === undefined
   ) {

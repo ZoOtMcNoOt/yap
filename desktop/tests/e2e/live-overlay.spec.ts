@@ -150,17 +150,20 @@ test("focused workspace controls preserve native Enter and Space activation", as
 });
 
 test("collapse grace keeps the visible pointer target before shrinking", async ({ page }) => {
+  await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(60_000);
   await openOverlayPreview(page);
 
   const root = page.getByTestId("live-overlay-root");
-  await root.hover({ position: { x: 52, y: 20 } });
+  await page.mouse.move(52, 20);
   await expect(root).toHaveAttribute("data-overlay-surface", "expanded");
 
   await moveOutsideIsland(page);
-  await page.waitForTimeout(120);
+  await page.clock.runFor(120);
   await expect(root).toHaveAttribute("data-overlay-surface", "expanded");
 
-  await expect(root).toHaveAttribute("data-overlay-surface", "collapsed", { timeout: 500 });
+  await page.clock.runFor(380);
+  await expect(root).toHaveAttribute("data-overlay-surface", "collapsed");
   await expectExactFrame(root, frames.collapsed);
 });
 
@@ -168,16 +171,34 @@ test("hover expansion p95 stays within the 220 ms interaction budget", async ({ 
   await openOverlayPreview(page);
 
   const root = page.getByTestId("live-overlay-root");
-  const samples: number[] = [];
+  await moveOutsideIsland(page);
+  await expect(root).toHaveAttribute("data-overlay-surface", "collapsed");
+  // Both timestamps belong to the page so test-runner scheduling cannot inflate the UI budget.
+  const measurements = await root.evaluateHandle((element) => {
+    const samples: number[] = [];
+    let enteredAt: number | undefined;
+    element.addEventListener("pointerover", (event) => {
+      if (element.getAttribute("data-overlay-surface") === "collapsed") {
+        enteredAt ??= event.timeStamp;
+      }
+    }, true);
+    new MutationObserver(() => {
+      if (enteredAt !== undefined && element.getAttribute("data-overlay-surface") === "expanded") {
+        samples.push(performance.now() - enteredAt);
+        enteredAt = undefined;
+      }
+    }).observe(element, { attributes: true, attributeFilter: ["data-overlay-surface"] });
+    return samples;
+  });
   for (let index = 0; index < 20; index += 1) {
-    const startedAt = await page.evaluate(() => performance.now());
     await page.mouse.move(52, 20);
     await expect(root).toHaveAttribute("data-overlay-surface", "expanded");
-    samples.push((await page.evaluate(() => performance.now())) - startedAt);
     await waitForAnimationFrames(page, 2);
     await moveOutsideIsland(page);
-    await expect(root).toHaveAttribute("data-overlay-surface", "collapsed", { timeout: 500 });
+    await expect(root).toHaveAttribute("data-overlay-surface", "collapsed");
   }
+  const samples = await measurements.jsonValue();
+  expect(samples).toHaveLength(20);
 
   samples.sort((left, right) => left - right);
   const p95 = samples[Math.ceil(samples.length * 0.95) - 1] ?? Number.POSITIVE_INFINITY;

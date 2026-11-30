@@ -1,8 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { installRecordingJourneyBridge, journeyTranscript } from "./recording-journey-bridge";
 
-async function installExportBridge(page: Page) {
-  await installRecordingJourneyBridge(page, "complete");
+async function installExportBridge(page: Page, transcript = journeyTranscript) {
+  await installRecordingJourneyBridge(page, "complete", undefined, transcript);
   await page.addInitScript(() => {
     const host = globalThis as unknown as {
       __TAURI_INTERNALS__: { invoke: (command: string, args?: unknown) => Promise<unknown> };
@@ -51,6 +51,37 @@ async function review(page: Page) {
   await page.goto("/");
   await page.getByRole("button", { name: "Review recording restored.mp3", exact: true }).click();
   return page.getByRole("dialog", { name: "restored.mp3", exact: true });
+}
+
+for (const [platform, modifier, key] of [
+  ["MacIntel", "Command", "Meta"],
+  ["Win32", "Ctrl", "Control"],
+  ["Linux x86_64", "Ctrl", "Control"],
+] as const) {
+  test(`History shows the ${platform} shortcut and copies the reviewed transcript`, async ({ context, page }) => {
+    await page.addInitScript((value) => {
+      Object.defineProperty(navigator, "platform", { value });
+    }, platform);
+    await installExportBridge(page);
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    const dialog = await review(page);
+    await expect(dialog.locator("pre")).toHaveText(journeyTranscript);
+    await expect(dialog.locator("kbd").filter({ hasText: new RegExp(`^${modifier}$`) })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Copy transcript for restored.mp3" }))
+      .toHaveAttribute("aria-keyshortcuts", `${key}+Shift+C`);
+    const intercepted = await page.evaluateHandle(() => {
+      const handled: boolean[] = [];
+      window.addEventListener("keydown", (event) => {
+        if (event.key.toLowerCase() === "c") handled.push(event.defaultPrevented);
+      });
+      return handled;
+    });
+    await page.keyboard.press(`${key === "Meta" ? "Control" : "Meta"}+Shift+C`);
+    await page.keyboard.press(`${key}+Alt+Shift+C`);
+    await page.keyboard.press(`${key}+Shift+C`);
+    expect(await intercepted.jsonValue()).toEqual([false, false, true]);
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(journeyTranscript);
+  });
 }
 
 test("exports the selected original through native ownership while the server is offline", async ({ page }) => {
@@ -192,4 +223,21 @@ test("unconfirmed original export retains readable text and inspected-destinatio
       fullPage: true,
     });
   }
+});
+
+test("saved transcript with a null character keeps the clipboard and exports the complete source", async ({ context, page }) => {
+  const original = "First\u0000second 知識 🦀";
+  await installExportBridge(page, original);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/");
+  await page.evaluate(() => navigator.clipboard.writeText("existing clipboard"));
+  await page.getByRole("button", { name: "Copy transcript for restored.mp3", exact: true }).click();
+  await expect(page.getByText("Use Export to keep the null characters in this transcript.")).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("existing clipboard");
+  await page.getByRole("button", { name: "Review recording restored.mp3", exact: true }).click();
+  await page.getByRole("button", { name: "Export original transcript for restored.mp3", exact: true }).click();
+  await expect(page.getByText("Transcript exported", { exact: true })).toBeVisible();
+  expect(await exportCalls(page)).toEqual([{
+    path: "C:\\Yap\\remote-jobs\\restored-1\\transcript.txt",
+  }]);
 });

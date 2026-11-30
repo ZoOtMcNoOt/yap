@@ -186,8 +186,10 @@ describe("history preview loader", () => {
   });
 
   it("does not search transcript bodies for one-character queries", () => {
-    expect(shouldSearchTranscriptBodies("a")).toBe(false);
-    expect(shouldSearchTranscriptBodies("  a ")).toBe(false);
+    for (const query of ["a", "  a ", "é", "e\u0301", "𠮷", "İ"]) {
+      expect(shouldSearchTranscriptBodies(query)).toBe(false);
+    }
+    expect(shouldSearchTranscriptBodies("𠮷e\u0301")).toBe(true);
     expect(shouldSearchTranscriptBodies("ab")).toBe(true);
   });
 

@@ -156,6 +156,7 @@ fn validate_committed_capture(
         .map_err(|error| format!("Failed to parse capture sidecar: {error}"))?;
     sidecar.validate(&manifest)?;
     Ok(CommittedCapture {
+        has_capture_gaps: !sidecar.timeline_gaps.is_empty(),
         manifest,
         directory: directory.to_path_buf(),
     })

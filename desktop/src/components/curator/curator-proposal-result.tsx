@@ -1,8 +1,6 @@
 import { CheckCircle } from "@phosphor-icons/react/CheckCircle";
 
-import { toast } from "sonner";
-
-import { Button } from "@/components/ui/button";
+import { CopyProposalReference } from "@/components/knowledge/copy-proposal-reference";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { CuratorProposalJobView } from "@/curator";
@@ -21,15 +19,7 @@ export function CuratorProposalResult({ view }: { view: CuratorProposalJobView }
       </CardHeader>
       <CardContent className="grid gap-3 p-4 pt-1 text-sm leading-6 text-muted-foreground">
         <p>This source-cited proposal has not changed organizational knowledge. Use its reference in your organization's review process.</p>
-        <Button
-          className="w-fit"
-          onClick={() => void navigator.clipboard.writeText(view.proposalId!).then(
-            () => toast.success("Proposal reference copied"),
-            () => toast.error("Could not copy the proposal reference"),
-          )}
-          type="button"
-          variant="outline"
-        >Copy proposal reference</Button>
+        <CopyProposalReference key={view.proposalId} proposalId={view.proposalId} />
       </CardContent>
     </Card>
   );

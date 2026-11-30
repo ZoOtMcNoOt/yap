@@ -128,32 +128,6 @@ export function isCanonicalYapLiveHistoryEntry(entry: TranscriptHistoryEntry) {
   return Boolean(entry.captureCommitPath || entry.recoveryState);
 }
 
-export function recordTranscriptHistory(entries: TranscriptHistoryEntry[], entry: TranscriptHistoryEntry) {
-  if (isPreReleaseLiveHistoryEntry(entry) && !isCanonicalYapLiveHistoryEntry(entry)) return entries;
-  const identity = transcriptPathIdentity(entry.outputPath);
-  return normalizeTranscriptHistory([
-    entry,
-    ...entries.filter((item) => transcriptPathIdentity(item.outputPath) !== identity),
-  ]);
-}
-
-export function recordVisibleTranscriptHistoryEntries(
-  current: TranscriptHistoryEntry[],
-  entries: TranscriptHistoryEntry[],
-  hiddenOutputPaths: string[],
-) {
-  const hidden = new Set(
-    normalizeHiddenTranscriptHistory(hiddenOutputPaths).map(transcriptPathIdentity),
-  );
-  const visibleEntries = entries.filter(
-    (entry) => !hidden.has(transcriptPathIdentity(entry.outputPath)),
-  );
-  if (!visibleEntries.length) return current;
-
-  const visibleHistory = filterHiddenTranscriptHistory(current, hiddenOutputPaths);
-  return visibleEntries.reduce(recordTranscriptHistory, visibleHistory);
-}
-
 export function hideTranscriptHistory(outputPaths: string[], outputPath: string) {
   return normalizeHiddenTranscriptHistory([outputPath, ...outputPaths]);
 }

@@ -193,7 +193,7 @@ fn pending_intent_reconciliation_rotates_past_a_failed_full_batch() {
         .complete
         .pop()
         .unwrap();
-    let intent = build_deletion_intent(&dir, &capture, "manual").unwrap();
+    let (intent, _) = build_deletion_intent(&dir, &capture, "manual").unwrap();
     let intent_name = deletion_intent_name(&session);
     write_deletion_intent(&dir.join(&intent_name), &intent).unwrap();
 
@@ -218,7 +218,7 @@ fn corrupt_intent_retries_remove_each_verified_quarantine() {
         .complete
         .pop()
         .unwrap();
-    let intent = build_deletion_intent(&dir, &committed, "manual").unwrap();
+    let (intent, _) = build_deletion_intent(&dir, &committed, "manual").unwrap();
     let intent_path = dir.join(deletion_intent_name(&session));
 
     for _ in 0..3 {
@@ -248,7 +248,7 @@ fn repeated_post_publication_failures_keep_one_intent_evidence_quarantine() {
         .complete
         .pop()
         .unwrap();
-    let intent = build_deletion_intent(&dir, &committed, "manual").unwrap();
+    let (intent, _) = build_deletion_intent(&dir, &committed, "manual").unwrap();
     let intent_path = dir.join(deletion_intent_name(&session));
 
     for _ in 0..3 {
@@ -371,7 +371,7 @@ fn truncated_final_intent_after_progress_is_retained_as_a_catalog_warning() {
         .complete
         .pop()
         .unwrap();
-    let intent = build_deletion_intent(&dir, &capture, "manual").unwrap();
+    let (intent, _) = build_deletion_intent(&dir, &capture, "manual").unwrap();
     let intent_name = deletion_intent_name(&session);
     write_deletion_intent(&dir.join(&intent_name), &intent).unwrap();
     let audio = &intent.artifacts[0];

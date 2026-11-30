@@ -1,8 +1,6 @@
 use super::super::deletion::push_maintenance_warning;
 use super::super::*;
-use super::{
-    deletion::delete_recoverable_session_artifacts_while_owned, repair::saved_recovered_session,
-};
+use super::deletion::delete_recoverable_session_artifacts_while_owned;
 
 #[cfg(test)]
 pub(in crate::live::recordings) fn list_recoverable_live_sessions_from_dir(
@@ -22,27 +20,6 @@ pub(in crate::live::recordings) fn list_recoverable_live_sessions_from_scan(
     now: OffsetDateTime,
 ) -> Result<Vec<RecoverableLiveSession>, String> {
     let mut sessions = Vec::new();
-    for recovered in &scan.recovered_partial {
-        if let Some(saved) = saved_recovered_session(dir, &recovered.session_id)? {
-            sessions.push(RecoverableLiveSession {
-                session_id: recovered.session_id.to_string(),
-                name: saved.name,
-                audio_partial_path: Some(saved.source_path),
-                journal_partial_path: regular_artifact_exists(
-                    dir,
-                    &format!("live-{}.capture.journal.part", recovered.session_id),
-                )
-                .then(|| {
-                    stable_existing_path_string(&dir.join(format!(
-                        "live-{}.capture.journal.part",
-                        recovered.session_id
-                    )))
-                }),
-                reason: "Recovered partial recording is retained for recovery or deletion.".into(),
-                expires_at_ms: u64::MAX,
-            });
-        }
-    }
     for partial in &scan.partial {
         let Some(session_id) = partial.session_id.as_ref() else {
             continue;

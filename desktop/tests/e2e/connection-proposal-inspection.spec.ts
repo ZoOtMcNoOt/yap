@@ -357,8 +357,12 @@ for (const width of [360, 720, 1440])
     await expect(page.getByRole("button", { name: "Discard proposal…", exact: true })).toBeFocused();
     expect(await page.evaluate(() => (globalThis as any).__proposalInspection.calls
       .filter((c: any) => c.args.request?.action === "discard").length)).toBe(0);
+    await page.getByRole("button", { name: "Export review package…" }).click();
+    const receipt = page.getByText("Saved file and checksum", { exact: true });
+    await expect(receipt).toBeVisible();
     await confirmDiscard(page);
     await expect(page.getByText(/Proposal discarded\. Its history/)).toBeVisible();
+    await expect(receipt).toHaveCount(0);
     await page.screenshot({ path: test.info().outputPath("discard-confirmed.png") });
     await expect(page.getByRole("article", { name: "Saved connection proposal" })).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);

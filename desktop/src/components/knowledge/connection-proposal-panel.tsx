@@ -1,9 +1,11 @@
 import { useEffect, useRef } from "react";
+import { CaretRight } from "@phosphor-icons/react/CaretRight";
 import { MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import {
   useConnectionProposal,
   type ProposalHandoff,
 } from "./use-connection-proposal";
+import { CopyProposalReference, CopyReviewValue } from "./copy-proposal-reference";
 import { SourceCitation } from "./source-citation";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
@@ -19,6 +21,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { RequestCancelButton } from "@/components/ui/request-cancel-button";
 import { Spinner } from "@/components/ui/spinner";
@@ -35,9 +38,22 @@ export function ConnectionProposalPanel({
 }) {
   const proposal = useConnectionProposal(snapshot, handoff);
   const view = proposal.view;
+  const checksumField = useRef<HTMLInputElement>(null);
+  const pathField = useRef<HTMLPreElement>(null);
   const detail = useRef<HTMLElement>(null);
+  const inspectionOrigin = useRef<Element | null>(null);
+  function inspect(open: () => void) {
+    inspectionOrigin.current = document.activeElement;
+    open();
+  }
   useEffect(() => {
-    if (view && detail.current?.offsetParent !== null) detail.current?.focus();
+    if (!view) return;
+    const active = document.activeElement;
+    const focusStayed = active === document.body || active === inspectionOrigin.current;
+    if (focusStayed && detail.current?.getClientRects().length) {
+      detail.current.focus();
+    }
+    inspectionOrigin.current = null;
   }, [view]);
   const source = view?.sources.find(
     (item) => item.node.conceptId === view.candidate.sourceConceptId,
@@ -57,14 +73,16 @@ export function ConnectionProposalPanel({
           </h3>
           <p className="mt-1 text-sm leading-6 text-muted-foreground">
             Load your pending proposals, then open one to read its exact sources.
-            Inspection does not publish knowledge.
           </p>
         </div>
         {!proposal.available ? (
           <Alert>
             <AlertDescription>
-              Saved connections need your organization server with knowledge
-              browsing enabled. Your draft stays available while offline.
+              {snapshot.state === "sign_in_required"
+                ? "Sign in again to review saved proposals."
+                : snapshot.state === "access_denied"
+                  ? "Your organization has not granted access to saved proposals."
+                  : "Saved connections need your organization server with knowledge browsing enabled. Your draft stays available while offline."}
             </AlertDescription>
           </Alert>
         ) : null}
@@ -81,6 +99,11 @@ export function ConnectionProposalPanel({
         {proposal.listError ? (
           <Alert variant="destructive"><AlertDescription>{proposal.listError}</AlertDescription></Alert>
         ) : null}
+        {proposal.selectionRemoved && (
+          <p className="text-sm text-muted-foreground" role="status">
+            The selected proposal is no longer pending.
+          </p>
+        )}
         {proposal.saved ? (
           proposal.saved.proposals.length ? (
             <ul aria-label="Pending connection proposals"
@@ -92,7 +115,7 @@ export function ConnectionProposalPanel({
                     aria-pressed={proposal.reference === item.proposalId}
                     title={item.proposalId}
                     className="h-auto w-full min-w-0 flex-wrap justify-between gap-2 px-3 py-2 text-left aria-pressed:bg-accent"
-                    onClick={() => proposal.select(item.proposalId)}>
+                    onClick={() => inspect(() => proposal.select(item.proposalId))}>
                     <span className="font-mono text-xs">{item.proposalId.slice(0, 8)}…{item.proposalId.slice(-6)}</span>
                     <time className="text-xs font-normal text-muted-foreground" dateTime={item.createdAtUtc}>
                       {new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(item.createdAtUtc))}
@@ -114,13 +137,13 @@ export function ConnectionProposalPanel({
           <form className="mt-3 grid min-w-0 grid-cols-1 gap-2"
             onSubmit={(event) => {
               event.preventDefault();
-              if (proposal.canRead) void proposal.run();
+              if (proposal.canRead) inspect(proposal.run);
             }}>
             <label className="text-sm font-medium" htmlFor="connection-proposal-reference">
               Connection proposal reference
             </label>
             <Input id="connection-proposal-reference" autoComplete="off" spellCheck={false}
-              maxLength={64} disabled={proposal.pending || proposal.discardUnconfirmed} value={proposal.reference}
+              maxLength={64} disabled={!proposal.canEdit} value={proposal.reference}
               onChange={(event) => proposal.setReference(event.target.value)}
               placeholder="Paste the reference copied after Curator review" />
             <p className="text-xs leading-5 text-muted-foreground">
@@ -138,6 +161,53 @@ export function ConnectionProposalPanel({
             </div>
           </form>
         </details>
+        {view && source && target ? (
+          <article
+            ref={detail}
+            tabIndex={-1}
+            className="grid min-w-0 grid-cols-1 gap-4 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+            aria-label="Saved connection proposal"
+          >
+            <Badge
+              className="w-fit max-w-full whitespace-normal"
+              variant="secondary"
+            >
+              Proposed · Requires human review
+            </Badge>
+            <p className="text-sm leading-6 text-muted-foreground">
+              Export this suggestion and its cited excerpts for your organization's Git review.
+              Publication requires an authorized reviewer and a completed knowledge rebuild.
+            </p>
+            <div className="min-w-0">
+              <h4 className="break-words text-lg font-semibold">
+                {source.node.title} → {target.node.title}
+              </h4>
+              <p className="mt-1 break-words text-sm font-medium text-primary">
+                {view.candidate.relationshipType}
+              </p>
+              <p className="mt-2 whitespace-pre-wrap break-words text-[15px] leading-7">
+                {view.candidate.rationale}
+              </p>
+            </div>
+            <div className="grid min-w-0 grid-cols-1 gap-5 lg:grid-cols-2">
+              {[source, target].map((item, index) => (
+                <div className="min-w-0" key={item.node.conceptId}>
+                  <p className="mb-2 text-xs font-semibold text-muted-foreground">
+                    {index ? "To source" : "From source"}
+                  </p>
+                  <SourceCitation
+                    citation={{ ...item.citation, text: item.text }}
+                    index={index}
+                  >
+                    <p className="break-all text-xs leading-5 text-muted-foreground">
+                      {item.node.sourcePath}
+                    </p>
+                  </SourceCitation>
+                </div>
+              ))}
+            </div>
+          </article>
+        ) : null}
         <div className="flex flex-wrap gap-2">
           {proposal.pending && !proposal.discarding && !proposal.exporting && !proposal.loading ? (
             <RequestCancelButton onCancel={proposal.cancel} requestId={proposal.requestId} />
@@ -149,6 +219,45 @@ export function ConnectionProposalPanel({
               Export review package…
             </Button>
           ) : null}
+          {proposal.exportMessage ? (
+            <Alert role="status">
+              <AlertDescription className="grid min-w-0 gap-2 break-words">
+                <p>{proposal.exportMessage.message}</p>
+                {proposal.exportMessage.saved ? (
+                  <Collapsible className="min-w-0">
+                    <CollapsibleTrigger type="button"
+                      className="group flex items-center gap-1 rounded-sm text-left hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                      <CaretRight aria-hidden="true" className="size-3 group-data-[state=open]:rotate-90" />
+                      Saved file and checksum
+                    </CollapsibleTrigger>
+                    <CollapsibleContent>
+                      <label className="mt-2 block text-sm" htmlFor="exported-package-sha">
+                        Review package SHA-256
+                      </label>
+                      <Input ref={checksumField} id="exported-package-sha" readOnly value={proposal.exportMessage.saved.packageSha256}
+                        className="font-mono text-xs" onFocus={(event) => event.currentTarget.select()} />
+                      <p className="mt-3 text-sm" id="exported-file-path-label">Saved file path</p>
+                      <pre
+                        ref={pathField} aria-labelledby="exported-file-path-label" role="region" tabIndex={0}
+                        className="mt-1 max-h-32 overflow-y-auto whitespace-pre-wrap break-all rounded-sm font-mono text-xs leading-5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                        onFocus={(event) => window.getSelection()?.selectAllChildren(event.currentTarget)}
+                        onBlur={(event) => {
+                          const selection = window.getSelection();
+                          if (selection && event.currentTarget.contains(selection.anchorNode) &&
+                              event.currentTarget.contains(selection.focusNode)) selection.removeAllRanges();
+                        }}
+                      >{proposal.exportMessage.saved.path}</pre>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <CopyReviewValue name="Checksum" value={proposal.exportMessage.saved.packageSha256} fallbackField={checksumField} />
+                        <CopyReviewValue name="File path" value={proposal.exportMessage.saved.path} fallbackField={pathField} />
+                      </div>
+                    </CollapsibleContent>
+                  </Collapsible>
+                ) : null}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {view && <CopyProposalReference key={view.proposalId} proposalId={view.proposalId} />}
           {!proposal.disposition ? (
             <AlertDialogTrigger asChild>
               <Button type="button" variant="outline" className="max-w-full whitespace-normal"
@@ -174,22 +283,10 @@ export function ConnectionProposalPanel({
               : proposal.loading ? "Loading saved proposals…" : "Reading saved proposal…"}
           </p>
         ) : null}
-        {proposal.exportMessage ? (
-          <Alert role="status">
-            <AlertDescription className="grid min-w-0 gap-2 break-words">
-              <p>{proposal.exportMessage.message}</p>
-              {proposal.exportMessage.path ? (
-                <details className="min-w-0">
-                  <summary className="cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-                    Saved file location
-                  </summary>
-                  <p className="mt-2 max-h-32 overflow-y-auto break-all font-mono text-xs leading-5">
-                    {proposal.exportMessage.path}
-                  </p>
-                </details>
-              ) : null}
-            </AlertDescription>
-          </Alert>
+        {proposal.recheckDiscard ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            The discard may have completed. Reload saved proposals when access returns to check.
+          </p>
         ) : null}
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -238,63 +335,12 @@ export function ConnectionProposalPanel({
                 variant="outline"
                 className="w-fit max-w-full whitespace-normal"
                 disabled={!proposal.canOpenQueued}
-                onClick={proposal.openQueued}
+                onClick={() => inspect(proposal.openQueued)}
               >
                 Open new saved connection
               </Button>
             </AlertDescription>
           </Alert>
-        ) : null}
-        {view && source && target ? (
-          <article
-            ref={detail}
-            tabIndex={-1}
-            className="grid min-w-0 grid-cols-1 gap-4 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
-            aria-label="Saved connection proposal"
-          >
-            <Badge
-              className="w-fit max-w-full whitespace-normal"
-              variant="secondary"
-            >
-              Proposed · Requires human review
-            </Badge>
-            <p className="text-sm leading-6 text-muted-foreground">
-              Export this suggestion and its cited excerpts for your organization's Git review.
-              Publication requires an authorized reviewer and a completed knowledge rebuild.
-            </p>
-            <div className="min-w-0">
-              <h4 className="break-words text-lg font-semibold">
-                {source.node.title} → {target.node.title}
-              </h4>
-              <p className="mt-1 break-words text-sm font-medium text-primary">
-                {view.candidate.relationshipType}
-              </p>
-              <p className="mt-2 whitespace-pre-wrap break-words text-[15px] leading-7">
-                {view.candidate.rationale}
-              </p>
-            </div>
-            <div className="grid min-w-0 grid-cols-1 gap-5 lg:grid-cols-2">
-              {[source, target].map((item, index) => (
-                <div className="min-w-0" key={item.node.conceptId}>
-                  <p className="mb-2 text-xs font-semibold text-muted-foreground">
-                    {index ? "To source" : "From source"}
-                  </p>
-                  <SourceCitation
-                    citation={{ ...item.citation, text: item.text }}
-                    index={index}
-                  >
-                    <p className="break-all text-xs leading-5 text-muted-foreground">
-                      {item.node.sourcePath}
-                    </p>
-                  </SourceCitation>
-                </div>
-              ))}
-            </div>
-            <p className="text-sm leading-6 text-muted-foreground">
-              This suggestion remains outside the published graph. Human
-              publication and rebuilding use a separate review process.
-            </p>
-          </article>
         ) : null}
       </section>
     </AlertDialog>

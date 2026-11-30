@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { AboutSettingsSection } from "@/components/settings/about-settings-section";
 import { GeneralSettingsSection } from "@/components/settings/general-settings-section";
@@ -47,6 +47,7 @@ export type SettingsSheetProps = {
   fallbackActionPending: boolean;
   fallbackModel: FallbackModelView | null;
   liveBusy: boolean;
+  liveStartPending: boolean;
   liveInputDevices: LiveInputDeviceView[];
   languageDetector: AcousticLanguageDetectorControl;
   liveLanguageRouting: LiveLanguageRoutingControl;
@@ -77,6 +78,7 @@ export type SettingsSheetProps = {
   onStopLive: () => void;
   onVerifyFallback: () => void;
   open: boolean;
+  openServerSettings?: boolean;
   serverLabel: string;
   serverSnapshot: ServerConnectionSnapshot;
   status: string;
@@ -89,6 +91,7 @@ export function SettingsSheet({
   fallbackActionPending,
   fallbackModel,
   liveBusy,
+  liveStartPending,
   liveInputDevices,
   languageDetector,
   liveLanguageRouting,
@@ -119,34 +122,32 @@ export function SettingsSheet({
   onStopLive,
   onVerifyFallback,
   open,
+  openServerSettings = false,
   serverLabel,
   serverSnapshot,
   status,
   sileroVad,
 }: SettingsSheetProps) {
+  const serverDisclosure = useRef<HTMLButtonElement>(null);
   const fallbackStatus = fallbackModel?.status;
   const languageSetupRequired = shouldRequestPrimaryLanguageSetup(primaryLanguageStatus);
-  const [section, setSection] = useState<SettingsSection>(
-    languageSetupRequired ? "general" : fallbackStatus && fallbackStatus !== "ready" ? "system" : "general",
-  );
+  const preferredSection = openServerSettings ? "system"
+    : languageSetupRequired ? "general"
+    : fallbackStatus && fallbackStatus !== "ready" ? "system" : undefined;
+  const [section, setSection] = useState<SettingsSection>(preferredSection ?? "general");
   const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
   const server = useServerSettingsDraft(open);
   const terminology = useTerminology(open && section === "personalization", serverSnapshot, primaryLanguageStatus?.confirmedLanguageBcp47 ?? "en-US");
   const liveActive = liveSettingsLocked(liveView.status);
-  const liveOverlayAction = projectLiveOverlayAction(liveView.status, liveBusy);
+  const liveOverlayAction = projectLiveOverlayAction(liveView.status, liveBusy && !(liveStartPending && liveActive));
   const fallbackLifecycle = projectFallbackLifecycle(fallbackModel, {
     commandPending: fallbackActionPending,
     liveStatus: liveView.status,
   });
 
   useEffect(() => {
-    if (!open) return;
-    if (languageSetupRequired) {
-      setSection("general");
-    } else if (fallbackStatus && fallbackStatus !== "ready") {
-      setSection("system");
-    }
-  }, [fallbackStatus, languageSetupRequired, open]);
+    if (open && preferredSection) setSection(preferredSection);
+  }, [open, preferredSection]);
 
   function runFallbackAction(actionId: FallbackLifecycleActionId) {
     switch (actionId) {
@@ -184,6 +185,12 @@ export function SettingsSheet({
       <Dialog onOpenChange={onOpenChange} open={open}>
         <DialogContent
           className="grid h-[min(720px,calc(100vh-40px))] w-[1120px] gap-0 overflow-hidden rounded-2xl border-0 bg-background p-0 shadow-[0_24px_80px_rgba(0,0,0,0.28)] !max-w-[calc(100vw-40px)]"
+          onOpenAutoFocus={(event) => {
+            if (openServerSettings && serverDisclosure.current) {
+              event.preventDefault();
+              serverDisclosure.current.focus();
+            }
+          }}
           showCloseButton
         >
           <DialogTitle className="sr-only">Settings</DialogTitle>
@@ -236,6 +243,7 @@ export function SettingsSheet({
                     onFallbackAction={runFallbackAction}
                     onSetLocalComputeTarget={onSetLocalComputeTarget}
                     server={server}
+                    serverDisclosure={openServerSettings ? serverDisclosure : undefined}
                     sileroVad={sileroVad}
                   />
                 ) : null}

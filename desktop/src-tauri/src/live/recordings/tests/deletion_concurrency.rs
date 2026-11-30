@@ -68,7 +68,7 @@ fn deletion_intent_publication_rejects_injected_pre_and_post_publication_replace
         .complete
         .pop()
         .unwrap();
-    let intent = build_deletion_intent(&dir, &capture, "manual").unwrap();
+    let (intent, _) = build_deletion_intent(&dir, &capture, "manual").unwrap();
     let intent_path = dir.join(deletion_intent_name(&session));
 
     let before = intent_path.clone();
@@ -112,7 +112,7 @@ fn concurrent_intent_replacements_do_not_reconcile_an_active_quarantine() {
         .complete
         .pop()
         .unwrap();
-    let intent = build_deletion_intent(&dir, &capture, "manual").unwrap();
+    let (intent, _) = build_deletion_intent(&dir, &capture, "manual").unwrap();
     let intent_path = dir.join(deletion_intent_name(&session));
     std::fs::write(&intent_path, b"{corrupt").unwrap();
 

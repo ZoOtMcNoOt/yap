@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  historySearchFailurePathsForQuery,
+  historySearchFailurePaths,
   isHistoryBodySearchPending,
   projectHistorySearchDisplay,
 } from "@/components/history/history-search";
@@ -12,7 +12,7 @@ describe("history panel transcript search", () => {
       cachedOutputPaths: new Set(),
       hasPreviewLoader: true,
       outputPaths: ["failed.txt"],
-      query: "needle",
+      searchBodies: true,
       terminalOutputPaths: new Set(["failed.txt"]),
     })).toBe(false);
     expect(projectHistorySearchDisplay({
@@ -27,17 +27,15 @@ describe("history panel transcript search", () => {
       paths: new Set(["failed.txt"]),
     };
 
-    expect(historySearchFailurePathsForQuery(failure, " NEEDLE "))
+    expect(historySearchFailurePaths(failure, true))
       .toEqual(new Set(["failed.txt"]));
-    expect(historySearchFailurePathsForQuery(failure, "n")).toEqual(new Set());
-    expect(historySearchFailurePathsForQuery(failure, "different"))
-      .toEqual(new Set(["failed.txt"]));
+    expect(historySearchFailurePaths(failure, false)).toEqual(new Set());
     expect(isHistoryBodySearchPending({
       cachedOutputPaths: new Set(),
       hasPreviewLoader: true,
       outputPaths: ["failed.txt"],
-      query: "different",
-      terminalOutputPaths: historySearchFailurePathsForQuery(failure, "different"),
+      searchBodies: true,
+      terminalOutputPaths: historySearchFailurePaths(failure, true),
     })).toBe(false);
   });
 

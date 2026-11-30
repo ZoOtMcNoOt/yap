@@ -5,7 +5,7 @@ export const journeyTranscript = "We agreed to publish the reviewed interview on
 
 // This fixture exercises renderer/native command and event boundaries. It does
 // not simulate inference accuracy, file admission, or native durability.
-export async function installRecordingJourneyBridge(page: Page, restoredStatus?: "queued_server" | "failed" | "complete", pickedName = "interview.mp3", queueFailure?: "subscribe" | "snapshot") {
+export async function installRecordingJourneyBridge(page: Page, restoredStatus?: "queued_server" | "failed" | "complete", pickedName = "interview.mp3", text = journeyTranscript, queueFailure?: "subscribe" | "snapshot") {
   await installQueuedServerBridge(page, "offline");
   await page.addInitScript(({ text, restoredStatus, pickedName, queueFailure }) => {
     type Job = {
@@ -40,6 +40,8 @@ export async function installRecordingJourneyBridge(page: Page, restoredStatus?:
     let nextId = 1000;
     let failure = queueFailure;
     let readFails = false;
+    let fullTranscriptReads = 0;
+
     let cancelPicker = false;
     let rejectedDismissal: string | undefined;
     const emit = (event: string, payload: unknown) => {
@@ -51,6 +53,7 @@ export async function installRecordingJourneyBridge(page: Page, restoredStatus?:
     };
     Object.assign(globalThis, {
       __recordingJourney: {
+        getFullTranscriptReads: () => fullTranscriptReads,
         mutations,
         setQueueFailure(value?: "snapshot") { failure = value; },
         failNextDismissal(jobId: string) { rejectedDismissal = jobId; },
@@ -142,6 +145,7 @@ export async function installRecordingJourneyBridge(page: Page, restoredStatus?:
         };
       }
       if (command === "read_text_file" || command === "read_text_preview") {
+        if (command === "read_text_file") fullTranscriptReads += 1;
         if (readFails) throw new Error("The saved transcript could not be read.");
         return text;
       }
@@ -151,5 +155,5 @@ export async function installRecordingJourneyBridge(page: Page, restoredStatus?:
       }
       return baseInvoke(command, args);
     };
-  }, { text: journeyTranscript, restoredStatus, pickedName, queueFailure });
+  }, { text, restoredStatus, pickedName, queueFailure });
 }

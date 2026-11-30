@@ -143,9 +143,9 @@ https://creativecommons.org/licenses/by/4.0/.
 ## sherpa-onnx
 
 Yap uses `sherpa-onnx` 1.13.4 for its in-process Nemotron ASR and Silero VAD.
-The same pinned Windows native archive supplies the single statically linked
+The pinned Windows native archive supplies the single statically linked
 ONNX Runtime used by the AmberNet detector. The exact source revision and
-archive are recorded in `desktop/model-artifacts.lock.json`.
+the Windows x64, Linux x64 and Apple silicon archive identities are recorded in `desktop/model-artifacts.lock.json`.
 
 - Repository: https://github.com/k2-fsa/sherpa-onnx
 - Revision: `142807252687d81b40d6315f23470a1512a00de3` (`v1.13.4`)
@@ -180,8 +180,8 @@ SOFTWARE.
 
 ## Rust ONNX and FFT bindings
 
-The AmberNet client runtime uses `ort` and `ort-sys` 2.0.0-rc.13 under
-MIT OR Apache-2.0, `realfft` 3.5.0 under MIT, and `rustfft` 6.4.1 under
+The AmberNet client runtime uses `ort` and `ort-sys` 2.0.0-rc.15 under
+MIT OR Apache-2.0, `realfft` 3.5.1 under MIT, and `rustfft` 6.4.1 under
 MIT OR Apache-2.0. Package versions are frozen in
 `desktop/src-tauri/Cargo.lock`.
 
@@ -327,7 +327,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## rusqlite and libsqlite3-sys
 
-This software includes rusqlite 0.40.1 and libsqlite3-sys 0.38.1:
+This software includes rusqlite 0.41.1 and libsqlite3-sys 0.39.1:
 
 - Repository: https://github.com/rusqlite/rusqlite
 - Copyright (c) 2014 The rusqlite developers
@@ -357,7 +357,7 @@ SOFTWARE.
 
 ## SQLite
 
-The bundled build includes SQLite 3.53.2. SQLite is in the public domain. See
+The bundled build includes SQLite 3.54.1. SQLite is in the public domain. See
 SQLite's public-domain dedication at https://www.sqlite.org/copyright.html.
 
 ## GLib 0.18.5 security backport
@@ -393,3 +393,100 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## macOS model snapshot files
+
+The Apple silicon client uses tempfile 3.27.0 and rustix 1.1.6 when creating private model snapshots. Both are distributed here under their MIT license option.
+
+### tempfile 3.27.0
+
+https://github.com/Stebalien/tempfile
+
+```text
+Copyright (c) 2015 Steven Allen
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```
+
+### rustix 1.1.6
+
+https://github.com/bytecodealliance/rustix
+
+```text
+Short version for non-lawyers:
+
+`rustix` is triple-licensed under Apache 2.0 with the LLVM Exception,
+Apache 2.0, and MIT terms.
+
+
+Longer version:
+
+Copyrights in the `rustix` project are retained by their contributors.
+No copyright assignment is required to contribute to the `rustix`
+project.
+
+Some files include code derived from Rust's `libstd`; see the comments in
+the code for details.
+
+Except as otherwise noted (below and/or in individual files), `rustix`
+is licensed under:
+
+ - the Apache License, Version 2.0, with the LLVM Exception
+   <LICENSE-Apache-2.0_WITH_LLVM-exception> or
+   <http://llvm.org/foundation/relicensing/LICENSE.txt>
+ - the Apache License, Version 2.0
+   <LICENSE-APACHE> or
+   <http://www.apache.org/licenses/LICENSE-2.0>,
+ - or the MIT license
+   <LICENSE-MIT> or
+   <http://opensource.org/licenses/MIT>,
+
+at your option.
+```
+```text
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```

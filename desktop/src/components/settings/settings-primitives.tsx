@@ -1,5 +1,5 @@
 import { CaretDown } from "@phosphor-icons/react/CaretDown";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 
 import {
   Collapsible,
@@ -13,14 +13,17 @@ export function SettingsDisclosure({
   children,
   defaultOpen = false,
   label = "Advanced",
+  triggerRef,
 }: {
   children: ReactNode;
   defaultOpen?: boolean;
   label?: string;
+  triggerRef?: Ref<HTMLButtonElement>;
 }) {
   return (
     <Collapsible defaultOpen={defaultOpen}>
       <CollapsibleTrigger
+        ref={triggerRef}
         className="group flex w-full items-center gap-2 pt-5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
         type="button"
       >

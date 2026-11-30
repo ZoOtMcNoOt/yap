@@ -9,6 +9,14 @@ const MAX_LOG_GENERATIONS: usize = 3;
 const MAX_LOG_MESSAGE_BYTES: usize = 16 * 1024;
 static LOG_WRITE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
+#[cfg(test)]
+pub(crate) fn hold_log_writer() -> std::sync::MutexGuard<'static, ()> {
+    LOG_WRITE_LOCK
+        .get_or_init(|| Mutex::new(()))
+        .lock()
+        .unwrap()
+}
+
 pub(crate) fn logs_dir() -> PathBuf {
     crate::paths::app_data_dir().join("logs")
 }
