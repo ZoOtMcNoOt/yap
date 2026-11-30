@@ -111,6 +111,8 @@ def exercise(executable, root, service):
             step("copyChecksum", digest)
             step("copyPath", target)
 
+        step("press", "Skip for now")
+        step("waitGone", "Skip for now")
         for label in ("Knowledge", "Review proposals", "Load saved proposals", "Open saved proposal " + REFERENCE):
             step("press", label)
         step("copyReference", REFERENCE)
