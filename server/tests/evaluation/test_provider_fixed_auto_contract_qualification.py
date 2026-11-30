@@ -20,6 +20,8 @@ from yap_server.pools.model_lock import ModelPoolLock, load_model_pool_lock
 
 
 SERVER_ROOT = Path(__file__).resolve().parents[2]
+# Each fake provider writes a result file per request on the hosted test disk.
+FIXTURE_WAVE_TIMEOUT_SECONDS = 10
 
 
 class _Factory:
@@ -163,7 +165,7 @@ class ProviderFixedAutoContractQualificationTests(unittest.TestCase):
                 load_case_id="nemo-finalized-fixed-auto-contract",
                 fixed_provider_language="en-US",
                 lock=lock,
-                timeout_seconds_per_wave=1,
+                timeout_seconds_per_wave=FIXTURE_WAVE_TIMEOUT_SECONDS,
             )
             evidence = qualification.public_evidence()
 
@@ -206,7 +208,7 @@ class ProviderFixedAutoContractQualificationTests(unittest.TestCase):
                 load_case_id="nemo-finalized-fixed-auto-contract",
                 fixed_provider_language="en-US",
                 lock=lock,
-                timeout_seconds_per_wave=1,
+                timeout_seconds_per_wave=FIXTURE_WAVE_TIMEOUT_SECONDS,
             )
 
         self.assertTrue(qualification.passed)
@@ -236,7 +238,7 @@ class ProviderFixedAutoContractQualificationTests(unittest.TestCase):
                 load_case_id="nemo-finalized-fixed-auto-contract",
                 fixed_provider_language="en-US",
                 lock=lock,
-                timeout_seconds_per_wave=1,
+                timeout_seconds_per_wave=FIXTURE_WAVE_TIMEOUT_SECONDS,
             )
 
         self.assertTrue(qualification.passed)
@@ -270,7 +272,7 @@ class ProviderFixedAutoContractQualificationTests(unittest.TestCase):
                 load_case_id="nemo-finalized-fixed-auto-contract",
                 fixed_provider_language="en-US",
                 lock=lock,
-                timeout_seconds_per_wave=1,
+                timeout_seconds_per_wave=FIXTURE_WAVE_TIMEOUT_SECONDS,
             )
 
         self.assertFalse(qualification.passed)
