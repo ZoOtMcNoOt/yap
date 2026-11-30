@@ -304,7 +304,11 @@ foreach ($number in 2, 1) {
       Start-Sleep -Milliseconds 100
     }
     if (-not $selector.Current.HasKeyboardFocus) { throw "The accepted revision selector did not receive keyboard focus." }
-    [Windows.Forms.SendKeys]::SendWait("{DOWN}")
+    # Open the native list and commit its oldest revision. A lone Down can
+    # leave the highlighted option uncommitted after the Save dialog closes.
+    if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The accepted revision selector lost foreground ownership." }
+    [Windows.Forms.SendKeys]::SendWait("%{DOWN}")
+    [Windows.Forms.SendKeys]::SendWait("{END}{ENTER}")
   }
   $null = Wait-Control "Saved accepted revision $number" ([Windows.Automation.ControlType]::Text)
   $file = Join-Path $revisions ("correction-{0:D20}.json" -f $number)
