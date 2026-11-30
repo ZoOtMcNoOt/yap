@@ -1,0 +1,150 @@
+"""Exercise the installed native picker against Yap's loopback batch service."""
+from concurrent.futures import Future
+from contextlib import closing
+from datetime import UTC, datetime
+import hashlib
+import json
+from pathlib import Path
+import sqlite3
+import sys
+from threading import Thread
+import time
+import wave
+
+PRODUCT = Path(__file__).resolve().parents[1] / "product"
+sys.path[:0] = [str(PRODUCT / "server/src"), str(PRODUCT / "server")]
+
+from tests.recording_job_fixtures import ReservableProcessor
+from yap_server.api.app import create_server
+from yap_server.config import ServerAuthenticationSettings, ServerSettings
+from yap_server.jobs import RecordingJobService
+from yap_server.pools.catalog_routing import BatchCatalogRouter
+
+
+class PickerProcessor(ReservableProcessor):
+    def __init__(self, catalog):
+        self.asr_revision = catalog["catalogRevision"]
+        self.resolve_route = BatchCatalogRouter(catalog)
+        self.provider, = catalog["providers"]
+        self.recordings = []
+
+    @property
+    def asr_catalog_revision(self):
+        return self.asr_revision
+
+    def submit(self, job):
+        with wave.open(str(job.input_path), "rb") as recording:
+            assert recording.getparams()[:3] == (1, 2, 16_000)
+            pcm = recording.readframes(recording.getnframes())
+        text = f"Saved picker recording {job.job_id}."
+        self.recordings.append((text, pcm))
+        result = Future()
+        result.set_result({
+            "schemaVersion": 1, "jobId": job.job_id,
+            "model": {"poolId": job.route.pool_id, "id": self.provider["modelId"], "revision": job.route.model_revision},
+            "audio": {"sha256": job.input_sha256, "sampleRateHz": 16_000, "durationMs": round(len(pcm) / 32)},
+            "transcript": {"text": text, "language": job.route.provider_language, "punctuation": job.punctuation},
+        })
+        return result
+
+
+class PickerJobs(RecordingJobService):
+    creates = uploads = 0
+
+    def create(self, *args, **kwargs):
+        self.creates += 1
+        return super().create(*args, **kwargs)
+
+    def prepare_chunk_upload(self, *args, **kwargs):
+        self.uploads += 1
+        return super().prepare_chunk_upload(*args, **kwargs)
+
+
+def exercise_recording_picker(executable, root, launch, control):
+    profile = root / "picker-profile"
+    sources = root / "Picker recordings"
+    profile.mkdir()
+    sources.mkdir()
+    wav = sources / "field note.wav"
+    pcm = b"\x10\x00\xf0\xff" * 4000
+    with wave.open(str(wav), "wb") as recording:
+        recording.setparams((1, 2, 16_000, 0, "NONE", ""))
+        recording.writeframes(pcm)
+    mp3 = sources / "intact.mp3"
+    tone = (PRODUCT / "desktop/src-tauri/tests/fixtures/tone-44k-stereo.mp3").read_bytes()
+    mp3.write_bytes(tone)
+    damaged = sources / "damaged.mp3"
+    damaged.write_bytes(tone[:2555] + b"\xff" * 32 + tone[2587:])
+
+    def hashes():
+        return {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in sources.iterdir()}
+
+    originals = hashes()
+    catalog = json.loads((PRODUCT / "server/openapi/examples/asr-capabilities.ok.json").read_text())
+    processor = PickerProcessor(catalog)
+    jobs = PickerJobs(root / "batch", processor=processor, supported_languages=("en-US",),
+                      now=lambda: datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                      startup_worker_cleanup_verified=True)
+    settings = ServerSettings(host="127.0.0.1", port=0,
+                              authentication=ServerAuthenticationSettings(mode="development_loopback"))
+    with create_server(settings, job_service=jobs, asr_capabilities=catalog) as server:
+        origin = f"http://127.0.0.1:{server.server_port}"
+        (profile / "server-settings.json").write_text(json.dumps(dict(schemaVersion=2, enabled=True, baseUrl=origin)))
+        (profile / "server-origin-approval.json").write_text(json.dumps(dict(schemaVersion=1, origin=origin)))
+        (profile / "primary-language.json").write_text(json.dumps(dict(schemaVersion=1, languageBcp47="en-US")))
+        thread = Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            with launch(executable, profile) as app:
+                control(app, "press", "Transcribe")
+                control(app, "press", "Choose files")
+                control(app, "cancel", "Choose recordings")
+                with closing(sqlite3.connect((profile / "jobs.sqlite3").as_uri()+"?mode=ro", uri=True)) as db:
+                    assert db.execute("SELECT COUNT(*) FROM recording_jobs").fetchone() == (0,)
+
+                    def pick(path):
+                        control(app, "press", "Choose files")
+                        control(app, "open", str(path))
+
+                    def wait_job(path, expected):
+                        deadline = time.monotonic() + 35
+                        while time.monotonic() < deadline:
+                            rows = db.execute("SELECT job_id,status,error_message,output_path FROM recording_jobs WHERE display_name=?",
+                                              (path.name,)).fetchall()
+                            if rows and rows[0][1] == expected:
+                                assert len(rows) == 1
+                                return rows[0]
+                            time.sleep(.15)
+                        raise AssertionError((path.name, expected, rows))
+
+                    pick(damaged)
+                    failed = wait_job(damaged, "failed")
+                    assert failed[2] and failed[3] is None, failed
+                    control(app, "press", "Select " + damaged.name)
+                    control(app, "text", failed[2])
+                    assert (jobs.creates, jobs.uploads, len(processor.recordings)) == (0, 0, 0)
+                    assert db.execute("SELECT COUNT(*) FROM client_preflight_artifacts WHERE job_id=?", (failed[0],)).fetchone() == (0,)
+                    for index, path in enumerate((wav, mp3)):
+                        pick(path)
+                        control(app, "press", "Confirm language")
+                        completed = wait_job(path, "complete")
+                        assert len(processor.recordings) == index + 1
+                        saved, received = processor.recordings[index]
+                        assert Path(completed[3]).read_text(encoding="utf-8").strip() == saved
+                        if path == wav:
+                            assert received == pcm
+                    assert jobs.creates == 2 and jobs.uploads == 2
+        finally:
+            server.shutdown()
+            thread.join()
+    with launch(executable, profile) as app:
+        control(app, "press", "Transcribe")
+        control(app, "press", "Select " + damaged.name)
+        control(app, "text", failed[2])
+        control(app, "press", "Home")
+        for path, (text, _) in zip((wav, mp3), processor.recordings, strict=True):
+            control(app, "press", "Review recording " + path.name)
+            control(app, "text", text)
+            control(app, "escape", "")
+    assert hashes() == originals
+    print("Picker Cancel created no jobs. Damaged MP3 sent no audio. Two valid imports completed once, the WAV matched all 16000 PCM bytes, and both transcripts reopened after the service stopped.", flush=True)

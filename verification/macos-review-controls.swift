@@ -86,6 +86,21 @@ func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) throws {
     for e in [down, up] { e.flags = flags; e.post(tap: .cghidEventTap) }
 }
 
+func goToPath(_ path: String) throws {
+    let previous = attribute(app, kAXFocusedUIElementAttribute)
+    try key(5, [.maskCommand, .maskShift])
+    try wait("Go to Folder field") {
+        guard let focused = attribute(app, kAXFocusedUIElementAttribute),
+              CFGetTypeID(focused) == AXUIElementGetTypeID() else { return false }
+        if let previous, CFEqual(previous, focused) { return false }
+        let field = focused as! AXUIElement
+        guard let role = attribute(field, kAXRoleAttribute) as? String,
+              [kAXTextFieldRole, kAXComboBoxRole].contains(role) else { return false }
+        return AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, path as CFString) == .success
+    }
+    try key(36)
+}
+
 try wait("installed Yap application to launch") {
     guard let workspace = NSRunningApplication(processIdentifier: pid), workspace.isFinishedLaunching else { return false }
     if !workspace.isActive { _ = workspace.activate(options: []) }
@@ -94,25 +109,19 @@ try wait("installed Yap application to launch") {
 switch action {
 case "press": try press(value)
 case "text": try wait(value) { find(value, roles: [kAXStaticTextRole]) != nil }
+case "escape": try key(53)
 case "cancel": try press("Cancel")
+case "open":
+    try wait("native Open dialog") { find("Open", roles: [kAXButtonRole]) != nil }
+    try goToPath(value)
+    try press("Open")
 case "save", "replace":
     let file = URL(fileURLWithPath: value)
     let directory = file.deletingLastPathComponent()
     try wait("native Save dialog") { find("Save", roles: [kAXButtonRole]) != nil }
     let folderRoles = [kAXPopUpButtonRole, kAXButtonRole, kAXStaticTextRole]
     if find(directory.lastPathComponent, roles: [kAXPopUpButtonRole]) == nil {
-        let previous = attribute(app, kAXFocusedUIElementAttribute)
-        try key(5, [.maskCommand, .maskShift])
-        try wait("Go to Folder field") {
-            guard let focused = attribute(app, kAXFocusedUIElementAttribute),
-                  CFGetTypeID(focused) == AXUIElementGetTypeID() else { return false }
-            if let previous, CFEqual(previous, focused) { return false }
-            let field = focused as! AXUIElement
-            guard let role = attribute(field, kAXRoleAttribute) as? String,
-                  [kAXTextFieldRole, kAXComboBoxRole].contains(role) else { return false }
-            return AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, directory.path as CFString) == .success
-        }
-        try key(36)
+        try goToPath(directory.path)
         try wait(directory.lastPathComponent) {
             find(directory.lastPathComponent, roles: folderRoles) != nil
         }

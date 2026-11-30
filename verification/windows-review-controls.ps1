@@ -61,12 +61,12 @@ function Press($Control) {
     $null = Wait-For "focused review control" { $Control.Current.HasKeyboardFocus }
     [Windows.Forms.SendKeys]::SendWait("{ENTER}")
 }
-function Picker {
-    Wait-For "owned Save dialog" {
+function Picker([string]$Title = "Export connection review $([char]0x2014) choose a new file") {
+    Wait-For "owned $Title dialog" {
         $popup = [ReviewWindow]::GetLastActivePopup([IntPtr]$handle)
         if ($popup -eq [IntPtr]::Zero -or $popup -eq [IntPtr]$handle) { return }
         $dialog = [Windows.Automation.AutomationElement]::FromHandle($popup)
-        if ($dialog.Current.Name -ceq "Export connection review $([char]0x2014) choose a new file" -and $dialog.Current.ProcessId -eq $AppPid) { $popup }
+        if ($dialog.Current.Name -ceq $Title -and $dialog.Current.ProcessId -eq $AppPid) { $popup }
     }
 }
 switch ($Action) {
@@ -86,9 +86,10 @@ switch ($Action) {
         Press $control
     }
     "text" { $null = Wait-For $Value { Element $workspace $Value } }
-    "cancel" { $dialog = Picker; Focus-Window $dialog; [Windows.Forms.SendKeys]::SendWait("{ESC}") }
-    { $_ -in "save", "replace" } {
-        $dialog = Picker
+    "escape" { Focus-Window ([IntPtr]$handle); [Windows.Forms.SendKeys]::SendWait("{ESC}") }
+    "cancel" { $dialog = Picker $Value; Focus-Window $dialog; [Windows.Forms.SendKeys]::SendWait("{ESC}") }
+    { $_ -in "save", "replace", "open" } {
+        $dialog = if ($Action -ceq "open") { Picker "Choose recordings" } else { Picker }
         Focus-Window $dialog
         [Windows.Forms.SendKeys]::SendWait("%n")
         $null = Wait-For "filename field" {
