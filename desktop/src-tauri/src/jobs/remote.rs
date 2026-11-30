@@ -10,7 +10,9 @@ mod spool;
 mod wav;
 
 pub(super) use chunk::read_prepared_chunk;
-pub(in crate::jobs) use decode::normalize_import_if_needed;
+pub(in crate::jobs) use decode::{
+    normalize_import_if_needed, recording_import_extension, RECORDING_IMPORT_EXTENSIONS,
+};
 pub(in crate::jobs) use input_error::{
     preparation_failure, source_replacement_required, PreparationError,
 };

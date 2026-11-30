@@ -679,25 +679,34 @@ fn per_job_language_override_is_frozen_when_a_source_is_admitted() {
 }
 
 #[test]
-fn create_imports_rejects_media_outside_the_admitted_container_set() {
+fn unsupported_batch_members_leave_the_import_queue_empty() {
     let dir = temp_dir("create-unsupported-remote-media");
-    // MP3 is admitted now and decoded during preparation, so the rejection case
-    // has to be a container this build cannot decode at all. A malformed file
-    // with an admitted extension is refused later, by the decoder.
-    let source = dir.join("meeting.webm");
-    fs::write(&source, b"not admitted before remote preparation").unwrap();
+    let allowed = dir.join("meeting.MP3");
+    fs::copy(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tone-44k-stereo.mp3"),
+        &allowed,
+    )
+    .unwrap();
     let jobs = RecordingJobs::from_ledger(JobLedger::open_in_memory().unwrap(), &dir);
     let media = MediaOwner::new();
 
-    let error = jobs
-        .create_imports(&media, vec![source.display().to_string()], 1_000)
-        .unwrap_err();
-
-    assert_eq!(error.code, "REMOTE_MEDIA_UNSUPPORTED");
-    assert!(error
-        .message
-        .contains("WAV, MP3, FLAC, Ogg Vorbis and AAC-LC in M4A/MP4"));
-    assert!(jobs.snapshot(&media, 1_001).unwrap().is_empty());
+    for name in ["video.webm", "audio.aac", "no-extension"] {
+        let unsupported = dir.join(name);
+        fs::write(&unsupported, b"unsupported recording").unwrap();
+        let error = jobs
+            .create_imports(&media, vec![&allowed, &unsupported], 1_000)
+            .unwrap_err();
+        assert_eq!(error.code, "REMOTE_MEDIA_UNSUPPORTED");
+        assert!(error.message.contains("16-bit PCM WAV"));
+        assert!(error.message.contains("Ogg Vorbis/FLAC"));
+        assert!(jobs.snapshot(&media, 1_001).unwrap().is_empty());
+    }
+    assert_eq!(
+        jobs.create_imports(&media, vec![allowed], 1_002)
+            .unwrap()
+            .len(),
+        1
+    );
 
     drop(media);
     fs::remove_dir_all(dir).unwrap();
