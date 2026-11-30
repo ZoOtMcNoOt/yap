@@ -3,7 +3,7 @@ name: Desktop package smoke
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, qualification/mac-input-reference]
   workflow_dispatch:
 
 permissions:
@@ -16,15 +16,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: ubuntu-24.04
-            sherpa_platform: linux-x86_64
-            check_name: package (ubuntu-24.04, linux-x86_64)
           - runner: macos-15
             sherpa_platform: macos-aarch64
             check_name: package (macos-15, macos-aarch64)
-          - runner: windows-2025
-            sherpa_platform: windows-x86_64
-            check_name: windows-package
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:

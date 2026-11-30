@@ -5,6 +5,7 @@ import json
 import math
 import os
 import plistlib
+import select
 import signal
 import struct
 import subprocess
@@ -52,6 +53,24 @@ def launch(executable, env, prefix):
             except subprocess.TimeoutExpired:
                 os.killpg(app.pid, signal.SIGKILL)
                 app.wait()
+
+
+@contextmanager
+def reference_capture(driver, wav):
+    with subprocess.Popen([driver, wav], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as recorder:
+        try:
+            ready, _, _ = select.select([recorder.stdout], [], [], 15)
+            require(ready and recorder.stdout.readline() == b"ready\n", "Independent virtual input did not start")
+            yield
+        finally:
+            recorder.stdin.close()
+            try:
+                recorder.wait(timeout=8)
+            except subprocess.TimeoutExpired:
+                recorder.kill()
+                recorder.wait()
+                raise
+        require(recorder.returncode == 0, "Independent virtual input did not finish")
 
 
 def compare_loopback(source_pcm, saved_pcm):
@@ -141,6 +160,9 @@ def run(bundle, models, switch):
         env = {**os.environ, "YAP_APP_DATA_DIR": str(profile), "YAP_MODELS_DIR": str(models.resolve(strict=True))}
         controls = Path(work) / "workspace-control"
         subprocess.run(["swiftc", CHECKS / "test-macos-saved-history.swift", "-o", controls], check=True)
+        reference_driver = Path(work) / "record-virtual-input"
+        reference_audio = Path(work) / "virtual-input.wav"
+        subprocess.run(["swiftc", CHECKS / "macos-loopback-reference.swift", "-o", reference_driver], check=True)
         log = profile / "logs/yap.log"
         recordings = profile / "live-recordings"
         def perform(app, action, *args):
@@ -173,21 +195,23 @@ def run(bundle, models, switch):
             wait_for("idle recognizer warmup", lambda: "live inference bundle loaded" in log.read_text(), app, log)
             prior_log = log.stat().st_size
             verify_loopback()
-            perform(app, "start")
-            wait_for("warm recognizer", lambda: b"live ASR adapter spawned" in log.read_bytes()[prior_log:], app, log)
+            with reference_capture(reference_driver, reference_audio):
+                perform(app, "start")
+                wait_for("warm recognizer", lambda: b"live ASR adapter spawned" in log.read_bytes()[prior_log:], app, log)
+                verify_loopback()
+                pcm_bytes_per_second = 16_000 * 2
+                capture = wait_for("half a second of warm microphone input", lambda: next(
+                    (p for p in recordings.glob("*.wav.part") if p.stat().st_size >= 44 + pcm_bytes_per_second // 2), None
+                ), app, log)
+                before_playback = capture.stat().st_size
+                source_pcm = read_fixture_pcm(audio)
+                subprocess.run(["/usr/bin/afplay", audio], check=True, timeout=30)
+                after_playback = capture.stat().st_size
+                end_of_speech = max(after_playback, before_playback + len(source_pcm))
+                wait_for("one second of recorded input after fixture playback",
+                         lambda: capture.stat().st_size >= end_of_speech + pcm_bytes_per_second, app, log)
+                perform(app, "stop")
             verify_loopback()
-            pcm_bytes_per_second = 16_000 * 2
-            capture = wait_for("half a second of warm microphone input", lambda: next(
-                (p for p in recordings.glob("*.wav.part") if p.stat().st_size >= 44 + pcm_bytes_per_second // 2), None
-            ), app, log)
-            before_playback = capture.stat().st_size
-            source_pcm = read_fixture_pcm(audio)
-            subprocess.run(["/usr/bin/afplay", audio], check=True, timeout=30)
-            after_playback = capture.stat().st_size
-            end_of_speech = max(after_playback, before_playback + len(source_pcm))
-            wait_for("one second of recorded input after fixture playback",
-                     lambda: capture.stat().st_size >= end_of_speech + pcm_bytes_per_second, app, log)
-            perform(app, "stop")
             warm = wait_for("new transcript revision", lambda: next(recordings.glob("*.transcript.r1.json"), None), app, log)
             stem = warm.name.removesuffix(".transcript.r1.json")
             require(stem != cold_stem, "The warm recording reused the cold session")
@@ -200,15 +224,25 @@ def run(bundle, models, switch):
                 if "capture worker timing: " in line:
                     print(line, flush=True)
             report_input_gaps(read_json(recordings / f"{stem}.capture.json"), before_playback, after_playback)
+            reference_pcm = read_fixture_pcm(reference_audio)
+            reference_comparison = compare_loopback(source_pcm, reference_pcm)
+            print("Independent AVFoundation capture " + json.dumps(reference_comparison), flush=True)
             inputs = [saved]
             if "lagSamples" in comparison:
                 leading = comparison["lagSamples"] * 2
                 trailing = len(saved_pcm) - leading - len(source_pcm)
                 control = Path(work) / "silence-padded-reference.wav"
-                with wave.open(str(control), "wb") as stream:
-                    stream.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
-                    stream.writeframes(bytes(leading) + source_pcm + bytes(trailing))
-                inputs.append(control)
+                replay_controls = [(control, source_pcm)]
+                if "lagSamples" in reference_comparison:
+                    start = reference_comparison["lagSamples"] * 2
+                    captured = reference_pcm[start:start + len(source_pcm)]
+                    require(len(captured) == len(source_pcm), "Independent capture omitted the end of the fixture")
+                    replay_controls.append((Path(work) / "aligned-virtual-input.wav", captured))
+                for path, pcm in replay_controls:
+                    with wave.open(str(path), "wb") as stream:
+                        stream.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+                        stream.writeframes(bytes(leading) + pcm + bytes(trailing))
+                    inputs.append(path)
             replay = subprocess.run(
                 ["cargo", "run", "--offline", "--locked", "--example", "nemotron_profile", "--", "--batch", *inputs],
                 cwd=REPO / "desktop/src-tauri", env={**env, "YAP_APP_DATA_DIR": str(Path(work) / "replay")},
@@ -222,11 +256,16 @@ def run(bundle, models, switch):
             live = read_json(warm)["transcript"]
             reference = fixture["goldenTranscript"]
             replay_text = decoded[0]["transcript"]
-            if len(decoded) == 2:
+            if len(decoded) >= 2:
                 control_text = decoded[1]["transcript"]
                 same_words = dictation.tokenize_wer_words(replay_text) == dictation.tokenize_wer_words(control_text)
                 print(f"Silence-padded original WER {dictation.word_error_rate(reference, control_text):.2%}. "
                       f"Words identical to saved replay: {same_words}", flush=True)
+            if len(decoded) == 3:
+                independent = decoded[2]["transcript"]
+                print(f"Aligned independent capture WER {dictation.word_error_rate(reference, independent):.2%}. "
+                      f"Words identical to saved replay: {dictation.tokenize_wer_words(independent) == dictation.tokenize_wer_words(replay_text)}",
+                      flush=True)
             agree = dictation.tokenize_wer_words(live) == dictation.tokenize_wer_words(replay_text)
             print(f"Licensed fixture word error was {live_wer:.2%} live "
                   f"and {dictation.word_error_rate(reference, replay_text):.2%} on saved WAV replay. "
