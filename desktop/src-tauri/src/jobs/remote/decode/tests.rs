@@ -1226,6 +1226,7 @@ fn mixed_audio_tracks_are_refused_before_a_partial_result_can_be_prepared() {
         );
         assert_eq!(std::fs::read(&source).unwrap(), bytes);
         assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+        drop(file);
         std::fs::remove_dir_all(root).unwrap();
     }
 }
