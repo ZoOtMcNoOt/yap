@@ -39,11 +39,15 @@ fn authority_for(settings: &MicrosoftEntraSettings) -> String {
     settings.tenant_id.clone()
 }
 
-pub(super) struct WamAccessTokenProvider;
+pub(super) struct WamAccessTokenProvider {
+    status_worker: std::sync::Arc<tokio::sync::Semaphore>,
+}
 
 impl WamAccessTokenProvider {
     pub(super) fn new() -> Self {
-        Self
+        Self {
+            status_worker: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
+        }
     }
 }
 
@@ -72,7 +76,18 @@ impl NativeAccessTokenProvider for WamAccessTokenProvider {
         settings: &'a MicrosoftEntraSettings,
     ) -> NativeProviderFuture<'a, NativeAccessTokenSession> {
         let settings = settings.clone();
-        Box::pin(async move { on_worker(move || session_status_blocking(&settings)).await })
+        let worker = self.status_worker.clone();
+        Box::pin(async move {
+            let permit = worker
+                .try_acquire_owned()
+                .map_err(|_| NativeAccessTokenProviderError::UNAVAILABLE)?;
+            on_worker(move || {
+                // A cancelled caller can leave the WinRT lookup running on this thread.
+                let _permit = permit;
+                session_status_blocking(&settings)
+            })
+            .await
+        })
     }
 
     fn sign_out<'a>(

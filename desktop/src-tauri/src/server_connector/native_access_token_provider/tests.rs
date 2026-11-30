@@ -80,12 +80,12 @@ enum FakeSession {
 }
 
 #[derive(Clone)]
-struct SilentGate {
+struct ProviderGate {
     entered: Arc<tokio::sync::Notify>,
     release: Arc<tokio::sync::Notify>,
 }
 
-impl SilentGate {
+impl ProviderGate {
     fn new() -> Self {
         Self {
             entered: Arc::new(tokio::sync::Notify::new()),
@@ -131,7 +131,8 @@ struct FakeNativeAccessTokenProvider {
     sign_out_calls: AtomicUsize,
     last_parent_window_handle: AtomicU64,
     silent_delay: StandardMutex<Duration>,
-    silent_gate: StandardMutex<Option<SilentGate>>,
+    silent_gate: StandardMutex<Option<ProviderGate>>,
+    status_gate: StandardMutex<Option<ProviderGate>>,
     active_calls: AtomicUsize,
     maximum_active_calls: AtomicUsize,
 }
@@ -152,6 +153,7 @@ impl FakeNativeAccessTokenProvider {
             last_parent_window_handle: AtomicU64::new(0),
             silent_delay: StandardMutex::new(Duration::ZERO),
             silent_gate: StandardMutex::new(None),
+            status_gate: StandardMutex::new(None),
             active_calls: AtomicUsize::new(0),
             maximum_active_calls: AtomicUsize::new(0),
         }
@@ -187,7 +189,7 @@ impl FakeNativeAccessTokenProvider {
         *self.sign_out_result.lock().unwrap() = Err(error);
     }
 
-    fn set_silent_gate(&self, gate: SilentGate) {
+    fn set_silent_gate(&self, gate: ProviderGate) {
         *self.silent_gate.lock().unwrap() = Some(gate);
     }
 }
@@ -235,8 +237,13 @@ impl NativeAccessTokenProvider for FakeNativeAccessTokenProvider {
     ) -> NativeProviderFuture<'a, NativeAccessTokenSession> {
         self.status_calls.fetch_add(1, Ordering::SeqCst);
         let result = self.status_result.lock().unwrap().clone();
+        let gate = self.status_gate.lock().unwrap().take();
         Box::pin(async move {
             let _active = ProviderCallGuard::enter(&self.active_calls, &self.maximum_active_calls);
+            if let Some(gate) = gate {
+                gate.entered.notify_one();
+                gate.release.notified().await;
+            }
             result.map(|status| NativeAccessTokenSession {
                 account_id: match status {
                     FakeSession::SignedIn(account_id) => Some(account_id),
@@ -291,8 +298,10 @@ fn manager_with_clock(
     Arc::new(NativeAccessTokenManager {
         provider: Some(provider),
         settings_loader: Arc::new(move || Ok(settings.lock().unwrap().clone())),
+        persist_sign_out: Box::new(|_| Ok(())),
         state: Mutex::new(AccessTokenState::default()),
         lifecycle: Mutex::new(()),
+        status_changes: watch::channel(()).0,
         session: AuthenticatedSession::new(),
         clock,
     })
@@ -368,7 +377,7 @@ fn concurrent_access_requests_share_one_silent_acquisition() {
 #[test]
 fn configuration_change_during_silent_acquisition_rejects_the_stale_grant() {
     let provider = Arc::new(FakeNativeAccessTokenProvider::valid());
-    let gate = SilentGate::new();
+    let gate = ProviderGate::new();
     provider.set_silent_gate(gate.clone());
     let settings = Arc::new(StandardMutex::new(server_settings(Some(entra_settings(1)))));
     let manager = manager(provider, settings.clone());
@@ -420,7 +429,7 @@ fn slow_silent_grant_is_rechecked_against_the_refresh_margin_after_provider_retu
         expires_at_unix_seconds: 1_201,
         account_id: "test-account.tenant".into(),
     });
-    let gate = SilentGate::new();
+    let gate = ProviderGate::new();
     provider.set_silent_gate(gate.clone());
     let settings = Arc::new(StandardMutex::new(server_settings(Some(entra_settings(1)))));
     let now = Arc::new(AtomicU64::new(1_000));
@@ -521,7 +530,7 @@ fn silent_provider_outcomes_fail_before_server_dispatch() {
 #[test]
 fn sign_out_during_authorization_cancels_the_grant_and_prevents_network_dispatch() {
     let provider = Arc::new(FakeNativeAccessTokenProvider::valid());
-    let gate = SilentGate::new();
+    let gate = ProviderGate::new();
     provider.set_silent_gate(gate.clone());
     let settings = Arc::new(StandardMutex::new(server_settings(Some(entra_settings(1)))));
     let manager = manager(provider.clone(), settings);
@@ -742,7 +751,7 @@ fn silent_account_switch_closes_an_active_live_session_without_dispatching_accou
 #[test]
 fn concurrent_sign_in_and_refresh_never_overlap_native_provider_calls() {
     let provider = Arc::new(FakeNativeAccessTokenProvider::valid());
-    let gate = SilentGate::new();
+    let gate = ProviderGate::new();
     provider.set_silent_gate(gate.clone());
     let settings = Arc::new(StandardMutex::new(server_settings(Some(entra_settings(1)))));
     let manager = manager(provider.clone(), settings);
@@ -778,8 +787,10 @@ fn production_discovery_has_no_unapproved_provider_and_fails_closed() {
     let manager = Arc::new(NativeAccessTokenManager {
         provider: None,
         settings_loader: Arc::new(move || Ok(settings.lock().unwrap().clone())),
+        persist_sign_out: Box::new(|_| Ok(())),
         state: Mutex::new(AccessTokenState::default()),
         lifecycle: Mutex::new(()),
+        status_changes: watch::channel(()).0,
         session: AuthenticatedSession::new(),
         clock: Arc::new(now_unix_seconds),
     });
@@ -861,8 +872,10 @@ fn direct_dispatch_rejects_configuration_removal_after_provider_unavailability()
     let manager = Arc::new(NativeAccessTokenManager {
         provider: None,
         settings_loader: Arc::new(move || Ok(loaded_settings.lock().unwrap().clone())),
+        persist_sign_out: Box::new(|_| Ok(())),
         state: Mutex::new(AccessTokenState::default()),
         lifecycle: Mutex::new(()),
+        status_changes: watch::channel(()).0,
         session: AuthenticatedSession::new(),
         clock: Arc::new(now_unix_seconds),
     });
@@ -916,6 +929,169 @@ fn interactive_sign_in_status_and_sign_out_share_the_native_owner() {
 }
 
 #[test]
+fn restart_keeps_sign_out_until_an_interactive_grant_is_accepted() {
+    let profile = crate::server_connector::tests::temp_dir("identity-restart");
+    let provider = Arc::new(FakeNativeAccessTokenProvider::valid());
+    let launch = || {
+        NativeAccessTokenManager::for_profile(
+            Some(provider.clone()),
+            Arc::new(|| Ok(server_settings(Some(entra_settings(1))))),
+            profile.clone(),
+        )
+    };
+    tauri::async_runtime::block_on(async {
+        let first = launch();
+        assert!(first.status().await.unwrap().signed_in);
+        first.sign_out().await.unwrap();
+        drop(first);
+
+        let restarted = launch();
+        assert_eq!(
+            restarted.access_token().await.err(),
+            Some(RequestAuthorizationError::Unavailable)
+        );
+        let status = restarted
+            .status_with_connector_reconciliation(|| Ok(()))
+            .await
+            .unwrap();
+        assert!(!status.signed_in);
+        assert!(!restarted.session_is_open());
+        provider.set_interactive_error(NativeAccessTokenProviderError::CANCELLED);
+        assert!(restarted.sign_in(None).await.is_err());
+        drop(restarted);
+
+        let retry = launch();
+        assert!(!retry.status().await.unwrap().signed_in);
+        assert_eq!(provider.silent_calls.load(Ordering::SeqCst), 0);
+        provider.set_interactive_grant(FakeGrant::valid());
+        retry.sign_in(None).await.unwrap();
+        drop(retry);
+        assert!(launch().status().await.unwrap().signed_in);
+    });
+    std::fs::remove_dir_all(profile).unwrap();
+}
+
+#[test]
+fn broken_sign_out_preference_requires_interaction_and_reports_write_failures() {
+    let profile = crate::server_connector::tests::temp_dir("identity-storage-failure");
+    let path = profile.join("organization-sign-out.json");
+    std::fs::create_dir(&path).unwrap();
+    let provider = Arc::new(FakeNativeAccessTokenProvider::valid());
+    let manager = NativeAccessTokenManager::for_profile(
+        Some(provider.clone()),
+        Arc::new(|| Ok(server_settings(Some(entra_settings(1))))),
+        profile.clone(),
+    );
+    tauri::async_runtime::block_on(async {
+        assert!(!manager.status().await.unwrap().signed_in);
+        assert_eq!(
+            manager.sign_in(None).await.unwrap_err(),
+            "Could not save the organization sign-in preference."
+        );
+        assert!(manager.access_token().await.is_err());
+        assert!(manager
+            .sign_out()
+            .await
+            .unwrap_err()
+            .contains("could not save this choice for restart"));
+        assert_eq!(provider.sign_out_calls.load(Ordering::SeqCst), 1);
+        std::fs::remove_dir(&path).unwrap();
+        std::fs::write(&path, b"invalid").unwrap();
+        assert!(super::super::config::load_sign_out_preference(&path));
+        manager.sign_in(None).await.unwrap();
+        assert!(!super::super::config::load_sign_out_preference(&path));
+        assert!(manager.status().await.unwrap().signed_in);
+    });
+    std::fs::remove_dir_all(profile).unwrap();
+}
+
+#[test]
+fn disabling_registration_completes_while_the_previous_account_lookup_is_stalled() {
+    let provider = Arc::new(FakeNativeAccessTokenProvider::valid());
+    let gate = ProviderGate::new();
+    *provider.status_gate.lock().unwrap() = Some(gate.clone());
+    let previous = entra_settings(1);
+    let settings = Arc::new(StandardMutex::new(server_settings(Some(previous.clone()))));
+    let manager = manager(provider.clone(), settings.clone());
+
+    tauri::async_runtime::block_on(async {
+        let reader = manager.clone();
+        let lookup = tokio::spawn(async move {
+            reader
+                .status_with_connector_reconciliation(|| panic!("stale lookup reset the connector"))
+                .await
+        });
+        gate.wait_until_entered().await;
+        tokio::time::timeout(
+            Duration::from_secs(1),
+            manager.transition_configuration(Some(&previous), || {
+                settings.lock().unwrap().authentication = None;
+                ((), None)
+            }),
+        )
+        .await
+        .expect("a stalled lookup blocked registration changes");
+        gate.release();
+        assert_eq!(lookup.await.unwrap().unwrap_err(), STATUS_SUPERSEDED);
+        assert!(!manager.status().await.unwrap().configured);
+        assert!(manager.session_is_open());
+        assert!(manager.access_token().await.unwrap().is_none());
+        assert_eq!(provider.interactive_calls.load(Ordering::SeqCst), 0);
+    });
+}
+
+#[test]
+fn explicit_sign_out_survives_status_refresh_and_registration_changes_until_sign_in() {
+    let provider = Arc::new(FakeNativeAccessTokenProvider::valid());
+    let original = entra_settings(1);
+    let settings = Arc::new(StandardMutex::new(server_settings(Some(original.clone()))));
+    let manager = manager(provider.clone(), settings.clone());
+    tauri::async_runtime::block_on(async {
+        manager.sign_in(None).await.unwrap();
+        assert!(manager.status().await.unwrap().signed_in);
+        manager.sign_out().await.unwrap();
+        let status = manager
+            .status_with_connector_reconciliation(|| Ok(()))
+            .await
+            .unwrap();
+        assert!(!status.signed_in);
+
+        let mut previous = Some(original.clone());
+        for registration in [Some(original), None, Some(entra_settings(2))] {
+            manager
+                .transition_configuration(previous.as_ref(), || {
+                    settings.lock().unwrap().authentication = registration.clone();
+                    ((), registration.clone())
+                })
+                .await;
+            let status = manager
+                .status_with_connector_reconciliation(|| Ok(()))
+                .await
+                .unwrap();
+            assert_eq!(status.configured, registration.is_some());
+            assert!(status.provider_enabled);
+            assert!(!status.signed_in);
+            if registration.is_some() {
+                assert!(!manager.session_is_open());
+                assert_eq!(
+                    manager.access_token().await.err(),
+                    Some(RequestAuthorizationError::Unavailable)
+                );
+            } else {
+                assert!(manager.session_is_open());
+                assert!(manager.access_token().await.unwrap().is_none());
+            }
+            previous = registration;
+        }
+        assert_eq!(provider.silent_calls.load(Ordering::SeqCst), 0);
+        manager.sign_in(None).await.unwrap();
+        assert!(manager.session_is_open());
+        assert!(manager.status().await.unwrap().signed_in);
+        assert!(manager.access_token().await.unwrap().is_some());
+    });
+}
+
+#[test]
 fn interactive_cancellation_is_distinct_and_does_not_cache_a_token() {
     let provider = Arc::new(FakeNativeAccessTokenProvider::valid());
     provider.set_interactive_error(NativeAccessTokenProviderError::CANCELLED);
@@ -929,6 +1105,26 @@ fn interactive_cancellation_is_distinct_and_does_not_cache_a_token() {
     assert!(tauri::async_runtime::block_on(manager.state.lock())
         .cached_token
         .is_none());
+}
+
+#[test]
+fn configured_registration_without_a_provider_reports_status_and_keeps_access_closed() {
+    let settings = Arc::new(StandardMutex::new(server_settings(Some(entra_settings(1)))));
+    let manager = NativeAccessTokenManager::with_settings_for_test(settings);
+    let mut reset = false;
+    let status =
+        tauri::async_runtime::block_on(manager.status_with_connector_reconciliation(|| {
+            reset = true;
+            Ok(())
+        }))
+        .unwrap();
+
+    assert!(status.configured);
+    assert!(!status.provider_enabled);
+    assert!(!status.signed_in);
+    assert!(reset);
+    assert!(!manager.session_is_open());
+    assert!(tauri::async_runtime::block_on(manager.sign_in(None)).is_err());
 }
 
 #[test]
@@ -951,23 +1147,59 @@ fn status_reports_signed_out_and_clears_cached_access() {
 }
 
 #[test]
-fn status_failure_closes_the_identity_session_and_clears_its_binding() {
+fn recovered_provider_status_keeps_a_closed_session_ready_for_explicit_sign_in() {
     let provider = Arc::new(FakeNativeAccessTokenProvider::valid());
-    let settings = Arc::new(StandardMutex::new(server_settings(Some(entra_settings(1)))));
+    let registration = entra_settings(1);
+    let settings = Arc::new(StandardMutex::new(server_settings(Some(
+        registration.clone(),
+    ))));
     let manager = manager(provider.clone(), settings);
-    assert!(tauri::async_runtime::block_on(manager.access_token())
-        .unwrap()
-        .is_some());
+    tauri::async_runtime::block_on(async {
+        manager.sign_in(None).await.unwrap();
+        provider.set_status_error(NativeAccessTokenProviderError::NETWORK);
+        assert_eq!(
+            manager
+                .status_with_connector_reconciliation(|| Ok(()))
+                .await
+                .unwrap_err(),
+            "Identity provider network request failed."
+        );
+        assert!(!manager.session_is_open());
+        {
+            let state = manager.state.lock().await;
+            assert!(state.cached_token.is_none());
+            assert!(state.active_binding.is_none());
+        }
 
-    provider.set_status_error(NativeAccessTokenProviderError::NETWORK);
-    assert_eq!(
-        tauri::async_runtime::block_on(manager.status()).unwrap_err(),
-        "Identity provider network request failed."
-    );
-    assert!(!manager.session_is_open());
-    let state = tauri::async_runtime::block_on(manager.state.lock());
-    assert!(state.cached_token.is_none());
-    assert!(state.active_binding.is_none());
+        provider.set_status(FakeSession::SignedIn("test-account.tenant".into()));
+        let retry = manager
+            .status_with_connector_reconciliation(|| Ok(()))
+            .await
+            .unwrap();
+        assert!(retry.configured && retry.provider_enabled);
+        assert!(!retry.signed_in);
+        assert!(manager.state.lock().await.active_binding.is_none());
+        manager
+            .transition_configuration(Some(&registration), || ((), Some(registration.clone())))
+            .await;
+        assert!(!manager.session_is_open());
+        assert_eq!(
+            manager.access_token().await.err(),
+            Some(RequestAuthorizationError::Unavailable)
+        );
+        assert_eq!(provider.silent_calls.load(Ordering::SeqCst), 0);
+
+        manager.sign_in(None).await.unwrap();
+        assert!(manager.session_is_open());
+        assert!(
+            manager
+                .status_with_connector_reconciliation(|| Ok(()))
+                .await
+                .unwrap()
+                .signed_in
+        );
+        assert!(manager.access_token().await.unwrap().is_some());
+    });
 }
 
 #[test]
@@ -1011,7 +1243,9 @@ fn configuration_change_invalidates_stale_access_and_signs_out_old_session() {
         RequestAuthorizationError::AccountChanged
     );
     assert!(!manager.session_is_open());
-    tauri::async_runtime::block_on(manager.configuration_changed(Some(&previous)));
+    tauri::async_runtime::block_on(manager.transition_configuration(Some(&previous), || {
+        ((), settings.lock().unwrap().authentication.clone())
+    }));
     assert!(manager.session_is_open());
     assert!(tauri::async_runtime::block_on(manager.access_token())
         .unwrap()
@@ -1036,11 +1270,20 @@ fn sign_out_clears_cached_access_even_when_provider_cleanup_fails() {
 
     assert_eq!(
         tauri::async_runtime::block_on(manager.sign_out()).unwrap_err(),
-        "Identity provider network request failed."
+        "Signed out of Yap. Identity provider network request failed."
     );
     assert!(tauri::async_runtime::block_on(manager.state.lock())
         .cached_token
         .is_none());
+    assert!(
+        !tauri::async_runtime::block_on(manager.status())
+            .unwrap()
+            .signed_in
+    );
+    assert_eq!(
+        tauri::async_runtime::block_on(manager.access_token()).err(),
+        Some(RequestAuthorizationError::Unavailable)
+    );
 }
 
 #[test]

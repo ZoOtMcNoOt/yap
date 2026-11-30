@@ -159,6 +159,109 @@ for (const serverState of ["offline", "disabled", "sign_in_required", "access_de
   });
 }
 
+for (const identityProblem of ["unavailable", "delayed"] as const) {
+  test(`organization settings stay editable when identity status is ${identityProblem}`, async ({ page }) => {
+    await installWorkspaceAcceptanceBridge(page, { identityProblem });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    await settings.getByRole("button", { name: "System", exact: true }).click();
+    await settings.getByRole("button", { name: "Organization server", exact: true }).click();
+    const url = settings.getByRole("textbox", { name: "Server URL" });
+    await url.fill("https://reviewed.example");
+    if (identityProblem === "unavailable") {
+      await expect(settings.getByRole("alert")).toContainText("provider is unavailable");
+      await expect(settings.getByText("Status unavailable", { exact: true })).toBeVisible();
+    } else {
+      await expect(settings.getByText("Checking sign-in status…", { exact: true })).toBeVisible();
+      await settings.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(settings.getByText("Signed in", { exact: true })).toBeVisible();
+    }
+    await page.evaluate(() => (globalThis as unknown as {
+      __workspaceAcceptance: { restoreIdentity: () => void };
+    }).__workspaceAcceptance.restoreIdentity());
+    if (identityProblem === "unavailable") {
+      await settings.getByRole("button", { name: "Retry sign-in status" }).click();
+    }
+    await expect(settings.getByText("Signed in", { exact: true })).toBeVisible();
+    await expect(settings.getByRole("alert")).toHaveCount(0);
+    await expect(url).toHaveValue("https://reviewed.example");
+    const commands = (await calls(page)).map((entry) => entry.command);
+    expect(commands.filter((command) => command === "set_server_settings")).toHaveLength(identityProblem === "delayed" ? 1 : 0);
+    expect(commands).not.toContain("sign_in_to_server");
+    expect(commands).not.toContain("sign_out_of_server");
+  });
+}
+
+test("organization registration can be saved without an enabled sign-in provider", async ({ page }) => {
+  await installWorkspaceAcceptanceBridge(page, { identityProblem: "noProvider" });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("button", { name: "System", exact: true }).click();
+  await settings.getByRole("button", { name: "Organization server", exact: true }).click();
+  await expect(settings.getByText("Not configured", { exact: true })).toBeVisible();
+  await expect(settings.getByText("This desktop has no enabled organization sign-in provider.", { exact: false })).toBeVisible();
+  await settings.getByLabel("Microsoft Entra tenant ID").fill("11111111-1111-1111-1111-111111111111");
+  await settings.getByLabel("Microsoft Entra native client ID").fill("22222222-2222-2222-2222-222222222222");
+  await settings.getByLabel("Yap API access scope").fill("api://33333333-3333-3333-3333-333333333333/access_as_user");
+  await expect(settings.getByRole("button", { name: "Sign in", exact: true })).toBeDisabled();
+  await expect(settings.getByText("Microsoft Entra tenant ID", { exact: true })).toBeVisible();
+  await expect(settings.getByText("Microsoft Entra native client ID", { exact: true })).toBeVisible();
+  const beforeSave = (await calls(page)).length;
+  await settings.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(settings.getByText("Saved.", { exact: true })).toBeVisible();
+  await expect(settings.getByText("Provider unavailable", { exact: true })).toBeVisible();
+  await expect(settings.getByRole("button", { name: "Sign in", exact: true })).toBeDisabled();
+  await expect(settings.getByRole("button", { name: "Sign out", exact: true })).toBeDisabled();
+  const commands = (await calls(page)).slice(beforeSave).map((entry) => entry.command);
+  expect(commands).toContain("set_server_settings");
+  expect(commands).not.toContain("sign_in_to_server");
+  expect(commands).not.toContain("refresh_server_connection");
+});
+
+test("a user can sign out during a provider outage", async ({ page }) => {
+  await installWorkspaceAcceptanceBridge(page, { identityProblem: "unavailable" });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("button", { name: "System", exact: true }).click();
+  await settings.getByRole("button", { name: "Organization server", exact: true }).click();
+  await expect(settings.getByRole("alert")).toContainText("provider is unavailable");
+  await settings.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(settings.getByText("Signed out.", { exact: true })).toBeVisible();
+  await expect(settings.getByRole("alert")).toHaveCount(0);
+  expect((await calls(page)).map((entry) => entry.command)).not.toContain("sign_in_to_server");
+});
+
+test("account controls recover after an unavailable status read and reflect each sign-out result", async ({ page }) => {
+  await installWorkspaceAcceptanceBridge(page, { identityProblem: "unavailable", retainFirstSignOut: true });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("button", { name: "System", exact: true }).click();
+  await settings.getByRole("button", { name: "Organization server", exact: true }).click();
+  await expect(settings.getByRole("alert")).toContainText("provider is unavailable");
+  await settings.getByLabel("Microsoft Entra tenant ID").fill("11111111-1111-1111-1111-111111111111");
+  await settings.getByLabel("Microsoft Entra native client ID").fill("22222222-2222-2222-2222-222222222222");
+  await settings.getByLabel("Yap API access scope").fill("api://33333333-3333-3333-3333-333333333333/access_as_user");
+  const signIn = settings.getByRole("button", { name: "Sign in", exact: true });
+  const signOut = settings.getByRole("button", { name: "Sign out", exact: true });
+  await signIn.click();
+  await expect(settings.getByText("Signed in", { exact: true })).toBeVisible();
+  await expect(settings.getByRole("alert")).toHaveCount(0);
+  await signOut.click();
+  await expect(settings.getByText("The account is still signed in.", { exact: true })).toBeVisible();
+  await expect(signIn).toBeDisabled();
+  await signOut.click();
+  await expect(settings.getByText("Signed out.", { exact: true })).toBeVisible();
+  await expect(signIn).toBeEnabled();
+  await expect(signOut).toBeDisabled();
+  expect((await calls(page)).map((entry) => entry.command).filter((command) =>
+    ["set_server_settings", "sign_in_to_server", "sign_out_of_server"].includes(command)
+  )).toEqual(["set_server_settings", "sign_in_to_server", "sign_out_of_server", "sign_out_of_server"]);
+});
+
 test("server settings load/save/check failures have explicit retries and retain the typed URL", async ({ page }) => {
   await installWorkspaceAcceptanceBridge(page, { settingsFailOnce: true });
   await page.goto("/");

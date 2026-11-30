@@ -18,6 +18,7 @@ export function ServerSettingsRows({
       </div>
     );
   }
+  const providerDisabled = server.identity?.providerEnabled === false;
   return (
     <>
       <SettingsRow
@@ -67,41 +68,59 @@ export function ServerSettingsRows({
         </div>
       </SettingsRow>
       <SettingsRow
-        detail="Optional. Enterprise SSO requires organization-provided Entra registration and an approved native sign-in provider; local dictation never requires these values."
+        detail={providerDisabled
+          ? "This desktop has no enabled organization sign-in provider. You can save the registration details and use on-device dictation."
+          : "Use the Entra registration provided by your organization to sign in. On-device dictation can be used independently."}
+        error={server.identityError}
         label="Organization sign-in"
         liveStatus
-        value={server.identity.signedIn
-          ? "Signed in"
-          : server.identity.configured
-            ? "Ready"
-            : "Not configured"}
+        value={server.identityError ? "Status unavailable"
+          : !server.identity ? "Checking sign-in status…"
+          : !server.identity.configured ? "Not configured"
+          : providerDisabled ? "Provider unavailable"
+          : server.identity.signedIn ? "Signed in" : "Ready"}
       >
         <div className="grid w-full max-w-[520px] gap-2">
-          <Input
-            aria-label="Microsoft Entra tenant ID"
-            disabled={server.pending}
-            onChange={(event) => server.setTenantId(event.currentTarget.value)}
-            placeholder="Tenant ID"
-            value={server.tenantId}
-          />
-          <Input
-            aria-label="Microsoft Entra native client ID"
-            disabled={server.pending}
-            onChange={(event) => server.setClientId(event.currentTarget.value)}
-            placeholder="Native client ID"
-            value={server.clientId}
-          />
-          <Input
-            aria-label="Yap API access scope"
-            disabled={server.pending}
-            onChange={(event) => server.setApiScope(event.currentTarget.value)}
-            placeholder="api://…/access_as_user"
-            value={server.apiScope}
-          />
-          <div className="flex justify-end gap-2">
+          <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+            Microsoft Entra tenant ID
+            <Input
+              className="font-normal text-foreground"
+              disabled={server.pending}
+              onChange={(event) => server.setTenantId(event.currentTarget.value)}
+              spellCheck={false}
+              value={server.tenantId}
+            />
+          </label>
+          <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+            Microsoft Entra native client ID
+            <Input
+              className="font-normal text-foreground"
+              disabled={server.pending}
+              onChange={(event) => server.setClientId(event.currentTarget.value)}
+              spellCheck={false}
+              value={server.clientId}
+            />
+          </label>
+          <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+            Yap API access scope
+            <Input
+              className="font-normal text-foreground"
+              disabled={server.pending}
+              onChange={(event) => server.setApiScope(event.currentTarget.value)}
+              placeholder="api://…/access_as_user"
+              spellCheck={false}
+              value={server.apiScope}
+            />
+          </label>
+          <div className="flex flex-wrap justify-end gap-2">
+            {server.identityError && (
+              <Button disabled={server.pending} onClick={server.retryIdentity} type="button" variant="outline">
+                Retry sign-in status
+              </Button>
+            )}
             <Button
               disabled={
-                server.pending || server.identity.signedIn ||
+                server.pending || providerDisabled || (!server.identity && !server.identityError) || server.identity?.signedIn ||
                 !server.tenantId.trim() || !server.clientId.trim() || !server.apiScope.trim()
               }
               onClick={() => void server.signIn()}
@@ -110,7 +129,7 @@ export function ServerSettingsRows({
               Sign in
             </Button>
             <Button
-              disabled={server.pending || !server.identity.signedIn}
+              disabled={server.pending || (!server.identity?.signedIn && !server.identityError)}
               onClick={() => void server.signOut()}
               type="button"
               variant="secondary"

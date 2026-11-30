@@ -92,7 +92,7 @@ pub(super) fn open_persisted_file(path: &Path) -> std::io::Result<std::fs::File>
 
     let file = match std::fs::OpenOptions::new()
         .read(true)
-        .custom_flags(libc::O_NOFOLLOW)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)
     {
         Ok(file) => file,

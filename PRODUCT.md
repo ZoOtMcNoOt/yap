@@ -49,7 +49,7 @@ In **Knowledge**, search approved sources, ask a question, explore connections o
 
 The native client and private server own credentials, source admission, permissions, transport and durable jobs. Local reading and setup remain available during an outage. Completed background jobs offer a review action and keep the current workspace open.
 
-Settings separates local dictation from the optional organization connection and sign-in. Help explains language choice, routing, storage, corrections, and human review. Setup can be skipped and retried before models or services are available.
+Settings keeps the organization registration editable when sign-in is unavailable. It shows whether this desktop can sign in. An explicit sign-out is remembered across restarts until the user signs in again. Help explains language choice, routing, storage, corrections, and human review. Setup can be skipped and retried before models or services are available.
 
 **Settings → Personalization** manages preferred spellings, variants, language and sensitivity. Personal, team and organization scopes use the server’s view and edit permissions. Offline drafts stay with their account. Sign-out clears private data from the screen. The terminology contract covers retry, version conflicts, deletion and frozen snapshots. Directory administration and recognition quality by provider remain in the active queue. [Terminology contract](docs/specs/terminology-api.md) · [Model-independent terminology](docs/adr/0028-model-independent-terminology-authority.md)
 

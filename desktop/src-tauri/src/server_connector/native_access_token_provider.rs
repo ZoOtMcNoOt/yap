@@ -1,12 +1,13 @@
 use std::{
     future::Future,
+    path::PathBuf,
     pin::Pin,
     sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use sha2::{Digest, Sha256};
-use tokio::sync::Mutex;
+use tokio::sync::{watch, Mutex};
 use zeroize::Zeroizing;
 
 use super::{
@@ -19,6 +20,8 @@ use super::{
 };
 
 const TOKEN_REFRESH_MARGIN_SECONDS: u64 = 120;
+const STATUS_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+const STATUS_SUPERSEDED: &str = "Sign-in status changed during refresh.";
 const MAX_ACCOUNT_ID_BYTES: usize = 1024;
 
 pub(crate) type NativeProviderFuture<'a, T> =
@@ -108,13 +111,14 @@ impl ActiveSessionBinding {
 
 #[derive(Default)]
 struct AccessTokenState {
+    requires_interactive_sign_in: bool,
     cached_token: Option<CachedAccessToken>,
     active_binding: Option<ActiveSessionBinding>,
     session_authentication: Option<MicrosoftEntraSettings>,
 }
 
 impl AccessTokenState {
-    fn clear(&mut self) {
+    fn clear_session_data(&mut self) {
         self.cached_token = None;
         self.active_binding = None;
         self.session_authentication = None;
@@ -125,14 +129,17 @@ impl AccessTokenState {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AccessTokenSessionStatus {
     pub(crate) configured: bool,
+    pub(crate) provider_enabled: bool,
     pub(crate) signed_in: bool,
 }
 
 pub(super) struct NativeAccessTokenManager {
     provider: Option<Arc<dyn NativeAccessTokenProvider>>,
     settings_loader: Arc<SettingsLoader>,
+    persist_sign_out: Box<dyn Fn(bool) -> Result<(), String> + Send + Sync>,
     state: Mutex<AccessTokenState>,
     lifecycle: Mutex<()>,
+    status_changes: watch::Sender<()>,
     session: Arc<AuthenticatedSession>,
     clock: Arc<Clock>,
 }
@@ -167,17 +174,33 @@ fn opted_in_provider() -> Option<Arc<dyn NativeAccessTokenProvider>> {
 
 impl NativeAccessTokenManager {
     pub(super) fn discover() -> Arc<Self> {
+        Self::for_profile(
+            opted_in_provider(),
+            Arc::new(super::config::load),
+            crate::paths::app_data_dir(),
+        )
+    }
+
+    fn for_profile(
+        provider: Option<Arc<dyn NativeAccessTokenProvider>>,
+        settings_loader: Arc<SettingsLoader>,
+        profile: PathBuf,
+    ) -> Arc<Self> {
+        let preference = profile.join("organization-sign-out.json");
+        let requires_interactive_sign_in = super::config::load_sign_out_preference(&preference);
         Arc::new(Self {
-            // Production remains fail-closed by default. ADR 0016's handoff
-            // requires the selected adapter to be recorded in a reviewed
-            // amendment before it ships, and says not to select one "solely to
-            // claim Entra support", so the WAM adapter is reachable only when
-            // an operator opts in explicitly. Absent that, this is `None` and
-            // behaves exactly as before.
-            provider: opted_in_provider(),
-            settings_loader: Arc::new(super::config::load),
-            state: Mutex::new(AccessTokenState::default()),
+            provider,
+            settings_loader,
+            persist_sign_out: Box::new(move |signed_out| {
+                super::config::save_sign_out_preference(&preference, signed_out)
+                    .map_err(|_| "Could not save the organization sign-in preference.".to_owned())
+            }),
+            state: Mutex::new(AccessTokenState {
+                requires_interactive_sign_in,
+                ..AccessTokenState::default()
+            }),
             lifecycle: Mutex::new(()),
+            status_changes: watch::channel(()).0,
             session: AuthenticatedSession::new(),
             clock: Arc::new(now_unix_seconds),
         })
@@ -196,7 +219,7 @@ impl NativeAccessTokenManager {
         let configuration = match self.load_configuration() {
             Ok(Some(configuration)) => configuration,
             Err(_) => {
-                self.state.lock().await.clear();
+                self.state.lock().await.clear_session_data();
                 self.session.invalidate_current();
                 return Err(RequestAuthorizationError::AccountChanged);
             }
@@ -204,7 +227,7 @@ impl NativeAccessTokenManager {
                 let mut state = self.state.lock().await;
                 let account_changed =
                     state.active_binding.is_some() || state.session_authentication.is_some();
-                state.clear();
+                state.clear_session_data();
                 drop(state);
                 if account_changed {
                     self.session.invalidate_current();
@@ -215,6 +238,9 @@ impl NativeAccessTokenManager {
         };
 
         let mut state = self.state.lock().await;
+        if state.requires_interactive_sign_in || !self.session.is_open() {
+            return Err(RequestAuthorizationError::Unavailable);
+        }
         state.session_authentication = Some(configuration.clone());
         let now = (self.clock)();
         if let Some(cached) = state.cached_token.as_ref() {
@@ -229,7 +255,7 @@ impl NativeAccessTokenManager {
         let grant = match self.provider()?.acquire_silent(&configuration).await {
             Ok(grant) => grant,
             Err(error) if error == NativeAccessTokenProviderError::INVALID_SESSION => {
-                state.clear();
+                state.clear_session_data();
                 drop(state);
                 self.session.invalidate_current();
                 return Err(RequestAuthorizationError::AccountChanged);
@@ -239,14 +265,14 @@ impl NativeAccessTokenManager {
         let current_configuration = match self.load_configuration() {
             Ok(current) => current,
             Err(_) => {
-                state.clear();
+                state.clear_session_data();
                 drop(state);
                 self.session.invalidate_current();
                 return Err(RequestAuthorizationError::AccountChanged);
             }
         };
         if current_configuration.as_ref() != Some(&configuration) {
-            state.clear();
+            state.clear_session_data();
             drop(state);
             self.session.invalidate_current();
             return Err(RequestAuthorizationError::AccountChanged);
@@ -259,7 +285,7 @@ impl NativeAccessTokenManager {
             .as_ref()
             .is_some_and(|active| active != &binding)
         {
-            state.clear();
+            state.clear_session_data();
             drop(state);
             self.session.invalidate_current();
             return Err(RequestAuthorizationError::AccountChanged);
@@ -272,11 +298,17 @@ impl NativeAccessTokenManager {
 
     #[cfg(test)]
     pub(super) async fn status(&self) -> Result<AccessTokenSessionStatus, String> {
+        let changed = self.status_changes.subscribe();
         let _lifecycle = self.lifecycle.lock().await;
-        self.status_locked().await
+        self.status_locked(changed)
+            .await?
+            .ok_or_else(|| STATUS_SUPERSEDED.into())
     }
 
-    async fn status_locked(&self) -> Result<AccessTokenSessionStatus, String> {
+    async fn status_locked(
+        &self,
+        mut changed: watch::Receiver<()>,
+    ) -> Result<Option<AccessTokenSessionStatus>, String> {
         let configuration = match self.load_configuration() {
             Ok(Some(configuration)) => configuration,
             Ok(None) => {
@@ -284,37 +316,54 @@ impl NativeAccessTokenManager {
                 let had_authenticated_state = state.cached_token.is_some()
                     || state.active_binding.is_some()
                     || state.session_authentication.is_some();
-                state.clear();
+                state.clear_session_data();
                 drop(state);
                 if had_authenticated_state || !self.session.is_open() {
                     self.session.invalidate_and_wait().await;
                 }
-                return Ok(AccessTokenSessionStatus {
+                return Ok(Some(AccessTokenSessionStatus {
                     configured: false,
+                    provider_enabled: self.provider.is_some(),
                     signed_in: false,
-                });
+                }));
             }
             Err(_) => {
-                self.state.lock().await.clear();
+                self.state.lock().await.clear_session_data();
                 self.session.invalidate_and_wait().await;
                 return Err("Server identity configuration is unavailable.".into());
             }
         };
 
-        self.state.lock().await.session_authentication = Some(configuration.clone());
-        let provider = match self.provider_for_ui() {
-            Ok(provider) => provider,
-            Err(error) => {
-                self.state.lock().await.clear();
-                self.session.invalidate_and_wait().await;
-                return Err(error);
-            }
+        let Some(provider) = self.provider.as_ref() else {
+            self.state.lock().await.clear_session_data();
+            self.session.invalidate_and_wait().await;
+            return Ok(Some(AccessTokenSessionStatus {
+                configured: true,
+                provider_enabled: false,
+                signed_in: false,
+            }));
         };
         let mut state = self.state.lock().await;
-        let session = match provider.session_status(&configuration).await {
+        if state.requires_interactive_sign_in {
+            drop(state);
+            self.session.invalidate_and_wait().await;
+            return Ok(Some(AccessTokenSessionStatus {
+                configured: true,
+                provider_enabled: true,
+                signed_in: false,
+            }));
+        }
+        let result = tokio::select! {
+            biased;
+            _ = changed.changed() => return Ok(None),
+            result = tokio::time::timeout(STATUS_READ_TIMEOUT, provider.session_status(&configuration)) => {
+                result.unwrap_or(Err(NativeAccessTokenProviderError::UNAVAILABLE))
+            }
+        };
+        let session = match result {
             Ok(session) => session,
             Err(error) => {
-                state.clear();
+                state.clear_session_data();
                 drop(state);
                 self.session.invalidate_and_wait().await;
                 return Err(project_provider_error(error));
@@ -323,24 +372,25 @@ impl NativeAccessTokenManager {
         let current_configuration = match self.load_configuration() {
             Ok(current) => current,
             Err(_) => {
-                state.clear();
+                state.clear_session_data();
                 drop(state);
                 self.session.invalidate_and_wait().await;
                 return Err("Server identity configuration is unavailable.".into());
             }
         };
         if current_configuration.as_ref() != Some(&configuration) {
-            state.clear();
+            state.clear_session_data();
             drop(state);
             self.session.invalidate_and_wait().await;
             return Err("Server identity configuration changed during status refresh.".into());
         }
+        state.session_authentication = Some(configuration.clone());
         let signed_in = match session.account_id {
             Some(account_id) => {
                 let current_binding = match account_binding(&account_id) {
                     Ok(binding) => binding,
                     Err(_) => {
-                        state.clear();
+                        state.clear_session_data();
                         drop(state);
                         self.session.invalidate_and_wait().await;
                         return Err("Microsoft Entra returned an invalid account identity.".into());
@@ -355,7 +405,7 @@ impl NativeAccessTokenManager {
                     .as_ref()
                     .is_some_and(|active| active != &observed)
                 {
-                    state.clear();
+                    state.clear_session_data();
                     drop(state);
                     self.session.invalidate_and_wait().await;
                     return Err("Microsoft Entra account changed during the active session.".into());
@@ -364,20 +414,22 @@ impl NativeAccessTokenManager {
                 true
             }
             None => {
-                state.clear();
+                state.clear_session_data();
                 drop(state);
                 self.session.invalidate_and_wait().await;
-                return Ok(AccessTokenSessionStatus {
+                return Ok(Some(AccessTokenSessionStatus {
                     configured: true,
+                    provider_enabled: true,
                     signed_in: false,
-                });
+                }));
             }
         };
         drop(state);
-        Ok(AccessTokenSessionStatus {
+        Ok(Some(AccessTokenSessionStatus {
             configured: true,
+            provider_enabled: true,
             signed_in,
-        })
+        }))
     }
 
     pub(super) async fn status_with_connector_reconciliation<Reset>(
@@ -387,10 +439,19 @@ impl NativeAccessTokenManager {
     where
         Reset: FnOnce() -> Result<(), String>,
     {
+        let changed = self.status_changes.subscribe();
         let _lifecycle = self.lifecycle.lock().await;
-        let identity_result = self.status_locked().await;
-        if identity_result.is_ok() && self.session.is_open() {
-            return identity_result;
+        let mut identity_result = match self.status_locked(changed).await {
+            Ok(Some(status)) => Ok(status),
+            Ok(None) => return Err(STATUS_SUPERSEDED.into()),
+            Err(error) => Err(error),
+        };
+        if let Ok(status) = &mut identity_result {
+            if self.session.is_open() {
+                return identity_result;
+            }
+            self.state.lock().await.clear_session_data();
+            status.signed_in = false;
         }
 
         let reset_result = reset();
@@ -419,10 +480,11 @@ impl NativeAccessTokenManager {
     }
 
     pub(super) async fn sign_in(&self, parent_window_handle: Option<u64>) -> Result<(), String> {
+        self.status_changes.send_replace(());
         let _lifecycle = self.lifecycle.lock().await;
         self.session.invalidate_and_wait().await;
         let mut state = self.state.lock().await;
-        state.clear();
+        state.clear_session_data();
         let configuration = self
             .load_configuration()
             .map_err(|_| "Server identity configuration is unavailable.")?
@@ -444,6 +506,10 @@ impl NativeAccessTokenManager {
         let accepted_at = (self.clock)();
         let cached = cache_grant(configuration, grant, accepted_at)
             .map_err(|_| "Microsoft Entra returned an invalid sign-in response.")?;
+        if state.requires_interactive_sign_in {
+            (self.persist_sign_out)(false)?;
+            state.requires_interactive_sign_in = false;
+        }
         state.session_authentication = Some(cached.configuration.clone());
         state.active_binding = Some(ActiveSessionBinding::from_cached(&cached));
         state.cached_token = Some(cached);
@@ -453,10 +519,25 @@ impl NativeAccessTokenManager {
     }
 
     pub(super) async fn sign_out(&self) -> Result<(), String> {
+        self.status_changes.send_replace(());
         let _lifecycle = self.lifecycle.lock().await;
         self.session.invalidate_and_wait().await;
         let mut state = self.state.lock().await;
-        state.clear();
+        state.requires_interactive_sign_in = true;
+        state.clear_session_data();
+        let persisted = (self.persist_sign_out)(true).map_err(|_| {
+            "Signed out for this session, but Yap could not save this choice for restart."
+                .to_owned()
+        });
+        drop(state);
+        let cleanup = self
+            .sign_out_of_provider()
+            .await
+            .map_err(|error| format!("Signed out of Yap. {error}"));
+        persisted.and(cleanup)
+    }
+
+    async fn sign_out_of_provider(&self) -> Result<(), String> {
         let Some(configuration) = self
             .load_configuration()
             .map_err(|_| "Server identity configuration is unavailable.")?
@@ -470,24 +551,6 @@ impl NativeAccessTokenManager {
             .map_err(project_provider_error)
     }
 
-    #[cfg(test)]
-    pub(super) async fn configuration_changed(&self, previous: Option<&MicrosoftEntraSettings>) {
-        let _lifecycle = self.lifecycle.lock().await;
-        self.session.invalidate_and_wait().await;
-        let mut state = self.state.lock().await;
-        state.clear();
-        if let (Some(provider), Some(previous)) = (self.provider.as_ref(), previous) {
-            if provider.sign_out(previous).await.is_err() {
-                crate::diagnostics::log(
-                    "previous Microsoft Entra session cleanup is unavailable after configuration change",
-                );
-            }
-        }
-        state.session_authentication = self.load_configuration().ok().and_then(|settings| settings);
-        drop(state);
-        self.session.open_new_generation();
-    }
-
     pub(super) async fn transition_configuration<T, Publish>(
         &self,
         previous: Option<&MicrosoftEntraSettings>,
@@ -496,11 +559,13 @@ impl NativeAccessTokenManager {
     where
         Publish: FnOnce() -> (T, Option<MicrosoftEntraSettings>),
     {
+        self.status_changes.send_replace(());
         let _lifecycle = self.lifecycle.lock().await;
-        self.session.invalidate_and_wait().await;
+        let was_open = self.session.invalidate_and_wait().await;
         let (result, effective_authentication) = publish();
-        if previous != effective_authentication.as_ref() {
-            self.state.lock().await.clear();
+        let registration_changed = previous != effective_authentication.as_ref();
+        if registration_changed {
+            self.state.lock().await.clear_session_data();
             if let (Some(provider), Some(previous)) = (self.provider.as_ref(), previous) {
                 if provider.sign_out(previous).await.is_err() {
                     crate::diagnostics::log(
@@ -509,8 +574,13 @@ impl NativeAccessTokenManager {
                 }
             }
         }
-        self.state.lock().await.session_authentication = effective_authentication;
-        self.session.open_new_generation();
+        let mut state = self.state.lock().await;
+        let can_connect = effective_authentication.is_none()
+            || (!state.requires_interactive_sign_in && (was_open || registration_changed));
+        state.session_authentication = effective_authentication;
+        if can_connect {
+            self.session.open_new_generation();
+        }
         result
     }
 
@@ -549,8 +619,10 @@ impl NativeAccessTokenManager {
         Arc::new(Self {
             provider: None,
             settings_loader: Arc::new(move || Ok(settings.lock().unwrap().clone())),
+            persist_sign_out: Box::new(|_| Ok(())),
             state: Mutex::new(AccessTokenState::default()),
             lifecycle: Mutex::new(()),
+            status_changes: watch::channel(()).0,
             session: AuthenticatedSession::new(),
             clock: Arc::new(now_unix_seconds),
         })

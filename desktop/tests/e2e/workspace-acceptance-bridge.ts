@@ -7,6 +7,8 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
   historyBlocked?: boolean;
   maintenance?: boolean;
   settingsFailOnce?: boolean;
+  identityProblem?: "unavailable" | "delayed" | "noProvider";
+  retainFirstSignOut?: boolean;
   modelLifecycle?: boolean;
 } = {}) {
   await installRecordingJourneyBridge(page, "complete");
@@ -24,6 +26,10 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
     let settingsSaveFails = options.settingsFailOnce;
     let connectionFails = options.settingsFailOnce;
     let settingsSaved = false;
+    let releaseIdentity: (() => void) | undefined;
+    let retainFirstSignOut = options.retainFirstSignOut;
+    let identityProblem = options.identityProblem;
+    const identityGate = new Promise<void>((resolve) => { releaseIdentity = resolve; });
     let modelStatus = options.modelLifecycle ? "missing" : "ready";
     let installs = 0;
     let releaseHistory: (() => void) | undefined;
@@ -56,6 +62,7 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
       }),
       releaseHistory: () => releaseHistory?.(),
       setHistoryFails: (fails: boolean) => { historyFails = fails; },
+      restoreIdentity: () => { identityProblem = undefined; releaseIdentity?.(); },
       allowSettingsLoad: () => { settingsLoadFails = false; },
       failModelInstall: () => {
         modelStatus = "error";
@@ -92,6 +99,20 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
         return { ...snapshot, state: options.serverState ?? "ready", capabilities: {
           ...snapshot.capabilities, batchJobs: false, jobStatus: false,
         } };
+      }
+      if (options.identityProblem && (command === "sign_in_to_server" || command === "sign_out_of_server")) {
+        const signedIn = command === "sign_in_to_server" || Boolean(retainFirstSignOut);
+        if (command === "sign_out_of_server") retainFirstSignOut = false;
+        return { configured: true, providerEnabled: true, signedIn };
+      }
+      if (command === "server_identity_status" && options.identityProblem) {
+        if (identityProblem === "noProvider") return { configured: settingsSaved, providerEnabled: false, signedIn: false };
+        if (identityProblem === "delayed" && !settingsSaved) {
+          await identityGate;
+          throw new Error("Previous sign-in status read failed.");
+        }
+        if (identityProblem === "unavailable") throw new Error("Approved native sign-in provider is unavailable.");
+        return { configured: true, providerEnabled: true, signedIn: true };
       }
       if (command === "server_settings" && settingsLoadFails) {
         throw new Error("Server settings could not be read.");
