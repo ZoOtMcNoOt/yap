@@ -180,8 +180,8 @@ SOFTWARE.
 
 ## Rust ONNX and FFT bindings
 
-The AmberNet client runtime uses `ort` and `ort-sys` 2.0.0-rc.13 under
-MIT OR Apache-2.0, `realfft` 3.5.0 under MIT, and `rustfft` 6.4.1 under
+The AmberNet client runtime uses `ort` and `ort-sys` 2.0.0-rc.15 under
+MIT OR Apache-2.0, `realfft` 3.5.1 under MIT, and `rustfft` 6.4.1 under
 MIT OR Apache-2.0. Package versions are frozen in
 `desktop/src-tauri/Cargo.lock`.
 
@@ -327,7 +327,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## rusqlite and libsqlite3-sys
 
-This software includes rusqlite 0.40.1 and libsqlite3-sys 0.38.1:
+This software includes rusqlite 0.41.1 and libsqlite3-sys 0.39.1:
 
 - Repository: https://github.com/rusqlite/rusqlite
 - Copyright (c) 2014 The rusqlite developers
@@ -357,7 +357,7 @@ SOFTWARE.
 
 ## SQLite
 
-The bundled build includes SQLite 3.53.2. SQLite is in the public domain. See
+The bundled build includes SQLite 3.54.1. SQLite is in the public domain. See
 SQLite's public-domain dedication at https://www.sqlite.org/copyright.html.
 
 ## GLib 0.18.5 security backport
