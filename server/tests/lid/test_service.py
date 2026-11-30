@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 from pathlib import Path
@@ -13,9 +14,11 @@ from yap_server.auth import PrincipalKey
 from yap_server.lid import service as lid_service_module
 from yap_server.lid.component_lock import load_lid_component_lock
 from yap_server.lid.errors import (
+    LidPreflightCancelled,
     LidPreflightContainmentError,
     LidPreflightUnavailable,
 )
+from yap_server.lid.materialization import LidMaterializedRequest
 from yap_server.lid.preflight import LidPreflightEngine
 from yap_server.lid.service import LidPreflightService
 from yap_server.pools.batch_contract import WorkerContainmentError
@@ -170,48 +173,34 @@ class LidPreflightServiceTests(unittest.TestCase):
             self.assertIn("cancel", str(failures[0]))
 
     def test_accepted_cancellation_cannot_race_with_a_successful_result(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
+        with (
+            tempfile.TemporaryDirectory() as temporary,
+            ThreadPoolExecutor(max_workers=1) as pool,
+        ):
             root = Path(temporary)
-            worker = _Worker()
-            service = self._service(root, worker)
-            failures: list[BaseException] = []
-            results: list[dict[str, object]] = []
-            cleanup_started = threading.Event()
-            release_cleanup = threading.Event()
+            service = self._service(root, _Worker())
+            request_id = "job-completion-race"
             remove_request = lid_service_module.remove_materialized_lid_request
 
-            def blocked_cleanup(materialized: object) -> None:
-                cleanup_started.set()
-                if not release_cleanup.wait(timeout=2):
-                    raise TimeoutError("test cleanup release timed out")
-                remove_request(materialized)
-
-            def invoke() -> None:
+            def cancel_before_removal(materialized: LidMaterializedRequest) -> None:
                 try:
-                    results.append(
-                        service.run_envelope(
-                            _envelope(self.lock, "job-completion-race")
-                        )
+                    self.assertTrue(
+                        pool.submit(service.cancel, request_id).result(timeout=2)
                     )
-                except BaseException as error:
-                    failures.append(error)
+                finally:
+                    remove_request(materialized)
 
-            with patch.object(
-                lid_service_module,
-                "remove_materialized_lid_request",
-                side_effect=blocked_cleanup,
+            with (
+                patch.object(
+                    lid_service_module,
+                    "remove_materialized_lid_request",
+                    side_effect=cancel_before_removal,
+                ),
+                self.assertRaises(LidPreflightCancelled),
             ):
-                thread = threading.Thread(target=invoke)
-                thread.start()
-                self.assertTrue(cleanup_started.wait(timeout=2))
-                self.assertTrue(service.cancel("job-completion-race"))
-                release_cleanup.set()
-                thread.join(timeout=2)
+                service.run_envelope(_envelope(self.lock, request_id))
 
-            self.assertFalse(thread.is_alive())
-            self.assertEqual(results, [])
-            self.assertEqual(len(failures), 1)
-            self.assertIn("cancel", str(failures[0]))
+            self.assertFalse(service.cancel(request_id))
             self.assertEqual(list(root.iterdir()), [])
 
     def test_close_waits_for_active_probe_cleanup_and_is_idempotent(self) -> None:
