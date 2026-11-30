@@ -70,3 +70,7 @@ windows-future = "=0.3.2"
 # verification/verify-glib-backport.mjs verifies every copied file and the fix.
 [patch.crates-io]
 glib = { path = "vendor/glib" }
+
+# Debug builds verify the same large speech model files as release builds.
+[profile.dev.package.sha2]
+opt-level = 3
