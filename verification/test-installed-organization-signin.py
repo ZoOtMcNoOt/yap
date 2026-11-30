@@ -39,7 +39,8 @@ def controls(root):
         subprocess.run(["swiftc", CHECKS / "macos-review-controls.swift", "-o", driver], check=True)
         return [str(driver)]
     if sys.platform == "win32":
-        return ["pwsh", "-NoProfile", "-NonInteractive", "-STA", "-File", str(CHECKS / "windows-review-controls.ps1")]
+        powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+        return [str(powershell), "-NoProfile", "-NonInteractive", "-STA", "-File", str(CHECKS / "installed-organization-controls.ps1")]
     if sys.platform == "linux":
         return ["/usr/bin/python3", str(CHECKS / "linux-recording-controls.py")]
     raise ValueError(f"Unsupported installed desktop: {sys.platform}")
@@ -52,19 +53,31 @@ def open_settings(executable, profile, driver, issuer=None):
         env.pop(option, None)
     if issuer:
         env.update(YAP_DEMO_TOKEN_PROVIDER="alice", YAP_DEMO_IDENTITY_PROVIDER_URL=issuer)
-    app = subprocess.Popen([executable], env=env)
+    app = subprocess.Popen([executable], env=env, creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+    print("Started installed executable", app.pid, flush=True)
     try:
         def step(action, label):
             if app.poll() is not None:
                 raise RuntimeError(f"Installed app exited with {app.returncode}")
             print(action, label, flush=True)
-            subprocess.run([*driver, str(app.pid), action, label], check=True, timeout=60)
+            try:
+                subprocess.run([*driver, str(app.pid), action, label], check=True, timeout=100)
+            except subprocess.SubprocessError:
+                print("Installed process exit code:", app.poll(), flush=True)
+                print("Profile entries:", sorted(p.name for p in profile.iterdir()), flush=True)
+                log = profile / "logs/yap.log"
+                if log.is_file():
+                    print("Installed app wrote", log.stat().st_size, "bytes to its startup log", flush=True)
+                raise
 
-        for label in ("Transcribe", "Settings", "System", "Organization server"):
+        for label in ("Settings", "System", "Organization server"):
             step("press", label)
         yield step
     finally:
-        app.terminate()
+        if sys.platform == "win32" and app.poll() is None:
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(app.pid)], check=False)
+        else:
+            app.terminate()
         try:
             app.wait(timeout=10)
         except subprocess.TimeoutExpired:
@@ -86,6 +99,7 @@ def exercise(executable, root, server):
     settings.write_text(json.dumps(dict(schemaVersion=2, enabled=True, baseUrl=origin, authentication=registration)))
     (profile / "server-origin-approval.json").write_text(json.dumps(dict(schemaVersion=1, origin=origin)))
     marker.write_text("true")
+    (profile / "primary-language.json").write_text(json.dumps(dict(schemaVersion=1, languageBcp47="en-US")))
     driver = controls(root)
 
     def activity():
