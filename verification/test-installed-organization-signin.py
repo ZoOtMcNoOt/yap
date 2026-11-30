@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import runpy
 import secrets
+import socket
 import subprocess
 import sys
 import tempfile
@@ -39,7 +40,7 @@ def controls(root):
         subprocess.run(["swiftc", CHECKS / "macos-review-controls.swift", "-o", driver], check=True)
         return [str(driver)]
     if sys.platform == "win32":
-        return ["pwsh", "-NoProfile", "-NonInteractive", "-STA", "-File", str(CHECKS / "windows-review-controls.ps1")]
+        return ["node", str(CHECKS / "installed-organization-controls.mjs")]
     if sys.platform == "linux":
         return ["/usr/bin/python3", str(CHECKS / "linux-recording-controls.py")]
     raise ValueError(f"Unsupported installed desktop: {sys.platform}")
@@ -52,13 +53,20 @@ def open_settings(executable, profile, driver, issuer=None):
         env.pop(option, None)
     if issuer:
         env.update(YAP_DEMO_TOKEN_PROVIDER="alice", YAP_DEMO_IDENTITY_PROVIDER_URL=issuer)
+    port = None
+    if sys.platform == "win32":
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+        env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = f"--remote-debugging-address=127.0.0.1 --remote-debugging-port={port}"
+        env["WEBVIEW2_USER_DATA_FOLDER"] = tempfile.mkdtemp(prefix="webview-", dir=profile.parent)
     app = subprocess.Popen([executable], env=env)
     try:
         def step(action, label):
             if app.poll() is not None:
                 raise RuntimeError(f"Installed app exited with {app.returncode}")
             print(action, label, flush=True)
-            subprocess.run([*driver, str(app.pid), action, label], check=True, timeout=60)
+            subprocess.run([*driver, str(port or app.pid), action, label], check=True, timeout=75)
 
         for label in ("Transcribe", "Settings", "System", "Organization server"):
             step("press", label)

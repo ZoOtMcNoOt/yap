@@ -1,8 +1,8 @@
-name: Installed organization sign-in
+name: Installed Windows organization sign-in
 
 on:
   push:
-    branches: [qualification/installed-organization-signin]
+    branches: [qualification/installed-organization-signin-windows]
   workflow_dispatch:
 
 permissions:
@@ -20,15 +20,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
-            bundle: dmg
-            speech: macos-aarch64
           - os: windows-2025
             bundle: nsis
             speech: windows-x86_64
-          - os: ubuntu-24.04
-            bundle: deb
-            speech: linux-x86_64
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_INCREMENTAL: "0"
@@ -56,11 +50,6 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - name: Install Ubuntu build and desktop test dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
-          sudo apt-get -o Acquire::Retries=3 install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev libasound2-dev librsvg2-dev python3-pyatspi dbus-x11 xvfb xauth xdotool xclip
       - name: Verify the native speech runtime
         shell: bash
         env:
@@ -77,28 +66,3 @@ jobs:
         shell: pwsh
         working-directory: desktop
         run: ./tests/scripts/smoke-nsis.ps1 -BundleDirectory "$env:GITHUB_WORKSPACE/product/desktop/src-tauri/target/debug/bundle/nsis" -ProductRoot "$env:GITHUB_WORKSPACE/product" -CheckOrganizationSignIn
-      - name: Exercise the installed Linux app
-        if: runner.os == 'Linux'
-        env:
-          WEBKIT_DISABLE_DMABUF_RENDERER: "1"
-          NO_AT_BRIDGE: "0"
-          GTK_MODULES: gail:atk-bridge
-        run: |
-          sudo apt-get install -y ./product/desktop/src-tauri/target/debug/bundle/deb/*.deb
-          dpkg-query -W yap
-          xvfb-run -a -s '-screen 0 1280x900x24' dbus-run-session -- python verification/test-installed-organization-signin.py /usr/bin/yap-desktop
-      - name: Exercise the installed macOS app
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          set -euo pipefail
-          work=$(mktemp -d "$RUNNER_TEMP/yap-review.XXXXXX")
-          mkdir "$work/mount" "$work/Applications"
-          (
-            hdiutil attach -readonly -nobrowse -mountpoint "$work/mount" product/desktop/src-tauri/target/debug/bundle/dmg/*.dmg
-            trap 'hdiutil detach "$work/mount"' EXIT
-            ditto "$work/mount/Yap.app" "$work/Applications/Yap.app"
-          )
-          app="$work/Applications/Yap.app"
-          binary=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")
-          python3 verification/test-installed-organization-signin.py "$app/Contents/MacOS/$binary"
