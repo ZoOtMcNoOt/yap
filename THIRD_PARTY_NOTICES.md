@@ -24,6 +24,13 @@ This dependency inventory is separate from direct source-adaptation provenance
 in `THIRD_PARTY_PROVENANCE.json`. Package-manager metadata does not authorize
 copying source into Yap, and a new license term fails closed pending review.
 
+## Ogg Opus decoder
+
+The three desktop targets link the bundled libopus 1.6.1 reference decoder
+through `symphonia-adapter-libopus` 0.3.0 and `opusic-sys` 0.7.7. The shipped
+notice bundle includes the adapter’s MIT and Apache-2.0 notices and the BSD
+notice shared by the bindings and the bundled libopus source.
+
 ## WebdriverIO optional native test driver
 
 The optional WDIO WebDriver plugin uses the MIT-licensed upstream fix at

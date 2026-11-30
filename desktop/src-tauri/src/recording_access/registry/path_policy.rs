@@ -1,4 +1,6 @@
-const RECORDING_MEDIA_EXTENSIONS: &[&str] = &["mp3", "m4a", "wav", "mp4", "flac", "ogg", "webm"];
+const RECORDING_MEDIA_EXTENSIONS: &[&str] = &[
+    "mp3", "m4a", "wav", "mp4", "flac", "ogg", "oga", "opus", "webm",
+];
 
 pub(crate) fn playable_recording_path(path: String) -> Result<std::path::PathBuf, String> {
     let path = std::path::PathBuf::from(path);

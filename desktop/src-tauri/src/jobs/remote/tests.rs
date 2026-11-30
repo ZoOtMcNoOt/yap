@@ -1057,10 +1057,10 @@ fn verify_decoded_source_manifest(fixture_name: &str) {
     )
     .expect("decode must succeed")
     .expect("a supported compressed import must be decoded");
-    let (expected_rate, expected_frames) = if fixture_name == "tone-48k-flac-pages.ogg" {
-        (48_000, 96_000)
-    } else {
-        (44_100, 44_100)
+    let (expected_rate, expected_frames) = match fixture_name {
+        "tone-48k-flac-pages.ogg" => (48_000, 96_000),
+        "tone-short-packets.opus" => (48_000, 96_384),
+        _ => (44_100, 44_100),
     };
     assert_eq!(decoded.evidence.source_sample_rate_hz, expected_rate);
     assert_eq!(decoded.evidence.source_channels, 2);
@@ -1104,6 +1104,7 @@ fn verify_decoded_source_manifest(fixture_name: &str) {
         || fixture_name.ends_with(".ogg")
         || fixture_name.ends_with(".m4a")
         || fixture_name.ends_with(".mp4")
+        || fixture_name.ends_with(".opus")
     {
         assert_eq!(normalization["decodedFrom"]["frameCount"], expected_frames);
     }
@@ -1123,8 +1124,12 @@ fn verify_decoded_source_manifest(fixture_name: &str) {
 }
 
 #[test]
-fn ogg_vorbis_and_flac_reach_the_canonical_manifest_with_declared_source_evidence() {
-    for fixture in ["tone-44k-stereo.ogg", "tone-48k-flac-pages.ogg"] {
+fn ogg_audio_reaches_the_canonical_manifest_with_declared_source_evidence() {
+    for fixture in [
+        "tone-44k-stereo.ogg",
+        "tone-48k-flac-pages.ogg",
+        "tone-short-packets.opus",
+    ] {
         verify_decoded_source_manifest(fixture);
     }
 }

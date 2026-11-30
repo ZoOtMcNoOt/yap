@@ -16,7 +16,7 @@ Imported audio is normalized to mono PCM16 at 16 kHz for the server. WAV imports
 
 | Container | Supported audio |
 | --- | --- |
-| Ogg | One unchained Vorbis or FLAC track with a complete ending. Opus is outside this profile. |
+| Ogg (.ogg, .oga, .opus) | One complete, unchained Vorbis, FLAC or Opus track. Opus supports mono or stereo using mapping family 0 and a timeline that starts at zero. Files named .opus must contain Opus. |
 | M4A or MP4 | One mono/stereo AAC-LC track in a complete, nonfragmented container with supported presentation timing. The importer ignores video. Other codecs and complex edits need separate support. |
 
 Additional formats are tracked on the [roadmap](docs/roadmap/ROADMAP.md). AAC distribution patent clearance remains a release decision.

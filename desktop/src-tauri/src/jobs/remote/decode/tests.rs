@@ -1087,22 +1087,120 @@ fn damaged_middle_page_and_missing_ending_cannot_become_partial_vorbis_results()
 }
 
 #[test]
-fn ogg_opus_is_refused_without_claiming_vorbis_support_for_every_codec() {
-    let directory = scratch("unsupported-opus");
-    let source = directory.join("recording.ogg");
-    let original = std::fs::read(fixture("tone-opus.ogg")).unwrap();
-    std::fs::write(&source, &original).unwrap();
-    let error = match normalize_import_if_needed(&source, "opus", &directory, || Ok(())) {
-        Err(error) => error,
-        Ok(_) => panic!("Opus is not an enabled decoder"),
-    };
-    assert!(
-        error.contains("unsupported codec") || error.contains("no decodable track"),
-        "{error}"
-    );
-    assert_eq!(std::fs::read(&source).unwrap(), original);
-    assert_eq!(std::fs::read_dir(&directory).unwrap().count(), 1);
-    std::fs::remove_dir_all(directory).unwrap();
+fn ogg_opus_excludes_pre_skip_and_end_padding() {
+    let (evidence, wav) = decode("tone-opus.ogg");
+    assert_eq!(evidence.source_frame_count, 48_000);
+    assert_eq!(evidence.source_sample_rate_hz, 48_000);
+    assert_eq!(evidence.source_channels, 1);
+    assert_eq!(samples(&wav).len(), 16_000);
+}
+
+#[test]
+fn stereo_opus_retains_gain_and_a_pre_skip_spanning_three_packets() {
+    let (evidence, wav) = decode("tone-short-packets.opus");
+    assert_eq!(evidence.source_frame_count, 96_384);
+    assert_eq!(evidence.source_channels, 2);
+    let audio = samples(&wav);
+    assert_eq!(audio.len(), 32_128);
+    // Independent FFmpeg/libopus decode, mono arithmetic mean. Use one whole
+    // second clear of both encoder and resampler edges.
+    for (hz, reference) in [(440.0, 0.1252), (880.0, 0.1243)] {
+        assert!((magnitude(&audio[1600..17600], hz) - reference).abs() < 0.005);
+    }
+}
+
+#[test]
+fn opus_import_rejects_incomplete_streams_other_codecs_and_surround() {
+    let original = std::fs::read(fixture("tone-short-packets.opus")).unwrap();
+    let pages = fixture_ogg_pages(&original);
+    let mut damaged = original.clone();
+    damaged[pages[5].end - 1] ^= 0x40;
+    let missing_eos = original[..pages.last().unwrap().start].to_vec();
+    let mut chained = original.clone();
+    chained.extend(std::fs::read(fixture("tone-opus.ogg")).unwrap());
+    for (label, bytes) in [
+        ("damaged-opus-page", damaged),
+        ("missing-opus-eos", missing_eos),
+        ("chained-opus", chained),
+        (
+            "surround-opus",
+            std::fs::read(fixture("silence-surround.opus")).unwrap(),
+        ),
+        (
+            "wrong-opus-codec",
+            std::fs::read(fixture("tone-44k-stereo.ogg")).unwrap(),
+        ),
+    ] {
+        let root = scratch(label);
+        let source = root.join("recording.OpUs");
+        std::fs::write(&source, &bytes).unwrap();
+        assert!(
+            normalize_import_if_needed(&source, label, &root, || Ok(())).is_err(),
+            "{label}"
+        );
+        assert_eq!(std::fs::read(&source).unwrap(), bytes);
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+fn nonzero_origin_opus_offers_recovery_and_preserves_the_excerpt() {
+    use symphonia::core::io::Monitor;
+
+    let mut bytes = std::fs::read(fixture("tone-short-packets.opus")).unwrap();
+    for page in fixture_ogg_pages(&bytes) {
+        let data = &mut bytes[page];
+        let granule = i64::from_le_bytes(data[6..14].try_into().unwrap());
+        if granule > 0 {
+            data[6..14].copy_from_slice(&(granule + 48_000).to_le_bytes());
+            data[22..26].fill(0);
+            let mut crc = symphonia::core::checksum::Crc32::new(0);
+            crc.process_buf_bytes(data);
+            data[22..26].copy_from_slice(&crc.crc().to_le_bytes());
+        }
+    }
+
+    let root = scratch("nonzero-origin-opus");
+    let source = root.join("excerpt.opus");
+    std::fs::write(&source, &bytes).unwrap();
+    let fingerprint = crate::media_protocol::inspect_media_source(&source).unwrap();
+    let file = crate::media_protocol::open_unchanged_media_source(&source, &fingerprint).unwrap();
+    let error = super::normalize_import_if_needed(
+        &source,
+        &file,
+        &fingerprint,
+        "excerpt",
+        &root,
+        || Ok(()),
+    )
+    .err()
+    .expect("the selected excerpt needs a new source");
+    assert_eq!(error, PreparationError::NonzeroOpusStart);
+    assert!(error
+        .recovery_message()
+        .unwrap()
+        .contains("starting at zero"));
+    assert_eq!(std::fs::read(source).unwrap(), bytes);
+    assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn cancelling_opus_decode_releases_plaintext_and_allows_a_fresh_retry() {
+    let root = scratch("opus-retry");
+    let source = fixture("tone-short-packets.opus");
+    let (result, staged_bytes) = cancel_after_plaintext(&source, &root, "opus-retry");
+    assert!(result.unwrap_err().contains("cancelled"));
+    assert!(staged_bytes >= 8192);
+    assert_eq!(std::fs::read_dir(&root).unwrap().count(), 0);
+    let retried = normalize_import_if_needed(&source, "opus-retry", &root, || Ok(()))
+        .unwrap()
+        .unwrap();
+    assert_eq!(retried.evidence.source_frame_count, 96_384);
+    drop(retried);
+    assert_eq!(std::fs::read_dir(&root).unwrap().count(), 0);
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -1418,3 +1516,16 @@ fn ogg_flac_conflicting_header_count_and_complete_ending_are_refused() {
 }
 
 mod pcm16;
+
+#[test]
+fn native_flac_with_an_ogg_suffix_is_refused_before_publishing_audio() {
+    let dir = scratch("flac-with-ogg-suffix");
+    let source = dir.join("meeting.ogg");
+    let bytes = std::fs::read(fixture("tone-44k-stereo.flac")).unwrap();
+    std::fs::write(&source, &bytes).unwrap();
+    let result = normalize_import_if_needed(&source, "renamed-flac", &dir, || Ok(()));
+    assert!(result.err().unwrap().contains("does not match"));
+    assert_eq!(std::fs::read(&source).unwrap(), bytes);
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    std::fs::remove_dir_all(dir).unwrap();
+}

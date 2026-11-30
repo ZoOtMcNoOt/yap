@@ -743,10 +743,15 @@ fn flac_import_retains_native_selection_and_catalog_authority() {
 }
 
 #[test]
-fn ogg_vorbis_and_flac_imports_retain_native_selection_and_catalog_authority() {
-    for fixture_name in ["tone-44k-stereo.ogg", "tone-48k-flac-pages.ogg"] {
+fn ogg_audio_imports_retain_native_selection_and_catalog_authority() {
+    for (fixture_name, filename) in [
+        ("tone-44k-stereo.ogg", "meeting.OGG"),
+        ("tone-44k-stereo.ogg", "meeting.oga"),
+        ("tone-48k-flac-pages.ogg", "meeting.OGA"),
+        ("tone-short-packets.opus", "meeting.oPuS"),
+    ] {
         let dir = temp_dir("create-ogg-import");
-        let source = dir.join("meeting.OGG");
+        let source = dir.join(filename);
         let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures")
             .join(fixture_name);

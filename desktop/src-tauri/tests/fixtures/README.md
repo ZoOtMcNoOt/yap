@@ -26,7 +26,21 @@ ffmpeg -f lavfi -i 'aevalsrc=0:s=1:d=64' -c:a flac \
 
 `tone-44k-pages.ogg` uses the same stereo source and command with `-page_duration 250000`. Its four audio pages exercise final granule-position trimming, damaged middle-page refusal and missing endings. SHA-256: `2315a4224a357f3c3bf7b7023b55200bcf8edf99d90ff17007ea5989afa88538`.
 
-`tone-opus.ogg` is deliberately unsupported input, created by Grant McNatt with FFmpeg 7.1.5 using `-f lavfi -i 'sine=frequency=440:sample_rate=48000:duration=1' -c:a libopus -b:a 64k -map_metadata -1 -fflags +bitexact -flags:a +bitexact`. SHA-256: `7c169cd9db66242fb1821be28b5282b5934105abcd30b8f01fd39b98303c5d01`.
+`tone-opus.ogg` contains 48,000 audible mono frames after a 312-frame pre-skip. It was created by Grant McNatt with FFmpeg 7.1.5 using `-f lavfi -i 'sine=frequency=440:sample_rate=48000:duration=1' -c:a libopus -b:a 64k -map_metadata -1 -fflags +bitexact -flags:a +bitexact`. SHA-256: `7c169cd9db66242fb1821be28b5282b5934105abcd30b8f01fd39b98303c5d01`.
+
+`tone-short-packets.opus` contains 440 and 880 Hz stereo tones. At 48 kHz its final granule is 96,744 and its pre-skip is 360, leaving 96,384 audible frames. The header gain is +6 dB. FFmpeg independently decodes that duration. SHA-256 `742ba41d107febe04b5868bb6ba9ffe2898847734d56efdca7184c386233c2e5`.
+
+```bash
+ffmpeg -f lavfi -i 'sine=frequency=440:sample_rate=48000:duration=2.013' \
+  -f lavfi -i 'sine=frequency=880:sample_rate=48000:duration=2.013' \
+  -filter_complex '[0:a][1:a]amerge=inputs=2' -c:a libopus -b:a 64k -vbr off \
+  -frame_duration 2.5 -bsf:a opus_metadata=gain=1536 -page_duration 120000 \
+  -fflags +bitexact -flags:a +bitexact -map_metadata -1 tone-short-packets.opus
+```
+
+After encoding, set the little-endian 16-bit pre-skip at OpusHead offset 10 to 360. Recompute the first page's Ogg CRC with the checksum field zeroed. This fixture skips three whole 120-frame packets.
+
+`silence-surround.opus` contains 100 ms of 5.1 silence. FFmpeg encoded `anullsrc=channel_layout=5.1:sample_rate=48000` with `-t 0.1 -c:a libopus -mapping_family 1 -map_metadata -1 -fflags +bitexact -flags:a +bitexact`. Tests require refusal of this channel mapping. SHA-256 `9e4b37b8666fd6578c5b1796764128ec13a47b9f33ce20c4c3eb315b150557b9`.
 
 `tone-two-tracks.ogg` is deliberately ambiguous input: separate one-second mono tracks at 440 Hz and 880 Hz, created by Grant McNatt with FFmpeg 7.1.5. Use two `sine` inputs at 44.1 kHz with `-map 0:a -map 1:a -c:a libvorbis -q:a 4 -map_metadata -1 -fflags +bitexact -flags:a +bitexact`. SHA-256: `2548249114652993c2af388720e7dc42bec9160d62806ce504ee4451ec77fb96`. It and concatenated complete fixtures verify refusal of multiple/chained streams without silently omitting audio.
 
@@ -93,7 +107,7 @@ accepted transcript revisions. Reproduce its source with FFmpeg 7.1.5.
 ffmpeg -f lavfi -i 'sine=frequency=523:sample_rate=16000:duration=2' \
   -af atrim=end_sample=16256 -c:a libvorbis -q:a 4 -cluster_time_limit 250 \
   -fflags +bitexact -flags:a +bitexact -map_metadata -1 tone-mono-vorbis.webm
-
+```
 
 The multi-track import regressions derive from the synthetic 440 Hz and 880 Hz tracks in
 `tone-two-tracks.m4a`. These commands retain both tracks and use a second codec the desktop

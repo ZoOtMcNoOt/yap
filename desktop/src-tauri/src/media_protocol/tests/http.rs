@@ -38,6 +38,30 @@ fn head_and_single_ranges_report_exact_lengths_and_media_headers() {
 }
 
 #[test]
+fn ogg_audio_suffixes_serve_original_bytes_with_the_ogg_media_type() {
+    let directory = TestDirectory::new("ogg-playback");
+    for (name, original) in [
+        (
+            "meeting.OGA",
+            include_bytes!("../../../tests/fixtures/tone-44k-stereo.ogg").as_slice(),
+        ),
+        (
+            "meeting.OpUs",
+            include_bytes!("../../../tests/fixtures/tone-short-packets.opus").as_slice(),
+        ),
+    ] {
+        let path = directory.join(name);
+        std::fs::write(&path, original).unwrap();
+        let owner = MediaOwner::with_capacity_for_test(1);
+        let admission = owner.admit(&path, original.len() as u64).unwrap();
+        let response = request(&admission.url, "GET", Some("bytes=0-31"));
+        assert_eq!(response.status, 206);
+        assert!(response.headers.contains("Content-Type: audio/ogg"));
+        assert_eq!(response.body, original[..32]);
+    }
+}
+
+#[test]
 fn malformed_multi_range_and_eof_requests_fail_without_media_bytes() {
     let directory = TestDirectory::new("bad-ranges");
     let path = directory.join("meeting.webm");

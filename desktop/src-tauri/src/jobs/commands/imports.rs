@@ -79,7 +79,7 @@ impl RecordingJobs {
         {
             return Err(command_error(
                 "REMOTE_MEDIA_UNSUPPORTED",
-                "Private-server transcription accepts 16-bit PCM WAV, MP3, FLAC, Ogg Vorbis/FLAC and AAC-LC in M4A/MP4 recordings.",
+                "Private-server transcription accepts 16-bit PCM WAV, MP3, FLAC, Ogg Vorbis/FLAC/Opus (.ogg, .oga, .opus) and AAC-LC in M4A/MP4 recordings.",
             ));
         }
         let sources = paths
