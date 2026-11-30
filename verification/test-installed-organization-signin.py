@@ -39,8 +39,7 @@ def controls(root):
         subprocess.run(["swiftc", CHECKS / "macos-review-controls.swift", "-o", driver], check=True)
         return [str(driver)]
     if sys.platform == "win32":
-        powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
-        return [str(powershell), "-NoProfile", "-NonInteractive", "-STA", "-File", str(CHECKS / "installed-organization-controls.ps1")]
+        return ["pwsh", "-NoProfile", "-NonInteractive", "-STA", "-File", str(CHECKS / "installed-organization-controls.ps1")]
     if sys.platform == "linux":
         return ["/usr/bin/python3", str(CHECKS / "linux-recording-controls.py")]
     raise ValueError(f"Unsupported installed desktop: {sys.platform}")

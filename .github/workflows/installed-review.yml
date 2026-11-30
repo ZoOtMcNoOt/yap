@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: installed-organization-signin-${{ github.ref }}
@@ -15,7 +16,7 @@ concurrency:
 jobs:
   organization-signin:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
@@ -37,40 +38,18 @@ jobs:
           persist-credentials: false
           ref: 7ecad86ce2003da1694bafe2cc2511959ed49624
           path: product
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
-        with:
-          version: 11.7.0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: product/.node-version
-          package-manager-cache: false
-      - uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
-        with:
-          toolchain: 1.96.0
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-      - name: Verify the native speech runtime
-        shell: bash
+      - name: Restore the exact stock installer from this product revision
+        shell: pwsh
         env:
-          SPEECH_PLATFORM: ${{ matrix.speech }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          python product/verification/stage-desktop-speech-runtime.py "$SPEECH_PLATFORM" "$RUNNER_TEMP"
-          echo "SHERPA_ONNX_ARCHIVE_DIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
-      - run: pnpm install --frozen-lockfile
-        working-directory: product/desktop
-      - run: pnpm tauri build --verbose --debug --ci --bundles ${{ matrix.bundle }} -- --locked
-        working-directory: product/desktop
-      - name: Retain the exact installer for Windows-only qualification retries
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: organization-settings-nsis
-          path: product/desktop/src-tauri/target/debug/bundle/nsis/*.exe
-          compression-level: 0
-          retention-days: 1
-          if-no-files-found: error
+          $archive = Join-Path $env:RUNNER_TEMP 'yap-settings-nsis.zip'
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json' }
+          Invoke-WebRequest -Headers $headers -Uri 'https://api.github.com/repos/ZoOtMcNoOt/yap/actions/artifacts/15406310993/zip' -OutFile $archive
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash -ine 'c7f62d79ac26b05e8aa766961f4d296208617aa2feeb120fecd01cff83b180be') { throw 'Installer archive digest mismatch.' }
+          Expand-Archive -LiteralPath $archive -DestinationPath "$env:RUNNER_TEMP/organization-installer"
       - name: Exercise the installed Windows app
         if: runner.os == 'Windows'
         shell: pwsh
         working-directory: desktop
-        run: ./tests/scripts/smoke-nsis.ps1 -BundleDirectory "$env:GITHUB_WORKSPACE/product/desktop/src-tauri/target/debug/bundle/nsis" -ProductRoot "$env:GITHUB_WORKSPACE/product" -CheckOrganizationSignIn
+        run: ./tests/scripts/smoke-nsis.ps1 -BundleDirectory "$env:RUNNER_TEMP/organization-installer" -ProductRoot "$env:GITHUB_WORKSPACE/product" -CheckOrganizationSignIn

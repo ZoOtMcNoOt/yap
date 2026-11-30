@@ -1,4 +1,4 @@
-#requires -Version 5.1
+#requires -Version 7.4
 param([Parameter(Mandatory)][int]$AppPid, [Parameter(Mandatory)][ValidateSet("press","text")][string]$Action, [Parameter(Mandatory)][string]$Label)
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Windows.Forms
