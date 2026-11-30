@@ -19,8 +19,10 @@ use symphonia::core::{
 mod canonical;
 mod mpeg4_timing;
 mod ogg_opus;
+mod opus;
 mod pcm16;
 mod temp;
+mod webm;
 use crate::audio::preprocess::{downmix_to_mono, f32_to_i16, LinearResampler};
 use temp::DecodedFile;
 
@@ -36,8 +38,9 @@ const MAX_OUTPUT_SAMPLES: u64 = MAX_SOURCE_DURATION_SECONDS * CANONICAL_SAMPLE_R
 const MAX_INPUT_CHUNK_FRAMES: usize = 4_096;
 const MAX_RESAMPLED_CHUNK_SAMPLES: usize = 32_768;
 
-pub(in crate::jobs) const RECORDING_IMPORT_EXTENSIONS: &[&str] =
-    &["wav", "mp3", "flac", "ogg", "oga", "opus", "m4a", "mp4"];
+pub(in crate::jobs) const RECORDING_IMPORT_EXTENSIONS: &[&str] = &[
+    "wav", "mp3", "flac", "ogg", "oga", "opus", "webm", "m4a", "mp4",
+];
 
 pub(in crate::jobs) fn recording_import_extension(path: &Path) -> Option<&'static str> {
     let extension = path.extension()?.to_str()?;
@@ -80,6 +83,9 @@ fn decode_to_canonical_wav(
         .map_err(|error| format!("failed to seek imported audio: {error}"))?;
     let container = compressed_container(source_path)
         .ok_or_else(|| "Choose a supported compressed recording.".to_string())?;
+    if container == "webm" {
+        return webm::decode(file, destination, ensure_active);
+    }
     let is_mpeg4 = container == "isomp4";
     let timing = if is_mpeg4 {
         Some(mpeg4_timing::MovieTiming::read(&mut file, ensure_active)?)
@@ -178,8 +184,8 @@ fn decode_to_canonical_wav(
     if channel_count == 0 || channel_count > 8 {
         return Err("imported audio declares an unsupported channel count".into());
     }
-    let mut decoder = if let Some(content) = &opus {
-        content.decoder(parameters)?
+    let mut decoder = if opus.is_some() {
+        opus::decoder(parameters)?
     } else {
         symphonia::default::get_codecs()
             .make_audio_decoder(

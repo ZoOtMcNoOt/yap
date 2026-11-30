@@ -41,6 +41,7 @@ pub(in crate::jobs) enum PreparationError {
     ContainerMismatch(&'static str),
     RequiresMonoOrStereo,
     NonzeroOpusStart,
+    UnsupportedWebm,
     DamagedAudio(&'static str),
     Internal(String),
 }
@@ -52,6 +53,7 @@ impl PreparationError {
             Self::IncompleteWav(_) => Some("The WAV is incomplete or has inconsistent audio data. Choose an intact copy or export it again."),
             Self::WavTooLong => Some("This WAV exceeds the four-hour import limit. Split it into shorter recordings and choose the files."),
             Self::ContainerMismatch(_) => Some("Choose the original recording with its matching extension, or export a new copy in a supported format."),
+            Self::UnsupportedWebm => Some("Choose a finalized WebM with one mono or stereo Opus or Vorbis track. If the file was renamed, choose the copy with its original extension. You can also export a new 16-bit PCM WAV and add it with Choose files."),
             Self::NonzeroOpusStart => Some("Export this Opus clip as a new recording starting at zero, or choose a 16-bit PCM WAV."),
             Self::RequiresMonoOrStereo => Some("Export this recording with one mono or stereo audio track, then add the new copy with Choose files."),
             Self::MultipleTracks => Some(MULTIPLE_TRACKS_GUIDANCE),
@@ -68,6 +70,7 @@ impl std::fmt::Display for PreparationError {
             Self::IncompleteWav(reason) => reason,
             Self::WavTooLong => "Imported recordings accept at most four hours of PCM audio",
             Self::ContainerMismatch(reason) => reason,
+            Self::UnsupportedWebm => "WebM import requires a complete, finalized recording with one mono or stereo Opus or Vorbis track and contiguous audio timing.",
             Self::NonzeroOpusStart => "This Opus recording has a nonzero starting timestamp.",
             Self::RequiresMonoOrStereo => "This audio profile requires a mono or stereo track.",
             Self::MultipleTracks => "imported recording contains multiple audio tracks",
