@@ -690,7 +690,7 @@ fn unsupported_batch_members_leave_the_import_queue_empty() {
     let jobs = RecordingJobs::from_ledger(JobLedger::open_in_memory().unwrap(), &dir);
     let media = MediaOwner::new();
 
-    for name in ["video.webm", "audio.aac", "no-extension"] {
+    for name in ["video.mkv", "audio.aac", "no-extension"] {
         let unsupported = dir.join(name);
         fs::write(&unsupported, b"unsupported recording").unwrap();
         let error = jobs
@@ -743,14 +743,16 @@ fn flac_import_retains_native_selection_and_catalog_authority() {
 }
 
 #[test]
-fn ogg_audio_imports_retain_native_selection_and_catalog_authority() {
+fn ogg_and_webm_audio_imports_retain_native_selection_and_catalog_authority() {
     for (fixture_name, filename) in [
         ("tone-44k-stereo.ogg", "meeting.OGG"),
         ("tone-44k-stereo.ogg", "meeting.oga"),
         ("tone-48k-flac-pages.ogg", "meeting.OGA"),
         ("tone-short-packets.opus", "meeting.oPuS"),
+        ("tone-opus.webm", "meeting.WeBm"),
+        ("tone-mono-vorbis.webm", "meeting.webm"),
     ] {
-        let dir = temp_dir("create-ogg-import");
+        let dir = temp_dir("create-audio-import");
         let source = dir.join(filename);
         let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures")

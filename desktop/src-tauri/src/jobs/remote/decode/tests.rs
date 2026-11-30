@@ -1517,6 +1517,7 @@ fn ogg_flac_conflicting_header_count_and_complete_ending_are_refused() {
 }
 
 mod pcm16;
+mod webm;
 
 #[test]
 fn native_flac_with_an_ogg_suffix_is_refused_before_publishing_audio() {

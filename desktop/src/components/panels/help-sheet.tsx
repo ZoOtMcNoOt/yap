@@ -68,7 +68,7 @@ export function HelpSheet({
               ],
               [
                 "Which recordings can I import?",
-                "For WAV, choose 16-bit PCM with one or two channels at 8–192 kHz. You can also import MP3, FLAC and Ogg recordings. Use .ogg or .oga for Vorbis, FLAC or Opus, or .opus for mono or stereo Opus. Opus clips need a timeline starting at zero. M4A and MP4 need one mono or stereo AAC-LC audio track. Fragmented files, complex edits and other codecs need conversion first; your original stays unchanged.",
+                "For WAV, choose 16-bit PCM with one or two channels at 8–192 kHz. You can also import MP3, FLAC and Ogg recordings. Use .ogg or .oga for Vorbis, FLAC or Opus, or .opus for mono or stereo Opus. Ogg Opus clips must start at zero. For WebM, finish and save the recording with one mono or stereo Opus or Vorbis audio track. For M4A or MP4, choose one mono or stereo AAC-LC audio track. If your recorder produces another format, export a 16-bit PCM WAV.",
               ],
               [
                 "Why is my recording waiting?",
