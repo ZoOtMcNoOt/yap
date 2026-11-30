@@ -31,14 +31,17 @@ function Wait-For([string]$Description, [scriptblock]$Read) {
     }
     throw "Timed out waiting for $Description"
 }
+function TopWindow([string]$Title) {
+    $top = [Windows.Automation.AutomationElement]::RootElement
+    $pidCondition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty, $AppPid)
+    $nameCondition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Title)
+    $window = $top.FindFirst([Windows.Automation.TreeScope]::Children, [Windows.Automation.AndCondition]::new($pidCondition, $nameCondition))
+    if ($window) { return [IntPtr]$window.Current.NativeWindowHandle }
+}
 $handle = Wait-For "installed Yap workspace" {
     $process = Get-Process -Id $AppPid
     if ($process.MainWindowTitle -ceq "Yap") { return $process.MainWindowHandle.ToInt64() }
-    $top = [Windows.Automation.AutomationElement]::RootElement
-    $pidCondition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty, $AppPid)
-    $nameCondition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, "Yap")
-    $window = $top.FindFirst([Windows.Automation.TreeScope]::Children, [Windows.Automation.AndCondition]::new($pidCondition, $nameCondition))
-    if ($window) { $window.Current.NativeWindowHandle }
+    TopWindow "Yap"
 }
 $workspace = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$handle)
 function Element($Root, [string]$Name, $Type) {
@@ -64,9 +67,10 @@ function Press($Control) {
 function Picker([string]$Title = "Export connection review $([char]0x2014) choose a new file") {
     Wait-For "owned $Title dialog" {
         $popup = [ReviewWindow]::GetLastActivePopup([IntPtr]$handle)
-        if ($popup -eq [IntPtr]::Zero -or $popup -eq [IntPtr]$handle) { return }
+        if ($popup -eq [IntPtr]::Zero -or $popup -eq [IntPtr]$handle) { return TopWindow $Title }
         $dialog = [Windows.Automation.AutomationElement]::FromHandle($popup)
-        if ($dialog.Current.Name -ceq $Title -and $dialog.Current.ProcessId -eq $AppPid) { $popup }
+        if ($dialog.Current.Name -ceq $Title -and $dialog.Current.ProcessId -eq $AppPid) { return $popup }
+        TopWindow $Title
     }
 }
 switch ($Action) {

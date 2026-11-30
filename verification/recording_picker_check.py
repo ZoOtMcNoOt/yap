@@ -60,7 +60,7 @@ class PickerJobs(RecordingJobService):
         return super().prepare_chunk_upload(*args, **kwargs)
 
 
-def exercise_recording_picker(executable, root, launch, control):
+def exercise_recording_picker(executable, root, launch, control, copy_transcript):
     profile = root / "picker-profile"
     sources = root / "Picker recordings"
     profile.mkdir()
@@ -99,7 +99,7 @@ def exercise_recording_picker(executable, root, launch, control):
                 control(app, "press", "Transcribe")
                 control(app, "press", "Choose files")
                 control(app, "cancel", "Choose recordings")
-                with closing(sqlite3.connect((profile / "jobs.sqlite3").as_uri()+"?mode=ro", uri=True)) as db:
+                with closing(sqlite3.connect((profile / "jobs.sqlite3").as_uri() + "?mode=ro", uri=True)) as db:
                     assert db.execute("SELECT COUNT(*) FROM recording_jobs").fetchone() == (0,)
 
                     def pick(path):
@@ -119,7 +119,7 @@ def exercise_recording_picker(executable, root, launch, control):
 
                     pick(damaged)
                     failed = wait_job(damaged, "failed")
-                    assert failed[2] and failed[3] is None, failed
+                    assert "intact copy" in failed[2] and "Choose files" in failed[2] and failed[3] is None, failed
                     control(app, "press", "Select " + damaged.name)
                     control(app, "text", failed[2])
                     assert (jobs.creates, jobs.uploads, len(processor.recordings)) == (0, 0, 0)
@@ -144,7 +144,7 @@ def exercise_recording_picker(executable, root, launch, control):
         control(app, "press", "Home")
         for path, (text, _) in zip((wav, mp3), processor.recordings, strict=True):
             control(app, "press", "Review recording " + path.name)
-            control(app, "text", text)
+            copy_transcript(app, path.name, text)
             control(app, "escape", "")
     assert hashes() == originals
     print("Picker Cancel created no jobs. Damaged MP3 sent no audio. Two valid imports completed once, the WAV matched all 16000 PCM bytes, and both transcripts reopened after the service stopped.", flush=True)

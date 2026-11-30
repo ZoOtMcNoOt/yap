@@ -77,6 +77,16 @@ def exercise(executable, root):
         print(action, name, flush=True)
         subprocess.run([*driver, str(proc.pid), action, name], timeout=60, check=True)
 
+    def copy_transcript(app, name, expected):
+        subprocess.run(clear_clipboard, input="Pending import review", text=True, check=True)
+        control(app, "press", f"Copy plain-text transcript for {name}")
+        for _ in range(15):
+            if subprocess.check_output(paste, text=True).rstrip("\r\n") == expected:
+                break
+            time.sleep(.1)
+        else:
+            raise AssertionError("The installed app did not copy the saved transcript")
+
     with launch(executable, profile) as app:
         control(app, "press", "Transcribe")
 
@@ -118,17 +128,10 @@ def exercise(executable, root):
         with launch(executable, profile) as app:
             control(app, "press", "Home")
             control(app, "press", "Review recording meeting.wav")
-            subprocess.run(clear_clipboard, input="Pending import review", text=True, check=True)
-            control(app, "press", "Copy plain-text transcript for meeting.wav")
-            for _ in range(15):
-                if subprocess.check_output(paste, text=True).rstrip("\r\n") == expected:
-                    break
-                time.sleep(.1)
-            else:
-                raise AssertionError("The installed app did not copy the saved transcript")
+            copy_transcript(app, "meeting.wav", expected)
             assert snapshot(profile, db) == original
     from recording_picker_check import exercise_recording_picker
-    exercise_recording_picker(executable, root, launch, control)
+    exercise_recording_picker(executable, root, launch, control, copy_transcript)
     print("Recovered both imports. Both completed rows and all 12 original files matched after restart.", flush=True)
 
 
