@@ -75,7 +75,7 @@ def exercise(executable, root):
         print(action, name, flush=True)
         subprocess.run([*driver, str(proc.pid), action, name, *args], timeout=60, check=True)
 
-    clear_trigger_action = "pressKey" if sys.platform == "win32" else "press"
+    clear_trigger_action = "openClearConfirmation" if sys.platform == "win32" else "press"
 
     def copy_transcript(app, button, expected):
         if sys.platform == "win32":

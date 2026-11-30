@@ -79,7 +79,7 @@ function Picker([string]$Title = "Export connection review $([char]0x2014) choos
     }
 }
 switch ($Action) {
-    { $_ -in "press", "pressKey" } {
+    { $_ -in "press", "openClearConfirmation" } {
         Focus-Window $handle
         $firstRun = @{ dismissed = $false }
         $control = Wait-For $Value {
@@ -92,8 +92,25 @@ switch ($Action) {
             if ($item -and $item.Current.IsOffscreen -and $item.Current.IsKeyboardFocusable) { $item.SetFocus() }
             if ($item -and $item.Current.IsEnabled) { $item }
         }
-        if ($Action -eq "pressKey") {
+        if ($Action -eq "openClearConfirmation") {
             Press-Key $control
+            $sinceKey = [Diagnostics.Stopwatch]::StartNew()
+            $state = @{ invoked = $false }
+            $null = Wait-For "visible Clear queue confirmation" {
+                $confirm = Element $workspace "Clear queue" ([Windows.Automation.ControlType]::Button)
+                if ($confirm -and -not $confirm.Current.IsOffscreen) { return $confirm }
+                # The runner can drop a synthetic Space after reporting keyboard focus.
+                # Invoke only the original opener. The confirmation stays a separate action.
+                if (-not $state.invoked -and $sinceKey.Elapsed.TotalSeconds -ge 2) {
+                    $state.invoked = $true
+                    $trigger = Element $workspace "Clear" ([Windows.Automation.ControlType]::Button)
+                    $pattern = $null
+                    if ($trigger -and $trigger.Current.IsEnabled -and
+                        $trigger.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
+                        $pattern.Invoke()
+                    }
+                }
+            }
         } else {
             Press $control
         }
