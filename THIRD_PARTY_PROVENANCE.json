@@ -130,11 +130,11 @@
       "files": [
         {
           "path": "desktop/src-tauri/Cargo.toml",
-          "sha256": "6f1df0c751f1bb03569b0c930000d6fd5e5ec97b24cbc7345238e7718c41a957"
+          "sha256": "9c91b9ce4b7b0d930335148d38ee86d27b0154dd6dc62fd197af03b5e55632b0"
         },
         {
           "path": "desktop/src-tauri/Cargo.lock",
-          "sha256": "4c2300992808049607d12bc20e8ad90b3ea1ba49f5ab3ed06717f42fe0ae9f41"
+          "sha256": "6cd1c5f663c92e540d1551c55805c3d098d4045f2abb8d1b81616ddcc1b93f30"
         }
       ]
     },

@@ -64,7 +64,7 @@ impl VadComponentEvidence {
     pub(crate) fn pinned_silero() -> Self {
         Self {
             id: "sherpa-onnx-silero-vad".into(),
-            revision: "sherpa-onnx-1.13.4".into(),
+            revision: "sherpa-onnx-2.0.3".into(),
             model_id: "k2-fsa/silero_vad.onnx".into(),
             model_revision: "github-release-asset-271935959".into(),
             artifact_sha256: "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6"
