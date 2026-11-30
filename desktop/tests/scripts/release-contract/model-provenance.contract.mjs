@@ -36,26 +36,26 @@ test("desktop model provenance pins the Silero bytes, lineage, runtime, and nati
     "8e51a975508fd69d3eed53d5098862201889fafd",
   );
   assert.equal(artifact.lineage.exporter.license, "Apache-2.0");
-  assert.equal(artifact.runtime.version, "1.13.4");
+  assert.equal(artifact.runtime.version, "2.0.3");
   assert.equal(
     artifact.runtime.revision,
-    "142807252687d81b40d6315f23470a1512a00de3",
+    "38016c6e0622e90bf417c35e8b47e0eb805af417",
   );
   const archives = Object.fromEntries(artifact.runtime.nativeArchives.map((entry) => [entry.platform, entry]));
   assert.equal(artifact.runtime.nativeArchives.length, 3);
   assert.deepEqual(Object.keys(archives).sort(), ["linux-x86_64", "macos-aarch64", "windows-x86_64"]);
   assert.deepEqual(archives["windows-x86_64"], {
     platform: "windows-x86_64",
-    releaseAssetId: 469211798,
-    fileName: "sherpa-onnx-v1.13.4-win-x64-static-MT-Release-lib.tar.bz2",
-    source: "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.4/sherpa-onnx-v1.13.4-win-x64-static-MT-Release-lib.tar.bz2",
-    sizeBytes: 119847445,
-    sha256: "d81bd1d25112540862d2387072e76b2b6843ef962918d6b5c7db5a19c6276b4c",
+    releaseAssetId: 781603172,
+    fileName: "sherpa-onnx-v2.0.3-win-x64-static-MT-Release-lib.tar.bz2",
+    source: "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.3/sherpa-onnx-v2.0.3-win-x64-static-MT-Release-lib.tar.bz2",
+    sizeBytes: 127590743,
+    sha256: "2dfaeacf899e8d21584caab54a55933b481b5dccbb3615e92daecc6f0618e781",
   });
 
   for (const [platform, suffix, size, digest] of [
-    ["linux-x86_64", "linux-x64", 22276804, "98b0e31996426f6e78244dbce1955548f2c64e8f01c4be75b85af7cdaa2e8d5c"],
-    ["macos-aarch64", "osx-arm64", 19551872, "57801db2bbb786a5d343f515a38ff210b401842338bdc804fa075312d1cd2404"],
+    ["linux-x86_64", "linux-x64", 24301893, "f927e695d29b8c7ea3fda97eed215204b210fd57f9faf990a93377bac098ad57"],
+    ["macos-aarch64", "osx-arm64", 22092534, "c86468ad8f79b679550f0865cc1a67747f58b8cc8780623ed7d8367fd4b541a3"],
   ]) {
     const fileName = `sherpa-onnx-v${artifact.runtime.version}-${suffix}-static-lib.tar.bz2`;
     assert.deepEqual(archives[platform], {
@@ -158,9 +158,9 @@ test("desktop model provenance pins the import-only AmberNet language detector a
     false,
   );
   assert.equal(artifact.lineage.conversion.environment.containerDigestVerified, false);
-  assert.equal(artifact.runtime.inferenceCrateVersion, "2.0.0-rc.12");
-  assert.equal(artifact.runtime.onnxRuntimeVersion, "1.27.0");
-  assert.equal(artifact.runtime.fftCrateVersion, "3.5.0");
+  assert.equal(artifact.runtime.inferenceCrateVersion, "2.0.0-rc.15");
+  assert.equal(artifact.runtime.onnxRuntimeVersion, "1.28.2");
+  assert.equal(artifact.runtime.fftCrateVersion, "3.5.1");
   assert.equal(artifact.runtime.intraOpThreads, 1);
   assert.equal(artifact.runtime.interOpThreads, 1);
   assert.equal(artifact.evaluationStatus, "selected-bounded-client-candidate");

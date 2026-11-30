@@ -12,14 +12,16 @@ fn capture_packet_worker_returns_buffer_and_joins_after_disconnect() {
     };
     let (done_tx, done_rx) = mpsc::channel();
     let worker = std::thread::spawn(move || {
+        let (recording, _rx) = bounded_sink(SinkKind::Recording, 1);
         let timing = run_capture_packet_loop(
             ports,
             error_rx,
+            &recording,
             |_, _| {
                 std::thread::sleep(Duration::from_millis(2));
                 false
             },
-            |_| false,
+            |_| {},
             |_| false,
         );
         done_tx.send(timing).unwrap();
@@ -46,6 +48,31 @@ fn capture_packet_worker_returns_buffer_and_joins_after_disconnect() {
     assert_eq!(timing.longest_processing.1, 512);
     assert!(timing.longest_processing.0 >= Duration::from_millis(2));
     worker.join().unwrap();
+}
+
+#[test]
+fn device_loss_marks_the_recording_partial_before_notifying_the_runtime() {
+    let (_callback, ports) = new_callback_boundary(1, 16_000, 400, 8, 0).unwrap();
+    let (recording, _rx) = bounded_sink(SinkKind::Recording, 1);
+    let (errors, error_rx) = mpsc::sync_channel(1);
+    errors.send(cpal::StreamError::DeviceNotAvailable).unwrap();
+    let mut notified = false;
+    run_capture_packet_loop(
+        ports,
+        error_rx,
+        &recording,
+        |_, _| false,
+        |error| {
+            assert!(matches!(error, cpal::StreamError::DeviceNotAvailable));
+            assert_eq!(
+                recording.outcome().error.as_deref(),
+                Some("Microphone input stopped before recording finished.")
+            );
+            notified = true;
+        },
+        |_| false,
+    );
+    assert!(notified);
 }
 
 #[test]

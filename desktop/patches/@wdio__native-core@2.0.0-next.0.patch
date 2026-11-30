@@ -1,0 +1,13 @@
+diff --git a/dist/cjs/index.js b/dist/cjs/index.js
+index 5dbcc158a4980b9e046f72d5bd449adf94681c7f..098652465e050bed017db5c177a15fdcefc5d6f2 100644
+--- a/dist/cjs/index.js
++++ b/dist/cjs/index.js
+@@ -5,7 +5,7 @@ var node_child_process = require('node:child_process');
+ var http = require('node:http');
+ var net = require('node:net');
+ var node_readline = require('node:readline');
+-var getPort = require('get-port');
++var getPort = require('get-port').default;
+ var node_fs = require('node:fs');
+ var node_path = require('node:path');
+ 

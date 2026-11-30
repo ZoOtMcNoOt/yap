@@ -57,6 +57,12 @@ jobs:
         run: |
           python3 verification/stage-desktop-speech-runtime.py "$SHERPA_PLATFORM" "$RUNNER_TEMP"
           echo "SHERPA_ONNX_ARCHIVE_DIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Stage verified Windows speech runtime
+        if: runner.os == 'Windows'
+        run: |
+          python verification/stage-desktop-speech-runtime.py ${{ matrix.sherpa_platform }} "$env:RUNNER_TEMP"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "SHERPA_ONNX_ARCHIVE_DIR=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
       - name: Build native desktop package
         if: runner.os != 'Windows'
         working-directory: desktop/src-tauri
@@ -64,12 +70,12 @@ jobs:
           rustup show active-toolchain
           pnpm --dir .. install --frozen-lockfile
           pnpm --dir .. tauri build --debug --ci -- --locked
-      - name: Verify native dictation, review exports and correction recovery
+      - name: Verify native dictation, recording imports, review exports and correction recovery
         if: runner.os != 'Windows'
         working-directory: desktop/src-tauri
         run: |
           set -o pipefail
-          for suite in audio::capture::tests:: live::recordings::tests::recovery:: stt::nemotron::tests::loading:: live::recordings::tests::transcripts:: live::state::tests::lifecycle:: knowledge_connections::review_export::tests:: transcript_correction::revision::restore::tests:: transcript_correction::timing::tests::; do
+          for suite in jobs::remote::decode::tests::pcm16:: audio::capture::tests:: live::recordings::tests::recovery:: stt::nemotron::tests::loading:: live::recordings::tests::transcripts:: live::state::tests::lifecycle:: knowledge_connections::review_export::tests:: transcript_correction::revision::restore::tests:: transcript_correction::timing::tests::; do
             cargo test --locked --lib "$suite" -- --test-threads=1 | tee "$RUNNER_TEMP/native-desktop-tests.log"
             grep -Eq 'test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/native-desktop-tests.log"
           done
@@ -129,12 +135,6 @@ jobs:
         if: runner.os == 'macOS'
         run: bash verification/test-macos-dmg.sh desktop/src-tauri/target/debug/bundle/dmg/*.dmg --live
 
-      - name: Stage verified Windows speech runtime
-        if: runner.os == 'Windows'
-        run: |
-          python verification/stage-desktop-speech-runtime.py ${{ matrix.sherpa_platform }} "$env:RUNNER_TEMP"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          "SHERPA_ONNX_ARCHIVE_DIR=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
       - name: Build Windows NSIS debug package
         if: runner.os == 'Windows'
         working-directory: desktop

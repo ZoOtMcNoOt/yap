@@ -168,7 +168,7 @@ export function DropHero({
               type="button"
               variant="link"
             >
-              How this works
+              Recording help
             </Button>
           ) : null}
         </div>

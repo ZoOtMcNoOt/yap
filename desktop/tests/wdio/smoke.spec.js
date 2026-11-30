@@ -119,28 +119,21 @@ async function stopRestartRecoveryCapabilityServer(server) {
 async function invokeTauriCommandInSession(session, command, args = {}) {
   // The embedded service routes `tauri.execute` through one process-wide direct-eval port.
   // Programmatic restart sessions must use their own WebDriver connection instead.
-  const result = await session.executeAsync((commandName, commandArgs, done) => {
+  const result = await session.execute(async (commandName, commandArgs) => {
     const invoke = window.__TAURI__?.core?.invoke;
     if (typeof invoke !== "function") {
-      done({ error: "The session does not expose the Tauri invoke bridge.", ok: false });
-      return;
+      return { error: "The session does not expose the Tauri invoke bridge.", ok: false };
     }
-    invoke(commandName, commandArgs).then(
-      (value) => done({ ok: true, value }),
-      (error) => {
-        let message;
-        if (typeof error === "string") {
-          message = error;
-        } else {
-          try {
-            message = JSON.stringify(error);
-          } catch {
-            message = String(error);
-          }
-        }
-        done({ error: message, ok: false });
-      },
-    );
+    try {
+      return { ok: true, value: await invoke(commandName, commandArgs) };
+    } catch (error) {
+      if (typeof error === "string") return { error, ok: false };
+      try {
+        return { error: JSON.stringify(error), ok: false };
+      } catch {
+        return { error: String(error), ok: false };
+      }
+    }
   }, command, args);
   if (!result?.ok) {
     throw new Error(`Tauri command ${command} failed in the selected WebDriver session: ${result?.error}`);
@@ -258,7 +251,10 @@ describe("Yap desktop shell", () => {
     expect(bridge.hasTauriInternals).toBe(true);
     expect(bridge.hasWdioTauri).toBe(true);
 
-    const heading = await $("h1");
+    const skipOnboarding = await $("button=Skip for now");
+    await skipOnboarding.waitForDisplayed();
+    await skipOnboarding.click();
+    const heading = await $("h1=Welcome back");
     await heading.waitForDisplayed();
     expect(await heading.getText()).toContain("Welcome back");
   });
@@ -326,7 +322,7 @@ describe("Yap desktop shell", () => {
 
   it("reports an enforced CSP violation for a disallowed remote script", async () => {
     await browser.tauri.switchWindow("main");
-    const violation = await browser.executeAsync((done) => {
+    const violation = await browser.execute(() => new Promise((resolve) => {
       const probeUrl = "https://example.invalid/yap-csp-probe.js";
       const script = document.createElement("script");
       let settled = false;
@@ -337,7 +333,7 @@ describe("Yap desktop shell", () => {
         window.clearTimeout(timeout);
         document.removeEventListener("securitypolicyviolation", onViolation);
         script.remove();
-        done(result);
+        resolve(result);
       };
       const onViolation = (event) => {
         const blockedURI = String(event.blockedURI ?? "");
@@ -356,7 +352,7 @@ describe("Yap desktop shell", () => {
       document.addEventListener("securitypolicyviolation", onViolation);
       script.src = probeUrl;
       document.head.append(script);
-    });
+    }));
 
     expect(violation.error).toBeUndefined();
     expect(violation.blockedURI).toContain("yap-csp-probe.js");

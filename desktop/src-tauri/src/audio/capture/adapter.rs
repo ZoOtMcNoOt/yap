@@ -9,8 +9,15 @@ use super::callback::{new_callback_boundary, CaptureCallback, CapturePorts, Capt
 // Default-size devices can deliver a full 200 ms stereo callback at 48 kHz.
 const DEFAULT_BUFFER_CAPACITY_SAMPLES: usize = 32_768;
 const MIN_CAPTURE_PACKETS: usize = 8;
-const MAX_CAPTURE_PACKETS: usize = 32;
-const CAPTURE_SAMPLE_BUDGET: usize = DEFAULT_BUFFER_CAPACITY_SAMPLES * MAX_CAPTURE_PACKETS;
+const MAX_CAPTURE_PACKETS: usize = 96;
+const FIXED_BUFFER_SAMPLE_BUDGET: usize = 1_048_576;
+// ALSA uses this as its poll deadline throughout capture. A loaded desktop
+// can briefly delay a callback even though the microphone is still available.
+const CAPTURE_DEVICE_TIMEOUT: Duration = if cfg!(target_os = "linux") {
+    Duration::from_secs(2)
+} else {
+    Duration::from_millis(250)
+};
 
 #[cfg(any(target_os = "macos", test))]
 mod stream_owner;
@@ -96,9 +103,14 @@ pub(super) fn stream_callback_boundary(
     config: &cpal::StreamConfig,
 ) -> Result<(CaptureCallback, CapturePorts), String> {
     let samples = buffer_capacity_samples(config.buffer_size, config.channels)?;
-    // 32 packets hold 341 ms at 512 frames / 48 kHz. Larger device buffers share
-    // the same sample budget, with the existing eight-packet minimum.
-    let packets = (CAPTURE_SAMPLE_BUDGET / samples).clamp(MIN_CAPTURE_PACKETS, MAX_CAPTURE_PACKETS);
+    // At 512 frames / 48 kHz, 96 callbacks cover a one-second worker stall.
+    // Default-size devices can vary their callback length while recording.
+    let packets = match config.buffer_size {
+        cpal::BufferSize::Default => MAX_CAPTURE_PACKETS,
+        cpal::BufferSize::Fixed(_) => {
+            (FIXED_BUFFER_SAMPLE_BUDGET / samples).clamp(MIN_CAPTURE_PACKETS, MAX_CAPTURE_PACKETS)
+        }
+    };
     new_callback_boundary(config.channels, config.sample_rate.0, samples, packets, 0)
 }
 
@@ -135,7 +147,7 @@ where
             move |error| {
                 let _ = errors.try_send(error);
             },
-            Some(Duration::from_millis(250)),
+            Some(CAPTURE_DEVICE_TIMEOUT),
         )
         .map_err(|error| format!("Microphone access failed: {error}"))
 }

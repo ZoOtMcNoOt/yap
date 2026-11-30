@@ -19,8 +19,12 @@ overrides:
   "minimatch@10": 11.0.9
   "mocha@10": 11.8.0
   "mocha@11.8.0>diff": 8.0.4
+  "mocha@12.0.3>glob": 14.0.2
   nanoid: 3.3.18
   postcss: 8.5.23
   serialize-javascript: 7.1.3
   "undici@6": 6.29.1
   "undici@7": 7.30.1
+
+patchedDependencies:
+  '@wdio/native-core@2.0.0-next.0': patches/@wdio__native-core@2.0.0-next.0.patch

@@ -51,14 +51,26 @@ function Wait-Control([string]$Label, [Windows.Automation.ControlType]$Type) {
   }
   throw "The installed workspace did not expose '$Label'."
 }
-function Press-Button([string]$Label) {
+function Press-Button([string]$Label, [switch]$Expand) {
   $button = Wait-Control $Label ([Windows.Automation.ControlType]::Button)
-  $invoke = $null
-  if ($button.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$invoke)) {
-    $invoke.Invoke()
-    return
+  if ($Expand) {
+    $disclosure = $null
+    if ($button.TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$disclosure)) {
+      $state = $disclosure.Current.ExpandCollapseState
+      if ($state -eq [Windows.Automation.ExpandCollapseState]::Expanded) { return }
+      if ($state -ne [Windows.Automation.ExpandCollapseState]::LeafNode) {
+        $disclosure.Expand()
+        return
+      }
+    }
+  } else {
+    $invoke = $null
+    if ($button.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$invoke)) {
+      $invoke.Invoke()
+      return
+    }
   }
-  # WebView2 exposes disclosure buttons without InvokePattern. Use the focused button's normal Enter action.
+  # The keyboard path requires the button to own focus after a native picker closes.
   $button.SetFocus()
   $timer = [Diagnostics.Stopwatch]::StartNew()
   while (-not $button.Current.HasKeyboardFocus -and $timer.Elapsed.TotalSeconds -lt 5) {
@@ -304,7 +316,11 @@ foreach ($number in 2, 1) {
       Start-Sleep -Milliseconds 100
     }
     if (-not $selector.Current.HasKeyboardFocus) { throw "The accepted revision selector did not receive keyboard focus." }
-    [Windows.Forms.SendKeys]::SendWait("{DOWN}")
+    # Open the native list and commit its oldest revision. A lone Down can
+    # leave the highlighted option uncommitted after the Save dialog closes.
+    if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The accepted revision selector lost foreground ownership." }
+    [Windows.Forms.SendKeys]::SendWait("%{DOWN}")
+    [Windows.Forms.SendKeys]::SendWait("{END}{ENTER}")
   }
   $null = Wait-Control "Saved accepted revision $number" ([Windows.Automation.ControlType]::Text)
   $file = Join-Path $revisions ("correction-{0:D20}.json" -f $number)
@@ -314,7 +330,7 @@ foreach ($number in 2, 1) {
   $revision = Get-Content -Raw -Encoding utf8 -LiteralPath $file | ConvertFrom-Json
   Test-HistoryExport "Export saved correction" "Export saved correction" "transcript-corrected-r$number.txt" ([Text.Encoding]::UTF8.GetBytes($revision.correctedText))
   if ($Recover -eq "both") {
-    Press-Button "Word timings for revision $number"
+    Press-Button "Word timings for revision $number" -Expand
     $expected = Join-Path $meetingFixtures "correction-r$number-words.json"
     Test-HistoryExport "Export word timings" "Export saved word timings" "transcript-corrected-r$number-words.json" ([IO.File]::ReadAllBytes($expected))
   }

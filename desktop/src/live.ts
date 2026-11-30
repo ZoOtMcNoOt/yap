@@ -96,6 +96,10 @@ export function stopLiveOverlaySession(): Promise<LiveOverlayView> {
   return invoke<LiveOverlayView>("stop_live_overlay_session");
 }
 
+export function exportRecoveredRecording(sessionId: string) {
+  return invoke<string | null>("export_recovered_recording", { sessionId });
+}
+
 export function recoverLiveSession(
   sessionId: string,
   expectedArtifactPath: string,

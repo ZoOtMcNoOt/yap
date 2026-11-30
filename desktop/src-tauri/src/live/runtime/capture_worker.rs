@@ -69,6 +69,7 @@ pub(super) fn run_capture_worker(
             let timing = run_capture_packet_loop(
                 ports,
                 errors,
+                &recording_guard,
                 move |packet, losses| {
                     if !active_session_matches(active_session.load(Ordering::SeqCst), session) {
                         return false;
@@ -111,7 +112,6 @@ pub(super) fn run_capture_worker(
                         session,
                         message,
                     );
-                    true
                 },
                 move |loss| {
                     process_capture_loss(&loss_coordinator, loss, |message| {
@@ -191,13 +191,14 @@ pub(super) struct CaptureWorkerTiming {
 pub(super) fn run_capture_packet_loop<P, E, L>(
     ports: CapturePorts,
     errors: mpsc::Receiver<cpal::StreamError>,
+    recording: &BoundedSink<RecordingInput>,
     process_packet: P,
-    process_error: E,
+    mut process_error: E,
     process_loss: L,
 ) -> CaptureWorkerTiming
 where
     P: FnMut(&CapturePacket, &crate::audio::timeline::LossAccumulator) -> bool,
-    E: FnMut(cpal::StreamError) -> bool,
+    E: FnMut(cpal::StreamError),
     L: FnMut(
         Result<crate::audio::timeline::LossSnapshot, crate::audio::timeline::TimelineError>,
     ) -> bool,
@@ -207,7 +208,11 @@ where
         errors,
         Duration::from_millis(50),
         process_packet,
-        process_error,
+        |error| {
+            recording.degrade("Microphone input stopped before recording finished.");
+            process_error(error);
+            true
+        },
         process_loss,
     )
 }

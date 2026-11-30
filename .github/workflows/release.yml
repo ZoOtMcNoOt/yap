@@ -96,7 +96,7 @@ jobs:
           version: 11.7.0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: "24.14.0"
+          node-version: "24.22.3"
           package-manager-cache: false
       - name: Bind pnpm dependency store
         shell: pwsh
@@ -150,10 +150,15 @@ jobs:
           $archive = @($artifact[0].runtime.nativeArchives | Where-Object { $_.platform -ceq "windows-x86_64" })
           if ($archive.Count -ne 1) { throw "Model lock must contain exactly one Windows sherpa archive." }
           $archive = $archive[0]
-          if ($archive.fileName -cnotmatch '^sherpa-onnx-v1\.13\.4-win-x64-static-MT-Release-lib\.tar\.bz2$') {
+          $version = $artifact[0].runtime.version
+          if ($version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+$') {
+            throw "Model lock contains an unexpected sherpa release version."
+          }
+          $expectedName = "sherpa-onnx-v$version-win-x64-static-MT-Release-lib.tar.bz2"
+          if ($archive.fileName -cne $expectedName) {
             throw "Model lock contains an unexpected sherpa archive name."
           }
-          if ($archive.source -cnotmatch '^https://github\.com/k2-fsa/sherpa-onnx/releases/download/v1\.13\.4/') {
+          if ($archive.source -cne "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$version/$expectedName") {
             throw "Model lock contains an unexpected sherpa archive source."
           }
           if ($archive.sha256 -cnotmatch '^[0-9a-f]{64}$' -or [long]$archive.sizeBytes -le 0) {

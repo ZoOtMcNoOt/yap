@@ -241,7 +241,10 @@ fn candidate_lock_path() -> PathBuf {
 }
 
 fn file_sha256(path: &Path) -> String {
-    format!("{:x}", Sha256::digest(fs::read(path).unwrap()))
+    Sha256::digest(fs::read(path).unwrap())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 fn private_temp_directory() -> PathBuf {

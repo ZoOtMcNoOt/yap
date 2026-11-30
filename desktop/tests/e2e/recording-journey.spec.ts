@@ -93,7 +93,19 @@ test("retry updates the preview of a History row still matched by its filename",
   expect(await fullReads()).toBeGreaterThan(0);
 });
 
-for (const format of ["flac", "ogg", "m4a", "mp4"]) {
+test("recording Help explains which WAV exports the picker accepts", async ({ page }) => {
+  await installRecordingJourneyBridge(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Transcribe a recording", exact: true }).click();
+  await page.getByRole("button", { name: "Recording help", exact: true }).click();
+  const help = page.getByRole("dialog");
+  await help.getByText("Which recordings can I import?", { exact: true }).click();
+  await expect(help.getByText(/16-bit PCM with one or two channels at 8–192 kHz/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Choose files", exact: true })).toBeEnabled();
+});
+
+for (const format of ["wav", "flac", "ogg", "m4a", "mp4"]) {
   test(`${format.toUpperCase()} guidance and its queued result retain the selected file through History`, async ({
     page,
   }) => {
@@ -104,7 +116,7 @@ for (const format of ["flac", "ogg", "m4a", "mp4"]) {
       .click();
     await expect(
       page.getByText(
-        "Supported files: WAV, MP3, FLAC, Ogg Vorbis/FLAC and M4A/MP4 (AAC-LC).",
+        "Supported files: 16-bit PCM WAV, MP3, FLAC, Ogg Vorbis/FLAC and M4A/MP4 (AAC-LC).",
         { exact: false },
       ),
     ).toBeVisible();

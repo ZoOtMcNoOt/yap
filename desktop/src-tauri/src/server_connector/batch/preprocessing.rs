@@ -5,8 +5,7 @@ mod stage_projection;
 use super::validation::valid_sha256;
 
 // 2 adds normalization.decodedFrom, which records that the admitted canonical
-// source was produced by decoding a compressed import rather than copied from
-// an already-canonical file.
+// source was produced by converting the selected recording.
 pub(crate) const PREPROCESSING_EVIDENCE_SCHEMA_VERSION: u16 = 2;
 const SAMPLE_RATE_HZ: u64 = 16_000;
 const SAMPLES_PER_MILLISECOND: u64 = SAMPLE_RATE_HZ / 1_000;
@@ -65,7 +64,7 @@ impl VadComponentEvidence {
     pub(crate) fn pinned_silero() -> Self {
         Self {
             id: "sherpa-onnx-silero-vad".into(),
-            revision: "sherpa-onnx-1.13.4".into(),
+            revision: "sherpa-onnx-2.0.3".into(),
             model_id: "k2-fsa/silero_vad.onnx".into(),
             model_revision: "github-release-asset-271935959".into(),
             artifact_sha256: "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6"
@@ -151,7 +150,7 @@ pub(crate) struct NormalizationEvidence {
     samples_modified: u64,
     source_time_preserved: bool,
     /// Present only when the admitted canonical source was decoded from a
-    /// compressed import. Absent means the source was already canonical, so its
+    /// noncanonical import. Absent means the source was already canonical, so its
     /// absence is itself a claim and must stay accurate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     decoded_from: Option<DecodedSourceEvidence>,
@@ -188,7 +187,7 @@ impl NormalizationEvidence {
         }
     }
 
-    /// The admitted source here was decoded from a compressed import, so the
+    /// The admitted source here was converted from the selected recording, so the
     /// normalization from it is still an identity copy: what the decode changed
     /// is recorded in `decoded_from` rather than hidden behind an unqualified
     /// identity claim.

@@ -1069,7 +1069,7 @@
       },
       {
         "name": "@types/react",
-        "version": "19.3.0",
+        "version": "19.3.3",
         "licenseExpression": "MIT",
         "licenseTerms": [
           "MIT"
@@ -1149,7 +1149,7 @@
       },
       {
         "name": "csstype",
-        "version": "3.2.3",
+        "version": "3.2.4",
         "licenseExpression": "MIT",
         "licenseTerms": [
           "MIT"
@@ -3287,7 +3287,7 @@
       },
       {
         "name": "icu_collections",
-        "version": "2.2.0",
+        "version": "2.4.0",
         "licenseExpression": "Unicode-3.0",
         "licenseTerms": [
           "Unicode-3.0"
@@ -3303,7 +3303,7 @@
       },
       {
         "name": "icu_locale_core",
-        "version": "2.2.0",
+        "version": "2.4.0",
         "licenseExpression": "Unicode-3.0",
         "licenseTerms": [
           "Unicode-3.0"
@@ -3319,7 +3319,7 @@
       },
       {
         "name": "icu_normalizer",
-        "version": "2.2.0",
+        "version": "2.4.0",
         "licenseExpression": "Unicode-3.0",
         "licenseTerms": [
           "Unicode-3.0"
@@ -3335,7 +3335,7 @@
       },
       {
         "name": "icu_normalizer_data",
-        "version": "2.2.0",
+        "version": "2.4.0",
         "licenseExpression": "Unicode-3.0",
         "licenseTerms": [
           "Unicode-3.0"
@@ -3351,7 +3351,7 @@
       },
       {
         "name": "icu_properties",
-        "version": "2.2.0",
+        "version": "2.4.0",
         "licenseExpression": "Unicode-3.0",
         "licenseTerms": [
           "Unicode-3.0"
@@ -3367,7 +3367,7 @@
       },
       {
         "name": "icu_properties_data",
-        "version": "2.2.0",
+        "version": "2.4.0",
         "licenseExpression": "Unicode-3.0",
         "licenseTerms": [
           "Unicode-3.0"
@@ -3383,7 +3383,7 @@
       },
       {
         "name": "icu_provider",
-        "version": "2.2.0",
+        "version": "2.4.0",
         "licenseExpression": "Unicode-3.0",
         "licenseTerms": [
           "Unicode-3.0"
@@ -3684,7 +3684,7 @@
       },
       {
         "name": "libsqlite3-sys",
-        "version": "0.39.1",
+        "version": "0.40.0",
         "licenseExpression": "MIT",
         "licenseTerms": [
           "MIT"
@@ -4700,7 +4700,7 @@
       },
       {
         "name": "rusqlite",
-        "version": "0.41.1",
+        "version": "0.43.0",
         "licenseExpression": "MIT",
         "licenseTerms": [
           "MIT"
@@ -5269,7 +5269,7 @@
       },
       {
         "name": "sha2",
-        "version": "0.11.1",
+        "version": "0.11.2",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -5290,7 +5290,7 @@
       },
       {
         "name": "sherpa-onnx",
-        "version": "1.13.4",
+        "version": "2.0.3",
         "licenseExpression": "Apache-2.0",
         "licenseTerms": [
           "Apache-2.0"
@@ -5306,7 +5306,7 @@
       },
       {
         "name": "sherpa-onnx-sys",
-        "version": "1.13.4",
+        "version": "2.0.3",
         "licenseExpression": "Apache-2.0",
         "licenseTerms": [
           "Apache-2.0"
@@ -5762,6 +5762,22 @@
         ]
       },
       {
+        "name": "synstructure",
+        "version": "0.14.0",
+        "licenseExpression": "MIT",
+        "licenseTerms": [
+          "MIT"
+        ],
+        "reviewDisposition": "mapped-to-shipped-license-family",
+        "noticeDisposition": "exact-installed-notice-files",
+        "noticeDocuments": [
+          {
+            "sourceFile": "LICENSE",
+            "sha256": "219920e865eee70b7dcfc948a86b099e7f4fe2de01bcca2ca9a20c0a033f2b59"
+          }
+        ]
+      },
+      {
         "name": "sys-locale",
         "version": "0.3.2",
         "licenseExpression": "MIT OR Apache-2.0",
@@ -5942,7 +5958,7 @@
       },
       {
         "name": "tauri-plugin-opener",
-        "version": "2.7.2",
+        "version": "2.7.3",
         "licenseExpression": "Apache-2.0 OR MIT",
         "licenseTerms": [
           "Apache-2.0",
@@ -6156,7 +6172,7 @@
       },
       {
         "name": "tinystr",
-        "version": "0.8.3",
+        "version": "0.8.5",
         "licenseExpression": "Unicode-3.0",
         "licenseTerms": [
           "Unicode-3.0"
@@ -7349,7 +7365,7 @@
       },
       {
         "name": "writeable",
-        "version": "0.6.3",
+        "version": "0.6.4",
         "licenseExpression": "Unicode-3.0",
         "licenseTerms": [
           "Unicode-3.0"
@@ -7390,7 +7406,7 @@
       },
       {
         "name": "yoke",
-        "version": "0.8.3",
+        "version": "0.8.4",
         "licenseExpression": "Unicode-3.0",
         "licenseTerms": [
           "Unicode-3.0"
@@ -7406,7 +7422,7 @@
       },
       {
         "name": "yoke-derive",
-        "version": "0.8.2",
+        "version": "0.8.4",
         "licenseExpression": "Unicode-3.0",
         "licenseTerms": [
           "Unicode-3.0"
@@ -7480,7 +7496,7 @@
       },
       {
         "name": "zeroize",
-        "version": "1.9.1",
+        "version": "1.9.2",
         "licenseExpression": "Apache-2.0 OR MIT",
         "licenseTerms": [
           "Apache-2.0",
@@ -7501,7 +7517,7 @@
       },
       {
         "name": "zerotrie",
-        "version": "0.2.4",
+        "version": "0.2.5",
         "licenseExpression": "Unicode-3.0",
         "licenseTerms": [
           "Unicode-3.0"
@@ -7517,7 +7533,7 @@
       },
       {
         "name": "zerovec",
-        "version": "0.11.6",
+        "version": "0.11.9",
         "licenseExpression": "Unicode-3.0",
         "licenseTerms": [
           "Unicode-3.0"
@@ -7533,7 +7549,7 @@
       },
       {
         "name": "zerovec-derive",
-        "version": "0.11.3",
+        "version": "0.11.7",
         "licenseExpression": "Unicode-3.0",
         "licenseTerms": [
           "Unicode-3.0"
@@ -7544,6 +7560,22 @@
           {
             "sourceFile": "LICENSE",
             "sha256": "f367c1b8e1aa262435251e442901da4607b4650e0e63a026f5044473ecfb90f2"
+          }
+        ]
+      },
+      {
+        "name": "zlib-rs",
+        "version": "0.6.9",
+        "licenseExpression": "Zlib",
+        "licenseTerms": [
+          "Zlib"
+        ],
+        "reviewDisposition": "mapped-to-shipped-license-family",
+        "noticeDisposition": "exact-installed-notice-files",
+        "noticeDocuments": [
+          {
+            "sourceFile": "LICENSE",
+            "sha256": "e72111c52b7d96ebe25348dee19f0744f444d3c95ae6b1ecb6ccaecc5bce05ba"
           }
         ]
       },

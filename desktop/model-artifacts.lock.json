@@ -34,34 +34,34 @@
       },
       "runtime": {
         "crate": "sherpa-onnx",
-        "version": "1.13.4",
+        "version": "2.0.3",
         "repository": "https://github.com/k2-fsa/sherpa-onnx",
-        "revision": "142807252687d81b40d6315f23470a1512a00de3",
+        "revision": "38016c6e0622e90bf417c35e8b47e0eb805af417",
         "license": "Apache-2.0",
         "licensePath": "LICENSE",
         "licenseSha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
         "nativeArchives": [
           {
             "platform": "windows-x86_64",
-            "releaseAssetId": 469211798,
-            "fileName": "sherpa-onnx-v1.13.4-win-x64-static-MT-Release-lib.tar.bz2",
-            "source": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.4/sherpa-onnx-v1.13.4-win-x64-static-MT-Release-lib.tar.bz2",
-            "sizeBytes": 119847445,
-            "sha256": "d81bd1d25112540862d2387072e76b2b6843ef962918d6b5c7db5a19c6276b4c"
+            "releaseAssetId": 781603172,
+            "fileName": "sherpa-onnx-v2.0.3-win-x64-static-MT-Release-lib.tar.bz2",
+            "source": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.3/sherpa-onnx-v2.0.3-win-x64-static-MT-Release-lib.tar.bz2",
+            "sizeBytes": 127590743,
+            "sha256": "2dfaeacf899e8d21584caab54a55933b481b5dccbb3615e92daecc6f0618e781"
           },
           {
             "platform": "linux-x86_64",
-            "fileName": "sherpa-onnx-v1.13.4-linux-x64-static-lib.tar.bz2",
-            "source": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.4/sherpa-onnx-v1.13.4-linux-x64-static-lib.tar.bz2",
-            "sizeBytes": 22276804,
-            "sha256": "98b0e31996426f6e78244dbce1955548f2c64e8f01c4be75b85af7cdaa2e8d5c"
+            "fileName": "sherpa-onnx-v2.0.3-linux-x64-static-lib.tar.bz2",
+            "source": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.3/sherpa-onnx-v2.0.3-linux-x64-static-lib.tar.bz2",
+            "sizeBytes": 24301893,
+            "sha256": "f927e695d29b8c7ea3fda97eed215204b210fd57f9faf990a93377bac098ad57"
           },
           {
             "platform": "macos-aarch64",
-            "fileName": "sherpa-onnx-v1.13.4-osx-arm64-static-lib.tar.bz2",
-            "source": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.4/sherpa-onnx-v1.13.4-osx-arm64-static-lib.tar.bz2",
-            "sizeBytes": 19551872,
-            "sha256": "57801db2bbb786a5d343f515a38ff210b401842338bdc804fa075312d1cd2404"
+            "fileName": "sherpa-onnx-v2.0.3-osx-arm64-static-lib.tar.bz2",
+            "source": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.3/sherpa-onnx-v2.0.3-osx-arm64-static-lib.tar.bz2",
+            "sizeBytes": 22092534,
+            "sha256": "c86468ad8f79b679550f0865cc1a67747f58b8cc8780623ed7d8367fd4b541a3"
           }
         ]
       },
@@ -167,11 +167,11 @@
       },
       "runtime": {
         "inferenceCrate": "ort",
-        "inferenceCrateVersion": "2.0.0-rc.12",
-        "onnxRuntimeVersion": "1.27.0",
-        "onnxRuntimeLinkage": "single static archive supplied by the pinned sherpa-onnx 1.13.4 Windows runtime",
+        "inferenceCrateVersion": "2.0.0-rc.15",
+        "onnxRuntimeVersion": "1.28.2",
+        "onnxRuntimeLinkage": "single static archive supplied by the pinned sherpa-onnx 2.0.3 Windows runtime",
         "fftCrate": "realfft",
-        "fftCrateVersion": "3.5.0",
+        "fftCrateVersion": "3.5.1",
         "intraOpThreads": 1,
         "interOpThreads": 1
       },
