@@ -10,6 +10,7 @@ import math
 from pathlib import Path
 import sqlite3
 import struct
+import subprocess
 import sys
 from threading import Thread
 import time
@@ -131,6 +132,37 @@ def verify_opus(path, normalization, received):
     print(f"{path.name}: {channels} channels, {frames} audible frames, {samples} uploaded samples.", flush=True)
 
 
+# Source rate, source frames, uploaded mono 16 kHz samples.
+WEBM_AUDIO = {
+    "tone-opus.webm": (48_000, 48_000, 16_000),
+    "tone-short-packets.webm": (48_000, 96_384, 32_128),
+    "tone-mono-vorbis.webm": (16_000, 16_512, 16_512),
+    "tone-vorbis-zero-origin.webm": (16_000, 16_256, 16_256),
+    "tone-stereo-vorbis.webm": (44_100, 44_104, 16_002),
+    "direct-16k-opus.webm": (48_000, 58_656, 19_552),
+    "direct-16k-vorbis.webm": (16_000, 20_096, 20_096),
+    "direct-96k-transient.webm": (96_000, 9_696, 1_616),
+}
+
+
+def verify_webm(path, normalization, received):
+    rate, frames, samples = WEBM_AUDIO[path.name]
+    decoded = normalization["decodedFrom"]
+    assert (decoded["sampleRateHz"], decoded["frameCount"]) == (rate, frames)
+    assert decoded["channels"] == (2 if path.name in ("tone-short-packets.webm", "tone-stereo-vorbis.webm") else 1)
+    padding = -samples % 16
+    assert normalization["sourceSampleCount"] == samples
+    assert normalization["outputSampleCount"] == samples + padding
+    assert normalization["paddingSamples"] == padding and normalization["samplesModified"] == 0
+    assert len(received) == 2 * (samples + padding)
+    assert received[2 * samples:] == bytes(2 * padding)
+    if path.name == "direct-16k-vorbis.webm":
+        assert received[:512] == bytes(512)
+        for index, expected in [(282, -4020), (19789, 3485), (20095, -95)]:
+            assert abs(struct.unpack_from("<h", received, index * 2)[0] - expected) <= 2
+    print(f"{path.name}: {frames} source frames at {rate} Hz, {samples} uploaded samples.", flush=True)
+
+
 def exercise_recording_picker(executable, root, launch, control, copy_transcript):
     profile = root / "picker-profile"
     sources = root / "Picker recordings"
@@ -160,6 +192,10 @@ def exercise_recording_picker(executable, root, launch, control, copy_transcript
         path = sources / display_name
         path.write_bytes((fixtures / fixture).read_bytes())
         accepted.append(path)
+    for name in WEBM_AUDIO:
+        path = sources / name
+        path.write_bytes((fixtures / name).read_bytes())
+        accepted.append(path)
     stereo, resampled, surround = recorder_wavs(sources)
     accepted.extend((stereo, resampled))
     tone = (sources / "intact.mp3").read_bytes()
@@ -173,7 +209,13 @@ def exercise_recording_picker(executable, root, launch, control, copy_transcript
     renamed = sources / "renamed.opus"
     renamed.write_bytes((fixtures / "tone-44k-stereo.ogg").read_bytes())
     refused[renamed] = "matching extension"
-    for name in ("mixed-audio.mp4", "mixed-ogg.ogg"):
+    partial = sources / "unfinished.webm"
+    partial.write_bytes((fixtures / "tone-opus.webm").read_bytes()[:-32])
+    refused[partial] = "finalized WebM"
+    disguised = sources / "renamed.webm"
+    disguised.write_bytes((fixtures / "tone-opus.ogg").read_bytes())
+    refused[disguised] = "original extension"
+    for name in ("mixed-audio.mp4", "mixed-ogg.ogg", "two-audio.webm"):
         path = sources / name
         path.write_bytes((fixtures / name).read_bytes())
         refused[path] = "one audio track"
@@ -247,28 +289,42 @@ def exercise_recording_picker(executable, root, launch, control, copy_transcript
                             control(app, "open", str(path))
                         else:
                             pick(path)
-                        control(app, "press", "Confirm language")
+                        try:
+                            control(app, "press", "Confirm language")
+                        except subprocess.SubprocessError as error:
+                            rows = db.execute(
+                                "SELECT status,error_code,error_message FROM recording_jobs WHERE display_name=?",
+                                (path.name,),
+                            ).fetchall()
+                            raise AssertionError(f"Could not confirm {path.name}. Matching jobs: {rows}") from error
                         completed = wait_job(path, "complete")
                         assert completed[0] not in rejected_ids.values()
                         assert len(processor.recordings) == index + 1
                         saved, received = processor.recordings[index]
                         assert Path(completed[3]).read_text(encoding="utf-8").strip() == saved
                         assert any(received), path.name
-                        if path.suffix in (".wav", ".oga", ".opus"):
+                        if path.suffix in (".wav", ".oga", ".opus", ".webm"):
                             manifest = profile / "remote-jobs" / completed[0] / "capture-manifest.json"
                             normalization = json.loads(manifest.read_text())["preprocessing"]["normalization"]
                             if path.suffix == ".wav":
                                 verify_wave(path, normalization, received)
+                            elif path.suffix == ".webm":
+                                verify_webm(path, normalization, received)
                             else:
                                 verify_opus(path, normalization, received)
-                        if path.name == "video.mp4":
-                            # This video was muxed with the same AAC recording as voice.m4a.
-                            reference = processor.recordings[accepted.index(sources / "voice.m4a")][1]
-                            assert received == reference
-                        if path.name == "mono note.ogg":
-                            reference = processor.recordings[accepted.index(sources / "mono note.oga")][1]
-                            assert received == reference
-                            print("Mono Opus uploaded byte-identical audio from .ogg and .oga.", flush=True)
+                        references = {
+                            "video.mp4": "voice.m4a",
+                            "mono note.ogg": "mono note.oga",
+                            "tone-opus.webm": "mono note.oga",
+                            "tone-short-packets.webm": "stereo note.opus",
+                        }
+                        if path.name in references:
+                            reference_name = references[path.name]
+                            assert received == processor.recordings[accepted.index(sources / reference_name)][1]
+                            print(f"{path.name} uploaded identical PCM to {reference_name}.", flush=True)
+                        if path.name == "tone-vorbis-zero-origin.webm":
+                            primed = processor.recordings[accepted.index(sources / "tone-mono-vorbis.webm")][1]
+                            assert primed[:512] == bytes(512) and received == primed[512:]
                     assert jobs.creates == jobs.uploads == len(accepted)
         finally:
             server.shutdown()

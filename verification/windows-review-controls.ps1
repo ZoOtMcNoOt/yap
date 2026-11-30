@@ -10,6 +10,7 @@ public static class ReviewWindow {
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32.dll")] public static extern IntPtr GetLastActivePopup(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
 }
 "@
 function Wait-For([string]$Description, [scriptblock]$Read) {
@@ -152,7 +153,19 @@ switch ($Action) {
         $null = Wait-For "writable clipboard" { [Windows.Forms.Clipboard]::SetText($Value); return $true }
         [Windows.Forms.SendKeys]::SendWait("^a")
         [Windows.Forms.SendKeys]::SendWait("^v")
+        if ($Action -ceq "open") {
+            $null = Wait-For "selected path in Choose recordings" {
+                $field = [Windows.Automation.AutomationElement]::FocusedElement
+                $pattern = $null
+                [ReviewWindow]::GetForegroundWindow() -eq $dialog -and $field.Current.ProcessId -eq $AppPid -and
+                    $field.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern, [ref]$pattern) -and
+                    $pattern.Current.Value -ceq $Value
+            }
+        }
         [Windows.Forms.SendKeys]::SendWait("{ENTER}")
+        if ($Action -ceq "open") {
+            $null = Wait-For "completed Choose recordings dialog" { -not [ReviewWindow]::IsWindowVisible($dialog) }
+        }
         if ($Action -ceq "replace") {
             $confirmation = Wait-For "existing-file confirmation" {
                 $top = [ReviewWindow]::GetForegroundWindow()
