@@ -70,12 +70,7 @@ func wait(_ label: String, _ ready: () -> Bool) throws {
 }
 
 func press(_ label: String) throws {
-    var dismissed = false
     try wait(label) {
-        if !dismissed, label == "Knowledge", let skip = find("Skip for now", roles: [kAXButtonRole]) {
-            dismissed = AXUIElementPerformAction(skip, kAXPressAction as CFString) == .success
-            return false
-        }
         guard let item = find(label, pressable: true), attribute(item, kAXEnabledAttribute) as? Bool != false else { return false }
         return AXUIElementPerformAction(item, kAXPressAction as CFString) == .success
     }
@@ -125,6 +120,7 @@ try wait("installed Yap application to launch") {
 }
 switch action {
 case "press": try press(value)
+case "waitGone": try wait("dismissal of \(value)") { find(value, roles: [kAXButtonRole]) == nil }
 case "text": try wait(value) { find(value, roles: [kAXStaticTextRole]) != nil }
 case "cancel": try press("Cancel")
 case "save", "replace":

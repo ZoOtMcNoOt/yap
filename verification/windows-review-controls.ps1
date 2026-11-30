@@ -72,12 +72,7 @@ function Picker {
 switch ($Action) {
     "press" {
         Focus-Window $handle
-        $firstRun = @{ dismissed = $false }
         $control = Wait-For $Value {
-            if (-not $firstRun.dismissed -and $Value -ceq "Knowledge") {
-                $skip = Element $workspace "Skip for now"
-                if ($skip -and $skip.Current.IsEnabled -and -not $skip.Current.IsOffscreen) { Press $skip; $firstRun.dismissed = $true; return }
-            }
             $item = Element $workspace $Value ([Windows.Automation.ControlType]::Button)
             if (-not $item) { $item = Element $workspace $Value }
             if ($item -and $item.Current.IsOffscreen -and $item.Current.IsKeyboardFocusable) { $item.SetFocus() }
@@ -85,6 +80,7 @@ switch ($Action) {
         }
         Press $control
     }
+    "waitGone" { $null = Wait-For "dismissal of $Value" { -not (Element $workspace $Value ([Windows.Automation.ControlType]::Button)) } }
     "text" { $null = Wait-For $Value { Element $workspace $Value } }
     "cancel" { $dialog = Picker; Focus-Window $dialog; [Windows.Forms.SendKeys]::SendWait("{ESC}") }
     { $_ -in "save", "replace" } {
