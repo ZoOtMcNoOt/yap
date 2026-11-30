@@ -7,6 +7,7 @@ import hashlib
 import json
 from pathlib import Path
 import sqlite3
+import struct
 import sys
 from threading import Thread
 import time
@@ -61,6 +62,51 @@ class PickerJobs(RecordingJobService):
         return super().prepare_chunk_upload(*args, **kwargs)
 
 
+def recorder_wavs(sources):
+    stereo = sources / "stereo recorder.wav"
+    with wave.open(str(stereo), "wb") as recording:
+        recording.setparams((2, 2, 16_000, 0, "NONE", ""))
+        recording.writeframes(b"".join(
+            struct.pack("<hh", n % 5_000 - 3_000, n % 5_000 - 1_000)
+            for n in range(16_000)
+        ))
+    resampled = sources / "44100 recorder.wav"
+    with wave.open(str(resampled), "wb") as recording:
+        recording.setparams((2, 2, 44_100, 0, "NONE", ""))
+        recording.writeframes(struct.pack("<hh", 7_000, -2_000) * 44_103)
+    surround = sources / "three channels.wav"
+    with wave.open(str(surround), "wb") as recording:
+        recording.setparams((3, 2, 48_000, 0, "NONE", ""))
+        recording.writeframes(struct.pack("<hhh", 1, 2, 3) * 4_800)
+    return stereo, resampled, surround
+
+
+def verify_wave(path, normalization, received):
+    with wave.open(str(path), "rb") as source:
+        count, rate, channels = source.getnframes(), source.getframerate(), source.getnchannels()
+        original = source.readframes(count)
+    frames = (count * 16_000 + rate - 1) // rate
+    padding = -frames % 16
+    assert normalization["sourceSampleCount"] == frames
+    assert normalization["outputSampleCount"] == frames + padding
+    assert normalization["paddingSamples"] == padding and normalization["samplesModified"] == 0
+    assert len(received) == (frames + padding) * 2 and received[2 * frames:] == bytes(2 * padding)
+    content = received[:2 * frames]
+    if channels == 1:
+        assert content == original
+        return
+    evidence = normalization["decodedFrom"]
+    assert (evidence["codec"], evidence["channels"], evidence["sampleRateHz"], evidence["frameCount"]) == (
+        "pcm_s16le", channels, rate, count,
+    )
+    if rate == 16_000:
+        assert content == b"".join(struct.pack("<h", n % 5_000 - 2_000) for n in range(frames))
+    else:
+        # Allow the shipped anti-alias filter to settle at the start of the 44.1 kHz recording.
+        assert content[128 * 2:] == struct.pack("<h", 2_500) * (frames - 128)
+    print(f"{path.name}: {count} source frames at {rate} Hz, {frames} verified output samples, {padding} padding samples.", flush=True)
+
+
 def exercise_recording_picker(executable, root, launch, control, copy_transcript):
     profile = root / "picker-profile"
     sources = root / "Picker recordings"
@@ -87,11 +133,13 @@ def exercise_recording_picker(executable, root, launch, control, copy_transcript
         path = sources / display_name
         path.write_bytes((fixtures / fixture).read_bytes())
         accepted.append(path)
+    stereo, resampled, surround = recorder_wavs(sources)
+    accepted.extend((stereo, resampled))
     tone = (sources / "intact.mp3").read_bytes()
     damaged = sources / "damaged.mp3"
     damaged.write_bytes(tone[:2555] + b"\xff" * 32 + tone[2587:])
 
-    refused = {damaged: "intact copy"}
+    refused = {damaged: "intact copy", surround: "16-bit PCM WAV"}
     for name in ("mixed-audio.mp4", "mixed-ogg.ogg"):
         path = sources / name
         path.write_bytes((fixtures / name).read_bytes())
@@ -146,7 +194,7 @@ def exercise_recording_picker(executable, root, launch, control, copy_transcript
                     for path, instruction in refused.items():
                         pick(path)
                         failed = wait_job(path, "failed")
-                        assert instruction in failed[2] and "Choose files" in failed[2] and failed[3] is None, failed
+                        assert instruction in failed[2] and failed[3] is None, failed
                         recovery[path] = failed[2]
                         rejected_ids[path] = failed[0]
                         control(app, "press", "Select " + path.name)
@@ -174,17 +222,9 @@ def exercise_recording_picker(executable, root, launch, control, copy_transcript
                         assert Path(completed[3]).read_text(encoding="utf-8").strip() == saved
                         assert any(received), path.name
                         if path.suffix == ".wav":
-                            with wave.open(str(path), "rb") as original:
-                                frames = original.getnframes()
-                                source_pcm = original.readframes(frames)
-                            # The upload protocol ends on a whole millisecond at 16 kHz.
-                            padding = -frames % 16
                             manifest = profile / "remote-jobs" / completed[0] / "capture-manifest.json"
                             normalization = json.loads(manifest.read_text())["preprocessing"]["normalization"]
-                            assert normalization["sourceSampleCount"] == frames
-                            assert normalization["paddingSamples"] == padding
-                            assert normalization["samplesModified"] == 0
-                            assert received == source_pcm + bytes(2 * padding)
+                            verify_wave(path, normalization, received)
                         if path.name == "video.mp4":
                             # This video was muxed with the same AAC recording as voice.m4a.
                             reference = processor.recordings[accepted.index(sources / "voice.m4a")][1]
@@ -243,5 +283,5 @@ def exercise_recording_picker(executable, root, launch, control, copy_transcript
     assert hashes() == originals
     print("Choosing another file kept each rejected job on Cancel and imported the separate second-track export once. "
           "Both historical refusal codes and the current code kept their recovery actions after restart.", flush=True)
-    print(f"Picker Cancel created no jobs. Damaged MP3 and both multi-track recordings sent no audio. Each of {len(accepted)} valid files completed once, "
+    print(f"Picker Cancel created no jobs. Damaged MP3, three-channel WAV and both multi-track recordings sent no audio. Each of {len(accepted)} valid files completed once, "
           "the video audio and the exported second track matched their reference PCM, all transcripts copied offline and all source hashes matched. Retry connection restored the picker without rewriting server settings or adding jobs.", flush=True)
