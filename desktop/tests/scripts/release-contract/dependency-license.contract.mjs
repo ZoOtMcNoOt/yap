@@ -11,8 +11,7 @@ import {
 
 import {
   cargoCommandEnvironment,
-  verifyShippedDependencyInventory,
-  verifyShippedDependencyNotices,
+  verifyShippedDependencyArtifacts,
 } from "../shipped-dependency-inventory.mjs";
 import { readRepoFile } from "./workflow-access.mjs";
 
@@ -68,9 +67,13 @@ test("Cargo dependency inventory disables terminal color in machine-readable out
   );
 });
 
+let artifactCheck;
+function verifiedArtifacts() {
+  return artifactCheck ??= verifyShippedDependencyArtifacts();
+}
+
 test("desktop runtime dependencies are exhaustively mapped from exact lockfiles", async () => {
-  const inventory = await verifyShippedDependencyInventory();
-  const notices = await verifyShippedDependencyNotices(inventory);
+  const { inventory, notices } = await verifiedArtifacts();
   const tauriConfig = JSON.parse(await readRepoFile("desktop/src-tauri/tauri.conf.json"));
 
   assert.ok(inventory.packages.javascript.length > 0);
@@ -114,7 +117,7 @@ test("authenticated WebSocket dependencies stay exact, minimal, and notice-bound
     /^tungstenite = \{ version = "=0\.28\.0", default-features = false, features = \["handshake"\] \}$/m,
   );
 
-  const inventory = await verifyShippedDependencyInventory();
+  const { inventory } = await verifiedArtifacts();
   const expected = new Map([
     ["async-tungstenite", ["0.32.1", "MIT"]],
     ["data-encoding", ["2.11.0", "MIT"]],

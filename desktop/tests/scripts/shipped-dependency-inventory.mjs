@@ -117,12 +117,14 @@ export async function buildShippedDependencyArtifacts() {
   return { inventory, notices };
 }
 
-export async function buildShippedDependencyInventory() {
-  return (await buildShippedDependencyArtifacts()).inventory;
+export async function verifyShippedDependencyArtifacts() {
+  const artifacts = await buildShippedDependencyArtifacts();
+  await verifyInventory(artifacts.inventory);
+  await verifyNotices(artifacts.notices, artifacts.inventory);
+  return artifacts;
 }
 
-export async function verifyShippedDependencyInventory() {
-  const { inventory } = await buildShippedDependencyArtifacts();
+async function verifyInventory(inventory) {
   const expected = serialize(inventory);
   const actual = await readFile(inventoryPath, "utf8");
   assert(
@@ -150,19 +152,16 @@ export async function verifyShippedDependencyInventory() {
       );
     }
   }
-  return inventory;
 }
 
-export async function verifyShippedDependencyNotices(inventory = null) {
-  const expectedArtifacts = await buildShippedDependencyArtifacts();
-  const expected = serialize(expectedArtifacts.notices);
+async function verifyNotices(expectedNotices, inventory) {
+  const expected = serialize(expectedNotices);
   const actual = await readFile(noticeBundlePath, "utf8");
   assert(
     actual === expected,
     "Shipped dependency notice bundle differs from the exact installed dependency sources.",
   );
   const notices = JSON.parse(actual);
-  const comparedInventory = inventory ?? JSON.parse(await readFile(inventoryPath, "utf8"));
   const documentHashes = new Set();
   for (const document of notices.documents) {
     assert(
@@ -178,7 +177,7 @@ export async function verifyShippedDependencyNotices(inventory = null) {
   for (const ecosystem of shippedEcosystems) {
     assert(
       serialize(notices.packages[ecosystem])
-        === serialize(comparedInventory.packages[ecosystem].map((packageRecord) => ({
+        === serialize(inventory.packages[ecosystem].map((packageRecord) => ({
           name: packageRecord.name,
           version: packageRecord.version,
           noticeDisposition: packageRecord.noticeDisposition,
@@ -202,7 +201,6 @@ export async function verifyShippedDependencyNotices(inventory = null) {
       }
     }
   }
-  return notices;
 }
 
 async function resolvePackageNotice({
@@ -524,8 +522,8 @@ function assert(condition, message) {
 async function main(args) {
   const write = args.includes("--write");
   assert(args.every((argument) => argument === "--write"), "Unknown inventory argument.");
-  const artifacts = await buildShippedDependencyArtifacts();
   if (write) {
+    const artifacts = await buildShippedDependencyArtifacts();
     await Promise.all([
       writeFile(inventoryPath, serialize(artifacts.inventory), "utf8"),
       writeFile(noticeBundlePath, serialize(artifacts.notices), "utf8"),
@@ -533,8 +531,7 @@ async function main(args) {
     console.log("Shipped dependency inventory and exact notice bundle updated.");
     return;
   }
-  const inventory = await verifyShippedDependencyInventory();
-  const notices = await verifyShippedDependencyNotices(inventory);
+  const { inventory, notices } = await verifyShippedDependencyArtifacts();
   console.log(
     `Shipped dependency inventory passed (${inventory.packages.javascript.length} JavaScript, `
       + `${inventory.packages.rust.length} Rust packages, `
