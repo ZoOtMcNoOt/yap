@@ -9,7 +9,7 @@ dependencies = [
     "psycopg[binary]==3.3.4",
     "pyjwt[crypto]==2.15.0",
     "pyyaml==6.0.3",
-    "websockets==16.1.1",
+    "websockets==17.4",
 ]
 
 [project.scripts]
