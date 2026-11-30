@@ -107,6 +107,7 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
         sessions.splice(sessions.findIndex((entry) => entry.sessionId === identity.sessionId), 1);
         return;
       }
+      if (command === "export_recovered_recording") return "recovered-export.wav";
       if (command === "recover_live_session") {
         if (recoveryFails) { recoveryFails = false; throw new Error("Recovery interrupted. Try again."); }
         const session = sessions.find((entry) => entry.sessionId === (args as { sessionId: string }).sessionId)!;

@@ -4,6 +4,7 @@ export type HistoryEntryActions = {
   onCopy: (entry: TranscriptHistoryEntry) => void;
   onDelete: (entry: TranscriptHistoryEntry) => void;
   onDeleteRecoverable: (entry: TranscriptHistoryEntry) => void;
+  onExportRecovered: (sessionId: string) => void;
   onHide: (entry: TranscriptHistoryEntry) => void;
   onOpen: (entry: TranscriptHistoryEntry) => void;
   onPreview: (entry: TranscriptHistoryEntry) => void;

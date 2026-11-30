@@ -3,10 +3,13 @@
 use std::{
     ffi::OsStr,
     fs::{File, OpenOptions},
-    io::{self, ErrorKind, Write},
+    io::{self, ErrorKind},
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
+
+#[cfg(test)]
+use std::io::Write;
 
 use crate::bounded_file::metadata_is_link_or_reparse;
 #[cfg(unix)]
@@ -87,16 +90,25 @@ impl NewFileDestination {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(super) fn publish(
         &self,
         text: &str,
+        commit: impl FnOnce(&Self, &OsStr) -> io::Result<()>,
+    ) -> io::Result<()> {
+        self.publish_with(|file| file.write_all(text.as_bytes()), commit)
+    }
+
+    pub(super) fn publish_with(
+        &self,
+        write: impl FnOnce(&mut File) -> io::Result<()>,
         commit: impl FnOnce(&Self, &OsStr) -> io::Result<()>,
     ) -> io::Result<()> {
         self.revalidate()?;
         let (name, mut file) = self.reserve()?;
         let identity = file_identity(&file)?;
         let result = (|| {
-            file.write_all(text.as_bytes())?;
+            write(&mut file)?;
             file.sync_all()?;
             self.revalidate()?;
             self.require_staging(&name, identity)?;

@@ -11,6 +11,7 @@ import type { TranscriptHistoryEntry } from "@/history-model";
 import {
   deleteRecoverableLiveSession,
   deleteSavedLiveSession,
+  exportRecoveredRecording,
   recoverLiveSession,
   type SavedLiveSession,
 } from "@/live";
@@ -125,6 +126,15 @@ export async function runDeleteRecoverableHistoryEntry(
   }
 }
 
+async function exportRecoveredWav(sessionId: string) {
+  try {
+    const path = await exportRecoveredRecording(sessionId);
+    if (path) toast.success("Recovered WAV exported", { description: path });
+  } catch (error) {
+    toast.error(String(error || "Export failed"));
+  }
+}
+
 export function useHistoryActions(ports: HistoryActionPorts) {
   const portsRef = useRef(ports);
   portsRef.current = ports;
@@ -148,6 +158,7 @@ export function useHistoryActions(ports: HistoryActionPorts) {
   return {
     deleteHistoryEntry,
     deleteRecoverableHistoryEntry,
+    exportRecoveredWav,
     hideHistoryEntry,
     recoverHistoryEntry,
   };

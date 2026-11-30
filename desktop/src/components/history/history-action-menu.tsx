@@ -1,5 +1,6 @@
 import { ArrowClockwise as Recover } from "@phosphor-icons/react/ArrowClockwise";
 import { Copy } from "@phosphor-icons/react/Copy";
+import { Export } from "@phosphor-icons/react/Export";
 import { EyeSlash } from "@phosphor-icons/react/EyeSlash";
 import { FileText } from "@phosphor-icons/react/FileText";
 import { FolderOpen } from "@phosphor-icons/react/FolderOpen";
@@ -50,7 +51,7 @@ export function HistoryActionMenu({
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const canDelete = canDeleteTranscriptHistoryEntry(entry);
   const recoverable = isRecoverableTranscriptHistoryEntry(entry);
-  const canMutateRecoverable = recoverableLiveSessionActionIdentity(entry) !== undefined;
+  const recoverableIdentity = recoverableLiveSessionActionIdentity(entry);
   const audioOnly = isAudioOnlySavedRecording(entry);
   const hideOnly = isUntrustedNativeLiveTranscriptHistoryEntry(entry);
 
@@ -75,12 +76,18 @@ export function HistoryActionMenu({
           <DropdownMenuLabel>{recoverable ? "Partial" : audioOnly ? "Recording" : "Transcript"}</DropdownMenuLabel>
           {recoverable ? (
             <DropdownMenuGroup>
-              {isRecoveredAudioRecording(entry) ? (
-                <DropdownMenuItem onSelect={() => actions.onOpen(entry)}>
-                  <FileText />
-                  Open recovered recording
-                </DropdownMenuItem>
-              ) : canMutateRecoverable ? (
+              {recoverableIdentity && isRecoveredAudioRecording(entry) ? (
+                <>
+                  <DropdownMenuItem onSelect={() => actions.onOpen(entry)}>
+                    <FileText />
+                    Open recovered recording
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => actions.onExportRecovered(recoverableIdentity.sessionId)}>
+                    <Export />
+                    Export recovered WAV…
+                  </DropdownMenuItem>
+                </>
+              ) : recoverableIdentity ? (
                 <DropdownMenuItem onSelect={() => actions.onRecover(entry)}>
                   <Recover />
                   Recover
@@ -90,7 +97,7 @@ export function HistoryActionMenu({
                 <EyeSlash />
                 Hide
               </DropdownMenuItem>
-              {canMutateRecoverable ? (
+              {recoverableIdentity ? (
                 <DropdownMenuItem
                   onSelect={(event) => {
                     event.preventDefault();

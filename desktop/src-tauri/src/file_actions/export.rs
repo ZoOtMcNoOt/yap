@@ -11,6 +11,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 pub(crate) mod accepted_correction;
 pub(crate) mod accepted_revision_json;
+pub(crate) mod recovered_recording;
 pub(crate) mod speaker_transcript;
 
 const EXPORT_UNCONFIRMED: &str = "Export could not be confirmed. Check the selected destination before trying again; the file may already have been saved.";
@@ -150,6 +151,7 @@ fn validate_text(text: &str) -> Result<(), String> {
 
 pub(crate) enum ExportKind {
     Transcript,
+    RecoveredRecording,
     AcceptedWordTimings,
     RevisionBackup,
     ConnectionReview,
@@ -162,6 +164,7 @@ pub(crate) fn export_destination(
     kind: ExportKind,
 ) -> Result<crate::atomic_text::NewFileDestination, String> {
     let (extension, description) = match kind {
+        ExportKind::RecoveredRecording => ("wav", "recovered recording"),
         ExportKind::AcceptedWordTimings => ("json", "saved word timings"),
         ExportKind::RevisionBackup => ("json", "correction backup"),
         ExportKind::Transcript => ("txt", "transcript"),
@@ -182,7 +185,7 @@ pub(crate) fn export_destination(
         .is_some_and(|ext| ext.eq_ignore_ascii_case(extension))
     {
         return Err(format!(
-            "Export uses UTF-8 text. Choose a .{extension} filename."
+            "Choose a .{extension} filename for the {description}."
         ));
     }
     let name = selected

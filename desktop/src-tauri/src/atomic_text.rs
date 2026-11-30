@@ -25,7 +25,14 @@ pub(crate) fn write(path: &Path, text: &str) -> std::io::Result<()> {
 }
 
 pub(crate) fn write_new(destination: &NewFileDestination, text: &str) -> std::io::Result<()> {
-    destination.publish(text, |destination, staging| destination.commit_new(staging))
+    write_new_with(destination, |file| file.write_all(text.as_bytes()))
+}
+
+pub(crate) fn write_new_with(
+    destination: &NewFileDestination,
+    write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    destination.publish_with(write, NewFileDestination::commit_new)
 }
 
 fn publish(
