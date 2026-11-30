@@ -186,7 +186,7 @@ def evaluate_governed_knowledge_gate(
             label="governed knowledge portable suite",
             timeout=1_800,
         )
-        _validate_portable_test_result(portable_result)
+        validate_portable_test_result(portable_result)
         _run_command(
             [
                 sys.executable,
@@ -374,7 +374,7 @@ def _validate_database_test_result(
         raise ValueError("governed knowledge Postgres result did not pass")
 
 
-def _validate_portable_test_result(value: Mapping[str, object]) -> None:
+def validate_portable_test_result(value: Mapping[str, object]) -> None:
     if (
         set(value)
         != {
