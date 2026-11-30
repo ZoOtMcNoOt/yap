@@ -94,6 +94,9 @@ def exercise(executable, root):
         else:
             raise AssertionError("The installed app did not copy the saved transcript")
 
+    from recording_picker_check import exercise_recording_picker
+    exercise_recording_picker(executable, root, launch, control, copy_transcript)
+
     with launch(executable, profile) as app:
         control(app, "press", "Transcribe")
 
@@ -137,8 +140,6 @@ def exercise(executable, root):
             control(app, "press", "Review recording meeting.wav")
             copy_transcript(app, "Copy plain-text transcript for meeting.wav", expected)
             assert snapshot(profile, db) == original
-    from recording_picker_check import exercise_recording_picker
-    exercise_recording_picker(executable, root, launch, control, copy_transcript)
     print("Recovered both imports. Both completed rows and all 12 original files matched after restart.", flush=True)
 
 

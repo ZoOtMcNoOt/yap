@@ -1,8 +1,8 @@
-name: Installed import queue recovery
+name: Installed Linux import queue recovery
 
 on:
   push:
-    branches: [qualification/installed-import-queue]
+    branches: [qualification/installed-opus-linux]
   workflow_dispatch:
 
 permissions:
@@ -20,12 +20,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
-            bundle: dmg
-            speech: macos-aarch64
-          - os: windows-2025
-            bundle: nsis
-            speech: windows-x86_64
           - os: ubuntu-24.04
             bundle: deb
             speech: linux-x86_64
@@ -108,7 +102,7 @@ jobs:
         run: |
           sudo apt-get install -y ./product/desktop/src-tauri/target/debug/bundle/deb/*.deb
           dpkg-query -W yap
-          dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' python verification/test-installed-import-queue.py /usr/bin/yap-desktop
+          xvfb-run -a -s '-screen 0 1280x900x24' dbus-run-session -- python verification/test-installed-import-queue.py /usr/bin/yap-desktop
       - name: Exercise the installed macOS app
         if: runner.os == 'macOS'
         shell: bash
