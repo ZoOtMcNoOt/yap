@@ -70,9 +70,21 @@ def exercise_recording_picker(executable, root, launch, control, copy_transcript
     with wave.open(str(wav), "wb") as recording:
         recording.setparams((1, 2, 16_000, 0, "NONE", ""))
         recording.writeframes(pcm)
-    mp3 = sources / "intact.mp3"
-    tone = (PRODUCT / "desktop/src-tauri/tests/fixtures/tone-44k-stereo.mp3").read_bytes()
-    mp3.write_bytes(tone)
+    fixtures = PRODUCT / "desktop/src-tauri/tests/fixtures"
+    accepted = [wav]
+    # M4A and MP4 both admit this single-track AAC-LC ISO BMFF recording.
+    for display_name, fixture in (
+        ("intact.mp3", "tone-44k-stereo.mp3"),
+        ("stereo.flac", "tone-44k-stereo.flac"),
+        ("vorbis.ogg", "tone-44k-stereo.ogg"),
+        ("lossless.ogg", "tone-48k-mono-flac.ogg"),
+        ("voice.m4a", "tone-44k-stereo.m4a"),
+        ("voice.mp4", "tone-44k-stereo.m4a"),
+    ):
+        path = sources / display_name
+        path.write_bytes((fixtures / fixture).read_bytes())
+        accepted.append(path)
+    tone = (sources / "intact.mp3").read_bytes()
     damaged = sources / "damaged.mp3"
     damaged.write_bytes(tone[:2555] + b"\xff" * 32 + tone[2587:])
 
@@ -124,16 +136,17 @@ def exercise_recording_picker(executable, root, launch, control, copy_transcript
                     control(app, "text", failed[2])
                     assert (jobs.creates, jobs.uploads, len(processor.recordings)) == (0, 0, 0)
                     assert db.execute("SELECT COUNT(*) FROM client_preflight_artifacts WHERE job_id=?", (failed[0],)).fetchone() == (0,)
-                    for index, path in enumerate((wav, mp3)):
+                    for index, path in enumerate(accepted):
                         pick(path)
                         control(app, "press", "Confirm language")
                         completed = wait_job(path, "complete")
                         assert len(processor.recordings) == index + 1
                         saved, received = processor.recordings[index]
                         assert Path(completed[3]).read_text(encoding="utf-8").strip() == saved
+                        assert any(received), path.name
                         if path == wav:
                             assert received == pcm
-                    assert jobs.creates == 2 and jobs.uploads == 2
+                    assert jobs.creates == jobs.uploads == len(accepted)
         finally:
             server.shutdown()
             thread.join()
@@ -142,9 +155,10 @@ def exercise_recording_picker(executable, root, launch, control, copy_transcript
         control(app, "press", "Select " + damaged.name)
         control(app, "text", failed[2])
         control(app, "press", "Home")
-        for path, (text, _) in zip((wav, mp3), processor.recordings, strict=True):
+        for path, (text, _) in zip(accepted, processor.recordings, strict=True):
             control(app, "press", "Review recording " + path.name)
             copy_transcript(app, f"Copy transcript for {path.name}", text)
             control(app, "press", "Close")
     assert hashes() == originals
-    print("Picker Cancel created no jobs. Damaged MP3 sent no audio. Two valid imports completed once, the WAV matched all 16000 PCM bytes, and both transcripts reopened after the service stopped.", flush=True)
+    print(f"Picker Cancel created no jobs. Damaged MP3 sent no audio. Each of {len(accepted)} valid files completed once, "
+          "the WAV matched all 16000 PCM bytes, all transcripts copied offline and all source hashes matched.", flush=True)
