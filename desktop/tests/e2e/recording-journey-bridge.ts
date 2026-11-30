@@ -147,6 +147,10 @@ export async function installRecordingJourneyBridge(page: Page, restoredStatus?:
       if (command === "read_text_file" || command === "read_text_preview") {
         if (command === "read_text_file") fullTranscriptReads += 1;
         if (readFails) throw new Error("The saved transcript could not be read.");
+        if (command === "read_text_preview") {
+          const { maxChars = 600 } = args as { maxChars?: number };
+          return Array.from(text).slice(0, maxChars).join("");
+        }
         return text;
       }
       if (command === "open_app_path" || command === "reveal_app_path") {

@@ -18,6 +18,7 @@ export type TranscriptHistoryEntry = {
 };
 
 export const maxTranscriptHistoryEntries = 500;
+export const historyTranscriptPreviewChars = 600;
 
 function isHistoryEntry(value: unknown): value is TranscriptHistoryEntry {
   if (!value || typeof value !== "object") return false;
