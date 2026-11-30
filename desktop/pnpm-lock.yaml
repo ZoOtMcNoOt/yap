@@ -24,6 +24,9 @@ overrides:
   undici@6: 6.29.1
   undici@7: 7.30.1
 
+patchedDependencies:
+  '@wdio/native-core@2.0.0-next.0': d15ba523ec496afcee2ecde7c47a73d9eb45369594facfc0ac66bb903633f542
+
 importers:
 
   .:
@@ -97,10 +100,10 @@ importers:
         version: 10.2.0
       '@wdio/tauri-plugin':
         specifier: 2.0.0-next.0
-        version: 2.0.0-next.0(@tauri-apps/api@2.12.5)(@wdio/logger@10.2.0)(tsx@4.23.15)(webdriverio@10.2.0(supports-color@8.1.1)(yauzl@2.10.0))
+        version: 2.0.0-next.0(@tauri-apps/api@2.12.5)(@wdio/logger@10.2.0)(supports-color@8.1.1)(tsx@4.23.15)(webdriverio@10.2.0(supports-color@8.1.1)(yauzl@2.10.0))
       '@wdio/tauri-service':
         specifier: 2.0.0-next.0
-        version: 2.0.0-next.0(@wdio/globals@10.2.0(expect-webdriverio@8.1.0(@wdio/types@10.2.0)(webdriverio@10.2.0(supports-color@8.1.1)(yauzl@2.10.0)))(webdriverio@10.2.0(supports-color@8.1.1)(yauzl@2.10.0)))(@wdio/logger@10.2.0)(@wdio/types@10.2.0)(tsx@4.23.15)(webdriverio@10.2.0(supports-color@8.1.1)(yauzl@2.10.0))
+        version: 2.0.0-next.0(@wdio/globals@10.2.0(expect-webdriverio@8.1.0(@wdio/types@10.2.0)(webdriverio@10.2.0(supports-color@8.1.1)(yauzl@2.10.0)))(webdriverio@10.2.0(supports-color@8.1.1)(yauzl@2.10.0)))(@wdio/logger@10.2.0)(@wdio/types@10.2.0)(supports-color@8.1.1)(tsx@4.23.15)(webdriverio@10.2.0(supports-color@8.1.1)(yauzl@2.10.0))
       tailwindcss:
         specifier: ^4.3.5
         version: 4.3.5
@@ -4566,10 +4569,10 @@ snapshots:
       - supports-color
       - yauzl
 
-  '@wdio/native-core@2.0.0-next.0(@wdio/logger@10.2.0)(@wdio/types@10.2.0)(tsx@4.23.15)(webdriverio@10.2.0(supports-color@8.1.1)(yauzl@2.10.0))':
+  '@wdio/native-core@2.0.0-next.0(patch_hash=d15ba523ec496afcee2ecde7c47a73d9eb45369594facfc0ac66bb903633f542)(@wdio/logger@10.2.0)(@wdio/types@10.2.0)(supports-color@8.1.1)(tsx@4.23.15)(webdriverio@10.2.0(supports-color@8.1.1)(yauzl@2.10.0))':
     dependencies:
       '@wdio/native-types': 3.0.0-next.0(@wdio/types@10.2.0)(webdriverio@10.2.0(supports-color@8.1.1)(yauzl@2.10.0))
-      '@wdio/native-utils': 3.0.0-next.0(@wdio/logger@10.2.0)(tsx@4.23.15)(webdriverio@10.2.0(supports-color@8.1.1)(yauzl@2.10.0))
+      '@wdio/native-utils': 3.0.0-next.0(@wdio/logger@10.2.0)(supports-color@8.1.1)(tsx@4.23.15)(webdriverio@10.2.0(supports-color@8.1.1)(yauzl@2.10.0))
       debug: 4.4.3(supports-color@8.1.1)
       get-port: 7.2.0
       tslib: 2.9.1
@@ -4587,7 +4590,7 @@ snapshots:
       '@wdio/types': 10.2.0
       webdriverio: 10.2.0(supports-color@8.1.1)(yauzl@2.10.0)
 
-  '@wdio/native-utils@3.0.0-next.0(@wdio/logger@10.2.0)(tsx@4.23.15)(webdriverio@10.2.0(supports-color@8.1.1)(yauzl@2.10.0))':
+  '@wdio/native-utils@3.0.0-next.0(@wdio/logger@10.2.0)(supports-color@8.1.1)(tsx@4.23.15)(webdriverio@10.2.0(supports-color@8.1.1)(yauzl@2.10.0))':
     dependencies:
       debug: 4.4.3(supports-color@8.1.1)
       esbuild: 0.28.2
@@ -4682,23 +4685,23 @@ snapshots:
       easy-table: 1.2.0
       pretty-ms: 10.0.0
 
-  '@wdio/tauri-plugin@2.0.0-next.0(@tauri-apps/api@2.12.5)(@wdio/logger@10.2.0)(tsx@4.23.15)(webdriverio@10.2.0(supports-color@8.1.1)(yauzl@2.10.0))':
+  '@wdio/tauri-plugin@2.0.0-next.0(@tauri-apps/api@2.12.5)(@wdio/logger@10.2.0)(supports-color@8.1.1)(tsx@4.23.15)(webdriverio@10.2.0(supports-color@8.1.1)(yauzl@2.10.0))':
     dependencies:
       '@tauri-apps/api': 2.12.5
       '@wdio/native-spy': 2.0.0-next.0
-      '@wdio/native-utils': 3.0.0-next.0(@wdio/logger@10.2.0)(tsx@4.23.15)(webdriverio@10.2.0(supports-color@8.1.1)(yauzl@2.10.0))
+      '@wdio/native-utils': 3.0.0-next.0(@wdio/logger@10.2.0)(supports-color@8.1.1)(tsx@4.23.15)(webdriverio@10.2.0(supports-color@8.1.1)(yauzl@2.10.0))
     transitivePeerDependencies:
       - '@wdio/logger'
       - supports-color
       - tsx
       - webdriverio
 
-  '@wdio/tauri-service@2.0.0-next.0(@wdio/globals@10.2.0(expect-webdriverio@8.1.0(@wdio/types@10.2.0)(webdriverio@10.2.0(supports-color@8.1.1)(yauzl@2.10.0)))(webdriverio@10.2.0(supports-color@8.1.1)(yauzl@2.10.0)))(@wdio/logger@10.2.0)(@wdio/types@10.2.0)(tsx@4.23.15)(webdriverio@10.2.0(supports-color@8.1.1)(yauzl@2.10.0))':
+  '@wdio/tauri-service@2.0.0-next.0(@wdio/globals@10.2.0(expect-webdriverio@8.1.0(@wdio/types@10.2.0)(webdriverio@10.2.0(supports-color@8.1.1)(yauzl@2.10.0)))(webdriverio@10.2.0(supports-color@8.1.1)(yauzl@2.10.0)))(@wdio/logger@10.2.0)(@wdio/types@10.2.0)(supports-color@8.1.1)(tsx@4.23.15)(webdriverio@10.2.0(supports-color@8.1.1)(yauzl@2.10.0))':
     dependencies:
-      '@wdio/native-core': 2.0.0-next.0(@wdio/logger@10.2.0)(@wdio/types@10.2.0)(tsx@4.23.15)(webdriverio@10.2.0(supports-color@8.1.1)(yauzl@2.10.0))
+      '@wdio/native-core': 2.0.0-next.0(patch_hash=d15ba523ec496afcee2ecde7c47a73d9eb45369594facfc0ac66bb903633f542)(@wdio/logger@10.2.0)(@wdio/types@10.2.0)(supports-color@8.1.1)(tsx@4.23.15)(webdriverio@10.2.0(supports-color@8.1.1)(yauzl@2.10.0))
       '@wdio/native-spy': 2.0.0-next.0
       '@wdio/native-types': 3.0.0-next.0(@wdio/types@10.2.0)(webdriverio@10.2.0(supports-color@8.1.1)(yauzl@2.10.0))
-      '@wdio/native-utils': 3.0.0-next.0(@wdio/logger@10.2.0)(tsx@4.23.15)(webdriverio@10.2.0(supports-color@8.1.1)(yauzl@2.10.0))
+      '@wdio/native-utils': 3.0.0-next.0(@wdio/logger@10.2.0)(supports-color@8.1.1)(tsx@4.23.15)(webdriverio@10.2.0(supports-color@8.1.1)(yauzl@2.10.0))
       debug: 4.4.3(supports-color@8.1.1)
       get-port: 7.2.0
       tslib: 2.9.1

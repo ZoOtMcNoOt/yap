@@ -16,6 +16,16 @@ test("WebdriverIO can load the Tauri service and launcher from the locked packag
   assert.equal(typeof launcher, "function");
 });
 
+test("the standalone Tauri launcher can reserve distinct loopback ports for a restart", async () => {
+  const launcherRequire = createRequire(import.meta.resolve("@wdio/tauri-service"));
+  const { PortManager } = launcherRequire("@wdio/native-core");
+  const ports = new PortManager();
+  const first = await ports.allocatePort(0);
+  const second = await ports.allocatePort(first);
+  assert.ok(first > 0 && second > 0);
+  assert.notEqual(first, second);
+});
+
 test("the adapter's Mocha preserves unified and inline assertion diffs", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "yap-mocha-reporter-"));
   const cli = path.resolve(
