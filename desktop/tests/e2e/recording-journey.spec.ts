@@ -51,18 +51,33 @@ test("History finds words beyond the native preview and retries an unreadable tr
   await search.fill("CAFÉ");
   await expect(retry).toBeVisible();
   await expect(row).toHaveCount(0);
+  const fullReads = () => page.evaluate(() => (
+    window as unknown as { __recordingJourney: { getFullTranscriptReads(): number } }
+  ).__recordingJourney.getFullTranscriptReads());
+  const failedReads = await fullReads();
   await restoreTranscriptReads(page);
+  await search.fill("after the preview");
+  await expect(retry).toBeVisible();
+  expect(await fullReads()).toBe(failedReads);
   await retry.click();
   await expect(row).toBeVisible();
   await expect(retry).toHaveCount(0);
 
+  const successfulReads = await fullReads();
+  await page.evaluate(() => {
+    const bridge = (window as unknown as { __recordingJourney: { renameRecording(id: string, name: string): void } }).__recordingJourney;
+    bridge.renameRecording("restored-1", "renamed.mp3");
+  });
+  const renamed = page.getByRole("button", { name: "Review recording renamed.mp3", exact: true });
+  await expect(renamed).toBeVisible();
+  expect(await fullReads()).toBe(successfulReads);
   await search.fill("missing from the entire file");
   await expect(page.getByText("No recordings match that search.", { exact: true })).toBeVisible();
-  await expect(row).toHaveCount(0);
-  await search.fill("after the preview");
-  await expect(row).toBeVisible();
-  await row.click();
-  await expect(page.getByRole("dialog", { name: "restored.mp3" }).locator("pre")).toHaveText(transcript);
+  await expect(renamed).toHaveCount(0);
+  await search.fill("CAFÉ");
+  await expect(renamed).toBeVisible();
+  await renamed.click();
+  await expect(page.getByRole("dialog", { name: "renamed.mp3" }).locator("pre")).toHaveText(transcript);
 });
 
 test("a late full transcript read cannot restore a result for an earlier History query", async ({ page }) => {

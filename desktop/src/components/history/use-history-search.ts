@@ -273,17 +273,17 @@ export function useHistorySearch({
       return Array.from(preview).length >= historyTranscriptPreviewChars ? [outputPath] : [];
     });
   }, [searchBodies, indexingBodies, entriesWithTranscript, previewMatchPaths, previewTextByPath]);
-  const full = useFullTranscriptSearch(pathsBeyondPreview, normalizedQuery, retryGeneration);
+  const full = useFullTranscriptSearch(pathsBeyondPreview, searchableOutputPathSet, normalizedQuery, retryGeneration);
 
   return {
-    filteredEntries: full.matches?.size
-      ? searchableEntries.filter((entry) => previewMatchPaths.has(entry.outputPath) || full.matches?.has(entry.outputPath))
+    filteredEntries: full.matches.size
+      ? searchableEntries.filter((entry) => previewMatchPaths.has(entry.outputPath) || full.matches.has(entry.outputPath))
       : previewMatches,
     indexingBodies: indexingBodies || full.pending,
     loadPreviewText,
     previewTextByPath,
     retrySearchFailures,
-    unavailablePreviewPaths: full.unavailable?.size
+    unavailablePreviewPaths: full.unavailable.size
       ? new Set([...unavailablePreviewPaths, ...full.unavailable])
       : unavailablePreviewPaths,
   };

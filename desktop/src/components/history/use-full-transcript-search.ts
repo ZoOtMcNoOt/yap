@@ -4,55 +4,77 @@ import { useEffect, useMemo, useState } from "react";
 import { normalizeHistorySearchText } from "@/components/history/history-search";
 import { createHistoryReadScheduler, historyPreviewSearchBatchSize } from "@/lib/history-preview-loader";
 
-export function useFullTranscriptSearch(paths: string[], query: string, retry: number) {
+type FullSearchCache = {
+  query: string;
+  checked: Map<string, boolean>;
+  retry: number;
+  failed: Set<string>;
+};
+
+export function useFullTranscriptSearch(paths: string[], catalog: ReadonlySet<string>, query: string, retry: number) {
   const [scheduler] = useState(() => createHistoryReadScheduler<boolean>(2));
-  const request = useMemo(() => ({ paths, query, retry }), [paths, query, retry]);
-  const [result, setResult] = useState<{
-    request: typeof request;
-    complete: boolean;
-    matches: Set<string>;
-    unavailable: Set<string>;
-  }>();
+  const [settledQuery, setSettledQuery] = useState("");
+  const [cache, setCache] = useState<FullSearchCache>(() => ({
+    query: "", checked: new Map(), retry, failed: new Set(),
+  }));
 
   useEffect(() => {
-    if (!request.paths.length) return;
+    const timer = setTimeout(() => setSettledQuery(query), 250);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  useEffect(() => {
+    setCache((current) => {
+      if ([...current.checked.keys(), ...current.failed].every((path) => catalog.has(path))) return current;
+      return {
+        ...current,
+        checked: new Map([...current.checked].filter(([path]) => catalog.has(path))),
+        failed: new Set([...current.failed].filter((path) => catalog.has(path))),
+      };
+    });
+  }, [catalog]);
+
+  const { batchKey, matches, unavailable } = useMemo(() => {
+    const pending: string[] = [];
+    const matches = new Set<string>();
+    const unavailable = new Set<string>();
+    for (const path of paths) {
+      if (cache.retry === retry && cache.failed.has(path)) {
+        unavailable.add(path);
+      } else if (cache.query === query && cache.checked.has(path)) {
+        if (cache.checked.get(path)) matches.add(path);
+      } else if (pending.length < historyPreviewSearchBatchSize) {
+        pending.push(path);
+      }
+    }
+    // Upload progress refreshes the catalog. Identical paths must keep their in-flight reads.
+    return { batchKey: pending.length ? JSON.stringify(pending) : "", matches, unavailable };
+  }, [paths, query, retry, cache]);
+
+  useEffect(() => {
+    if (!batchKey || query !== settledQuery) return;
     const controller = new AbortController();
     const { signal } = controller;
-    // Let typing settle before opening saved files. Only match flags survive each read.
-    const timer = setTimeout(async () => {
-      const matches = new Set<string>();
-      const unavailable = new Set<string>();
-      for (let start = 0; start < request.paths.length; start += historyPreviewSearchBatchSize) {
-        const batch = request.paths.slice(start, start + historyPreviewSearchBatchSize);
-        const outcomes = await Promise.all(batch.map((path) =>
-          scheduler.read(async () => {
-            const text = await invoke<string>("read_text_file", { path });
-            return !signal.aborted && normalizeHistorySearchText(text).includes(request.query);
-          }, signal),
-        ));
-        if (signal.aborted) return;
+    const batch: string[] = JSON.parse(batchKey);
+    void Promise.all(batch.map((path) =>
+      scheduler.read(async () => {
+        const text = await invoke<string>("read_text_file", { path });
+        return !signal.aborted && normalizeHistorySearchText(text).includes(query);
+      }, signal),
+    )).then((outcomes) => {
+      if (signal.aborted) return;
+      setCache((current) => {
+        const checked = new Map(current.query === query ? current.checked : []);
+        const failed = new Set(current.retry === retry ? current.failed : []);
         outcomes.forEach((outcome, index) => {
-          if (outcome.status === "failed") unavailable.add(batch[index]);
-          if (outcome.status === "loaded" && outcome.value) matches.add(batch[index]);
+          if (outcome.status === "failed") failed.add(batch[index]);
+          if (outcome.status === "loaded") checked.set(batch[index], outcome.value);
         });
-        setResult({
-          request,
-          complete: start + batch.length === request.paths.length,
-          matches: new Set(matches),
-          unavailable: new Set(unavailable),
-        });
-      }
-    }, 250);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [request, scheduler]);
+        return { query, retry, checked, failed };
+      });
+    });
+    return () => controller.abort();
+  }, [batchKey, query, retry, scheduler, settledQuery]);
 
-  const current = result?.request === request ? result : undefined;
-  return {
-    matches: current?.matches,
-    unavailable: current?.unavailable,
-    pending: paths.length > 0 && !current?.complete,
-  };
+  return { matches, unavailable, pending: Boolean(batchKey) };
 }
