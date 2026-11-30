@@ -85,3 +85,14 @@ ffmpeg -f lavfi -i 'sine=frequency=440:sample_rate=48000:duration=2' \
 
 Stereo SHA-256: `3c78cf9b5ff77032297fcd424939fba31b4838c39a0f3badbfea9214060eae46`.
 Mono SHA-256: `c4cb3b1ea6c8614d15de53591a315fc76d8f443c36a66b3d7202e1f88b714ac0`.
+
+
+The multi-track import regressions derive from the synthetic 440 Hz and 880 Hz tracks in
+`tone-two-tracks.m4a`. These commands retain both tracks and use a second codec the desktop
+cannot decode, so admitting only the first track would lose audio.
+
+```bash
+ffmpeg -i tone-two-tracks.m4a -map 0:a:0 -map 0:a:1 -c:a:0 copy -c:a:1 truehd -strict -2 -ar:a:1 48000 -ac:a:1 2 -map_metadata -1 -fflags +bitexact -f mp4 mixed-audio.mp4
+ffmpeg -i tone-two-tracks.m4a -map 0:a:0 -map 0:a:1 -c:a:0 libvorbis -c:a:1 libspeex -ar:a:1 16000 -fflags +bitexact mixed-ogg.ogg
+ffmpeg -i mixed-audio.mp4 -map 0:a:1 -ac 1 -ar 16000 -c:a pcm_s16le -map_metadata -1 -fflags +bitexact -flags:a +bitexact chosen-second-track.wav
+```

@@ -1,7 +1,8 @@
 //! Bounded presentation timing for a single AAC track. Symphonia owns demuxing
 //! and decoding; its ISO-MP4 reader currently does not apply edit lists.
+use super::PreparationError;
 use std::{
-    collections::BTreeMap,
+    collections::BTreeSet,
     fs::File,
     io::{Read, Seek, SeekFrom},
 };
@@ -21,7 +22,8 @@ struct TrackTiming {
 }
 pub(super) struct MovieTiming {
     timescale: u32,
-    tracks: BTreeMap<u32, TrackTiming>,
+    audio_track_id: u32,
+    timing: TrackTiming,
 }
 #[derive(Clone, Copy)]
 pub(super) struct ContentRange {
@@ -36,7 +38,7 @@ impl MovieTiming {
     pub(super) fn read(
         source: &mut File,
         active: &mut impl FnMut() -> Result<(), String>,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, PreparationError> {
         let length = source.metadata().map_err(|_| invalid())?.len();
         let mut offset = 0u64;
         let mut movie = None;
@@ -45,7 +47,7 @@ impl MovieTiming {
             active()?;
             count += 1;
             if count > MAX_BOXES || length - offset < 8 {
-                return Err(invalid());
+                return Err(invalid().into());
             }
             source
                 .seek(SeekFrom::Start(offset))
@@ -62,7 +64,7 @@ impl MovieTiming {
                 size => (u64::from(size), 8),
             };
             if size < header_size || size > length - offset {
-                return Err(invalid());
+                return Err(invalid().into());
             }
             match &header[4..8] {
                 b"moof" => {
@@ -73,7 +75,7 @@ impl MovieTiming {
                 }
                 b"moov" => {
                     if movie.is_some() || size - header_size > MAX_MOVIE_BYTES {
-                        return Err(invalid());
+                        return Err(invalid().into());
                     }
                     let mut bytes = vec![0u8; (size - header_size) as usize];
                     source.read_exact(&mut bytes).map_err(|_| invalid())?;
@@ -84,43 +86,45 @@ impl MovieTiming {
             offset = offset.checked_add(size).ok_or_else(invalid)?;
         }
         source.seek(SeekFrom::Start(0)).map_err(|_| invalid())?;
-        movie.ok_or_else(invalid)
+        movie.ok_or_else(|| invalid().into())
     }
     fn parse(
         bytes: &[u8],
         count: &mut usize,
         active: &mut impl FnMut() -> Result<(), String>,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, PreparationError> {
         let mut timescale = None;
-        let mut tracks = BTreeMap::new();
+        let mut track_ids = BTreeSet::new();
+        let mut audio_track = None;
         for (kind, body) in boxes(bytes, count)? {
             active()?;
             match kind {
-                b"mvex" | b"cmov" => return Err(invalid()),
+                b"mvex" | b"cmov" => return Err(invalid().into()),
                 b"mvhd" => {
                     if timescale.is_some() {
-                        return Err(invalid());
+                        return Err(invalid().into());
                     }
                     let at = version_offset(body, 12, 20)?;
                     let scale = u32_at(body, at)?;
                     if scale == 0 {
-                        return Err(invalid());
+                        return Err(invalid().into());
                     }
                     timescale = Some(scale);
                 }
                 b"trak" => {
-                    if tracks.len() >= MAX_TRACKS {
-                        return Err(invalid());
+                    if track_ids.len() >= MAX_TRACKS {
+                        return Err(invalid().into());
                     }
                     let mut id = None;
                     let mut duration = None;
                     let mut edit = None;
                     let mut seen_edits = false;
+                    let mut audio_handler = None;
                     for (kind, body) in boxes(body, count)? {
                         match kind {
                             b"tkhd" => {
                                 if id.is_some() {
-                                    return Err(invalid());
+                                    return Err(invalid().into());
                                 }
                                 let at = version_offset(body, 12, 20)?;
                                 id = Some(u32_at(body, at)?);
@@ -130,14 +134,20 @@ impl MovieTiming {
                                     u64_at(body, 28)?
                                 });
                             }
+                            b"mdia" => {
+                                if audio_handler.is_some() {
+                                    return Err(invalid().into());
+                                }
+                                audio_handler = Some(media_is_audio(body, count)?);
+                            }
                             b"edts" => {
                                 if seen_edits {
-                                    return Err(invalid());
+                                    return Err(invalid().into());
                                 }
                                 seen_edits = true;
                                 let entries = boxes(body, count)?;
                                 if entries.len() != 1 || entries[0].0 != b"elst" {
-                                    return Err(invalid());
+                                    return Err(invalid().into());
                                 }
                                 edit = Some(parse_edit(entries[0].1)?);
                             }
@@ -145,25 +155,27 @@ impl MovieTiming {
                         }
                     }
                     let id = id.filter(|id| *id != 0).ok_or_else(invalid)?;
-                    if tracks
-                        .insert(
-                            id,
-                            TrackTiming {
-                                duration: duration.ok_or_else(invalid)?,
-                                edit,
-                            },
-                        )
-                        .is_some()
+                    if !track_ids.insert(id) {
+                        return Err(invalid().into());
+                    }
+                    let timing = TrackTiming {
+                        duration: duration.ok_or_else(invalid)?,
+                        edit,
+                    };
+                    if audio_handler.ok_or_else(invalid)?
+                        && audio_track.replace((id, timing)).is_some()
                     {
-                        return Err(invalid());
+                        return Err(PreparationError::MultipleTracks);
                     }
                 }
                 _ => {}
             }
         }
+        let (audio_track_id, timing) = audio_track.ok_or_else(invalid)?;
         Ok(Self {
             timescale: timescale.ok_or_else(invalid)?,
-            tracks,
+            audio_track_id,
+            timing,
         })
     }
     pub(super) fn content(
@@ -172,7 +184,10 @@ impl MovieTiming {
         rate: u32,
         media_frames: u64,
     ) -> Result<ContentRange, String> {
-        let track = self.tracks.get(&track).ok_or_else(invalid)?;
+        if track != self.audio_track_id {
+            return Err(invalid());
+        }
+        let track = &self.timing;
         let Some(edit) = track.edit else {
             return Ok(ContentRange {
                 start: 0,
@@ -207,6 +222,21 @@ impl MovieTiming {
             end,
         })
     }
+}
+
+// The media handler identifies an audio track even when the demuxer does not
+// recognize its sample-entry codec. Ignore handlers outside the media box.
+fn media_is_audio(bytes: &[u8], count: &mut usize) -> Result<bool, String> {
+    let mut handler = None;
+    for (kind, body) in boxes(bytes, count)? {
+        if kind == b"hdlr" {
+            if handler.is_some() || body.len() < 24 || body[..4] != [0; 4] {
+                return Err(invalid());
+            }
+            handler = Some(&body[8..12] == b"soun");
+        }
+    }
+    handler.ok_or_else(invalid)
 }
 
 type Atom<'a> = (&'a [u8], &'a [u8]);
@@ -322,6 +352,9 @@ mod tests {
         edit[size - 4..].copy_from_slice(&0x0001_0000u32.to_be_bytes());
         let mut parts = atom(b"tkhd", &track);
         parts.extend(atom(b"edts", &atom(b"elst", &edit)));
+        let mut handler = [0; 24];
+        handler[8..12].copy_from_slice(b"soun");
+        parts.extend(atom(b"mdia", &atom(b"hdlr", &handler)));
         let mut bytes = atom(b"mvhd", &header);
         bytes.extend(atom(b"trak", &parts));
         bytes
@@ -334,6 +367,20 @@ mod tests {
             assert_eq!((range.start, range.end), (1024, 45_124));
             assert!(timing.content(8, 44_100, 45_124).is_err());
         }
+    }
+    #[test]
+    fn audio_handler_must_be_unique_complete_and_bound_to_selected_track() {
+        let mut handler = [0; 24];
+        handler[8..12].copy_from_slice(b"soun");
+        let audio = atom(b"hdlr", &handler);
+        assert!(media_is_audio(&audio, &mut 0).unwrap());
+        assert!(media_is_audio(&[audio.as_slice(), &audio].concat(), &mut 0).is_err());
+        assert!(media_is_audio(&atom(b"hdlr", &handler[..12]), &mut 0).is_err());
+        assert!(media_is_audio(&atom(b"free", &handler), &mut 0).is_err());
+        let mut video = movie(0);
+        let kind = video.windows(4).position(|b| b == b"soun").unwrap();
+        video[kind..kind + 4].copy_from_slice(b"vide");
+        assert!(MovieTiming::parse(&video, &mut 0, &mut || Ok(())).is_err());
     }
     #[test]
     fn mpeg4_malformed_duplicate_and_excessive_boxes_are_refused() {
@@ -377,31 +424,27 @@ mod tests {
     fn mpeg4_presentation_rounding_never_invents_coarse_silence() {
         let timing = MovieTiming {
             timescale: 1000,
-            tracks: BTreeMap::from([(
-                7,
-                TrackTiming {
-                    duration: 998,
-                    edit: Some(Edit {
-                        duration: 997,
-                        start: 1024,
-                    }),
-                },
-            )]),
+            audio_track_id: 7,
+            timing: TrackTiming {
+                duration: 998,
+                edit: Some(Edit {
+                    duration: 997,
+                    start: 1024,
+                }),
+            },
         };
         let range = timing.content(7, 44_100, 44_992).unwrap();
         assert_eq!((range.start, range.end), (1024, 44_992));
         let coarse = MovieTiming {
             timescale: 1,
-            tracks: BTreeMap::from([(
-                7,
-                TrackTiming {
+            audio_track_id: 7,
+            timing: TrackTiming {
+                duration: 1,
+                edit: Some(Edit {
                     duration: 1,
-                    edit: Some(Edit {
-                        duration: 1,
-                        start: 1024,
-                    }),
-                },
-            )]),
+                    start: 1024,
+                }),
+            },
         };
         assert!(coarse.content(7, 44_100, 12_049).is_err());
     }

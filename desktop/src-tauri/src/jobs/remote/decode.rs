@@ -321,7 +321,13 @@ fn write_resampled_audio(
     Ok(())
 }
 
-fn audio_track(format: &dyn FormatReader) -> Result<(&Track, &AudioCodecParameters), String> {
+fn audio_track(
+    format: &dyn FormatReader,
+) -> Result<(&Track, &AudioCodecParameters), PreparationError> {
+    // An Ogg logical stream can have no recognized codec parameters.
+    if format.format_info().short_name == "ogg" && format.tracks().len() > 1 {
+        return Err(PreparationError::MultipleTracks);
+    }
     let mut tracks = format.tracks().iter().filter_map(|track| {
         track
             .codec_params
@@ -333,9 +339,7 @@ fn audio_track(format: &dyn FormatReader) -> Result<(&Track, &AudioCodecParamete
         .next()
         .ok_or_else(|| "imported audio has no decodable track".to_string())?;
     if tracks.next().is_some() {
-        return Err(
-            "imported audio contains multiple audio tracks; select a single-track recording".into(),
-        );
+        return Err(PreparationError::MultipleTracks);
     }
     Ok(track)
 }
