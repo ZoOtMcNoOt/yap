@@ -37,19 +37,17 @@ pub fn scan_recordings(directory: &Path) -> Result<RecordingScan, String> {
             .and_then(|manifest| validate_committed_capture(directory, manifest))
         {
             Ok(committed) => scan.complete.push(committed),
-            Err(complete_error) => {
-                match read_recovered_partial_capture(directory, name, &session) {
-                    Ok(()) => scan.recovered_partial.push(RecoveredPartialCapture {
-                        session_id: session,
-                        directory: directory.to_path_buf(),
-                    }),
-                    Err(_) => scan.damaged.push(DamagedCommittedCapture {
-                        session_id: session,
-                        directory: directory.to_path_buf(),
-                        reason: bounded_scan_reason(&complete_error),
-                    }),
-                }
-            }
+            Err(complete_error) => match read_recovered_partial_capture(directory, &session) {
+                Ok(_) => scan.recovered_partial.push(RecoveredPartialCapture {
+                    session_id: session,
+                    directory: directory.to_path_buf(),
+                }),
+                Err(_) => scan.damaged.push(DamagedCommittedCapture {
+                    session_id: session,
+                    directory: directory.to_path_buf(),
+                    reason: bounded_scan_reason(&complete_error),
+                }),
+            },
         }
     }
     for session in partial_ids {
@@ -88,12 +86,11 @@ fn bounded_scan_reason(error: &str) -> String {
     format!("Damaged complete capture commit: {detail}")
 }
 
-fn read_recovered_partial_capture(
+pub(crate) fn read_recovered_partial_capture(
     directory: &Path,
-    name: &str,
     expected_session: &SessionId,
-) -> Result<(), String> {
-    let text = read_regular_artifact(directory, name)
+) -> Result<PartialRecoveryCommit, String> {
+    let text = read_regular_artifact(directory, &format!("live-{expected_session}.commit.json"))
         .map_err(|error| format!("Failed to read partial recovery commit: {error}"))?;
     let commit: PartialRecoveryCommit = serde_json::from_str(&text)
         .map_err(|error| format!("Failed to parse partial recovery commit: {error}"))?;
@@ -127,7 +124,7 @@ fn read_recovered_partial_capture(
     {
         return Err("partial recovery sidecar does not match the commit".into());
     }
-    Ok(())
+    Ok(commit)
 }
 
 fn validate_committed_capture(

@@ -489,3 +489,48 @@ fn recovered_session_actions_bind_to_the_source_artifact() {
         saved.source_path.as_str(),
     );
 }
+
+#[test]
+fn recovered_wav_export_preserves_existing_files_and_refuses_changes_in_the_picker() {
+    use crate::file_actions::export::recovered_recording::export_recovered_wav;
+    let root = test_dir("export-recovered-wav");
+    let dir = root.join("recordings");
+    let app_data = root.join("profile");
+    std::fs::create_dir_all(&app_data).unwrap();
+    let session = SessionId::new("s-recovered-export").unwrap();
+    {
+        let mut recording = StreamingRecording::create(&dir, session.clone()).unwrap();
+        recording.append_pcm16(&[1, 0, 2, 0]).unwrap();
+    }
+    let never_choose = || panic!("unrepaired audio reached the save dialog");
+    assert!(export_recovered_wav(&dir, &session, &app_data, never_choose).is_err());
+    let saved = recover_session_for_test(&dir, &session).unwrap();
+    let original = std::fs::read(&saved.source_path).unwrap();
+    let export =
+        |path: &Path| export_recovered_wav(&dir, &session, &app_data, || Ok(Some(path.into())));
+    assert_eq!(
+        export_recovered_wav(&dir, &session, &app_data, || Ok(None)).unwrap(),
+        None
+    );
+    assert!(export(&dir.join("copy.wav")).is_err());
+    assert!(export(&app_data.join("copy.wav")).is_err());
+    assert!(export(&root.join("copy.txt")).is_err());
+
+    let output = root.join("copy.wav");
+    export(&output.with_extension("")).unwrap();
+    assert_eq!(std::fs::read(&output).unwrap(), original);
+    std::fs::write(&output, b"existing destination").unwrap();
+    assert!(export(&output).unwrap_err().contains("already exists"));
+    assert_eq!(std::fs::read(&output).unwrap(), b"existing destination");
+
+    let stale_output = root.join("changed.wav");
+    let result = export_recovered_wav(&dir, &session, &app_data, || {
+        let mut changed = original.clone();
+        *changed.last_mut().unwrap() ^= 1;
+        std::fs::write(&saved.source_path, changed).unwrap();
+        Ok(Some(stale_output.clone()))
+    });
+    assert!(result.unwrap_err().contains("could not be verified"));
+    assert!(!stale_output.exists());
+    std::fs::remove_dir_all(root).unwrap();
+}

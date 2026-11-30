@@ -222,8 +222,11 @@ test("partial recovery failures retain the artifact and retry the native identit
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("button", { name: "Open recovered recording live-partial-1" }).click();
   await page.getByRole("button", { name: "Actions for live-partial-1" }).click();
-  await expect(page.getByRole("menuitem")).toHaveText(["Open recovered recording", "Hide", "Delete"]);
+  await expect(page.getByRole("menuitem")).toHaveText(["Open recovered recording", "Export recovered WAV…", "Hide", "Delete"]);
+  await page.getByRole("menuitem", { name: "Export recovered WAV…" }).click();
+  await expect(page.getByText("Recovered WAV exported", { exact: true })).toBeVisible();
   const actions = await calls(page);
+  expect(actions).toContainEqual({ command: "export_recovered_recording", args: { sessionId: "partial-1" } });
   expect(actions).toContainEqual({ command: "open_app_path", args: { path: "C:\\Yap\\live-recordings\\live-partial-1.wav" } });
   const attempts = actions.filter((entry) => entry.command === "recover_live_session");
   expect(attempts).toHaveLength(2);

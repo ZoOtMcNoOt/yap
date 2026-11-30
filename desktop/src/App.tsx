@@ -323,6 +323,7 @@ export default function App() {
           onOpenHelp={() => openWorkspace("help")}
           onPreview={(entry) => void previewHistoryEntry(entry)}
           onReveal={(entry) => void revealPath(entry.outputPath)}
+          onExportRecovered={historyActions.exportRecoveredWav}
           onRecover={(entry) => void historyActions.recoverHistoryEntry(entry)}
           onRetryCatalog={retryCatalog}
           onSelect={openHistoryEntry}

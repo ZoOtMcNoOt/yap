@@ -11,6 +11,13 @@ const DEFAULT_BUFFER_CAPACITY_SAMPLES: usize = 32_768;
 const MIN_CAPTURE_PACKETS: usize = 8;
 const MAX_CAPTURE_PACKETS: usize = 32;
 const CAPTURE_SAMPLE_BUDGET: usize = DEFAULT_BUFFER_CAPACITY_SAMPLES * MAX_CAPTURE_PACKETS;
+// ALSA uses this as its poll deadline throughout capture. A loaded desktop
+// can briefly delay a callback even though the microphone is still available.
+const CAPTURE_DEVICE_TIMEOUT: Duration = if cfg!(target_os = "linux") {
+    Duration::from_secs(2)
+} else {
+    Duration::from_millis(250)
+};
 
 #[cfg(any(target_os = "macos", test))]
 mod stream_owner;
@@ -135,7 +142,7 @@ where
             move |error| {
                 let _ = errors.try_send(error);
             },
-            Some(Duration::from_millis(250)),
+            Some(CAPTURE_DEVICE_TIMEOUT),
         )
         .map_err(|error| format!("Microphone access failed: {error}"))
 }
