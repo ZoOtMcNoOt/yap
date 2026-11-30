@@ -31,8 +31,12 @@ jobs:
         include:
           - os: macos-15
             bundle: dmg
+            speech_platform: macos-aarch64
+            python: python3
           - os: windows-2025
             bundle: nsis
+            speech_platform: windows-x86_64
+            python: python
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_INCREMENTAL: "0"
@@ -53,6 +57,11 @@ jobs:
           toolchain: 1.96.0
       - run: pnpm install --frozen-lockfile
         working-directory: desktop
+      - name: Stage the pinned desktop speech runtime
+        shell: bash
+        run: |
+          ${{ matrix.python }} verification/stage-desktop-speech-runtime.py ${{ matrix.speech_platform }} "$RUNNER_TEMP"
+          echo "SHERPA_ONNX_ARCHIVE_DIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
       - run: pnpm tauri build --verbose --debug --ci --bundles ${{ matrix.bundle }} -- --locked
         working-directory: desktop
       - name: Exercise the installed Windows app
