@@ -241,6 +241,11 @@ export default function App() {
     openWorkspace("transcribe");
   }
 
+  function showImportOptions() {
+    goToTranscribe();
+    requestAnimationFrame(() => importHeadingRef.current?.focus());
+  }
+
   async function pickFiles() {
     goToTranscribe();
 
@@ -358,7 +363,7 @@ export default function App() {
         failureRef={queueFailureRef}
         replacementAction={canPickFiles
           ? { label: "Choose another file", run: pickFiles }
-          : { label: "Show import options", run: () => importHeadingRef.current?.focus() }}
+          : { label: "Show import options", run: showImportOptions }}
         exportBusy={exportBusy}
         onExportTimed={onExportTimed}
         timedExportError={timedExportError}

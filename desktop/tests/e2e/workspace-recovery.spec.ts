@@ -44,6 +44,7 @@ test("an offline rejected import leads to connection recovery and then the picke
   await page.goto("/");
   await page.getByRole("button", { name: "Transcribe", exact: true }).click();
   await page.getByRole("button", { name: "Select offline-interview.wav" }).click();
+  await page.getByRole("button", { name: "Correct", exact: true }).click();
   await page.getByRole("button", { name: "Show import options" }).click();
   await expect(page.getByRole("heading", { name: "Recording server unavailable" })).toBeFocused();
   await expect(page.getByRole("button", { name: "Retry transcription" })).toHaveCount(0);
