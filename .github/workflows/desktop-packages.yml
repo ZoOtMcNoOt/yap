@@ -29,10 +29,10 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           version: 11.7.0
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v6
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
           package-manager-cache: false
@@ -71,6 +71,14 @@ jobs:
           else
             python3 verification/test-desktop-dictation.py
           fi
+      - name: Run the linked ONNX dependency regression
+        working-directory: desktop/src-tauri
+        shell: bash
+        run: |
+          set -o pipefail
+          test_name=stt::ambernet_language_detector::tests::shipped_runtime_classifies_successive_feature_tensors
+          cargo test --locked --lib "$test_name" -- --exact | tee "$RUNNER_TEMP/onnx-test.log"
+          grep -Fqx "test $test_name ... ok" "$RUNNER_TEMP/onnx-test.log"
       - name: Check installed Debian package
         if: runner.os == 'Linux'
         run: |
@@ -121,10 +129,10 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           version: 11.7.0
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v6
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
           package-manager-cache: false
