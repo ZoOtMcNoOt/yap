@@ -13,10 +13,8 @@ the token validation policy (identical to the one CI proves in
 `verification/mock-oidc-owner-flow.py`), the identity repository, the job
 store, chunk upload, commit, and ownership enforcement.
 
-What is absent, and says so: an ASR runtime. Jobs are accepted, stored, and
-owned; processing fails with a message naming this script. Attaching real
-transcription is the node-setup runbook's job (a vLLM/NeMo worker pool), not a
-demo's.
+The demo accepts and stores jobs. Its worker has no ASR runtime, so the job
+status reports ASR_WORKER_FAILED. The node setup runbook covers worker provisioning.
 """
 
 from __future__ import annotations
@@ -61,6 +59,7 @@ def _reexec_under_server_venv_if_needed() -> None:
 _reexec_under_server_venv_if_needed()
 sys.path.insert(0, str(_SERVER_SRC))
 
+from demo_recording import CATALOG_REVISION  # noqa: E402
 from yap_server.api.app import create_server  # noqa: E402
 from yap_server.auth import RepositoryBackedRequestAuthenticator  # noqa: E402
 from yap_server.auth.identity_repository import SqliteIdentityRepository  # noqa: E402
@@ -92,12 +91,6 @@ def _demo_identity_constants():
     return module
 
 
-# The revision is bookkeeping the job store requires (a lowercase SHA-256).
-# This one is a deterministic digest naming the absent runtime — it is not a
-# verified ASR catalog and does not pretend to be one.
-_DEMO_CATALOG_REVISION = hashlib.sha256(b"yap-demo-server-no-asr-runtime").hexdigest()
-# Route model revisions are validated as full immutable commits (40 hex), not
-# content digests — truncate the naming digest to that shape.
 _DEMO_MODEL_REVISION = hashlib.sha256(b"yap-demo-server-no-asr-model").hexdigest()[:40]
 
 _NO_RUNTIME_MESSAGE = (
@@ -133,7 +126,7 @@ class DemoUnprovisionedAsrProcessor:
     for a transcribing deployment.
     """
 
-    asr_catalog_revision = _DEMO_CATALOG_REVISION
+    asr_catalog_revision = CATALOG_REVISION
 
     def resolve_route(self, catalog_language_bcp47: str) -> AsrRouteDecision:
         return AsrRouteDecision(
@@ -242,7 +235,7 @@ def main() -> None:
     print(f"  live     ws://127.0.0.1:{arguments.live_port}")
     print(f"  issuer   {issuer}")
     print(f"  state    {state_root}")
-    print(f"  asr      none attached — jobs fail processing with a message saying so")
+    print("  asr      none attached — processing reports ASR_WORKER_FAILED")
     live_started = False
     try:
         live_server.start()

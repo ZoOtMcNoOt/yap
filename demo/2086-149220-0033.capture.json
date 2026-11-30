@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 2,
+  "sessionId": "s-70fcb86d30422141c5c37cb7",
+  "source": {
+    "displayName": "2086-149220-0033.wav",
+    "sha256": "5fceacff0315d49cb59fcc505bcecf1ed5f2f35c2897b1e65a59f30e5d922150",
+    "byteLength": 237964
+  },
+  "preprocessing": {
+    "schemaVersion": 2,
+    "normalization": {
+      "status": "complete",
+      "componentId": "yap-imported-audio-normalizer",
+      "componentRevision": "canonical-pcm16-normalization-v1",
+      "method": "canonical_pcm16_identity",
+      "inputSourceSha256": "5fceacff0315d49cb59fcc505bcecf1ed5f2f35c2897b1e65a59f30e5d922150",
+      "sourcePcmSha256": "e4f060e29f1bfa6faa8292159d7599ece5fc627f14d4caf7a588b8f9aa566cf3",
+      "outputPcmSha256": "e4f060e29f1bfa6faa8292159d7599ece5fc627f14d4caf7a588b8f9aa566cf3",
+      "audioCodec": "pcm_s16le",
+      "sampleRateHz": 16000,
+      "channels": 1,
+      "sourceSampleCount": 118960,
+      "outputSampleCount": 118960,
+      "paddingSamples": 0,
+      "gainAppliedMilliDb": 0,
+      "samplesModified": 0,
+      "sourceTimePreserved": true
+    },
+    "vad": {
+      "status": "error",
+      "component": {
+        "id": "sherpa-onnx-silero-vad",
+        "revision": "sherpa-onnx-1.13.4",
+        "modelId": "k2-fsa/silero_vad.onnx",
+        "modelRevision": "github-release-asset-271935959",
+        "artifactSha256": "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6"
+      },
+      "sourceSampleCount": 118960,
+      "intervals": [],
+      "errorCode": "artifact_unavailable"
+    }
+  },
+  "languageDecision": {
+    "mode": "fixed",
+    "languageBcp47": "en-US",
+    "disposition": "primary"
+  },
+  "chunks": [
+    {
+      "replayKey": {
+        "schemaVersion": 1,
+        "sessionId": "s-70fcb86d30422141c5c37cb7",
+        "trackId": "track-1",
+        "sequenceStart": 0,
+        "sequenceEnd": 118959
+      },
+      "contentIdentity": {
+        "sha256": "e4f060e29f1bfa6faa8292159d7599ece5fc627f14d4caf7a588b8f9aa566cf3",
+        "byteLength": 237920
+      },
+      "audioCodec": "pcm_s16le",
+      "sampleRateHz": 16000,
+      "channels": 1,
+      "startMs": 0,
+      "durationMs": 7435
+    }
+  ]
+}
