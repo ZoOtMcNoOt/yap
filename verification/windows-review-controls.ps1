@@ -69,6 +69,24 @@ function Press-Key($Control) {
     $null = Wait-For "keyboard focus on $($Control.Current.Name)" { $Control.Current.HasKeyboardFocus }
     [Windows.Forms.SendKeys]::SendWait(" ")
 }
+function Confirm-ButtonAction($Control, [string]$Description, [scriptblock]$Observed) {
+    Press-Key $Control
+    $sinceKey = [Diagnostics.Stopwatch]::StartNew()
+    $state = @{ invoked = $false }
+    $null = Wait-For $Description {
+        if (& $Observed) { return $true }
+        # WebView2 can report focus and still miss the synthetic Space.
+        # Only the exact Copy button or confirmation opener can be invoked twice.
+        if (-not $state.invoked -and $sinceKey.Elapsed.TotalSeconds -ge 2) {
+            $state.invoked = $true
+            $pattern = $null
+            if ($Control.Current.IsEnabled -and
+                $Control.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
+                $pattern.Invoke()
+            }
+        }
+    }
+}
 function Picker([string]$Title = "Export connection review $([char]0x2014) choose a new file") {
     Wait-For "owned $Title dialog" {
         $popup = [ReviewWindow]::GetLastActivePopup([IntPtr]$handle)
@@ -93,23 +111,9 @@ switch ($Action) {
             if ($item -and $item.Current.IsEnabled) { $item }
         }
         if ($Action -eq "openClearConfirmation") {
-            Press-Key $control
-            $sinceKey = [Diagnostics.Stopwatch]::StartNew()
-            $state = @{ invoked = $false }
-            $null = Wait-For "visible Clear queue confirmation" {
+            Confirm-ButtonAction $control "visible Clear queue confirmation" {
                 $confirm = Element $workspace "Clear queue" ([Windows.Automation.ControlType]::Button)
-                if ($confirm -and -not $confirm.Current.IsOffscreen) { return $confirm }
-                # The runner can drop a synthetic Space after reporting keyboard focus.
-                # Invoke only the original opener. The confirmation stays a separate action.
-                if (-not $state.invoked -and $sinceKey.Elapsed.TotalSeconds -ge 2) {
-                    $state.invoked = $true
-                    $trigger = Element $workspace "Clear" ([Windows.Automation.ControlType]::Button)
-                    $pattern = $null
-                    if ($trigger -and $trigger.Current.IsEnabled -and
-                        $trigger.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
-                        $pattern.Invoke()
-                    }
-                }
+                $confirm -and -not $confirm.Current.IsOffscreen
             }
         } else {
             Press $control
@@ -126,10 +130,13 @@ switch ($Action) {
                 if ($copy -and $copy.Current.IsEnabled) { return $copy }
             }
         }
-        $null = Wait-For "writable clipboard" { [Windows.Forms.Clipboard]::SetText("Pending import review"); return $true }
-        Press-Key $button
-        $null = Wait-For "saved transcript on the independent Windows clipboard" {
-            [Windows.Forms.Clipboard]::GetText().TrimEnd([char[]]"`r`n") -ceq $Expected
+        $pending = "Pending import review"
+        $null = Wait-For "writable clipboard" { [Windows.Forms.Clipboard]::SetText($pending); return $true }
+        Confirm-ButtonAction $button "saved transcript on the independent Windows clipboard" {
+            $copied = [Windows.Forms.Clipboard]::GetText().TrimEnd([char[]]"`r`n")
+            if ($copied -ceq $Expected) { return $true }
+            if ($copied -and $copied -cne $pending) { throw "Copy returned different text for $recording" }
+            return $false
         }
     }
     "text" { $null = Wait-For $Value { Element $workspace $Value } }
