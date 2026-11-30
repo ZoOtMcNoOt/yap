@@ -1,42 +1,19 @@
 version: 2
-# One grouped pull request per ecosystem per week. Ungrouped bumps each needed
-# their own regeneration of the shipped dependency inventory, so a quiet week
-# of patch releases produced several pull requests that were all individually
-# unmergeable.
+# One batch lets maintainers refresh the shipped inventory and license notices together.
+multi-ecosystem-groups:
+  weekly-dependencies:
+    schedule:
+      interval: weekly
+
 updates:
   - package-ecosystem: npm
     directory: /desktop
-    schedule:
-      interval: weekly
-    groups:
-      wdio-core:
-        patterns:
-          - "@wdio/cli"
-          - "@wdio/local-runner"
-          - "@wdio/mocha-framework"
-          - "@wdio/spec-reporter"
-          - webdriverio
-      wdio-tauri:
-        patterns:
-          - "@wdio/tauri-plugin"
-          - "@wdio/tauri-service"
-      npm-minor-and-patch:
-        patterns:
-          - "*"
-        update-types:
-          - minor
-          - patch
+    patterns: ["*"]
+    multi-ecosystem-group: weekly-dependencies
   - package-ecosystem: cargo
     directory: /desktop/src-tauri
-    schedule:
-      interval: weekly
-    groups:
-      cargo-minor-and-patch:
-        patterns:
-          - "*"
-        update-types:
-          - minor
-          - patch
+    patterns: ["*"]
+    multi-ecosystem-group: weekly-dependencies
     ignore:
       # windows 0.62 exposes windows-future 0.3 WinRT types. Updating this
       # independently to 0.100 breaks WAM; revisit with the Windows bindings.
@@ -49,31 +26,13 @@ updates:
           - 0.18.1
   - package-ecosystem: cargo
     directory: /server/orchestrator
-    schedule:
-      interval: weekly
-    groups:
-      orchestrator-minor-and-patch:
-        patterns:
-          - "*"
-        update-types:
-          - minor
-          - patch
+    patterns: ["*"]
+    multi-ecosystem-group: weekly-dependencies
   - package-ecosystem: uv
     directory: /server
-    schedule:
-      interval: weekly
-    groups:
-      server-minor-and-patch:
-        patterns:
-          - "*"
-        update-types:
-          - minor
-          - patch
+    patterns: ["*"]
+    multi-ecosystem-group: weekly-dependencies
   - package-ecosystem: github-actions
     directory: /
-    schedule:
-      interval: weekly
-    groups:
-      github-actions:
-        patterns:
-          - "*"
+    patterns: ["*"]
+    multi-ecosystem-group: weekly-dependencies
