@@ -20,12 +20,10 @@ updates:
       - dependency-name: windows-future
         versions:
           - ">=0.100.0"
-      # reqwest-websocket 0.6 accepts the 0.28 WebSocketConfig by type.
-      # Coordinate pre-1.0 minor upgrades with the connector.
+      # Keep routine updates on 0.28 while reqwest-websocket 0.6 requires its WebSocketConfig.
       - dependency-name: tungstenite
         update-types: ["version-update:semver-minor"]
-      # CPAL 0.17 changes device naming, sample formats and capture-error callbacks.
-      # Qualify microphone migration before adopting a new pre-1.0 minor.
+      # Keep routine updates on CPAL 0.16 until saved devices, input formats and overrun recovery are qualified.
       - dependency-name: cpal
         update-types: ["version-update:semver-minor"]
         versions:
