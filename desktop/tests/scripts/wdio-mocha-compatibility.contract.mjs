@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -16,24 +16,38 @@ test("WebdriverIO can load the Tauri service and launcher from the locked packag
   assert.equal(typeof launcher, "function");
 });
 
-test("the adapter's Mocha preserves unified and inline assertion diffs", () => {
-  const Base = mochaRequire("./lib/reporters/base.js");
-  const previous = { inlineDiffs: Base.inlineDiffs, useColors: Base.useColors };
+test("the adapter's Mocha preserves unified and inline assertion diffs", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "yap-mocha-reporter-"));
+  const cli = path.resolve(
+    path.dirname(adapterRequire.resolve("mocha/package.json")),
+    adapterRequire("mocha/package.json").bin.mocha,
+  );
   try {
-    Base.useColors = false;
+    await writeFile(path.join(directory, "diff.test.cjs"), `
+      const assert = require("node:assert/strict");
+      it("displays the assertion diff", () => assert.equal("before", "after"));
+    `);
     for (const inline of [false, true]) {
-      Base.inlineDiffs = inline;
-      const output = Base.generateDiff("before\n", "after\n");
-      assert.doesNotMatch(output, /failed to generate Mocha diff/i);
-      assert.match(output, /before/);
-      assert.match(output, /after/);
-      if (!inline) {
-        assert.match(output, /-before/);
-        assert.match(output, /\+after/);
+      const args = [cli, "--no-color", "--reporter", "spec"];
+      if (inline) args.push("--inline-diffs");
+      const result = spawnSync(process.execPath, [...args, "*.test.cjs"], {
+        cwd: directory, encoding: "utf8", timeout: 10000,
+      });
+      assert.ifError(result.error);
+      assert.equal(result.status, 1, result.stderr);
+      assert.match(result.stdout, /1 failing/);
+      assert.doesNotMatch(result.stdout, /failed to generate Mocha diff/i);
+      assert.match(result.stdout, /before/);
+      assert.match(result.stdout, /after/);
+      if (inline) {
+        assert.match(result.stdout, /actual expected/);
+      } else {
+        assert.match(result.stdout, /-before/);
+        assert.match(result.stdout, /\+after/);
       }
     }
   } finally {
-    Object.assign(Base, previous);
+    await rm(directory, { recursive: true, force: true });
   }
 });
 
