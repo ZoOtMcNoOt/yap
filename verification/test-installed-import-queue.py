@@ -77,9 +77,9 @@ def exercise(executable, root):
         print(action, name, flush=True)
         subprocess.run([*driver, str(proc.pid), action, name], timeout=60, check=True)
 
-    def copy_transcript(app, name, expected):
+    def copy_transcript(app, button, expected):
         subprocess.run(clear_clipboard, input="Pending import review", text=True, check=True)
-        control(app, "press", f"Copy plain-text transcript for {name}")
+        control(app, "press", button)
         for _ in range(15):
             if subprocess.check_output(paste, text=True).rstrip("\r\n") == expected:
                 break
@@ -128,7 +128,7 @@ def exercise(executable, root):
         with launch(executable, profile) as app:
             control(app, "press", "Home")
             control(app, "press", "Review recording meeting.wav")
-            copy_transcript(app, "meeting.wav", expected)
+            copy_transcript(app, "Copy plain-text transcript for meeting.wav", expected)
             assert snapshot(profile, db) == original
     from recording_picker_check import exercise_recording_picker
     exercise_recording_picker(executable, root, launch, control, copy_transcript)
