@@ -3,8 +3,10 @@ from concurrent.futures import Future
 from contextlib import closing
 from dataclasses import replace
 from datetime import UTC, datetime
+import cmath
 import hashlib
 import json
+import math
 from pathlib import Path
 import sqlite3
 import struct
@@ -107,6 +109,28 @@ def verify_wave(path, normalization, received):
     print(f"{path.name}: {count} source frames at {rate} Hz, {frames} verified output samples, {padding} padding samples.", flush=True)
 
 
+def verify_opus(path, normalization, received):
+    channels, frames, tones = {
+        "mono note.oga": (1, 48_000, [(440, 0.125)]),
+        "stereo note.opus": (2, 96_384, [(440, 0.1252), (880, 0.1243)]),
+    }[path.name]
+    decoded = normalization["decodedFrom"]
+    assert (decoded["channels"], decoded["sampleRateHz"], decoded["frameCount"]) == (channels, 48_000, frames)
+    samples = frames // 3
+    assert normalization["sourceSampleCount"] == normalization["outputSampleCount"] == samples
+    assert normalization["paddingSamples"] == normalization["samplesModified"] == 0
+    assert len(received) == samples * 2
+    # Compare the audible midsection with independent FFmpeg reference levels.
+    clip = struct.unpack_from("<12800h", received, 1600 * 2)
+    for frequency, reference in tones:
+        amplitude = 2 * abs(sum(
+            sample / 32768 * cmath.exp(-2j * math.pi * frequency * i / 16000)
+            for i, sample in enumerate(clip)
+        )) / len(clip)
+        assert abs(amplitude - reference) < 0.005, (path.name, frequency, amplitude)
+    print(f"{path.name}: {channels} channels, {frames} audible frames, {samples} uploaded samples.", flush=True)
+
+
 def exercise_recording_picker(executable, root, launch, control, copy_transcript):
     profile = root / "picker-profile"
     sources = root / "Picker recordings"
@@ -125,6 +149,8 @@ def exercise_recording_picker(executable, root, launch, control, copy_transcript
         ("stereo.flac", "tone-44k-stereo.flac"),
         ("vorbis.ogg", "tone-44k-stereo.ogg"),
         ("lossless.ogg", "tone-48k-mono-flac.ogg"),
+        ("mono note.oga", "tone-opus.ogg"),
+        ("stereo note.opus", "tone-short-packets.opus"),
         ("voice.m4a", "tone-44k-stereo.m4a"),
         ("voice.mp4", "tone-44k-stereo.m4a"),
         ("video.mp4", "tone-video.mp4"),
@@ -140,6 +166,9 @@ def exercise_recording_picker(executable, root, launch, control, copy_transcript
     damaged.write_bytes(tone[:2555] + b"\xff" * 32 + tone[2587:])
 
     refused = {damaged: "intact copy", surround: "16-bit PCM WAV"}
+    surround_opus = sources / "surround.opus"
+    surround_opus.write_bytes((fixtures / "silence-surround.opus").read_bytes())
+    refused[surround_opus] = "mono or stereo audio track"
     for name in ("mixed-audio.mp4", "mixed-ogg.ogg"):
         path = sources / name
         path.write_bytes((fixtures / name).read_bytes())
@@ -221,10 +250,13 @@ def exercise_recording_picker(executable, root, launch, control, copy_transcript
                         saved, received = processor.recordings[index]
                         assert Path(completed[3]).read_text(encoding="utf-8").strip() == saved
                         assert any(received), path.name
-                        if path.suffix == ".wav":
+                        if path.suffix in (".wav", ".oga", ".opus"):
                             manifest = profile / "remote-jobs" / completed[0] / "capture-manifest.json"
                             normalization = json.loads(manifest.read_text())["preprocessing"]["normalization"]
-                            verify_wave(path, normalization, received)
+                            if path.suffix == ".wav":
+                                verify_wave(path, normalization, received)
+                            else:
+                                verify_opus(path, normalization, received)
                         if path.name == "video.mp4":
                             # This video was muxed with the same AAC recording as voice.m4a.
                             reference = processor.recordings[accepted.index(sources / "voice.m4a")][1]

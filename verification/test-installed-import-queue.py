@@ -68,8 +68,12 @@ def exercise(executable, root):
         clear_clipboard = ["pbcopy"]
     elif sys.platform == "win32":
         driver = ["pwsh", "-NoProfile", "-NonInteractive", "-STA", "-File", str(CHECKS / "windows-review-controls.ps1")]
+    elif sys.platform == "linux":
+        driver = ["/usr/bin/python3", str(CHECKS / "linux-recording-controls.py")]
+        paste = ["xclip", "-selection", "clipboard", "-out"]
+        clear_clipboard = ["xclip", "-selection", "clipboard", "-in"]
     else:
-        raise RuntimeError("Expected an installed macOS or Windows client")
+        raise RuntimeError(f"No installed desktop driver for {sys.platform}")
 
     def control(proc, action, name, *args):
         print(action, name, flush=True)
