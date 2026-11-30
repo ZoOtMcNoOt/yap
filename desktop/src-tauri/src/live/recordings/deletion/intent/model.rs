@@ -10,7 +10,8 @@ use super::validation::validate_deletion_intent;
 
 pub(in crate::live::recordings) const DELETION_INTENT_SCHEMA_VERSION: u16 = 1;
 pub(in crate::live::recordings) const CANCELLED_START_DELETION_REASON: &str = "cancelled-start";
-pub(super) const MAX_DELETION_ARTIFACTS: usize = 128;
+// Allow one recovery receipt for each of the 64 accepted corrections.
+pub(super) const MAX_DELETION_ARTIFACTS: usize = 128 + 64;
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]

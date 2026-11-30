@@ -86,15 +86,17 @@ func key(_ code: CGKeyCode, flags: CGEventFlags = []) throws {
 }
 
 func goToPath(_ path: String) throws {
+    let previousFocus = attribute(app, kAXFocusedUIElementAttribute)
     try key(5, flags: [.maskCommand, .maskShift])
     try waitFor("Go to Folder field") {
         guard let item = attribute(app, kAXFocusedUIElementAttribute),
               CFGetTypeID(item) == AXUIElementGetTypeID() else { return false }
+        if let previousFocus, CFEqual(previousFocus, item) { return false }
         let field = item as! AXUIElement
         guard let role = attribute(field, kAXRoleAttribute) as? String,
               [kAXTextFieldRole, kAXComboBoxRole].contains(role),
               let value = attribute(field, kAXValueAttribute) as? String,
-              !value.hasPrefix("transcript") else { return false }
+              !value.hasPrefix("transcript"), !value.hasPrefix("correction-") else { return false }
         return AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, path as CFString) == .success
     }
     try key(36)
@@ -103,18 +105,19 @@ func goToPath(_ path: String) throws {
 func exerciseExport(_ exportLabel: String, directory target: URL, cancelled: String, saved: String) throws {
     let directory = target.path
     let folder = target.lastPathComponent
+    let existing = try Set(FileManager.default.contentsOfDirectory(atPath: directory))
     try clickButton(exportLabel)
     try clickButton("Cancel")
     try waitFor("cancelled export") {
         find(app, role: kAXStaticTextRole, label: cancelled) != nil
     }
-    guard try FileManager.default.contentsOfDirectory(atPath: directory).isEmpty else {
+    guard try Set(FileManager.default.contentsOfDirectory(atPath: directory)) == existing else {
         throw HistoryFailure("Cancelling export created a file")
     }
     try clickButton(exportLabel)
     try waitFor("native Save button") { find(app, role: kAXButtonRole, label: "Save") != nil }
     try goToPath(directory)
-    try waitFor("the chosen export directory") {
+    try waitFor("\(folder) in the \(exportLabel) Save dialog") {
         find(app, role: kAXPopUpButtonRole, label: folder) != nil ||
             find(app, role: kAXButtonRole, label: folder) != nil ||
             find(app, role: kAXStaticTextRole, label: folder) != nil
@@ -135,7 +138,7 @@ case ["stop"]:
     try clickButton("Stop")
 default:
     let exporting = CommandLine.arguments[2] == "review-and-export"
-    guard (exporting && CommandLine.arguments.count == 7) ||
+    guard (exporting && CommandLine.arguments.count == 11) ||
         (CommandLine.arguments[2] == "review" && CommandLine.arguments.count == 5) else {
         throw HistoryFailure("Expected settings, start, stop, review or review-and-export")
     }
@@ -206,18 +209,51 @@ default:
         try key(53)
         try clickButton("Review recording tone-mono-vorbis.webm")
         try clickButton("Review corrections")
-        let restoreLabel = "Restore revision 1 from backup…"
-        try clickButton(restoreLabel)
-        try clickButton("Cancel")
-        try clickButton(restoreLabel)
-        try waitFor("native Open button") { find(app, role: kAXButtonRole, label: "Open") != nil }
-        try goToPath(CommandLine.arguments[6])
-        try waitFor("selected revision backup") {
-            if find(app, role: kAXStaticTextRole, label: "Saved accepted revision 2") != nil { return true }
-            guard let open = find(app, role: kAXButtonRole, label: "Open"),
-                  attribute(open, kAXEnabledAttribute) as? Bool == true else { return false }
-            try press(open, "Open the revision backup")
-            return true
+        let both = CommandLine.arguments[7] == "both"
+        let backups = URL(fileURLWithPath: CommandLine.arguments[8])
+        let source = both ? backups : URL(fileURLWithPath: CommandLine.arguments[6])
+        func openBackup(_ number: Int, fileNumber: Int, expected: String, action: String? = nil, role: String = kAXStaticTextRole) throws {
+            try clickButton(action ?? "Restore revision \(number) from backup…")
+            try waitFor("native Open button") { find(app, role: kAXButtonRole, label: "Open") != nil }
+            try goToPath(source.appendingPathComponent(String(format: "correction-%020d.json", fileNumber)).path)
+            try waitFor("selected revision backup") {
+                if find(app, role: role, label: expected) != nil { return true }
+                guard let open = find(app, role: kAXButtonRole, label: "Open"),
+                      attribute(open, kAXEnabledAttribute) as? Bool == true else { return false }
+                try press(open, "Open the revision backup")
+                return true
+            }
+            try waitFor(expected) { find(app, role: role, label: expected) != nil }
+        }
+        if !both {
+            let action = "Check backup for revision 1…"
+            try clickButton(action)
+            try clickButton("Cancel")
+            try openBackup(1, fileNumber: 2, expected: "The selected backup does not match the exact bytes recorded for revision 1.", action: action)
+            let label = "Damaged file for revision 1"
+            try openBackup(1, fileNumber: 1, expected: label, action: action, role: kAXTextFieldRole)
+            guard let field = find(app, role: kAXTextFieldRole, label: label),
+                  let shown = attribute(field, kAXValueAttribute) as? String else { throw HistoryFailure("History did not expose the damaged file path") }
+            let verifier = Process()
+            verifier.executableURL = URL(fileURLWithPath: CommandLine.arguments[10])
+            verifier.arguments = [URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("package-profile.py").path,
+                                  "preserve-damage", CommandLine.arguments[9], "--backups", backups.path, "--shown-path", shown]
+            try verifier.run()
+            verifier.waitUntilExit()
+            guard verifier.terminationStatus == 0 else { throw HistoryFailure("The selected damaged file was not preserved") }
+            try clickButton("Retry saved corrections")
+        }
+        for number in (both ? [2, 1] : [1]) {
+            if number == 2 {
+                try waitFor("both missing revisions") {
+                    find(app, role: kAXStaticTextRole, label: "2 saved revisions are missing. Restore revision 2 next.") != nil
+                }
+                try openBackup(2, fileNumber: 1, expected: "The selected backup does not match the exact bytes recorded for revision 2.")
+            }
+            try clickButton("Restore revision \(number) from backup…")
+            try clickButton("Cancel")
+            let expected = number == 2 ? "Saved correction revision 1 is missing from the sequence." : "Saved accepted revision 2"
+            try openBackup(number, fileNumber: number, expected: expected)
         }
         for number in [2, 1] {
             if number == 1 {
@@ -243,10 +279,19 @@ default:
             try waitFor("accepted revision \(number)") {
                 find(app, role: kAXStaticTextRole, label: "Saved accepted revision \(number)") != nil
             }
+            if !both {
+                try exerciseExport("Back up saved revision", directory: backups,
+                                   cancelled: "Revision backup cancelled", saved: "Revision \(number) backed up")
+            }
             let target = root.deletingLastPathComponent().appendingPathComponent("Correction r\(number) exports")
             try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
             try exerciseExport("Export saved correction", directory: target, cancelled: "Saved correction export cancelled",
                                saved: "Saved correction revision \(number) exported")
+            if both {
+                try clickButton("Word timings for revision \(number)")
+                try exerciseExport("Export word timings", directory: target, cancelled: "Word timing export cancelled",
+                                   saved: "Word timings for revision \(number) exported")
+            }
         }
     }
     print("The installed Mac client reopened \(recording) from History and displayed the complete transcript.")

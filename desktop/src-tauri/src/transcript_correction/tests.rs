@@ -302,7 +302,7 @@ fn timed_out_recovery_retains_its_capacity_until_the_filesystem_worker_exits() {
     let worker_readers = readers.clone();
     let (release, blocked) = std::sync::mpsc::channel();
     tauri::async_runtime::block_on(async move {
-        let result = run_recovery_read(
+        let result = run_recovery_read::<()>(
             PathBuf::from("source"),
             worker_readers.clone(),
             Duration::from_millis(20),
@@ -314,7 +314,7 @@ fn timed_out_recovery_retains_its_capacity_until_the_filesystem_worker_exits() {
         .await;
         assert!(result.unwrap_err().to_string().contains("timed out"));
         assert_eq!(worker_readers.available_permits(), 0);
-        let result = run_recovery_read(
+        let result = run_recovery_read::<()>(
             PathBuf::from("other-source"),
             worker_readers.clone(),
             Duration::from_secs(1),
@@ -331,7 +331,7 @@ fn timed_out_recovery_retains_its_capacity_until_the_filesystem_worker_exits() {
         .unwrap()
         .unwrap();
         drop(acquired);
-        let result = run_recovery_read(
+        let result = run_recovery_read::<()>(
             PathBuf::from("source"),
             worker_readers,
             Duration::from_secs(1),

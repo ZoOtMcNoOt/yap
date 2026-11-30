@@ -3,10 +3,13 @@ import { toast } from "sonner";
 import type { AcceptedCorrectionExportAction } from "@/hooks/use-transcript-file-actions";
 
 import {
+  checkDamagedRevisionBackup,
+  DamagedCorrectionRevision,
   MissingCorrectionRevision,
   readAcceptedTranscriptCorrection,
   restoreMissingTranscriptCorrection,
   type RecoveredTranscriptCorrection,
+  type AcceptedExportSelection,
 } from "@/transcript-correction";
 
 export function useAcceptedTranscriptCorrection({
@@ -48,17 +51,21 @@ export function useAcceptedTranscriptCorrection({
     view?: RecoveredTranscriptCorrection;
     error?: string;
     missingRevision?: number;
+    damage?: DamagedCorrectionRevision;
+    checkedPath?: string;
     restoring?: boolean;
     restoreError?: string;
   }>({ source: "", selection: null, loading: false });
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (restoredRevision?: number) => {
     const epoch = ++epochRef.current;
     setSnapshot((prior) => ({
       source,
       selection: selectedRevision,
       publication,
       loading: Boolean(source),
+      missingRevision: restoredRevision,
+      restoring: restoredRevision !== undefined,
       view:
         prior.source === source && prior.publication === publication
           ? prior.view
@@ -101,6 +108,7 @@ export function useAcceptedTranscriptCorrection({
           prior.source === source && prior.publication === publication
             ? prior.view
             : undefined,
+        damage: cause instanceof DamagedCorrectionRevision ? cause : undefined,
         missingRevision: cause instanceof MissingCorrectionRevision ? cause.revision : undefined,
         error: cause instanceof Error ? cause.message : String(cause),
       }));
@@ -138,16 +146,22 @@ export function useAcceptedTranscriptCorrection({
     setSelection({ source, publication, revision: nextRevision });
   };
   const restore = async () => {
-    if (!owned || !snapshot.missingRevision || snapshot.restoring) return;
+    const number = snapshot.damage?.revision ?? snapshot.missingRevision;
+    if (!owned || !number || snapshot.restoring) return;
     const epoch = ++epochRef.current;
-    setSnapshot((prior) => ({ ...prior, restoring: true, restoreError: undefined }));
+    setSnapshot((prior) => ({ ...prior, restoring: true, checkedPath: undefined, restoreError: undefined }));
     const current = () => epochRef.current === epoch && currentSourceRef.current === source;
     try {
-      const restored = await restoreMissingTranscriptCorrection(source, snapshot.missingRevision);
+      if (snapshot.damage) {
+        const path = await checkDamagedRevisionBackup(source, number);
+        if (current()) setSnapshot((prior) => ({ ...prior, restoring: false, checkedPath: path ?? undefined }));
+        return;
+      }
+      const restored = await restoreMissingTranscriptCorrection(source, number);
       if (!current()) return;
       if (restored) {
-        toast.success(`Restored correction revision ${snapshot.missingRevision}`);
-        await reload();
+        toast.success(`Restored correction revision ${number}`);
+        await reload(number);
       } else {
         setSnapshot((prior) => ({ ...prior, restoring: false }));
       }
@@ -171,17 +185,20 @@ export function useAcceptedTranscriptCorrection({
     }
   }, [revision]);
 
-  const exportRevision = async (action: AcceptedCorrectionExportAction) => {
-    if (!revision) return;
+  const exportRevision = async (action: AcceptedCorrectionExportAction, format: AcceptedExportSelection["format"] = "text") => {
+    const acceptedRevisionSha256 = snapshot.view?.acceptedRevisionSha256;
+    if (!revision || !acceptedRevisionSha256) return;
     const epoch = epochRef.current;
     await action(
       source,
       revision,
       () => epochRef.current === epoch && currentSourceRef.current === source,
+      { format, acceptedRevisionSha256 },
     );
   };
 
   return {
+    acceptedRevisionSha256: revision && snapshot.view?.acceptedRevisionSha256,
     revision,
     revisionCount,
     selectedRevision: selectedRevision ?? revisionCount,
@@ -190,6 +207,8 @@ export function useAcceptedTranscriptCorrection({
     error: owned ? (snapshot.error ?? "") : "",
     reload,
     restore,
+    checkedPath: owned ? snapshot.checkedPath : undefined,
+    damage: owned ? snapshot.damage : undefined,
     missingRevision: owned ? snapshot.missingRevision : undefined,
     restoring: owned && snapshot.restoring,
     restoreError: owned ? snapshot.restoreError : undefined,

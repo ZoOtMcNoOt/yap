@@ -48,8 +48,11 @@ python3 "$checks/package-profile.py" seed "$profile"
 rm -rf "$applications/Yap.app"
 python3 "$checks/package-profile.py" verify "$profile"
 install_copy "$1"
-launch --check-saved-history
+launch --recover earlier
+launch --recover both
 python3 "$checks/package-profile.py" verify "$profile"
+reopen_status=0
+swift "$checks/test-macos-reopen.swift" "$applications/Yap.app" "$test_home/hidden-launch" || reopen_status=$?
 if [[ ${2:-} == --live ]]; then
   failed=0
   for session in 1 2 3; do
@@ -62,3 +65,4 @@ if [[ ${2:-} == --live ]]; then
   if (( failed )); then exit 1; fi
 fi
 shasum -a 256 "$1"
+exit "$reopen_status"

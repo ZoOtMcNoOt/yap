@@ -2,8 +2,9 @@ import { Copy } from "@phosphor-icons/react/Copy";
 import { DownloadSimple } from "@phosphor-icons/react/DownloadSimple";
 import { FloppyDisk as Save } from "@phosphor-icons/react/FloppyDisk";
 import { Sparkle as Sparkles } from "@phosphor-icons/react/Sparkle";
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 
+import { AcceptedWordTimings } from "@/components/transcript-correction/accepted-word-timings";
 import { TranscriptCorrectionPreview } from "@/components/transcript-correction/transcript-correction-preview";
 import { useAcceptedTranscriptCorrection } from "@/components/transcript-correction/use-accepted-transcript-correction";
 import { useTranscriptCorrection } from "@/components/transcript-correction/use-transcript-correction";
@@ -48,6 +49,7 @@ export function TranscriptCorrectionPanel({
   onOpenSettings?: () => void;
   originalText?: string;
 }) {
+  const statusId = useId();
   const correction = useTranscriptCorrection({ available, item });
   const saved = useAcceptedTranscriptCorrection({
     outputPath: item?.outputPath ?? "",
@@ -57,7 +59,8 @@ export function TranscriptCorrectionPanel({
   const exportError =
     exportFailure?.path === item?.outputPath &&
     exportFailure?.revision === saved.revision?.revision &&
-    exportFailure?.correctedSha256 === saved.revision?.correctedSha256
+    exportFailure?.correctedSha256 === saved.revision?.correctedSha256 &&
+    exportFailure?.isCurrentRead?.() !== false
       ? exportFailure?.message
       : undefined;
   const exportButtonRef = useRef<HTMLButtonElement>(null);
@@ -92,16 +95,6 @@ export function TranscriptCorrectionPanel({
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4 p-4 sm:p-5">
-        {!available ? (
-          <Alert>
-            <AlertDescription>
-              New correction suggestions are unavailable on the current server
-              connection. Your original and saved accepted revisions remain
-              available.
-            </AlertDescription>
-          </Alert>
-        ) : null}
-
         <div className="flex flex-wrap gap-2">
           {onOpenHistory ? (
             <Button onClick={onOpenHistory} type="button" variant="outline">
@@ -120,6 +113,7 @@ export function TranscriptCorrectionPanel({
             />
           ) : (
             <Button
+              aria-describedby={!correction.canRun ? statusId : undefined}
               disabled={!correction.canRun}
               onClick={() => void correction.run()}
               type="button"
@@ -161,7 +155,7 @@ export function TranscriptCorrectionPanel({
         </div>
 
         <div className="text-sm leading-6 text-muted-foreground">
-          <p>{correction.statusLine}</p>
+          <p id={statusId}>{correction.statusLine}</p>
           {correction.correctedText ? (
             <p>Saving accepts these suggested edits as a separate revision.</p>
           ) : null}
@@ -218,12 +212,12 @@ export function TranscriptCorrectionPanel({
                   </Button>
                   <Button
                     aria-label="Export saved correction"
-                    ref={exportButtonRef}
                     aria-disabled={exportBusy || undefined}
                     className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
-                    onClick={() => {
-                      if (!exportBusy)
-                        void saved.exportRevision(onExportAccepted);
+                    onClick={(event) => {
+                      if (exportBusy) return;
+                      exportButtonRef.current = event.currentTarget;
+                      void saved.exportRevision(onExportAccepted);
                     }}
                     title="Save this accepted revision as UTF-8 text. Choose a new filename; existing files are preserved."
                     type="button"
@@ -231,6 +225,21 @@ export function TranscriptCorrectionPanel({
                   >
                     <DownloadSimple data-icon="inline-start" />
                     {exportBusy ? "Exporting…" : "Export saved correction"}
+                  </Button>
+                  <Button
+                    aria-disabled={exportBusy || undefined}
+                    className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
+                    onClick={(event) => {
+                      if (exportBusy || !saved.acceptedRevisionSha256) return;
+                      exportButtonRef.current = event.currentTarget;
+                      void saved.exportRevision(onExportAccepted, "backup");
+                    }}
+                    title="Save an exact copy of this revision, including its corrected text and recovery metadata."
+                    type="button"
+                    variant="outline"
+                  >
+                    <Save data-icon="inline-start" />
+                    Back up saved revision
                   </Button>
                 </div>
               ) : null}
@@ -254,17 +263,46 @@ export function TranscriptCorrectionPanel({
             {saved.error ? (
               <Alert variant="destructive">
                 <AlertDescription>
-                  {saved.restoreError ?? saved.error}
-                  {saved.missingRevision && !saved.restoreError ? (
-                    <p>Choose the original correction JSON file. Yap verifies its checksum before restoring it.</p>
+                  <p>{saved.error}</p>
+                  {saved.missingRevision ? (
+                    <p>Look for <code className="break-all">correction-{String(saved.missingRevision).padStart(20, "0")}.json</code> or a renamed copy.</p>
                   ) : null}
+                  {saved.restoreError ? <p>{saved.restoreError}</p> : null}
                 </AlertDescription>
               </Alert>
             ) : null}
+            {saved.damage && !saved.checkedPath ? (
+              <Button className="w-fit" disabled={saved.restoring} onClick={() => void saved.restore()} type="button" variant="outline">
+                Check backup for revision {saved.damage.revision}…
+              </Button>
+            ) : null}
+            {saved.damage && saved.checkedPath ? (
+              <div className="grid scroll-my-3 gap-2 text-sm">
+                <p id="damaged-correction-instructions">
+                  The backup matches. Move the damaged file below to a private folder outside the recording.
+                  Leave any .receipt file in place, then choose Retry saved corrections to restore the backup.
+                </p>
+                <label htmlFor="damaged-correction-path">
+                  Damaged file for revision {saved.damage.revision}
+                </label>
+                <input
+                  className="w-full rounded border bg-background px-2 py-1"
+                  aria-describedby="damaged-correction-instructions"
+                  autoFocus
+                  id="damaged-correction-path"
+                  onFocus={(event) => {
+                    event.currentTarget.select();
+                    event.currentTarget.parentElement?.scrollIntoView({ block: "nearest" });
+                  }}
+                  readOnly
+                  value={saved.checkedPath}
+                />
+              </div>
+            ) : null}
             {saved.missingRevision ? (
               <Button
-                className="w-fit"
-                disabled={saved.restoring}
+                aria-disabled={saved.restoring}
+                className="w-fit aria-disabled:opacity-50"
                 onClick={() => void saved.restore()}
                 type="button"
                 variant="outline"
@@ -287,6 +325,20 @@ export function TranscriptCorrectionPanel({
               <p className="text-sm leading-6 text-muted-foreground">
                 No accepted revision is saved for this transcript.
               </p>
+            ) : null}
+            {saved.revision && saved.acceptedRevisionSha256 && item?.outputPath ? (
+              <AcceptedWordTimings
+                key={JSON.stringify([item.outputPath, saved.revision.revision, saved.acceptedRevisionSha256])}
+                path={item.outputPath}
+                revision={saved.revision}
+                acceptedRevisionSha256={saved.acceptedRevisionSha256}
+                onRefresh={exportError ? undefined : saved.reload}
+                exportBusy={exportBusy}
+                onExport={(button) => {
+                  exportButtonRef.current = button;
+                  void saved.exportRevision(onExportAccepted, "wordTimings");
+                }}
+              />
             ) : null}
             {saved.revision && correction.correctedText ? (
               <details className="min-w-0 rounded-lg border border-border p-3">

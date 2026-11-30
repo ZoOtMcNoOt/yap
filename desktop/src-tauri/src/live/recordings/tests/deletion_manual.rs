@@ -50,6 +50,8 @@ fn manual_saved_session_deletion_removes_bound_artifacts_and_intent() {
     )
     .unwrap();
 
+    let receipt = std::path::Path::new(&correction.revision_path).with_extension("json.receipt");
+    assert!(receipt.is_file());
     let saved = list_session_files_from_dir(&dir).unwrap().pop().unwrap();
     delete_saved_live_session_in_dir(
         &dir,
@@ -59,6 +61,7 @@ fn manual_saved_session_deletion_removes_bound_artifacts_and_intent() {
     )
     .unwrap();
 
+    assert!(!receipt.exists());
     for name in [
         format!("live-{session}.wav"),
         format!("live-{session}.capture.json"),

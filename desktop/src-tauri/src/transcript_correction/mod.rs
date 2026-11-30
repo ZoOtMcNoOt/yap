@@ -14,6 +14,7 @@ use crate::server_connector::{
 
 pub(crate) mod revision;
 mod source;
+pub(crate) mod timing;
 
 #[cfg(test)]
 mod tests;
@@ -136,8 +137,15 @@ impl TranscriptCorrectionOwner {
         &self,
         owned: &OwnedTranscriptCorrection,
     ) -> Result<PublishedTranscriptCorrection, String> {
-        if let Some(published) = owned.published.clone() {
-            return Ok(published);
+        if let Some(published) = &owned.published {
+            let history = recover_accepted_transcript_correction(
+                &owned.source.output_path,
+                Some(published.revision),
+            )?;
+            return history
+                .accepted_revision
+                .filter(|revision| revision == published)
+                .ok_or_else(|| "The saved correction changed. Refresh its history.".into());
         }
         if owned.latest.status
             != crate::server_connector::transcript_correction::TranscriptCorrectionStatus::Complete
@@ -322,14 +330,12 @@ pub(crate) async fn read_accepted_transcript_correction(
     .await
 }
 
-async fn run_recovery_read(
+async fn run_recovery_read<T: Send + 'static>(
     path: PathBuf,
     readers: Arc<tokio::sync::Semaphore>,
     deadline: Duration,
-    read: impl FnOnce(PathBuf) -> Result<RecoveredTranscriptCorrection, revision::HistoryError>
-        + Send
-        + 'static,
-) -> Result<RecoveredTranscriptCorrection, revision::HistoryError> {
+    read: impl FnOnce(PathBuf) -> Result<T, revision::HistoryError> + Send + 'static,
+) -> Result<T, revision::HistoryError> {
     let permit = readers
         .try_acquire_owned()
         .map_err(|_| "Saved correction history is being read. Try again shortly.".to_string())?;

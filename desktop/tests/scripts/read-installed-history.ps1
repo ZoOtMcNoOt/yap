@@ -1,5 +1,6 @@
 #requires -Version 5.1
-param([Parameter(Mandatory)][long]$WindowHandle, [Parameter(Mandatory)][string]$ReferenceFile)
+param([Parameter(Mandatory)][long]$WindowHandle, [Parameter(Mandatory)][string]$ReferenceFile,
+      [Parameter(Mandatory)][string]$BackupDirectory, [Parameter(Mandatory)][string]$ProfileDirectory, [Parameter(Mandatory)][ValidateSet("earlier", "both")][string]$Recover)
 
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName UIAutomationClient
@@ -30,15 +31,43 @@ function Wait-Control([string]$Label, [Windows.Automation.ControlType]$Type) {
       $skip.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
     } else {
       $control = Find-Control $Label $Type
-      if ($control -and $control.Current.IsEnabled -and -not $control.Current.IsOffscreen) { return $control }
+      if ($control -and $control.Current.IsEnabled) {
+        if ($control.Current.IsOffscreen) {
+          $scrollItem = $null
+          if ($control.TryGetCurrentPattern([Windows.Automation.ScrollItemPattern]::Pattern, [ref]$scrollItem)) {
+            $scrollItem.ScrollIntoView()
+          } elseif ($control.Current.IsKeyboardFocusable) {
+            $control.SetFocus()
+          }
+        }
+        if (-not $control.Current.IsOffscreen) { return $control }
+      }
     }
     Start-Sleep -Milliseconds 150
+  }
+  $control = Find-Control $Label $Type
+  if ($control) {
+    throw "The installed workspace found '$Label' but could not use it (enabled=$($control.Current.IsEnabled), offscreen=$($control.Current.IsOffscreen))."
   }
   throw "The installed workspace did not expose '$Label'."
 }
 function Press-Button([string]$Label) {
   $button = Wait-Control $Label ([Windows.Automation.ControlType]::Button)
-  $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+  $invoke = $null
+  if ($button.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$invoke)) {
+    $invoke.Invoke()
+    return
+  }
+  # WebView2 exposes disclosure buttons without InvokePattern. Use the focused button's normal Enter action.
+  $button.SetFocus()
+  $timer = [Diagnostics.Stopwatch]::StartNew()
+  while (-not $button.Current.HasKeyboardFocus -and $timer.Elapsed.TotalSeconds -lt 5) {
+    Start-Sleep -Milliseconds 100
+  }
+  if (-not $button.Current.HasKeyboardFocus -or [HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) {
+    throw "The installed workspace did not give '$Label' keyboard focus."
+  }
+  [Windows.Forms.SendKeys]::SendWait("{ENTER}")
 }
 function Open-HistoryDialog([string]$Label, [string]$ExpectedTitle) {
   Press-Button $Label
@@ -58,20 +87,27 @@ function Open-HistoryDialog([string]$Label, [string]$ExpectedTitle) {
 }
 
 function Set-PickerFilename([IntPtr]$Dialog, [string]$Destination) {
-  # Alt+N focuses File name in the English Windows common dialog, including its editable combo box.
-  if ([HistoryDesktop]::GetForegroundWindow() -ne $Dialog) { throw "The native file dialog lost focus." }
-  [Windows.Forms.SendKeys]::SendWait("%n")
-  [Windows.Forms.Clipboard]::SetText($Destination)
-  [Windows.Forms.SendKeys]::SendWait("^a^v")
-  $before = [HistoryDesktop]::GetClipboardSequenceNumber()
-  [Windows.Forms.SendKeys]::SendWait("^a^c")
   $timer = [Diagnostics.Stopwatch]::StartNew()
-  while ($timer.Elapsed.TotalSeconds -lt 5) {
-    if ([HistoryDesktop]::GetClipboardSequenceNumber() -ne $before -and [Windows.Forms.Clipboard]::GetText() -ceq $Destination) {
-      return
-    }
-    Start-Sleep -Milliseconds 100
-  }
+  do {
+    if ([HistoryDesktop]::GetForegroundWindow() -ne $Dialog) { throw "The native file dialog lost focus." }
+    [Windows.Forms.SendKeys]::SendWait("%n")
+    $focusTimer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+      $focused = [Windows.Automation.AutomationElement]::FocusedElement
+      if ($focused -and $focused.Current.ControlType -in @([Windows.Automation.ControlType]::Edit, [Windows.Automation.ControlType]::ComboBox)) { break }
+      Start-Sleep -Milliseconds 80
+    } while ($focusTimer.ElapsedMilliseconds -lt 700)
+    if ([HistoryDesktop]::GetForegroundWindow() -ne $Dialog) { throw "The native file dialog lost focus." }
+    [Windows.Forms.Clipboard]::SetText($Destination)
+    [Windows.Forms.SendKeys]::SendWait("^a^v")
+    $before = [HistoryDesktop]::GetClipboardSequenceNumber()
+    [Windows.Forms.SendKeys]::SendWait("^a^c")
+    $copyTimer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+      if ([HistoryDesktop]::GetClipboardSequenceNumber() -ne $before -and [Windows.Forms.Clipboard]::GetText() -ceq $Destination) { return }
+      Start-Sleep -Milliseconds 80
+    } while ($copyTimer.ElapsedMilliseconds -lt 700)
+  } while ($timer.Elapsed.TotalSeconds -lt 10)
   $focused = [Windows.Automation.AutomationElement]::FocusedElement
   throw "The native filename selection did not match the chosen path (focused control: $($focused.Current.ControlType.ProgrammaticName), ID $($focused.Current.AutomationId))."
 }
@@ -93,9 +129,12 @@ function Complete-HistoryDialog([IntPtr]$Dialog, [string]$Action) {
   if ([HistoryDesktop]::IsWindow($Dialog)) { throw "The native file dialog stayed open after $Action." }
 }
 
-function Test-HistoryExport([string]$Label, [string]$Title, [string]$Filename, [byte[]]$Expected) {
-  $directory = [IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ("Yap History " + [Guid]::NewGuid())))
+function Test-HistoryExport([string]$Label, [string]$Title, [string]$Filename, [byte[]]$Expected, [string]$KeepDirectory) {
+  $directory = if ($KeepDirectory) { Get-Item -LiteralPath $KeepDirectory } else {
+    [IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ("Yap History " + [Guid]::NewGuid())))
+  }
   $destination = Join-Path $directory.FullName $Filename
+  $existingCount = $directory.GetFileSystemInfos().Count
   try {
     foreach ($action in "Cancel", "Save") {
       $picker = Open-HistoryDialog $Label "$Title $([char]0x2014) choose a new file"
@@ -103,7 +142,7 @@ function Test-HistoryExport([string]$Label, [string]$Title, [string]$Filename, [
       Complete-HistoryDialog $picker $action
       $null = Wait-Control $Label ([Windows.Automation.ControlType]::Button)
       if ($action -eq "Cancel") {
-        if ($directory.GetFileSystemInfos().Count) { throw "Cancelling export created a file." }
+        if ($directory.GetFileSystemInfos().Count -ne $existingCount -or [IO.File]::Exists($destination)) { throw "Cancelling export changed the destination." }
         Write-Host "Cancelled the selected Windows destination and returned to the review."
       }
     }
@@ -115,8 +154,10 @@ function Test-HistoryExport([string]$Label, [string]$Title, [string]$Filename, [
     }
     Write-Host "The Windows native Save dialog exported the expected $Filename bytes."
   } finally {
-    if ([IO.File]::Exists($destination)) { [IO.File]::Delete($destination) }
-    $directory.Delete()
+    if (-not $KeepDirectory) {
+      if ([IO.File]::Exists($destination)) { [IO.File]::Delete($destination) }
+      $directory.Delete()
+    }
   }
 }
 
@@ -215,12 +256,43 @@ if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "
 Press-Button "Review recording tone-mono-vorbis.webm"
 Press-Button "Review corrections"
 $revisions = Join-Path $PSScriptRoot "../../src-tauri/tests/fixtures/accepted-word-timings/transcript-corrections"
-$backupFile = (Resolve-Path (Join-Path $revisions "correction-00000000000000000001.json")).Path
-$restore = "Restore revision 1 from backup$([char]0x2026)"
-foreach ($action in "Cancel", "Open") {
-  $picker = Open-HistoryDialog $restore "Choose the backup for correction revision 1"
-  Set-PickerFilename $picker $backupFile
-  Complete-HistoryDialog $picker $action
+$missing = if ($Recover -eq "both") { 2, 1 } else { 1 }
+$folder = if ($Recover -eq "both") { $BackupDirectory } else { $revisions }
+if ($Recover -eq "earlier") {
+  $action = "Check backup for revision 1$([char]0x2026)"
+  $title = "Choose the backup for correction revision 1"
+  $picker = Open-HistoryDialog $action $title
+  Complete-HistoryDialog $picker "Cancel"
+  foreach ($candidate in 2, 1) {
+    $picker = Open-HistoryDialog $action $title
+    Set-PickerFilename $picker (Join-Path $revisions ("correction-{0:D20}.json" -f $candidate))
+    Complete-HistoryDialog $picker "Open"
+    if ($candidate -eq 2) {
+      $null = Wait-Control "The selected backup does not match the exact bytes recorded for revision 1." ([Windows.Automation.ControlType]::Text)
+    }
+  }
+  $field = Wait-Control "Damaged file for revision 1" ([Windows.Automation.ControlType]::Edit)
+  $shown = $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
+  & python (Join-Path $PSScriptRoot "../../../verification/package-profile.py") preserve-damage $ProfileDirectory --backups $BackupDirectory --shown-path $shown
+  if ($LASTEXITCODE) { throw "The selected damaged file was not preserved." }
+  Press-Button "Retry saved corrections"
+}
+foreach ($number in $missing) {
+  $restore = "Restore revision $number from backup$([char]0x2026)"
+  $title = "Choose the backup for correction revision $number"
+  if ($number -eq 2) {
+    $null = Wait-Control "2 saved revisions are missing. Restore revision 2 next." ([Windows.Automation.ControlType]::Text)
+    $picker = Open-HistoryDialog $restore $title
+    Set-PickerFilename $picker (Join-Path $BackupDirectory "correction-00000000000000000001.json")
+    Complete-HistoryDialog $picker "Open"
+    $null = Wait-Control "The selected backup does not match the exact bytes recorded for revision 2." ([Windows.Automation.ControlType]::Text)
+  }
+  $backupFile = Join-Path $folder ("correction-{0:D20}.json" -f $number)
+  foreach ($action in "Cancel", "Open") {
+    $picker = Open-HistoryDialog $restore $title
+    Set-PickerFilename $picker $backupFile
+    Complete-HistoryDialog $picker $action
+  }
 }
 foreach ($number in 2, 1) {
   if ($number -eq 1) {
@@ -236,7 +308,20 @@ foreach ($number in 2, 1) {
   }
   $null = Wait-Control "Saved accepted revision $number" ([Windows.Automation.ControlType]::Text)
   $file = Join-Path $revisions ("correction-{0:D20}.json" -f $number)
+  if ($Recover -eq "earlier") {
+    Test-HistoryExport "Back up saved revision" "Back up saved revision" ([IO.Path]::GetFileName($file)) ([IO.File]::ReadAllBytes($file)) $BackupDirectory
+  }
   $revision = Get-Content -Raw -Encoding utf8 -LiteralPath $file | ConvertFrom-Json
   Test-HistoryExport "Export saved correction" "Export saved correction" "transcript-corrected-r$number.txt" ([Text.Encoding]::UTF8.GetBytes($revision.correctedText))
+  if ($Recover -eq "both") {
+    Press-Button "Word timings for revision $number"
+    $expected = Join-Path $meetingFixtures "correction-r$number-words.json"
+    Test-HistoryExport "Export word timings" "Export saved word timings" "transcript-corrected-r$number-words.json" ([IO.File]::ReadAllBytes($expected))
+  }
 }
-Write-Host "Restored the missing first correction offline and exported both revisions."
+if ($Recover -eq "both") {
+    Write-Host "Verified both word timing exports against the original word indices, intervals and revision digests."
+    Write-Host "Rejected the wrong backup, restored revision 2 then revision 1 offline and exported both revisions."
+} else {
+    Write-Host "Restored revision 1 offline, saved both backups and exported both revisions."
+}
