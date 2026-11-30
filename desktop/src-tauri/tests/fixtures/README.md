@@ -143,7 +143,7 @@ The first playable block starts at 16 ms in one and at zero in the other.
 FFmpeg 7.1.5 with `-af aresample=async=1:first_pts=0 -f s16le` produces
 identical audio after the first file's 256 silent samples. The stereo fixture
 remuxes the 44.1 kHz Ogg Vorbis tones. Its last block declares 636 samples of
-discard padding and its presentation spans 44,100 source frames.
+discard padding. With the first audible block at 3 ms, its presentation spans 44,104 source frames.
 
 ```bash
 ffmpeg -f lavfi -i 'sine=frequency=523:sample_rate=16000:duration=2' \
@@ -160,6 +160,20 @@ ffmpeg -i tone-44k-stereo.ogg -c copy -cluster_time_limit 250 \
 | --- | ---: | --- |
 | `tone-mono-vorbis.webm` | 16,512 | `ef01012dc2cdaa5cc8e5ffb332e8cffcbea256976441583954aaedbbf4b37b10` |
 | `tone-vorbis-zero-origin.webm` | 16,256 | `0e10b84b89033fd504d2e22fb4f09b778b58cd9304bddc6a9f449447e8342cfb` |
-| `tone-stereo-vorbis.webm` | 44,100 | `a80ee6fbf20abbdcdc53fbf09822f731fa7e943fa352f9c68c757069cb2afda8` |
+| `tone-stereo-vorbis.webm` | 44,104 | `a80ee6fbf20abbdcdc53fbf09822f731fa7e943fa352f9c68c757069cb2afda8` |
 
 The two-track refusal fixture `two-audio.webm` contains both synthetic tones from `tone-two-tracks.m4a`. Regenerate it with `ffmpeg -i tone-two-tracks.m4a -map 0:a:0 -map 0:a:1 -c:a libopus -fflags +bitexact two-audio.webm`. Its checked-in SHA-256 is `d58a77742c80c2d27be4d5c90a01fc876748ead35c7c2334e687476ab308591b`.
+
+The two 16 kHz direct-encode fixtures use a 440 Hz synthetic tone lasting 1.222 seconds.
+Generate each with FFmpeg 7.1.5 using the input rate and encoder in the table.
+
+```sh
+ffmpeg -f lavfi -i "sine=frequency=440:sample_rate=$rate:duration=1.222" -c:a "$encoder" -flags:a +bitexact -fflags +bitexact -map_metadata -1 "$file"
+```
+
+| File | Input Hz | Encoder | Presentation frames before resampling |
+| --- | ---: | --- | ---: |
+| `direct-16k-opus.webm` | 16,000 | libopus | 58,656 at 48 kHz |
+| `direct-16k-vorbis.webm` | 16,000 | libvorbis | 20,096 |
+
+The short-window regression `direct-96k-transient.webm` uses the same Vorbis command with the filter `anoisesrc=seed=123:r=96000:duration=0.1`. FFprobe places the first audible block at 1 ms and FFmpeg decodes 9,600 frames, yielding 9,696 presentation frames at 96 kHz.

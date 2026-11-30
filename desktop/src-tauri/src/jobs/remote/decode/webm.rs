@@ -108,6 +108,7 @@ fn ns_to_frames(ns: u64, rate: u32) -> Result<u64, PreparationError> {
 #[derive(Default)]
 struct Timeline {
     decoded_frames: u64,
+    final_block_start_ns: u64,
     end_ns: f64,
     padded: bool,
     vorbis_priming_frames: Option<u64>,
@@ -173,7 +174,10 @@ impl Timeline {
                 return Err(invalid());
             }
             if lead > 0 {
-                output.push(&vec![0.0; lead as usize * track.channels], active)?;
+                // The first audible block is anchored to the stored timestamp.
+                // Later blocks follow the codec sample clock within a container tick.
+                let silence = (ts as f64 * f64::from(track.rate) / 1e9).round() as usize;
+                output.push(&vec![0.0; silence * track.channels], active)?;
             }
             let packet = PacketRef::new(
                 track.number.into(),
@@ -193,23 +197,18 @@ impl Timeline {
             {
                 return Err(invalid());
             }
-            if matches!(track.codec, Codec::Vorbis) {
-                // Distinguish adjacent blocks despite timestamp quantization.
-                if frames * 1_000_000_000 <= 2 * timing.tick_ns * u64::from(track.rate) {
+            if matches!(track.codec, Codec::Vorbis) && first_packet {
+                if padding != 0 {
                     return Err(invalid());
                 }
-                if first_packet {
-                    if padding != 0 {
-                        return Err(invalid());
-                    }
-                    self.vorbis_priming_frames = Some(frames);
-                    continue;
-                }
+                self.vorbis_priming_frames = Some(frames);
+                continue;
             }
             let mut samples = vec![0.0; pcm.samples_interleaved()];
             pcm.copy_to_slice_interleaved(&mut samples);
             self.decoded_frames += frames;
             self.padded = padding > 0;
+            self.final_block_start_ns = ts;
             self.end_ns = ts as f64 + (frames - padding) as f64 * 1e9 / f64::from(track.rate);
             samples.truncate((frames - padding) as usize * track.channels);
             let audible = match &mut track.codec {
@@ -272,11 +271,20 @@ pub(super) fn decode(
         }
     }
     let timing = timing.ok_or_else(invalid)?;
-    if (timeline.end_ns - timing.duration_ns).abs() > timing.tick_ns as f64 {
+    let (track, output) = audio.ok_or_else(invalid)?;
+    // Without DiscardPadding, Vorbis exposes the whole last overlap window.
+    // FFmpeg-written Duration can fall inside that window and is not a sample trim.
+    let inside_final_vorbis_window = matches!(track.codec, Codec::Vorbis)
+        && !timeline.padded
+        && timing.duration_ns > timeline.final_block_start_ns as f64
+        && timing.duration_ns < timeline.end_ns;
+    if timeline.end_ns == 0.0
+        || !inside_final_vorbis_window
+            && (timeline.end_ns - timing.duration_ns).abs() > timing.tick_ns as f64
+    {
         return Err(invalid());
     }
     active()?;
-    let (track, output) = audio.ok_or_else(invalid)?;
     output
         .finish(format!("{:?}", track.decoder.codec_params().codec))
         .map_err(Into::into)

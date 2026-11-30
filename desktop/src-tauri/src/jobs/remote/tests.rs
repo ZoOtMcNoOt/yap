@@ -1059,6 +1059,7 @@ fn verify_decoded_source_manifest(fixture_name: &str) {
     .expect("a supported compressed import must be decoded");
     let (expected_rate, expected_frames) = match fixture_name {
         "tone-48k-flac-pages.ogg" => (48_000, 96_000),
+        "tone-stereo-vorbis.webm" => (44_100, 44_104),
         "tone-short-packets.opus" | "tone-short-packets.webm" => (48_000, 96_384),
         _ => (44_100, 44_100),
     };

@@ -119,7 +119,7 @@ fn webm_refuses_partial_ambiguous_and_inconsistent_recordings() {
 fn webm_cancel_after_writing_audio_and_retry() {
     for (name, expected_samples) in [
         ("tone-short-packets.webm", 32_128),
-        ("tone-stereo-vorbis.webm", 16_000),
+        ("tone-stereo-vorbis.webm", 16_002),
     ] {
         let root = scratch("webm-retry");
         let source = fixture(name);
@@ -170,8 +170,9 @@ fn webm_vorbis_preserves_the_first_audible_sample_and_the_declared_end() {
     let (evidence, bytes) = decode("tone-stereo-vorbis.webm");
     assert_eq!(evidence.source_sample_rate_hz, 44_100);
     assert_eq!(evidence.source_channels, 2);
-    assert_eq!(evidence.source_frame_count, 44_100);
-    assert_eq!(samples(&bytes).len(), 16_000);
+    // FFmpeg aligns the first audible block to 3 ms (132 samples at 44.1 kHz).
+    assert_eq!(evidence.source_frame_count, 44_104);
+    assert_eq!(samples(&bytes).len(), 16_002);
 }
 
 #[test]
@@ -200,7 +201,7 @@ fn webm_vorbis_refuses_conflicting_headers_or_sample_timing() {
         ),
         (
             "vorbis-nonmatching-end",
-            replace_webm_field(&mono, &duration, &1016.0f64.to_be_bytes()),
+            replace_webm_field(&mono, &duration, &992.0f64.to_be_bytes()),
         ),
         ("vorbis-truncated", mono[..mono.len() - 1].to_vec()),
     ] {
@@ -209,4 +210,53 @@ fn webm_vorbis_refuses_conflicting_headers_or_sample_timing() {
             PreparationError::UnsupportedWebm
         );
     }
+}
+
+#[test]
+fn direct_recorder_exports_preserve_the_opus_clock_and_final_vorbis_window() {
+    let (opus, wav) = decode("direct-16k-opus.webm");
+    assert_eq!(
+        (opus.source_sample_rate_hz, opus.source_frame_count),
+        (48_000, 58_656)
+    );
+    let pcm = samples(&wav);
+    assert_eq!(pcm.len(), 19_552);
+    assert!((magnitude(&pcm[1600..17_600], 440.0) - 0.125).abs() < 0.005);
+
+    let (vorbis, wav) = decode("direct-16k-vorbis.webm");
+    assert_eq!(
+        (vorbis.source_sample_rate_hz, vorbis.source_frame_count),
+        (16_000, 20_096)
+    );
+    // FFmpeg PCM includes the complete last window and the first 16 ms of silence.
+    let pcm: Vec<i16> = wav[44..]
+        .chunks_exact(2)
+        .map(|pair| i16::from_le_bytes(pair.try_into().unwrap()))
+        .collect();
+    assert_eq!(pcm.len(), 20_096);
+    assert!(pcm[..256].iter().all(|&s| s == 0));
+    for (index, expected) in [
+        (256, 16),
+        (282, -4020),
+        (6000, -988),
+        (19789, 3485),
+        (19988, -423),
+        (20095, -95),
+    ] {
+        assert!(
+            (i32::from(pcm[index]) - expected).abs() <= 2,
+            "sample {index}"
+        );
+    }
+
+    let (high_rate, wav) = decode("direct-96k-transient.webm");
+    // FFprobe places the first audible block at 1 ms; FFmpeg decodes 9,600 frames across short and long windows.
+    assert_eq!(
+        (
+            high_rate.source_sample_rate_hz,
+            high_rate.source_frame_count
+        ),
+        (96_000, 96 + 9_600)
+    );
+    assert_eq!(samples(&wav).len(), 1_616);
 }

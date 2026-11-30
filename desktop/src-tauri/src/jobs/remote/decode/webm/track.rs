@@ -54,16 +54,30 @@ impl Track {
         if channels > 2 {
             return Err(PreparationError::RequiresMonoOrStereo);
         }
-        let rate = float(audio.require(0xb5)?)?;
+        let nominal_rate = float(audio.require(0xb5)?)?;
         if !(1..=126).contains(&number)
             || channels == 0
-            || !(8_000.0..=192_000.0).contains(&rate)
-            || rate.fract() != 0.0
-            || audio.get(0x78b5).map(float).transpose()?.unwrap_or(rate) != rate
+            || !(8_000.0..=192_000.0).contains(&nominal_rate)
+            || nominal_rate.fract() != 0.0
         {
             return Err(invalid());
         }
-        let rate = rate as u32;
+        let codec_id = entry.require(0x86)?;
+        // Opus timestamps and pre-skip always use 48 kHz. WebM muxers may
+        // write the encoder input rate in SamplingFrequency.
+        let rate = if codec_id == b"A_OPUS" {
+            48_000
+        } else {
+            nominal_rate as u32
+        };
+        if audio
+            .get(0x78b5)
+            .map(float)
+            .transpose()?
+            .is_some_and(|output| output != f64::from(rate))
+        {
+            return Err(invalid());
+        }
         let delay = entry.get(0x56aa).map(uint).transpose()?.unwrap_or(0);
         let private = entry.require(0x63a2)?;
         let mut params = AudioCodecParameters::new();
@@ -74,12 +88,10 @@ impl Track {
             } else {
                 CHANNEL_LAYOUT_STEREO
             });
-        let (codec, decoder) = match entry.require(0x86)? {
+        let (codec, decoder) = match codec_id {
             b"A_OPUS" => {
                 let head = OpusHead::parse(private).map_err(|_| invalid())?;
-                if rate != 48_000
-                    || head.channels != channels as usize
-                    || ns_to_frames(delay, rate)? != head.pre_skip
+                if head.channels != channels as usize || ns_to_frames(delay, rate)? != head.pre_skip
                 {
                     return Err(invalid());
                 }
