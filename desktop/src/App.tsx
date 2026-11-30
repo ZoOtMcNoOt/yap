@@ -256,8 +256,6 @@ export default function App() {
   }
 
   async function pickFiles() {
-    goToTranscribe();
-
     if (!isTauri()) {
       toast.info("Preview only");
       return;

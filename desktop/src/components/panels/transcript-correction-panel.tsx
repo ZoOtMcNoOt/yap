@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import { basename } from "@/lib/media-file";
-import type { RecordingJobView } from "@/lib/recording-job";
+import { isRecordingFinished, type RecordingJobView } from "@/lib/recording-job";
 import type {
   AcceptedCorrectionExportAction,
   AcceptedCorrectionExportFailure,
@@ -51,6 +51,9 @@ export function TranscriptCorrectionPanel({
 }) {
   const statusId = useId();
   const correction = useTranscriptCorrection({ available, item });
+  const awaitingTranscript = item && !isRecordingFinished(item.status)
+    && item.status !== "failed" && item.status !== "cancelled";
+  const sourceHeading = awaitingTranscript ? "Waiting on a transcript" : "No transcript to correct";
   const saved = useAcceptedTranscriptCorrection({
     outputPath: item?.outputPath ?? "",
     ready: correction.ready,
@@ -84,9 +87,7 @@ export function TranscriptCorrectionPanel({
           Transcript correction
         </Badge>
         <CardTitle aria-level={2} className="mt-3 text-2xl" role="heading">
-          {correction.ready
-            ? "Review transcript corrections"
-            : "Waiting on a transcript"}
+          {correction.ready ? "Review transcript corrections" : sourceHeading}
         </CardTitle>
         <CardDescription className="break-words">
           {item
@@ -353,17 +354,19 @@ export function TranscriptCorrectionPanel({
           </div>
         ) : null}
 
-        <TranscriptCorrectionPreview
-          corrected={correction.correctedText ?? saved.revision?.correctedText}
-          correctedTitle={
-            correction.correctedText
-              ? "Suggested correction"
-              : saved.revision
-                ? `Saved revision ${saved.revision.revision}`
-                : "Suggested correction"
-          }
-          original={originalText}
-        />
+        {correction.ready || originalText !== undefined ? (
+          <TranscriptCorrectionPreview
+            corrected={correction.correctedText ?? saved.revision?.correctedText}
+            correctedTitle={
+              correction.correctedText
+                ? "Suggested correction"
+                : saved.revision
+                  ? `Saved revision ${saved.revision.revision}`
+                  : "Suggested correction"
+            }
+            original={originalText}
+          />
+        ) : null}
 
         {correction.error ? (
           <Alert variant="destructive">
