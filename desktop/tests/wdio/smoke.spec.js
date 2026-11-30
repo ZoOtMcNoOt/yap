@@ -119,28 +119,21 @@ async function stopRestartRecoveryCapabilityServer(server) {
 async function invokeTauriCommandInSession(session, command, args = {}) {
   // The embedded service routes `tauri.execute` through one process-wide direct-eval port.
   // Programmatic restart sessions must use their own WebDriver connection instead.
-  const result = await session.executeAsync((commandName, commandArgs, done) => {
+  const result = await session.execute(async (commandName, commandArgs) => {
     const invoke = window.__TAURI__?.core?.invoke;
     if (typeof invoke !== "function") {
-      done({ error: "The session does not expose the Tauri invoke bridge.", ok: false });
-      return;
+      return { error: "The session does not expose the Tauri invoke bridge.", ok: false };
     }
-    invoke(commandName, commandArgs).then(
-      (value) => done({ ok: true, value }),
-      (error) => {
-        let message;
-        if (typeof error === "string") {
-          message = error;
-        } else {
-          try {
-            message = JSON.stringify(error);
-          } catch {
-            message = String(error);
-          }
-        }
-        done({ error: message, ok: false });
-      },
-    );
+    try {
+      return { ok: true, value: await invoke(commandName, commandArgs) };
+    } catch (error) {
+      if (typeof error === "string") return { error, ok: false };
+      try {
+        return { error: JSON.stringify(error), ok: false };
+      } catch {
+        return { error: String(error), ok: false };
+      }
+    }
   }, command, args);
   if (!result?.ok) {
     throw new Error(`Tauri command ${command} failed in the selected WebDriver session: ${result?.error}`);
