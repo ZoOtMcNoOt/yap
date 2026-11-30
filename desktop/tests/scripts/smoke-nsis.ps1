@@ -153,9 +153,10 @@ foreach ($path in @($appExecutable, $uninstaller)) {
 
 
 Add-Type -Path (Join-Path $PSScriptRoot "InstalledWorkspace.cs")
-function Get-AppStartCount([string]$Path) {
+function Get-LogMessageCount([string]$Path, [string]$Message) {
   if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return 0 }
-  return @(Select-String -LiteralPath $Path -Pattern '^\d+ app start$').Count
+  $pattern = '^\d+ ' + [regex]::Escape($Message) + '$'
+  return @(Select-String -LiteralPath $Path -Pattern $pattern).Count
 }
 
 function Test-InstalledWorkspace {
@@ -163,11 +164,13 @@ function Test-InstalledWorkspace {
   $registeredVersion = Get-ItemPropertyValue -LiteralPath $uninstallRegistryPath -Name DisplayVersion
   $evidence = & (Join-Path $PSScriptRoot "get-installed-package-evidence.ps1") -InstallLocation $installLocation -RegisteredVersion $registeredVersion
   $logPath = Join-Path $appDataRoot "logs\yap.log"
-  $previousStarts = Get-AppStartCount $logPath
+  $readyMessage = "single instance: workspace ready for activation"
+  $previousReady = Get-LogMessageCount $logPath $readyMessage
+  $previousStarts = Get-LogMessageCount $logPath "app start"
   $appProcess = Start-Process -FilePath $appExecutable -PassThru
   try {
     $launchTimer = [Diagnostics.Stopwatch]::StartNew()
-    while ((Get-AppStartCount $logPath) -le $previousStarts) {
+    while ((Get-LogMessageCount $logPath "app start") -le $previousStarts) {
       if ($appProcess.HasExited) {
         throw "The installed Yap process exited before creating its canonical Tauri app-data log."
       }
@@ -177,6 +180,9 @@ function Test-InstalledWorkspace {
       Start-Sleep -Milliseconds 100
     }
     $window = [InstalledWorkspace]::Find($appProcess.Id, $LaunchTimeoutSeconds, "Yap")
+    if ((Get-LogMessageCount $logPath $readyMessage) -le $previousReady) {
+      throw "The installed workspace became visible before it could handle a second launch."
+    }
     if ($CheckOfflineHistory) {
       $browserTimer = [Diagnostics.Stopwatch]::StartNew()
       do {
