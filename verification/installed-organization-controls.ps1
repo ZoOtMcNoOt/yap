@@ -27,7 +27,22 @@ while ($watch.Elapsed.TotalSeconds -lt 35) {
     $item = Find-Item $Label $role
     if ($item -and $item.Current.IsEnabled) {
         if ($Action -eq "text") { Write-Host "Observed $Label"; return }
-        if ($item.Current.IsOffscreen -and $item.Current.IsKeyboardFocusable) { $item.SetFocus() }
+        if ($item.Current.IsOffscreen) {
+            $scroll = $null
+            if ($item.TryGetCurrentPattern([Windows.Automation.ScrollItemPattern]::Pattern, [ref]$scroll)) {
+                $scroll.ScrollIntoView()
+            }
+        }
+        if ($Label -eq "Organization server") {
+            $disclosure = $null
+            if ($item.TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$disclosure)) {
+                if ($disclosure.Current.ExpandCollapseState -ne [Windows.Automation.ExpandCollapseState]::Expanded) {
+                    Write-Host "Expanding organization settings"
+                    $disclosure.Expand()
+                }
+                return
+            }
+        }
         $invoke = $null
         if ($item.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$invoke)) {
             Write-Host "Invoking $Label"
