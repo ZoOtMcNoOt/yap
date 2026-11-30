@@ -162,7 +162,16 @@ def exercise_recording_picker(executable, root, launch, control, copy_transcript
                         assert any(received), path.name
                         if path.suffix == ".wav":
                             with wave.open(str(path), "rb") as original:
-                                assert received == original.readframes(original.getnframes())
+                                frames = original.getnframes()
+                                source_pcm = original.readframes(frames)
+                            # The upload protocol ends on a whole millisecond at 16 kHz.
+                            padding = -frames % 16
+                            manifest = profile / "remote-jobs" / completed[0] / "capture-manifest.json"
+                            normalization = json.loads(manifest.read_text())["preprocessing"]["normalization"]
+                            assert normalization["sourceSampleCount"] == frames
+                            assert normalization["paddingSamples"] == padding
+                            assert normalization["samplesModified"] == 0
+                            assert received == source_pcm + bytes(2 * padding)
                         if path.name == "video.mp4":
                             # This video was muxed with the same AAC recording as voice.m4a.
                             reference = processor.recordings[accepted.index(sources / "voice.m4a")][1]
