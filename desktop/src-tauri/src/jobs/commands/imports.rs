@@ -1,6 +1,6 @@
 use super::{
     command_error, mint_job_id, source_error, JobCommandError, RecordingJobs, MAX_RECORDING_JOBS,
-    PENDING_JOB_LIFETIME_MS, REMOTE_IMPORT_AUDIO_EXTENSIONS,
+    PENDING_JOB_LIFETIME_MS,
 };
 use crate::{
     jobs::{
@@ -73,19 +73,13 @@ impl RecordingJobs {
                 format!("Yap accepts at most {MAX_RECORDING_JOBS} recording jobs."),
             ));
         }
-        if paths.iter().any(|path| {
-            path.as_ref()
-                .extension()
-                .and_then(|extension| extension.to_str())
-                .is_none_or(|extension| {
-                    !REMOTE_IMPORT_AUDIO_EXTENSIONS
-                        .iter()
-                        .any(|allowed| extension.eq_ignore_ascii_case(allowed))
-                })
-        }) {
+        if paths
+            .iter()
+            .any(|path| crate::jobs::remote::recording_import_extension(path.as_ref()).is_none())
+        {
             return Err(command_error(
                 "REMOTE_MEDIA_UNSUPPORTED",
-                "Private-server transcription currently accepts WAV, MP3, FLAC, Ogg Vorbis and AAC-LC in M4A/MP4 recordings.",
+                "Private-server transcription accepts 16-bit PCM WAV, MP3, FLAC, Ogg Vorbis/FLAC and AAC-LC in M4A/MP4 recordings.",
             ));
         }
         let sources = paths

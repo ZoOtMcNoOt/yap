@@ -35,14 +35,15 @@ const MAX_OUTPUT_SAMPLES: u64 = MAX_SOURCE_DURATION_SECONDS * CANONICAL_SAMPLE_R
 const MAX_INPUT_CHUNK_FRAMES: usize = 4_096;
 const MAX_RESAMPLED_CHUNK_SAMPLES: usize = 32_768;
 
-/// Containers handled by the compressed-audio reader. WAV uses its own RIFF parser.
-pub(super) const DECODABLE_EXTENSIONS: &[&str] = &["mp3", "flac", "ogg", "m4a", "mp4"];
+pub(in crate::jobs) const RECORDING_IMPORT_EXTENSIONS: &[&str] =
+    &["wav", "mp3", "flac", "ogg", "m4a", "mp4"];
 
-pub(super) fn is_decodable_extension(path: &Path) -> bool {
-    path.extension()
-        .and_then(|value| value.to_str())
-        .map(|value| value.to_ascii_lowercase())
-        .is_some_and(|value| DECODABLE_EXTENSIONS.contains(&value.as_str()))
+pub(in crate::jobs) fn recording_import_extension(path: &Path) -> Option<&'static str> {
+    let extension = path.extension()?.to_str()?;
+    RECORDING_IMPORT_EXTENSIONS
+        .iter()
+        .copied()
+        .find(|allowed| extension.eq_ignore_ascii_case(allowed))
 }
 
 /// What the decode observed about the source, for the normalization record.
@@ -351,15 +352,12 @@ pub(in crate::jobs) fn normalize_import_if_needed(
     spool_root: &Path,
     mut ensure_active: impl FnMut() -> Result<(), String>,
 ) -> Result<Option<DecodedImport>, PreparationError> {
-    let is_wav = source_path
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("wav"));
-    if !is_wav && !is_decodable_extension(source_path) {
+    let Some(extension) = recording_import_extension(source_path) else {
         return Ok(None);
-    }
+    };
     ensure_active()?;
     crate::media_protocol::verify_opened_media_source(source, expected)?;
-    let wav = if is_wav {
+    let wav = if extension == "wav" {
         let mut input = source.try_clone().map_err(|error| error.to_string())?;
         let layout = super::wav::inspect_pcm16_source(&mut input, &mut ensure_active)?;
         if layout.is_canonical() {

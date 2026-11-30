@@ -288,22 +288,6 @@ fn decoding_band_limits_before_it_resamples() {
 }
 
 #[test]
-fn only_decodable_extensions_are_claimed() {
-    assert!(is_decodable_extension(Path::new("a.mp3")));
-    assert!(is_decodable_extension(Path::new("a.MP3")));
-    assert!(is_decodable_extension(Path::new("a.flac")));
-    assert!(is_decodable_extension(Path::new("a.FLAC")));
-    assert!(is_decodable_extension(Path::new("a.ogg")));
-    assert!(is_decodable_extension(Path::new("a.OGG")));
-    // Canonical WAV must reach the hardened parser, never this path.
-    assert!(!is_decodable_extension(Path::new("a.wav")));
-    assert!(is_decodable_extension(Path::new("a.m4a")));
-    assert!(is_decodable_extension(Path::new("a.MP4")));
-    assert!(!is_decodable_extension(Path::new("a.aac")));
-    assert!(!is_decodable_extension(Path::new("a")));
-}
-
-#[test]
 fn flac_preserves_duration_and_content_through_canonical_normalization() {
     let original = std::fs::read(fixture("tone-44k-stereo.flac")).unwrap();
     assert_eq!(
