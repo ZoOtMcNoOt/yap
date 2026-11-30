@@ -253,7 +253,10 @@ fn profile_sha256() -> String {
 }
 
 fn hex_sha256(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 fn absolute_state_path(label: &str) -> PathBuf {

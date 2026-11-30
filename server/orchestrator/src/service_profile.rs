@@ -188,7 +188,10 @@ fn read_canonical_regular_file(path: &Path, component: &str) -> Result<Vec<u8>, 
 }
 
 fn hex_sha256(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 fn is_lower_sha256(value: &str) -> bool {

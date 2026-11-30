@@ -224,7 +224,10 @@ fn candidate_lock_path() -> PathBuf {
 }
 
 fn profile_sha256(path: &Path) -> String {
-    format!("{:x}", Sha256::digest(std::fs::read(path).unwrap()))
+    Sha256::digest(std::fs::read(path).unwrap())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 fn runtime_path(filename: &str) -> PathBuf {
