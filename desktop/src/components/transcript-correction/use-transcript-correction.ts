@@ -32,7 +32,7 @@ function correctionStatusLine({
 }) {
   if (!ready) return "Select a finished transcript to correct.";
   if (!available && !view) {
-    return "Connect to your organization server with transcript correction enabled.";
+    return "You can review saved revisions offline. New suggestions need a connected organization server with correction enabled.";
   }
   switch (view?.status) {
     case "queued":

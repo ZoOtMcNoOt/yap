@@ -12,15 +12,24 @@ fn capture_packet_worker_returns_buffer_and_joins_after_disconnect() {
     };
     let (done_tx, done_rx) = mpsc::channel();
     let worker = std::thread::spawn(move || {
-        run_capture_packet_loop(ports, error_rx, |_, _| false, |_| false, |_| false);
-        done_tx.send(()).unwrap();
+        let timing = run_capture_packet_loop(
+            ports,
+            error_rx,
+            |_, _| {
+                std::thread::sleep(Duration::from_millis(2));
+                false
+            },
+            |_| false,
+            |_| false,
+        );
+        done_tx.send(timing).unwrap();
     });
     let mut samples = Vec::with_capacity(4);
     samples.extend([0.25, -0.25]);
     let allocation = samples.as_ptr();
     packet_tx
         .send(CapturePacket {
-            source_position_frames: 0,
+            source_position_frames: 512,
             channels: 2,
             sample_rate_hz: 48_000,
             samples,
@@ -33,7 +42,9 @@ fn capture_packet_worker_returns_buffer_and_joins_after_disconnect() {
     drop(packet_tx);
     drop(error_tx);
 
-    done_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+    let timing = done_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+    assert_eq!(timing.longest_processing.1, 512);
+    assert!(timing.longest_processing.0 >= Duration::from_millis(2));
     worker.join().unwrap();
 }
 

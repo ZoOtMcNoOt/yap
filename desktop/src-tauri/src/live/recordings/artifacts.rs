@@ -37,6 +37,33 @@ pub(super) fn committed_session_output_path(
     }
 }
 
+pub(crate) fn openable_live_path_from_dir(
+    path: &Path,
+    owned_dir: &Path,
+) -> Result<PathBuf, String> {
+    let committed =
+        canonical_committed_live_path_from_dir(path, owned_dir, is_transcript_path(path));
+    if committed.is_ok() {
+        return committed;
+    }
+    let session_id = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.strip_prefix("live-")?.strip_suffix(".wav"))
+        .and_then(|id| crate::audio::session::SessionId::new(id).ok());
+    if let Some(id) = session_id {
+        if let Some(saved) = super::recovery::saved_recovered_session(owned_dir, &id)? {
+            if Path::new(&saved.source_path)
+                .canonicalize()
+                .is_ok_and(|saved_path| saved_path == path)
+            {
+                return Ok(path.to_owned());
+            }
+        }
+    }
+    committed
+}
+
 pub(crate) fn canonical_committed_live_path_from_dir(
     requested: &Path,
     owned_dir: &Path,

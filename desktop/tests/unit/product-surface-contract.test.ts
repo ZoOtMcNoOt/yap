@@ -27,24 +27,24 @@ describe("product surface contracts", () => {
       .toBe("empty");
   });
 
-  it("derives body-search pending synchronously from query and cache", () => {
+  it("derives body-search pending synchronously from body-search eligibility and cache", () => {
     expect(isHistoryBodySearchPending({
       cachedOutputPaths: new Set(["one.txt"]),
       hasPreviewLoader: true,
       outputPaths: ["one.txt", "two.txt"],
-      query: "spoken phrase",
+      searchBodies: true,
     })).toBe(true);
     expect(isHistoryBodySearchPending({
       cachedOutputPaths: new Set(["one.txt", "two.txt"]),
       hasPreviewLoader: true,
       outputPaths: ["one.txt", "two.txt"],
-      query: "spoken phrase",
+      searchBodies: true,
     })).toBe(false);
     expect(isHistoryBodySearchPending({
       cachedOutputPaths: new Set(),
       hasPreviewLoader: true,
       outputPaths: ["one.txt"],
-      query: "x",
+      searchBodies: false,
     })).toBe(false);
   });
 

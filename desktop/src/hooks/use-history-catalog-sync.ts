@@ -145,7 +145,7 @@ export function useHistoryCatalogSync({
         if (maintenanceWarning) {
           toast.warning(maintenanceWarning);
         }
-        const visibleEntries = apply(entries, historySyncWarning);
+        const visibleEntries = apply(entries, "Older entries could not be removed from the History cache.");
         if (!visibleEntries) return;
         const saved = selectSavedHistoryCatalogEntry(
           visibleEntries,

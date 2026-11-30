@@ -469,7 +469,8 @@ fn completed_remote_catalog_revalidates_the_immutable_result_before_history_proj
     let exported = dir.join("timed-speakers.json");
     timed_export::export_selected(
         &loaded,
-        &timed_export::serialize(&loaded).unwrap(),
+        timed_export::TimedExportFormat::Json,
+        &timed_export::serialize(&loaded, timed_export::TimedExportFormat::Json).unwrap(),
         &exported,
         &remote_jobs,
         || timed_export::load_source(&jobs, output_path, session, &expected_result_sha256),
@@ -480,6 +481,22 @@ fn completed_remote_catalog_revalidates_the_immutable_result_before_history_proj
     assert_eq!(
         serde_json::from_slice::<serde_json::Value>(&std::fs::read(&exported).unwrap()).unwrap(),
         expected_export
+    );
+
+    let subtitles = dir.join("catalog.vtt");
+    let format = timed_export::TimedExportFormat::WebVtt;
+    timed_export::export_selected(
+        &loaded,
+        format,
+        &timed_export::serialize(&loaded, format).unwrap(),
+        &subtitles,
+        &remote_jobs,
+        || timed_export::load_source(&jobs, output_path, session, &expected_result_sha256),
+    )
+    .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&subtitles).unwrap(),
+        "WEBVTT\n\nturn-000001\n00:00:00.000 --> 00:00:00.010\n<v speaker-1>Catalog result.</v>\n"
     );
 
     let status_corruption = rusqlite::Connection::open(&database).unwrap();

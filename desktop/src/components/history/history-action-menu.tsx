@@ -30,7 +30,9 @@ import {
 } from "@/components/ui/dropdown-menu";
 import {
   canDeleteTranscriptHistoryEntry,
+  isAudioOnlySavedRecording,
   isRecoverableTranscriptHistoryEntry,
+  isRecoveredAudioRecording,
   isUntrustedNativeLiveTranscriptHistoryEntry,
   recoverableLiveSessionActionIdentity,
 } from "@/native-history";
@@ -49,6 +51,7 @@ export function HistoryActionMenu({
   const canDelete = canDeleteTranscriptHistoryEntry(entry);
   const recoverable = isRecoverableTranscriptHistoryEntry(entry);
   const canMutateRecoverable = recoverableLiveSessionActionIdentity(entry) !== undefined;
+  const audioOnly = isAudioOnlySavedRecording(entry);
   const hideOnly = isUntrustedNativeLiveTranscriptHistoryEntry(entry);
 
   return (
@@ -69,10 +72,15 @@ export function HistoryActionMenu({
         <DropdownMenuContent align="end" onClick={(event) => event.stopPropagation()} onCloseAutoFocus={(event) => {
           if (confirmDelete) event.preventDefault();
         }}>
-          <DropdownMenuLabel>{recoverable ? "Partial" : "Transcript"}</DropdownMenuLabel>
+          <DropdownMenuLabel>{recoverable ? "Partial" : audioOnly ? "Recording" : "Transcript"}</DropdownMenuLabel>
           {recoverable ? (
             <DropdownMenuGroup>
-              {canMutateRecoverable ? (
+              {isRecoveredAudioRecording(entry) ? (
+                <DropdownMenuItem onSelect={() => actions.onOpen(entry)}>
+                  <FileText />
+                  Open recovered recording
+                </DropdownMenuItem>
+              ) : canMutateRecoverable ? (
                 <DropdownMenuItem onSelect={() => actions.onRecover(entry)}>
                   <Recover />
                   Recover
@@ -104,21 +112,23 @@ export function HistoryActionMenu({
           ) : (
             <>
               <DropdownMenuGroup>
-                <DropdownMenuItem onSelect={() => actions.onPreview(entry)}>
-                  <FileText />
-                  Preview
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => actions.onCopy(entry)}>
-                  <Copy />
-                  Copy transcript
-                </DropdownMenuItem>
+                {!audioOnly && <>
+                  <DropdownMenuItem onSelect={() => actions.onPreview(entry)}>
+                    <FileText />
+                    Preview
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => actions.onCopy(entry)}>
+                    <Copy />
+                    Copy transcript
+                  </DropdownMenuItem>
+                </>}
                 <DropdownMenuItem onSelect={() => actions.onOpen(entry)}>
                   <FileText />
-                  Open file
+                  {audioOnly ? "Open recording" : "Open file"}
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => actions.onReveal(entry)}>
                   <FolderOpen />
-                  Reveal in Explorer
+                  Show in folder
                 </DropdownMenuItem>
               </DropdownMenuGroup>
               <DropdownMenuSeparator />

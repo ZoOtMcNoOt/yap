@@ -3,16 +3,18 @@ import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 import type { RecordingJobView } from "@/lib/recording-job";
-import { exportSpeakerTranscript, type SpeakerTranscriptExportIdentity } from "@/speaker-transcript-export";
+import { exportSpeakerTranscript, type SpeakerTranscriptExportIdentity, type TimedExportFormat } from "@/speaker-transcript-export";
 import {
   exportAcceptedTranscriptCorrection,
   type PublishedTranscriptCorrection,
+  type AcceptedExportSelection,
 } from "@/transcript-correction";
 
 export type AcceptedCorrectionExportAction = (
   path: string,
   revision: PublishedTranscriptCorrection,
   isCurrent: () => boolean,
+  selection: AcceptedExportSelection,
 ) => Promise<void>;
 
 export type AcceptedCorrectionExportFailure = {
@@ -20,12 +22,21 @@ export type AcceptedCorrectionExportFailure = {
   revision: number;
   correctedSha256: string;
   message: string;
+  isCurrentRead?: () => boolean;
 };
 
 type TranscriptTextLoader = (path: string) => Promise<string>;
 
 const exportUnconfirmed =
   "Export could not be confirmed. Check the selected destination before trying again; the file may already have been saved.";
+
+export type TranscriptReviewFailure = { message: string; refresh?: () => void };
+
+function exportSourceError(cause: unknown) {
+  if (typeof cause === "object" && cause !== null && "sourceError" in cause && typeof cause.sourceError === "string") {
+    return cause.sourceError;
+  }
+}
 
 export function useTranscriptFileActions(
   loadTranscriptText: TranscriptTextLoader,
@@ -40,18 +51,26 @@ export function useTranscriptFileActions(
     useState<AcceptedCorrectionExportFailure>();
   const [speakerExportFailure, setSpeakerExportFailure] = useState<{ scope: string; message: string }>();
 
-  async function exportTimedSpeakerTranscript(identity: SpeakerTranscriptExportIdentity, scope: string, isCurrent: () => boolean) {
+  async function exportTimedSpeakerTranscript(identity: SpeakerTranscriptExportIdentity, format: TimedExportFormat, scope: string, isCurrent: () => boolean, invalidate: (message: string) => void) {
     if (!isCurrent()) return;
     await runExport(async () => {
       setSpeakerExportFailure(undefined);
       try {
-        const result = await exportSpeakerTranscript(identity);
+        const result = await exportSpeakerTranscript(identity, format);
         if (!isCurrent()) return;
-        if (result.status === "saved") toast.success("Timed speaker transcript exported", { description: result.path });
-        else toast.info("Timed speaker export cancelled");
+        if (result.status === "saved") {
+          toast.success(format === "webvtt" ? "Subtitles exported" : "Timed speaker transcript exported", { description: result.path });
+        } else {
+          toast.info(format === "webvtt" ? "Subtitle export cancelled" : "Timed speaker export cancelled");
+        }
       } catch (cause) {
         if (!isCurrent()) return;
-        setSpeakerExportFailure({ scope, message: typeof cause === "string" ? cause : cause instanceof Error ? cause.message : exportUnconfirmed });
+        const sourceError = exportSourceError(cause);
+        if (sourceError !== undefined) {
+          invalidate(sourceError);
+        } else {
+          setSpeakerExportFailure({ scope, message: typeof cause === "string" ? cause : cause instanceof Error ? cause.message : exportUnconfirmed });
+        }
       }
     });
   }
@@ -104,33 +123,37 @@ export function useTranscriptFileActions(
     path,
     revision,
     isCurrent,
+    selection,
   ) => {
     if (!path || !isCurrent()) return;
     await runExport(async () => {
       setAcceptedExportFailure(undefined);
       try {
-        const result = await exportAcceptedTranscriptCorrection(path, revision);
+        const result = await exportAcceptedTranscriptCorrection(path, revision, selection);
         if (!isCurrent()) return;
         if (result.status === "saved") {
           toast.success(
-            `Saved correction revision ${result.revision} exported`,
+            selection.format === "backup" ? `Revision ${result.revision} backed up` : selection.format === "wordTimings" ? `Word timings for revision ${result.revision} exported` : `Saved correction revision ${result.revision} exported`,
             { description: result.path },
           );
         } else {
-          toast.info("Saved correction export cancelled");
+          toast.info(selection.format === "backup" ? "Revision backup cancelled" : selection.format === "wordTimings" ? "Word timing export cancelled" : "Saved correction export cancelled");
         }
       } catch (cause) {
         if (!isCurrent()) return;
+        const sourceError = exportSourceError(cause);
         setAcceptedExportFailure({
           path,
           revision: revision.revision,
           correctedSha256: revision.correctedSha256,
+          isCurrentRead: sourceError === undefined ? undefined : isCurrent,
           message:
-            typeof cause === "string"
+            sourceError ??
+            (typeof cause === "string"
               ? cause
               : cause instanceof Error
                 ? cause.message
-                : exportUnconfirmed,
+                : exportUnconfirmed),
         });
       }
     });
@@ -141,6 +164,10 @@ export function useTranscriptFileActions(
 
     try {
       const text = await loadTranscriptText(item.outputPath);
+      if (text.includes("\0")) {
+        toast.error("Use Export to keep the null characters in this transcript.");
+        return;
+      }
       await navigator.clipboard.writeText(text);
       toast.success(
         text.trim() ? "Transcript copied" : "Empty transcript copied",

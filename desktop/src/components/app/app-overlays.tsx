@@ -1,3 +1,5 @@
+import type { TranscriptReviewFailure } from "@/hooks/use-transcript-file-actions";
+import type { TimedExportFormat } from "@/speaker-transcript-export";
 import type { ComponentProps } from "react";
 
 import { HelpSheet } from "@/components/panels/help-sheet";
@@ -20,8 +22,8 @@ type AppOverlaysProps = {
   copyTranscript: (item: RecordingJobView) => unknown;
   exportTranscript: (item: RecordingJobView) => unknown;
   exportBusy: boolean;
-  onExportTimed?: () => void;
-  timedExportError?: string;
+  onExportTimed?: (format: TimedExportFormat) => void;
+  speakerFailure?: TranscriptReviewFailure;
   exportFailure?: { path: string; message: string };
   detailsOpen: boolean;
   openServerSettings: boolean;
@@ -56,7 +58,7 @@ export function AppOverlays({
   exportTranscript,
   exportBusy,
   onExportTimed,
-  timedExportError,
+  speakerFailure,
   exportFailure,
   detailsOpen,
   openServerSettings,
@@ -91,6 +93,7 @@ export function AppOverlays({
         fallbackActionPending={settings.fallback.actionPending}
         fallbackModel={settings.fallback.model}
         liveBusy={settings.live.busy}
+        liveStartPending={settings.live.startPending}
         liveInputDevices={settings.live.inputDevices}
         liveLanguageRouting={settings.languageRouting}
         liveSettingsError={settings.live.settingsError}
@@ -130,7 +133,7 @@ export function AppOverlays({
       <HelpSheet onOpenChange={onHelpOpenChange} onOpenSettings={() => openWorkspace("details")} open={helpOpen} />
       <TranscriptReviewDialog
         onExportTimed={onExportTimed}
-        timedExportError={timedExportError}
+        speakerFailure={speakerFailure}
         exportBusy={exportBusy}
         exportError={exportFailure?.path === selectedHistoryItem?.outputPath ? exportFailure?.message : undefined}
         onExport={exportTranscript}

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
-  historySearchFailurePathsForQuery,
+  historySearchFailurePaths,
   isHistoryBodySearchPending,
-  normalizeHistorySearchQuery,
+  normalizeHistorySearchText,
   type HistorySearchFailureState,
 } from "@/components/history/history-search";
 import { maxTranscriptHistoryEntries, type TranscriptHistoryEntry } from "@/history-model";
@@ -16,6 +16,7 @@ import {
   prunePreviewSearchFailures,
   shouldSearchTranscriptBodies,
 } from "@/lib/history-preview-loader";
+import { isAudioOnlySavedRecording, isRecoverableTranscriptHistoryEntry } from "@/native-history";
 import { pruneTextCache, rememberText, rememberTexts } from "@/lib/text-cache";
 
 const maxHistoryPreviewCacheEntries = maxTranscriptHistoryEntries;
@@ -57,9 +58,14 @@ export function useHistorySearch({
   }, [previewTextByPath]);
 
   const searchableEntries = useMemo(() => previewSearchEntries(entries), [entries]);
-  const searchableOutputPaths = useMemo(
-    () => searchableEntries.map((entry) => entry.outputPath),
+  const entriesWithTranscript = useMemo(
+    () => searchableEntries.filter((entry) => !isAudioOnlySavedRecording(entry)
+      && !(isRecoverableTranscriptHistoryEntry(entry) && entry.sourcePath === entry.outputPath)),
     [searchableEntries],
+  );
+  const searchableOutputPaths = useMemo(
+    () => entriesWithTranscript.map((entry) => entry.outputPath),
+    [entriesWithTranscript],
   );
   const searchableOutputPathSet = useMemo(
     () => new Set(searchableOutputPaths),
@@ -115,16 +121,17 @@ export function useHistorySearch({
     () => new Set(Object.keys(previewTextByPath)),
     [previewTextByPath],
   );
-  const normalizedQuery = normalizeHistorySearchQuery(query);
-  const unavailablePreviewPaths = historySearchFailurePathsForQuery(
+  const normalizedQuery = normalizeHistorySearchText(query.trim());
+  const searchBodies = shouldSearchTranscriptBodies(query);
+  const unavailablePreviewPaths = historySearchFailurePaths(
     searchFailures,
-    normalizedQuery,
+    searchBodies,
   );
   const indexingBodies = isHistoryBodySearchPending({
     cachedOutputPaths,
     hasPreviewLoader: Boolean(onLoadPreviewText),
     outputPaths: searchableOutputPaths,
-    query,
+    searchBodies,
     terminalOutputPaths: unavailablePreviewPaths,
   });
 
@@ -157,7 +164,7 @@ export function useHistorySearch({
 
     const controller = new AbortController();
     const generation = previewSearchGenerationRef.current.begin();
-    const pendingEntries = searchableEntries.filter(
+    const pendingEntries = entriesWithTranscript.filter(
       (entry) => previewTextByPathRef.current[entry.outputPath] === undefined,
     );
 
@@ -238,25 +245,25 @@ export function useHistorySearch({
     normalizedQuery,
     onLoadPreviewText,
     retryGeneration,
-    searchableEntries,
+    entriesWithTranscript,
     searchableOutputPathSet,
   ]);
 
   const filteredEntries = useMemo(() => {
-    const includePreviewText = shouldSearchTranscriptBodies(normalizedQuery);
     return normalizedQuery
       ? searchableEntries.filter((entry) =>
-          `${entry.name} ${entry.sourcePath} ${includePreviewText ? previewTextByPath[entry.outputPath] ?? "" : ""}`
-            .toLowerCase()
-            .includes(normalizedQuery),
+          normalizeHistorySearchText(
+            `${entry.name} ${entry.sourcePath} ${searchBodies ? previewTextByPath[entry.outputPath] ?? "" : ""}`,
+          ).includes(normalizedQuery),
         )
       : searchableEntries;
-  }, [normalizedQuery, previewTextByPath, searchableEntries]);
+  }, [normalizedQuery, previewTextByPath, searchBodies, searchableEntries]);
 
   return {
     filteredEntries,
     indexingBodies,
     loadPreviewText,
+    previewTextByPath,
     retrySearchFailures,
     unavailablePreviewPaths,
   };

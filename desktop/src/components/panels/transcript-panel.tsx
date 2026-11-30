@@ -1,3 +1,5 @@
+import type { TranscriptReviewFailure } from "@/hooks/use-transcript-file-actions";
+import type { TimedExportFormat } from "@/speaker-transcript-export";
 import { Copy } from "@phosphor-icons/react/Copy";
 import { DownloadSimple } from "@phosphor-icons/react/DownloadSimple";
 import { FileText } from "@phosphor-icons/react/FileText";
@@ -40,6 +42,21 @@ import {
 } from "@/lib/speaker-transcript";
 import { cn } from "@/lib/utils";
 
+const timedExportOptions = [
+  {
+    format: "json",
+    label: "Export timed speakers",
+    accessibleLabel: "Export timed speaker transcript",
+    description: "Save original timed turns and anonymous speaker IDs as JSON.",
+  },
+  {
+    format: "webvtt",
+    label: "Export subtitles",
+    accessibleLabel: "Export WebVTT subtitles",
+    description: "Save original timed turns as a WebVTT subtitle track.",
+  },
+] as const;
+
 export function TranscriptPanel({
   className,
   elapsedSeconds,
@@ -52,7 +69,7 @@ export function TranscriptPanel({
   onCorrect,
   onExport,
   onExportTimed,
-  timedExportError,
+  speakerFailure,
   onOpen,
   onOpenHelp,
   onRetry,
@@ -81,8 +98,8 @@ export function TranscriptPanel({
   onCopy: (item: RecordingJobView) => void;
   onCorrect?: () => void;
   onExport?: (item: RecordingJobView) => void;
-  onExportTimed?: () => void;
-  timedExportError?: string;
+  onExportTimed?: (format: TimedExportFormat) => void;
+  speakerFailure?: TranscriptReviewFailure;
   onOpen: (path: string) => void;
   onOpenHelp?: () => void;
   onRetry: (id: string) => void;
@@ -102,11 +119,15 @@ export function TranscriptPanel({
   const hasSeparateSpeakerTranscript = speakerTranscript?.status !== undefined
     && speakerTranscript.status !== "unavailable";
   const speakerTurns = speakerTranscript?.status === "ready" ? speakerTranscript.turns : undefined;
+  const invalidated = speakerTranscript?.status === "invalidated";
+  const showTimedActions = isDone && (invalidated || (speakerTranscript?.status === "ready" && onExportTimed));
+  const hasSubtitleTurns = invalidated ? speakerTranscript.hadTurns : Boolean(speakerTurns?.length);
   const speakerProjection = speakerTurns?.length
     ? projectSpeakerTranscript(speakerTurns, speakerPageIndex)
     : undefined;
   const speakerPage = speakerProjection?.mode === "attributed" ? speakerProjection : undefined;
   const transcriptText = projectTranscriptText(text);
+  const isMac = navigator.platform.startsWith("Mac");
 
   useEffect(() => {
     setSpeakerPageIndex(0);
@@ -117,7 +138,8 @@ export function TranscriptPanel({
 
     const copyItem = item;
     function onKeyDown(event: globalThis.KeyboardEvent) {
-      if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "c") {
+      const copyModifier = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+      if (!event.defaultPrevented && copyModifier && event.shiftKey && !event.altKey && event.key.toLowerCase() === "c") {
         event.preventDefault();
         void onCopy(copyItem);
       }
@@ -125,7 +147,7 @@ export function TranscriptPanel({
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isDone, item, onCopy]);
+  }, [isDone, isMac, item, onCopy]);
 
   return (
     <Card
@@ -148,7 +170,7 @@ export function TranscriptPanel({
                     {" "}
                     ·{" "}
                     <KbdGroup className="inline-flex align-middle">
-                      <Kbd>Ctrl</Kbd>
+                      <Kbd>{isMac ? "Command" : "Ctrl"}</Kbd>
                       <Kbd>Shift</Kbd>
                       <Kbd>C</Kbd>
                     </KbdGroup>{" "}
@@ -185,6 +207,7 @@ export function TranscriptPanel({
               role="group"
             >
               <Button
+                aria-keyshortcuts={isMac ? "Meta+Shift+C" : "Control+Shift+C"}
                 aria-label={`${hasSeparateSpeakerTranscript ? "Copy plain-text transcript" : "Copy transcript"} for ${item.name}`}
                 onClick={() => void onCopy(item)}
                 size="sm"
@@ -223,20 +246,23 @@ export function TranscriptPanel({
                   Review corrections
                 </Button>
               ) : null}
-              {isDone && speakerTranscript?.status === "ready" && onExportTimed ? (
-                <Button
-                  aria-label={`Export timed speaker transcript for ${item.name}`}
-                  aria-disabled={exportBusy || undefined}
-                  className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
-                  onClick={() => { if (!exportBusy) onExportTimed(); }}
-                  size="sm"
-                  title="Save original timed turns and anonymous speaker IDs as JSON. Accepted text corrections are exported separately."
-                  type="button"
-                  variant="secondary"
-                >
-                  <DownloadSimple data-icon="inline-start" />
-                  {exportBusy ? "Exporting…" : "Export timed speakers"}
-                </Button>
+              {showTimedActions ? (
+                timedExportOptions.filter(option => option.format === "json" || hasSubtitleTurns).map(option => (
+                  <Button
+                    key={option.format}
+                    aria-label={`${option.accessibleLabel} for ${item.name}`}
+                    aria-disabled={exportBusy || invalidated || undefined}
+                    className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
+                    onClick={() => { if (!exportBusy && !invalidated) onExportTimed?.(option.format); }}
+                    size="sm"
+                    title={option.description}
+                    type="button"
+                    variant="secondary"
+                  >
+                    <DownloadSimple data-icon="inline-start" />
+                    {option.label}
+                  </Button>
+                ))
               ) : null}
               {knowledgeStaging ? (
                 <Button
@@ -265,8 +291,15 @@ export function TranscriptPanel({
           {exportError}
         </p>
       ) : null}
-      {timedExportError ? (
-        <p className="border-b px-5 py-3 text-sm text-destructive" role="alert">{timedExportError}</p>
+      {speakerFailure ? (
+        <div className="grid justify-items-start gap-2 border-b px-5 py-3 text-sm">
+          <p className="text-destructive" role="alert">{speakerFailure.message}</p>
+          {speakerFailure.refresh && (
+            <Button size="sm" type="button" variant="outline" onClick={speakerFailure.refresh}>
+              <RotateCcw data-icon="inline-start" />Refresh speaker transcript
+            </Button>
+          )}
+        </div>
       ) : null}
       <CardContent className="flex min-h-0 flex-1 flex-col p-0">
         {item ? (
@@ -279,12 +312,6 @@ export function TranscriptPanel({
               <Alert className="mb-5">
                 <HelpCircle />
                 <AlertDescription>{item.error}</AlertDescription>
-              </Alert>
-            ) : null}
-            {speakerTranscript?.status === "error" ? (
-              <Alert className="mb-5">
-                <HelpCircle />
-                <AlertDescription>{speakerTranscript.message}</AlertDescription>
               </Alert>
             ) : null}
             {isDone && textError ? (
@@ -357,6 +384,8 @@ export function TranscriptPanel({
                   </div>
                 ) : (
                   <pre
+                    aria-label="Transcript text"
+                    role="region"
                     className="whitespace-pre-wrap break-words font-sans text-[15px] leading-7 text-foreground"
                     data-testid={speakerProjection?.mode === "plain" ? "single-speaker-transcript" : undefined}
                   >
