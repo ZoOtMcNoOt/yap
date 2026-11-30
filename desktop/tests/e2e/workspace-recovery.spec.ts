@@ -14,18 +14,30 @@ test("correction and missing recording languages offer direct recovery actions",
   await expect(page.getByRole("dialog", { name: "Settings", exact: true })).toBeVisible();
 });
 
-test("recording imports become available when the server finishes connecting", async ({ page }) => {
-  await installQueuedServerBridge(page, "offline", { delayServerReady: true });
-  await page.goto("/");
-  await page.getByRole("button", { name: "Transcribe", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Set up transcription" })).toBeVisible();
-  await page.evaluate(() => {
-    const fixture = globalThis as unknown as { __queuedServerBoundaryTest: { finishHealthCheck(): void } };
-    fixture.__queuedServerBoundaryTest.finishHealthCheck();
+for (const recovery of ["delayed", "retry"] as const) {
+  test(`Transcribe recovers a configured offline server through ${recovery === "retry" ? "Retry connection" : "a delayed health check"}`, async ({ page }) => {
+    await installQueuedServerBridge(page, "offline", { connectionRecovery: recovery });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Transcribe", exact: true }).click();
+    const retry = page.getByRole("button", { name: "Retry connection", exact: true });
+    await expect(retry).toBeVisible();
+    await expect(page.getByRole("button", { name: "Set up transcription" })).toHaveCount(0);
+    const queued = page.getByRole("button", { name: "Select offline-interview.wav" });
+    await expect(queued).toBeVisible();
+    await page.evaluate(() => {
+      const fixture = globalThis as unknown as { __queuedServerBoundaryTest: { finishHealthCheck(): void } };
+      fixture.__queuedServerBoundaryTest.finishHealthCheck();
+    });
+    if (recovery === "retry") {
+      await retry.focus();
+      await page.keyboard.press("Enter");
+    }
+    await expect(page.getByRole("button", { name: "Choose files" })).toBeEnabled();
+    await expect(page.getByRole("combobox", { name: "Recording language" })).toContainText("English");
+    await expect(queued).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
   });
-  await expect(page.getByRole("button", { name: "Choose files" })).toBeEnabled();
-  await expect(page.getByRole("combobox", { name: "Recording language" })).toContainText("English");
-});
+}
 
 test("Knowledge task tabs retain drafts and support keyboard navigation when services are unavailable", async ({ page }) => {
   await page.setViewportSize({ width: 1122, height: 740 });

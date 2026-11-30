@@ -62,14 +62,8 @@ export function QueuePanel({
             Queue
             {queueStatus === "ready" && <Badge className="tabular-nums" variant="secondary">{queue.length}</Badge>}
           </CardTitle>
-          {queueStatus === "ready" && (
-            <CardDescription>
-              {queue.length
-                ? "Track recordings and review their progress."
-                : languageOptions.length
-                  ? "Choose files above to add them to the organization server queue."
-                  : "Set up transcription above to start adding recordings."}
-            </CardDescription>
+          {queueStatus === "ready" && queue.length > 0 && (
+            <CardDescription>Track recordings and review their progress.</CardDescription>
           )}
         </div>
         <CardAction className="col-span-full col-start-1 row-span-1 row-start-2 w-full justify-self-stretch sm:col-span-1 sm:col-start-2 sm:row-span-2 sm:row-start-1 sm:w-auto sm:justify-self-end">

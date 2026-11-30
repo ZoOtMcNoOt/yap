@@ -1,5 +1,5 @@
 import { isTauri } from "@tauri-apps/api/core";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   confirmPrimaryLanguage,
@@ -9,8 +9,16 @@ import {
   type PrimaryLanguageStatus,
 } from "@/language-preference";
 
-export function usePrimaryLanguage() {
-  const [status, setStatus] = useState<PrimaryLanguageStatus | null>(null);
+export function usePrimaryLanguage(authorityRevision: string, serverReady: boolean) {
+  const connection = useMemo(() => ({ authorityRevision, serverReady }), [authorityRevision, serverReady]);
+  const [loaded, setLoaded] = useState<{
+    connection: typeof connection;
+    status: PrimaryLanguageStatus;
+  } | null>(null);
+  // Keep local preferences usable while replacing a former server's catalog.
+  const status = loaded && (loaded.connection === connection
+    ? loaded.status
+    : { ...loaded.status, capabilityCatalog: null, lastKnownCapabilities: null, confirmedLanguageAvailable: null });
   const [localLanguages, setLocalLanguages] = useState<string[]>([]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -27,7 +35,7 @@ export function usePrimaryLanguage() {
         localDictationLanguages().catch(() => []),
       ]);
       if (requestGeneration.current === generation) {
-        setStatus(next ?? null);
+        setLoaded(next ? { connection, status: next } : null);
         setLocalLanguages(Array.isArray(languages) ? languages : []);
       }
       return next;
@@ -37,7 +45,14 @@ export function usePrimaryLanguage() {
     } finally {
       if (requestGeneration.current === generation) setPending(false);
     }
-  }, []);
+  }, [connection]);
+
+  const previousConnection = useRef(connection);
+  useEffect(() => {
+    if (previousConnection.current === connection) return;
+    previousConnection.current = connection;
+    void load().catch(() => null);
+  }, [connection, load]);
 
   const confirm = useCallback(async (languageBcp47: string) => {
     // A server-supported choice names its current catalog. A local-only
@@ -56,7 +71,7 @@ export function usePrimaryLanguage() {
     setError("");
     try {
       const next = await confirmPrimaryLanguage(languageBcp47, catalogRevision);
-      if (requestGeneration.current === generation) setStatus(next);
+      if (requestGeneration.current === generation) setLoaded({ connection, status: next });
       return next;
     } catch (reason) {
       if (requestGeneration.current === generation) setError(String(reason));
@@ -64,7 +79,7 @@ export function usePrimaryLanguage() {
     } finally {
       if (requestGeneration.current === generation) setPending(false);
     }
-  }, [status?.capabilityCatalog?.catalogRevision]);
+  }, [connection, status?.capabilityCatalog]);
 
   return { confirm, error, load, localLanguages, pending, status };
 }

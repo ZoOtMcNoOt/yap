@@ -55,7 +55,7 @@ export function useSettingsControl({
   callbacksRef.current = { onStatusChange };
 
   const { refreshServerState, serverLabel, serverSnapshot, serverState } = useServerConnection();
-  const primaryLanguage = usePrimaryLanguage();
+  const primaryLanguage = usePrimaryLanguage(serverSnapshot.authorityRevision, serverState === "ready");
   const liveLanguageRouting = useLiveLanguageRouting();
   const live = useLiveControl();
   const vad = useSileroVadControl();
@@ -76,12 +76,6 @@ export function useSettingsControl({
     refreshLiveState: live.refreshLiveState,
     refreshServerState,
   };
-
-  useEffect(() => {
-    if (serverState === "ready") {
-      void refreshPortsRef.current.loadPrimaryLanguage().catch(() => null);
-    }
-  }, [serverState, serverSnapshot.authorityRevision]);
 
   useEffect(() => {
     fallbackEnabledRef.current = fallbackEnabled;
@@ -349,6 +343,7 @@ export function useSettingsControl({
     },
     language: {
       confirm: confirmPrimaryLanguageSetting,
+      reload: primaryLanguage.load,
       error: primaryLanguage.error,
       localLanguages: primaryLanguage.localLanguages,
       pending: primaryLanguage.pending,
@@ -357,6 +352,7 @@ export function useSettingsControl({
     languageDetector,
     languageRouting: liveLanguageRouting,
     refresh,
+    refreshServerState,
     serverLabel,
     serverSnapshot,
     serverState,

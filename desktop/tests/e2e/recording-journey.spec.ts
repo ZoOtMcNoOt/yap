@@ -463,3 +463,55 @@ for (const failure of ["subscribe", "snapshot"] as const) {
     expect(await page.evaluate(() => (window as any).__recordingJourney.mutations)).toEqual([]);
   });
 }
+
+test("Transcribe reloads recording languages when an offline server returns or its authority changes", async ({ page }) => {
+  await installRecordingJourneyBridge(page, "queued_server");
+  await page.addInitScript(() => {
+    const host = window as unknown as {
+      __TAURI_INTERNALS__: { invoke: (cmd: string, args?: unknown) => Promise<unknown> };
+      __recordingJourney: { emitNativeEvent: (event: string, payload: unknown) => void };
+    };
+    const original = host.__TAURI_INTERNALS__.invoke;
+    let ready = false;
+    let revision = "1";
+    let releaseCatalog: (() => void) | undefined;
+    const snapshot = async () => ({
+      ...await original("server_connection_status") as object,
+      state: ready ? "ready" : "offline",
+      authorityRevision: revision,
+    });
+    Object.assign(window, {
+      async changeRecordingConnection(nextReady: boolean, nextRevision: string) {
+        ready = nextReady;
+        revision = nextRevision;
+        host.__recordingJourney.emitNativeEvent("server-connection", await snapshot());
+      },
+      releaseRecordingCatalog() { releaseCatalog?.(); },
+      catalogWaiting() { return Boolean(releaseCatalog); },
+    });
+    host.__TAURI_INTERNALS__.invoke = async (cmd, args) => {
+      if (cmd === "server_connection_status" || cmd === "refresh_server_connection") return snapshot();
+      if (cmd === "primary_language_status") {
+        const status = await original(cmd, args) as { capabilityCatalog: unknown };
+        if (!ready || revision === "3") return { ...status, capabilityCatalog: null };
+        if (revision === "2") await new Promise<void>(resolve => { releaseCatalog = resolve; });
+        return status;
+      }
+      return original(cmd, args);
+    };
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Transcribe a recording", exact: true }).click();
+  const choose = page.getByRole("button", { name: "Choose files" });
+  await expect(page.getByRole("button", { name: "Retry connection", exact: true })).toBeVisible();
+  await page.evaluate(() => (window as any).changeRecordingConnection(true, "1"));
+  await expect(choose).toBeEnabled();
+  await page.evaluate(() => (window as any).changeRecordingConnection(true, "2"));
+  await page.waitForFunction(() => (window as any).catalogWaiting());
+  await expect(page.getByRole("heading", { name: "Loading recording languages" })).toBeVisible();
+  await page.evaluate(() => (window as any).changeRecordingConnection(true, "3"));
+  await page.evaluate(() => (window as any).releaseRecordingCatalog());
+  await expect(page.getByRole("button", { name: "Reload languages" })).toBeVisible();
+  await expect(choose).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Select restored.mp3" })).toBeVisible();
+});

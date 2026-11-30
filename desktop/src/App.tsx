@@ -422,6 +422,10 @@ export default function App() {
           onOpenHelp={() => openWorkspace("help")}
           onPickFiles={() => void pickFiles()}
           onOpenSettings={() => openWorkspace("details")}
+          serverState={settings.serverState}
+          loadingLanguages={settings.language.pending}
+          onRetryConnection={() => reportRecordingAction(settings.refreshServerState, "Could not retry the connection")}
+          onReloadLanguages={() => reportRecordingAction(settings.language.reload, "Could not load recording languages")}
           selectedLanguageOptionId={recordingLanguageOptionId}
         />
       ) : null}
