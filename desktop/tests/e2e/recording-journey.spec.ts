@@ -483,22 +483,31 @@ for (const format of ["ogg", "m4a", "mp4"])
     await expect(page.getByText("No audio queued")).toBeVisible();
   });
 
-test("a rejected recording opens the picker and cancellation preserves the failed selection", async ({ page }) => {
+test("cancelling a replacement stays in Correct and choosing a new recording opens Transcribe", async ({ page }) => {
   await installRecordingJourneyBridge(page, "failed", "exported track.wav");
   await page.goto("/");
   await page.getByRole("button", { name: "Transcribe", exact: true }).click();
   await page.evaluate(() => (window as any).__recordingJourney.setState("failed", true));
   await page.getByRole("button", { name: "Select restored.mp3" }).click();
 
+  await page.getByRole("button", { name: "Correct", exact: true }).click();
+  const correction = page.getByRole("heading", { name: "Transcript correction", level: 1 });
+  await expect(correction).toBeVisible();
+  await expect(page.getByRole("heading", { name: "No transcript to correct" })).toBeVisible();
+  await expect(page.getByText("No transcript selected.", { exact: true })).toHaveCount(0);
   const choose = page.getByRole("button", { name: "Choose another file", exact: true });
   await expect(choose).toBeVisible();
   await expect(page.getByRole("button", { name: "Retry transcription" })).toHaveCount(0);
   await page.evaluate(() => (window as any).__recordingJourney.cancelNextPick());
-  await choose.click();
-  await expect(choose).toBeVisible();
+  await choose.focus();
+  await page.keyboard.press("Enter");
+  await expect(correction).toBeVisible();
+  await expect(choose).toBeFocused();
   await expect(page.getByRole("button", { name: "Select exported track.wav" })).toHaveCount(0);
 
   await choose.click();
+  await expect(page.getByRole("heading", { name: "Transcribe", level: 1 })).toBeVisible();
+  await expect(page.getByText("Waiting in queue", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Select exported track.wav" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Select restored.mp3" })).toBeVisible();
   await expect(choose).toHaveCount(0);
