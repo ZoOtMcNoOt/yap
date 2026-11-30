@@ -275,6 +275,18 @@ pub(crate) fn run() {
     let live_runtime_for_monitor = live_runtime.clone();
     let live_runtime_for_exit = live_runtime.clone();
 
+    let mut context = tauri::generate_context!();
+    // Windows can process a minimize while WebView2 is still being created.
+    // Expose the workspace once its activation handle is available.
+    let reveal_workspace_on_setup = cfg!(windows)
+        && context
+            .config_mut()
+            .app
+            .windows
+            .iter_mut()
+            .find(|window| window.create && window.label == authorization::MAIN_WINDOW_LABEL)
+            .is_some_and(|window| std::mem::take(&mut window.visible));
+
     let builder = tauri::Builder::default()
         .plugin(navigation_guard())
         .plugin(tauri_plugin_dialog::init());
@@ -296,6 +308,13 @@ pub(crate) fn run() {
         .setup(move |app| {
             let _ = activation_app.set(app.handle().clone());
             crate::diagnostics::log("single instance: workspace ready for activation");
+            if reveal_workspace_on_setup {
+                let workspace = app
+                    .get_webview_window(authorization::MAIN_WINDOW_LABEL)
+                    .ok_or("the configured workspace was unavailable at startup")?;
+                workspace.show()?;
+                crate::diagnostics::log("single instance: showed the initial workspace");
+            }
             live::shortcut_runtime::install(app, live_shortcuts)?;
             jobs::commands::install_native_import_dispatcher(app)?;
             tray::install(app.handle())?;
@@ -311,7 +330,7 @@ pub(crate) fn run() {
         });
 
     commands::register(builder)
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while running tauri application")
         .run(move |app_handle, event| match event {
             // LaunchServices can reopen the existing app without starting another process.
