@@ -105,6 +105,55 @@ fn capture_boundary_normalizes_finite_f32_before_every_sink() {
 }
 
 #[test]
+fn recording_returns_microphone_buffers_while_the_log_writer_is_busy() {
+    const FRAMES: usize = 512;
+    let (mut callback, capture) = new_callback_boundary(1, 16_000, FRAMES, 2, 0).unwrap();
+    let (ports, recording, _) = ports(4, None);
+    let mut coordinator = Coordinator::new(session(), track(), ports);
+    let log_writer = crate::diagnostics::hold_log_writer();
+    let (started_tx, started_rx) = mpsc::channel();
+    let (returned_tx, returned_rx) = mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        let packet = capture.packets.recv().unwrap();
+        started_tx.send(()).unwrap();
+        coordinator.consume(&packet, &capture.losses).unwrap();
+        let _ = capture.returned_buffers.try_send(packet.samples);
+        returned_tx.send(()).unwrap();
+        for packet in capture.packets {
+            coordinator.consume(&packet, &capture.losses).unwrap();
+        }
+    });
+
+    callback.write_f32_for_test(&[0.25; FRAMES]);
+    started_rx.recv().unwrap();
+    let returned = returned_rx.recv_timeout(Duration::from_secs(2));
+    callback.write_f32_for_test(&[0.5; FRAMES]);
+    callback.write_f32_for_test(&[0.75; FRAMES]);
+    drop(callback);
+    drop(log_writer);
+    worker.join().unwrap();
+
+    let mut samples = Vec::new();
+    let mut dropped_frames = 0;
+    while let Ok(input) = recording.recv_timeout(Duration::ZERO) {
+        match input {
+            RecordingInput::PreparedFrame(frame) => samples.extend_from_slice(&frame.samples),
+            RecordingInput::Gap(gap) => dropped_frames += gap.dropped_frames,
+            _ => {}
+        }
+    }
+    assert_eq!(
+        dropped_frames, 0,
+        "microphone frames lost to a busy log writer"
+    );
+    assert_eq!(
+        samples,
+        [[0.25; FRAMES], [0.5; FRAMES], [0.75; FRAMES]].concat()
+    );
+    returned.expect("recording held a microphone buffer while diagnostics was busy");
+}
+
+#[test]
 fn stalled_asr_does_not_block_recording_or_callback_intake() {
     let (ports, recording_rx, local_asr_rx) = ports(4, Some(1));
     let coordinator = Coordinator::new(session(), track(), ports);

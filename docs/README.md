@@ -1,67 +1,35 @@
 # Yap documentation
 
-Find the guide you need without reading the whole project history.
-
 ## Start here
 
-| I want to… | Read this |
+| Question | Guide |
 | --- | --- |
-| Understand what Yap does | [Project overview](../README.md) and [Product](../PRODUCT.md) |
-| See what works today | [Current status](CURRENT-STATUS.md) |
-| Set up a development environment | [Cloud development](runbooks/cloud-development.md), [desktop](../desktop/README.md) or [server](../server/README.md) |
-| Pick up the next piece of work | [The project goal and execution queue](plans/active/2026-10-02-yap-project-hill-climb.md) |
-| See the full feature direction | [Roadmap](roadmap/ROADMAP.md) and [Voice OS architecture](VOICE-OS-ARCHITECTURE.md) |
-| Understand how the pieces fit | [Current architecture](architecture/CURRENT-ARCHITECTURE.md) |
-| Review the interface and its references | [Design](../DESIGN.md), [screen review](evidence/design-refresh/2026-10-03/review.md) and [Mobbin references](evidence/ui-completion/2026-10-02-design-references.md) |
-| Check the evidence behind a claim | [Verification evidence](evidence/README.md) |
-
-There is **one active execution queue**. The roadmap keeps the feature inventory;
-the goal orders the work. Earlier plans and evidence remain available through the
-[plan index](plans/README.md) and [archive](archive/README.md).
+| What does Yap do? | [Product](../PRODUCT.md) |
+| What works on Windows, macOS and Linux? | [Current status](CURRENT-STATUS.md) |
+| What should I work on next, and why is anything blocked? | [Active queue](plans/active/2026-10-02-yap-project-hill-climb.md#what-to-work-on-now) |
+| Which features and decisions are still in scope? | [Roadmap](roadmap/ROADMAP.md) and [Voice OS architecture](VOICE-OS-ARCHITECTURE.md) |
 
 ## Build and verify
 
-- [Cloud setup and checks](runbooks/cloud-development.md) — frontend, browser,
-  native Rust, server and local database work without model hardware.
-- [Testing strategy](specs/testing-strategy.md) — which checks belong at each layer.
-- [UI acceptance](evidence/ui-completion/2026-10-02-acceptance.md) — supported
-  journeys and the remaining target-platform handoff.
-- [Dependency audit](runbooks/dependency-audit-policy.md) and
-  [third-party provenance](provenance/THIRD-PARTY.md) — origins, notices and review.
+- Set up the [desktop](../desktop/README.md), [server](../server/README.md) or [cloud development environment](runbooks/cloud-development.md).
+- Check a change against the [testing strategy](specs/testing-strategy.md), [UI acceptance journeys](evidence/ui-completion/2026-10-02-acceptance.md) and [verification evidence](evidence/README.md).
+- Review [dependency audits](runbooks/dependency-audit-policy.md) and [third-party provenance](provenance/THIRD-PARTY.md).
 
 ## Understand the system
 
-- [Executable ownership](architecture/boundaries/EXECUTABLE-OWNERSHIP.md) explains
-  which component owns credentials, source files, jobs and results.
-- [Architecture decisions](adr/README.md) record choices and their reasons;
-  [implementation status](ADR-IMPLEMENTATION-STATUS.md) tracks what is wired up.
-- [Specifications](specs/) and [OpenAPI](../server/openapi/README.md) describe
-  interfaces. Each server feature still needs its explicitly configured runtime.
-- [Accepted correction history](specs/accepted-correction-history.md) explains
-  offline selection, reading, copying and export of saved revisions.
-- [Knowledge connections](specs/knowledge-connections.md) explains source-cited
-  relationships, proposals and human publication boundaries.
-- [Connection review packages](specs/connection-review-package.md) explains exporting
-  cited proposals into your organization's Git review workflow.
-
-Code and observed behavior establish what executes. Specifications and accepted
-decisions describe requirements. Current status and evidence distinguish
-development checks from model, Windows and enterprise qualification.
+- Current desktop behavior is described in the [client state machine](specs/client-state-machine.md) and [live dictation guide](specs/live-dictation-client-ux.md).
+- [Current architecture](architecture/CURRENT-ARCHITECTURE.md), [component ownership](architecture/boundaries/EXECUTABLE-OWNERSHIP.md), [architecture decisions](adr/README.md) and [implementation status](ADR-IMPLEMENTATION-STATUS.md)
+- [Desktop design](../DESIGN.md), [screen review](evidence/design-refresh/2026-10-03/review.md) and [design references](evidence/ui-completion/2026-10-02-design-references.md)
+- [Accepted corrections](specs/accepted-correction-history.md), [knowledge connections](specs/knowledge-connections.md), [review packages](specs/connection-review-package.md), [all specifications](specs/) and [OpenAPI](../server/openapi/README.md)
 
 ## Operate a private server
 
-- [Server-node setup](runbooks/yap-server-node-setup.md)
-- [Provider supervision](runbooks/provider-supervisor-service.md)
-- [Agent admission](runbooks/agent-admission-service.md)
-- [Security posture](security/SECURITY-POSTURE.md)
+[Server setup](runbooks/yap-server-node-setup.md) · [Provider supervision](runbooks/provider-supervisor-service.md) · [Agent admission](runbooks/agent-admission-service.md) · [Security posture](security/SECURITY-POSTURE.md)
 
 ## Follow the work
 
-The [evidence index](evidence/README.md) collects verification records for imports,
-exports, terminology, model lifecycle, knowledge workflows and UI changes. Use
-the [changelog](../CHANGELOG.md) for the change history, the
-[research index](research/README.md) for investigations, and the
-[archive](archive/README.md) for earlier plans and implementation narratives.
-The [server implementation history](archive/implementation-evidence/2026-10-03-server-implementation-history.md)
-preserves its full earlier README, including qualification receipts and evaluation
-commands; use the [server guide](../server/README.md) for current setup.
+[Changelog](../CHANGELOG.md) · [Earlier plans](plans/README.md#earlier-plans) · [Research](research/README.md) · [Historical server qualification](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/archive/implementation-evidence/2026-10-03-server-implementation-history.md)
+
+- **July desktop designs.** [State machine](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/archive/historical-designs/2026-07-05-client-state-machine-design.md) · [Overlay controls](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/archive/historical-designs/2026-07-05-live-speaking-overlay-and-controls.md) · [Local transcription](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/archive/historical-designs/2026-07-05-local-nemotron-live-transcription.md) · [Client storage](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/archive/historical-designs/2026-07-09-client-hardening-storage-design.md)
+- **Recording checks.** [Capture adapter](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/archive/implementation-evidence/preallocated-cpal-capture-adapter-report.md) · [Interrupted recording recovery](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/archive/implementation-evidence/live-recording-recovery-report.md)
+- **Execution history.** [October decisions and tests](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/archive/implementation-evidence/2026-10-02-project-hill-climb-history.md)

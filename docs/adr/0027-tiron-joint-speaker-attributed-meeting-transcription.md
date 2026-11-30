@@ -408,7 +408,7 @@ Three independent adversarial lenses approved the candidate, and a focused
 native follow-up approved runner-only descendant `9ff06d7d...`. The aggregate
 private receipt hash above contains no transcript or audio. The reviewed exact
 head passed hosted checks and merged through PR #142. Step 4's separate
-[meeting-transcription ownership and maintainability review](../plans/completed/2026-08-03-meeting-transcription-ownership-and-maintainability-review.md)
+[meeting-transcription ownership and maintainability review](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/plans/completed/2026-08-03-meeting-transcription-ownership-and-maintainability-review.md)
 has historical candidate `fb0985e7...` with a passed matrix and documentation
 successor `e22368fc...`, which exposed `GHSA-mwp4-54f8-5fhr`. Patched candidate
 `393710999...` then passed the canonical native build, exact-image preflight,

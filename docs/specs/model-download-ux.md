@@ -1,6 +1,6 @@
 # Spec: Model Download UX
 
-**Status:** Implemented baseline; model-artifact licensing, hosted real-model/native CI, and production-release proof remain
+**Status:** Setup and Settings implement the local model lifecycle. Hosted Debian and Apple silicon checks ran the pinned recognizer on a licensed recording. Model redistribution approval and signed production installer qualification remain open. [Installer checks](https://github.com/ZoOtMcNoOt/yap/actions/runs/46235940432) · [Project queue](../plans/active/2026-10-02-yap-project-hill-climb.md#execution-queue)
 **Scope:** User-facing lifecycle for Yap's single pinned local fallback model.
 
 This spec improves setup/settings UX for the local Nemotron fallback without adding a local model router. The desktop still owns exactly one local audio inference path: Nemotron 3.5 ASR Streaming 0.6B INT8 through `sherpa-onnx`. Server-side model routing, batch ASR, diarization, and fusion stay out of the desktop client.
@@ -38,46 +38,9 @@ Use Meetily as a reference for lifecycle coverage, not architecture. Their usefu
 
 Do not copy Meetily's provider selector, Whisper support, Parakeet model list, or client-side GPU routing.
 
-## Yap Current Anchors
-
-| Yap file | Current responsibility | Expected change |
-|----------|------------------------|-----------------|
-| `desktop/src-tauri/src/stt/model.rs` | Model directory, SHA-256, Hugging Face URL, blocking download. | Add progress/cancel-friendly primitives only if current functions are too coarse. |
-| `desktop/src-tauri/src/stt/nemotron.rs` | Pinned artifact list, install, verify, remove. | Become the single source of fallback model status. |
-| `desktop/src-tauri/src/stt/error.rs` | Stable STT error codes and user messages. | Add only lifecycle errors the UI can act on. |
-| `desktop/src-tauri/src/lib.rs` | Tauri command wiring. | Expose small commands; move implementation to `stt/` modules. |
-| `desktop/src/settings.ts` | Frontend settings invokes. | Add typed model lifecycle invokes/events. |
-| `desktop/src/components/panels/app-sheets.tsx` | Settings dialog and model controls. | Replace generic busy state with lifecycle rows/actions. |
-| `desktop/src/lib/app-types.ts` | Setup labels and state projection. | Keep labels aligned with the lifecycle states below. |
-
 ## Lifecycle Model
 
-Use one local status object:
-
-```ts
-export type FallbackModelStatus =
-  | "missing"
-  | "downloading"
-  | "verifying"
-  | "ready"
-  | "corrupted"
-  | "disabled"
-  | "error";
-
-export type FallbackModelView = {
-  id: "nemotron-3.5-asr-streaming-0.6b-1120ms-int8";
-  label: "Nemotron local fallback";
-  status: FallbackModelStatus;
-  installedBytes?: number;
-  totalBytes?: number;
-  progressPercent?: number;
-  speedMbps?: number;
-  message?: string;
-  modelsDir: string;
-};
-```
-
-Rust may use snake_case internally, but serialized values must match the TypeScript union.
+The renderer and native client share the serialized model status, size, progress and transfer rate. Settings chooses actions from that status. Rust owns the download, verification and state transitions. [Renderer contract](../../desktop/src/lib/setup-model.ts) · [Settings actions](../../desktop/src/components/settings/settings-lifecycle.ts) · [Native lifecycle](../../desktop/src-tauri/src/stt/fallback_model.rs)
 
 ## Commands And Events
 
@@ -86,8 +49,8 @@ Commands:
 | Command | Result |
 |---------|--------|
 | `fallback_model_status()` | Returns `FallbackModelView`. |
-| `fallback_model_install()` | Starts explicit install and returns immediately after scheduling or runs synchronously with progress events. |
-| `fallback_model_cancel_install()` | Cancels an active install and leaves status `missing` or `error`. |
+| `fallback_model_install()` | Installs on a worker, emits progress and returns the terminal result. A concurrent call returns the active operation’s view. |
+| `fallback_model_cancel_install()` | Requests cancellation of an active install. The worker reports its terminal result after cleanup. |
 | `fallback_model_verify()` | Rehashes files, repairs verified markers, returns status. |
 | `fallback_model_remove()` | Deletes model artifacts and verified markers. |
 | `fallback_model_set_enabled(enabled)` | Persists enabled/disabled state. |
@@ -100,7 +63,7 @@ Events:
 | `fallback-model-status` | `FallbackModelView` after status changes. |
 | `fallback-model-progress` | `FallbackModelView` during download/verify. |
 
-The install command can remain simple. If cancellation is not safe with the current blocking `reqwest` path, the first implementation may disable cancel during the file write and mark that in UI copy. Add true cancellation when the download loop is made chunked.
+A download uses a temporary file. Cancellation and failed transfers clean it up. The worker checks the expected byte count and SHA-256 before publishing the file. [Verified downloader](../../desktop/src-tauri/src/stt/model/download.rs)
 
 ## UI Behavior
 
@@ -109,12 +72,12 @@ Settings should show one compact model section:
 | State | Primary action | Secondary action | Copy |
 |-------|----------------|------------------|------|
 | `missing` | Install | Open folder | `Local fallback is not installed.` |
-| `downloading` | Cancel | Open folder | `Downloading 42% · 12 MB/s` |
+| `downloading` | Cancel | Open folder | `Downloading 42%` with the transfer rate in Mbps |
 | `verifying` | None | Open folder | `Verifying files` |
-| `ready` | Reinstall | Remove | `Ready` |
-| `corrupted` | Repair | Remove | `Files failed verification.` |
-| `disabled` | Enable | Remove | `Disabled` |
-| `error` | Retry | Remove | Last actionable error. |
+| `ready` | Reinstall | Verify, Disable, Remove, Open folder | `Ready` |
+| `corrupted` | Repair | Remove, Open folder | `Files failed verification.` |
+| `disabled` | Enable | Remove, Open folder | `Disabled` |
+| `error` | Retry | Remove, Open folder | Last actionable error. |
 
 Use existing UI primitives. Do not add a package. Destructive removal uses the existing alert dialog component.
 
@@ -122,7 +85,6 @@ Use existing UI primitives. Do not add a package. Destructive removal uses the e
 
 - If any artifact hash fails, status is `corrupted`.
 - If any artifact is missing, status is `missing`.
-- If install fails mid-file, leave partial files resumable only if the downloader can prove byte ranges are safe; otherwise delete the partial file.
 - If verification fails after download, delete the `.verified` marker and report `corrupted`.
 - If the model is disabled, live fallback is blocked even when files exist.
 

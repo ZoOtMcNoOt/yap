@@ -5,9 +5,9 @@ export const journeyTranscript = "We agreed to publish the reviewed interview on
 
 // This fixture exercises renderer/native command and event boundaries. It does
 // not simulate inference accuracy, file admission, or native durability.
-export async function installRecordingJourneyBridge(page: Page, restoredStatus?: "queued_server" | "failed" | "complete", pickedName = "interview.mp3") {
+export async function installRecordingJourneyBridge(page: Page, restoredStatus?: "queued_server" | "failed" | "complete", pickedName = "interview.mp3", text = journeyTranscript, queueFailure?: "subscribe" | "snapshot") {
   await installQueuedServerBridge(page, "offline");
-  await page.addInitScript(({ text, restoredStatus, pickedName }) => {
+  await page.addInitScript(({ text, restoredStatus, pickedName, queueFailure }) => {
     type Job = {
       id: string;
       name: string;
@@ -15,6 +15,7 @@ export async function installRecordingJourneyBridge(page: Page, restoredStatus?:
       outputPath?: string;
       status: string;
       error?: string;
+      requiresNewSource?: boolean;
       route: string;
       sessionMode: string;
       sessionOrigin: string;
@@ -37,7 +38,12 @@ export async function installRecordingJourneyBridge(page: Page, restoredStatus?:
       route: "serverBatch", sessionMode: "meeting", sessionOrigin: "importedFile", pipeline: {},
     }] : [];
     let nextId = 1000;
+    let failure = queueFailure;
     let readFails = false;
+    let fullTranscriptReads = 0;
+
+    let cancelPicker = false;
+    let rejectedDismissal: string | undefined;
     const emit = (event: string, payload: unknown) => {
       for (const [id, listener] of listeners) {
         if (listener.event === event) {
@@ -47,11 +53,16 @@ export async function installRecordingJourneyBridge(page: Page, restoredStatus?:
     };
     Object.assign(globalThis, {
       __recordingJourney: {
+        getFullTranscriptReads: () => fullTranscriptReads,
         mutations,
-        setState(status: string) {
+        setQueueFailure(value?: "snapshot") { failure = value; },
+        failNextDismissal(jobId: string) { rejectedDismissal = jobId; },
+        cancelNextPick() { cancelPicker = true; },
+        setState(status: string, requiresNewSource = false) {
           const job = jobs.at(-1);
           if (!job) throw new Error("Pick a recording before advancing its fixture.");
           job.status = status;
+          job.requiresNewSource = requiresNewSource;
           job.error = status === "failed" ? "The server stopped before producing a result." : undefined;
           if (status === "complete") {
             job.outputPath = `C:\\Yap\\remote-jobs\\${job.id}\\transcript.txt`;
@@ -71,6 +82,7 @@ export async function installRecordingJourneyBridge(page: Page, restoredStatus?:
     host.__TAURI_INTERNALS__.invoke = async (command, args) => {
       if (command === "plugin:event|listen") {
         const listener = args as { event: string; handler: number };
+        if (listener.event === "recording-jobs-changed" && failure === "subscribe") throw new Error("Listener unavailable");
         const id = ++nextId;
         listeners.set(id, listener);
         return id;
@@ -89,9 +101,11 @@ export async function installRecordingJourneyBridge(page: Page, restoredStatus?:
         };
       }
       if (command === "recording_jobs_snapshot") {
+        if (failure === "snapshot") throw { code: "LEDGER_ERROR", message: "The recording database is busy." };
         return jobs.filter((job) => !["complete", "partial", "cancelled"].includes(job.status));
       }
       if (command === "recording_jobs_pick_imports") {
+        if (cancelPicker) { cancelPicker = false; return []; }
         mutations.push({ command, args });
         const job: Job = {
           id: `journey-${jobs.length + 1}`,
@@ -106,12 +120,16 @@ export async function installRecordingJourneyBridge(page: Page, restoredStatus?:
         jobs.push(job);
         return [job];
       }
-      if (command === "recording_job_cancel" || command === "recording_job_retry") {
+      if (command === "recording_job_cancel" || command === "recording_job_retry" || command === "recording_job_dismiss") {
         mutations.push({ command, args });
         const job = jobs.find((job) => job.id === (args as { jobId: string }).jobId);
         if (!job) throw new Error("Unknown fixture job");
         if (command === "recording_job_retry" && job.status !== "failed") throw new Error("Only failed fixture jobs are retryable");
-        job.status = command === "recording_job_cancel" ? "cancelled" : "queued_server";
+        if (command === "recording_job_dismiss" && job.id === rejectedDismissal) {
+          rejectedDismissal = undefined;
+          throw new Error("Could not update the queued import.");
+        }
+        job.status = command === "recording_job_retry" ? "queued_server" : "cancelled";
         job.error = undefined;
         return job;
       }
@@ -127,6 +145,7 @@ export async function installRecordingJourneyBridge(page: Page, restoredStatus?:
         };
       }
       if (command === "read_text_file" || command === "read_text_preview") {
+        if (command === "read_text_file") fullTranscriptReads += 1;
         if (readFails) throw new Error("The saved transcript could not be read.");
         return text;
       }
@@ -136,5 +155,5 @@ export async function installRecordingJourneyBridge(page: Page, restoredStatus?:
       }
       return baseInvoke(command, args);
     };
-  }, { text: journeyTranscript, restoredStatus, pickedName });
+  }, { text, restoredStatus, pickedName, queueFailure });
 }

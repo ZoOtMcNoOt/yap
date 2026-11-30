@@ -8,6 +8,52 @@ async function calls(page: Page) {
   }).__workspaceAcceptance.calls);
 }
 
+async function holdHistoryRefresh(page: Page) {
+  await page.evaluate(() => (globalThis as unknown as {
+    __workspaceAcceptance: { holdHistoryRefresh: () => Promise<void> };
+  }).__workspaceAcceptance.holdHistoryRefresh());
+}
+
+async function finishHistoryRefresh(page: Page) {
+  await page.evaluate(() => (globalThis as unknown as {
+    __workspaceAcceptance: { releaseHistory: () => void };
+  }).__workspaceAcceptance.releaseHistory());
+  await expect(page.getByText("Catalog refresh completed.", { exact: true })).toBeVisible();
+}
+
+function makeHistoryCacheReadOnly() {
+  const write = Storage.prototype.setItem;
+  Storage.prototype.setItem = function (key, value) {
+    if (key === "yap.transcriptHistory.v1") throw new DOMException("History cache is full", "QuotaExceededError");
+    return write.call(this, key, value);
+  };
+}
+
+test("saved transcripts reopen and copy when the History cache is read-only", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await installWorkspaceAcceptanceBridge(page);
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Review recording restored.mp3" })).toBeVisible();
+  await page.evaluate(() => {
+    const entry = {
+      name: "Older import", sourcePath: "older.wav", outputPath: "older.txt",
+      createdAt: "2026-07-11T12:01:00.000Z",
+    };
+    localStorage.setItem("yap.transcriptHistory.v1", JSON.stringify([
+      entry, { ...entry, name: "Stale copy", sessionId: "restored-1", outputPath: "stale.txt" },
+    ]));
+  });
+  await page.addInitScript(makeHistoryCacheReadOnly);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Review recording Older import" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Review recording Stale copy" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Review recording restored.mp3" }).click();
+  const review = page.getByRole("dialog", { name: "restored.mp3", exact: true });
+  await expect(review.locator("pre")).toHaveText(journeyTranscript);
+  await review.getByRole("button", { name: "Copy transcript for restored.mp3", exact: true }).click();
+  await expect.poll(() => page.evaluate(async () => (await navigator.clipboard.readText()).replace(/\r\n/g, "\n"))).toBe(journeyTranscript);
+});
+
 async function inWindow(locator: Locator, width: number, height: number) {
   await expect(locator).toBeVisible();
   const box = await locator.boundingBox();
@@ -169,10 +215,17 @@ test("partial recovery failures retain the artifact and retry the native identit
   await page.getByRole("button", { name: "Actions for live-partial-1" }).click();
   await page.getByRole("menuitem", { name: "Recover", exact: true }).click();
   await expect(page.getByText("Error: Recovery interrupted. Try again.", { exact: true })).toBeVisible();
+  await page.evaluate(makeHistoryCacheReadOnly);
   await page.getByRole("button", { name: "Actions for live-partial-1" }).click();
   await page.getByRole("menuitem", { name: "Recover", exact: true }).click();
   await expect(page.getByText("Partial recording recovered", { exact: true })).toBeVisible();
-  const attempts = (await calls(page)).filter((entry) => entry.command === "recover_live_session");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: "Open recovered recording live-partial-1" }).click();
+  await page.getByRole("button", { name: "Actions for live-partial-1" }).click();
+  await expect(page.getByRole("menuitem")).toHaveText(["Open recovered recording", "Hide", "Delete"]);
+  const actions = await calls(page);
+  expect(actions).toContainEqual({ command: "open_app_path", args: { path: "C:\\Yap\\live-recordings\\live-partial-1.wav" } });
+  const attempts = actions.filter((entry) => entry.command === "recover_live_session");
   expect(attempts).toHaveLength(2);
   expect(attempts[0].args).toEqual({ sessionId: "partial-1", expectedArtifactPath: "C:\\Yap\\live-recordings\\live-partial-1.wav.part" });
   expect(attempts[1].args).toEqual(attempts[0].args);
@@ -194,15 +247,28 @@ for (const name of ["live-partial-1", "live-saved-1"]) {
     await page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
     await expect(page.getByText("Error: Native identity changed. Refresh and try again.", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: `Actions for ${name}` })).toBeVisible();
+    await holdHistoryRefresh(page);
+    await page.evaluate(makeHistoryCacheReadOnly);
     await askDelete();
     await page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(page.getByRole("button", { name: `Actions for ${name}` })).toHaveCount(0);
+    expect(await page.getByText("Transcript history removal could not be saved.", { exact: true }).count()).toBe(0);
+    await finishHistoryRefresh(page);
     await expect(page.getByRole("button", { name: `Actions for ${name}` })).toHaveCount(0);
   });
 }
 
 test("failed native hiding retains the row until an acknowledged retry", async ({ page }) => {
   await installWorkspaceAcceptanceBridge(page, { maintenance: true });
+  await page.addInitScript(() => {
+    const imported = { name: "Old interview", sourcePath: "interview.wav", outputPath: "interview.txt", createdAt: "2026-07-11T12:01:00.000Z" };
+    localStorage.setItem("yap.transcriptHistory.v1", JSON.stringify([imported]));
+    localStorage.setItem("yap.hiddenTranscriptHistory.v1", JSON.stringify([imported.outputPath]));
+  });
   await page.goto("/");
+  await expect(page.getByRole("button", { name: "Review recording Old interview" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Actions for live-partial-1" })).toBeVisible();
+  await holdHistoryRefresh(page);
   for (let attempt = 0; attempt < 2; attempt++) {
     await page.getByRole("button", { name: "Actions for live-partial-1" }).click();
     await page.getByRole("menuitem", { name: "Hide", exact: true }).click();
@@ -210,6 +276,10 @@ test("failed native hiding retains the row until an acknowledged retry", async (
   }
   await expect(page.getByRole("button", { name: "Actions for live-partial-1" })).toHaveCount(0);
   expect((await calls(page)).filter((entry) => entry.command === "history_hide_native")).toHaveLength(2);
+  await finishHistoryRefresh(page);
+  await expect(page.getByRole("button", { name: "Actions for live-partial-1" })).toHaveCount(0);
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("yap.transcriptHistory.v1") ?? "[]"));
+  expect(stored).toMatchObject([{ name: "Old interview", outputPath: "interview.txt" }]);
 });
 
 test("keyboard review/navigation and modal focus remain usable through repeated tabbing", async ({ page }) => {
@@ -255,4 +325,51 @@ test("local model install failure/retry/cancel and ready projection stay indepen
   await expect(page.getByRole("button", { name: "Local ready", exact: true })).toBeVisible();
   expect((await calls(page)).filter((entry) => entry.command === "fallback_model_install")).toHaveLength(3);
   expect((await calls(page)).some((entry) => entry.command === "sign_in_to_server")).toBe(false);
+});
+
+test("Settings can stop capture while local model startup is pending", async ({ page }) => {
+  await installWorkspaceAcceptanceBridge(page);
+  await page.addInitScript(() => {
+    const host = globalThis as unknown as {
+      __TAURI_INTERNALS__: { invoke(command: string, args?: unknown): Promise<unknown> };
+      __recordingJourney: { emitNativeEvent(name: string, payload: unknown): void };
+      finishColdStart: () => Promise<void>;
+      stopCount: number;
+    };
+    const invoke = host.__TAURI_INTERNALS__.invoke;
+    host.stopCount = 0;
+    host.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      if (command === "start_live_session") {
+        const idle = await invoke("live_status") as object;
+        const listening = { ...idle, status: "listening" };
+        host.__recordingJourney.emitNativeEvent("live-session", listening);
+        await new Promise<void>((resolve) => {
+          host.finishColdStart = async () => {
+            resolve();
+            await new Promise((done) => setTimeout(done, 0));
+          };
+        });
+        return listening;
+      }
+      if (command === "stop_live_session") {
+        host.stopCount++;
+        return invoke("live_status");
+      }
+      return invoke(command, args);
+    };
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  const start = settings.getByRole("button", { name: "Start", exact: true });
+  await start.click();
+  await expect(settings.getByRole("button", { name: "Check", exact: true })).toBeDisabled();
+  await settings.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(start).toBeEnabled();
+  expect(await page.evaluate(async () => {
+    const host = globalThis as unknown as { finishColdStart(): Promise<void>; stopCount: number };
+    await host.finishColdStart();
+    return host.stopCount;
+  })).toBe(1);
+  await expect(start).toBeEnabled();
 });

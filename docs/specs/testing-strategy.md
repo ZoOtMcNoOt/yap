@@ -1,48 +1,8 @@
-# Spec: Testing strategy
+# Testing strategy
 
-**Status:** Living verification contract (updated 2026-08-03); future phase gates activate only when their fixtures exist
-**Scope:** Cross-cutting tests for the desktop runtime, track-aware audio contracts, local fallback, source-aware diarization, server contracts, and native UI.
+Use generated audio for deterministic behavior, licensed speech for recognition checks and held-out recordings for accuracy claims. Keep private recordings, transcripts, host details and scan output outside Git and hosted artifacts. The [active queue](../plans/active/2026-10-02-yap-project-hill-climb.md#what-to-work-on-now) tracks which installed desktop workflows have passed.
 
-This is the shared reference the phase specs point to for their acceptance tests.
-
-**Current activation:** deterministic generated-tone and contract fixtures exist.
-Phase 4 also has one committed, licensed LibriSpeech WAV with a locked golden
-transcript and a standard-library WER gate for the private Cohere worker. The
-Phase 5 added frontend, Rust, Python 3.12, API, contract, restart, reconnect,
-cancellation, retention, result-publication, native, and GB10 coverage; its
-one-time complete gate passed on exact PR head
-`4771d9be60562fa009ccecbcd3c7111b699883a5`. The
-desktop speech suite, meeting RTTM manifest, diarization benchmark harness,
-bundled llama-server, and per-OS real-model matrix described below do not exist
-yet. Phase 6 catalog, deterministic preprocessing/VAD, guarded server LID,
-Preview local LID/span routing, provider-specific server candidates, alignment,
-private-corpus trust, scoring, and runtime-qualification components execute
-under focused tests. Exact executable candidate
-`a92f338546a2f8bbaded96b04f8987f0ac475c88` passed the frozen one-attempt
-30-child local/native/server/private-runtime matrix. Its candidate receipt was
-independently validated for the exact head and all 30 children and has SHA-256
-`74f183041082c77d05a0633202fa1052222d6a77bd9bef5ce2706546bf3e9647`;
-the 18-child GB10 public-safe aggregate has SHA-256
-`98cdc087b574f35a0e12b386a5d8c4c576a9ada548afe88101d1442868e96deb`.
-The repaired implementation passed one bounded final three-agent re-review.
-Hosted CI, CodeQL, and stock-NSIS passed at first attempt on final reviewed
-head `50f0f9e5e3cf288f41efa3745514dd08c9ee1929`; its private closure receipt
-was independently validated outside Git. PR #67 merged as
-`87c8654250cba8b9eafa5007bf719c52e4749cdf`.
-The representative provider-promotion corpus and frozen Phase 8 scored
-comparisons remain open. ADR 0027 selects Tiron as the Phase 8 server meeting
-Preview baseline. Exact application/runtime candidate
-`1c69b61cf2902c9cfda50c6158168890974f969f` passed the supported authenticated
-job/native/History route and the one admitted local/native/server/GB10 Preview
-matrix against immutable ARM64 image
-`sha256:19ffb7fbadb95e8332a92ee82ed6a4554e090eeec3d5c680d133c8787dfb4330`.
-Protected aggregate receipt SHA-256
-`9f647b3a968ae31ab4b7f869bda160177b665747a3be5deecdde11399919e154`
-remains outside Git. No private-holdout meeting score or production-promotion
-result exists. The tables below distinguish this executable Preview coverage
-from future promotion requirements and the separate hosted PR closure.
-
----
+One licensed LibriSpeech recording with a locked transcript exercises the private Cohere worker. Phase 6 exercised preprocessing, language routing, alignment and provider candidates. Tiron reached History through an authenticated job on ARM64 in Preview. Representative provider comparisons, private meeting scores and production qualification remain open. The [original verification record](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/specs/testing-strategy.md) preserves candidate revisions, image digests and receipt hashes.
 
 ## 1. Test layers
 
@@ -60,261 +20,36 @@ Keep unit/integration fast and offline. Accuracy + E2E run on the per-OS matrix.
 
 ### Phase 5 checked-head boundary
 
-Focused development suites ran while the candidate changed. The complete
-Phase 5 local/native/server/GB10 matrix then ran once on frozen PR head
-`4771d9be60562fa009ccecbcd3c7111b699883a5`. It exercised a licensed,
-non-sensitive desktop import through preparation, SSH-forwarded loopback upload,
-the actual GB10 worker, verified History publication, reconnect, cancellation,
-retry, retention, and clean process/listener/container teardown. Private audio,
-transcripts, host snapshots, and security-scan material are never repository,
-CI-artifact, or PR content.
-
-The native vertical-slice gate owns one explicitly configured SSH alias and
-interrupts/restores that forward around the same durable client job; it never
-accepts an already reachable local port. Cancellation races, user retry,
-restart replay, malformed input, worker failure, saturation, storage limits,
-and retention are covered by the complete Rust/Python matrix on the same frozen
-SHA, while the GB10 portion supplies the real image/model/runtime/WER and clean
-host-boundary evidence.
+Run the Rust and Python suites on the same revision for reconnect, cancellation races, retries, restart, malformed input, worker failure, saturation, storage limits and retention. The native test owns its configured SSH forward and interrupts and restores it around the same durable job. The GB10 check takes a licensed desktop import through the actual worker and History, measures word error rate, and verifies teardown.
 
 ### Phase 6 target boundary
 
-Focused suites covered each Phase 6 slice while the branch changed. The complete
-local/native/server/private-runtime matrix ran exactly once on exact candidate
-`a92f338546a2f8bbaded96b04f8987f0ac475c88` after focused remediation and
-three-reviewer read-back.
-
-The exact executable inventory and private receipt contract are frozen in the
-[integrated preprocessing and language-routing gate](../runbooks/integrated-preprocessing-language-routing-gate.md).
-Its validator rejected omissions, additions, duplicate or reordered children,
-more than one admitted attempt, definition drift, failure, and checked-head
-drift. This documentation reconciliation identifies the unchanged executable
-candidate explicitly. Hosted CI, the
-complete current CodeQL language matrix, and disposable-Windows NSIS closure
-form the separate PR receipt that revalidates source-to-docs lineage before
-merge.
+The integrated gate admits one run of its ordered checks on one frozen revision. Its validator rejects drift in the revision, definitions, results or order. Hosted CI, CodeQL and the disposable Windows installer supply the PR checks. [Preprocessing and language-routing gate](../runbooks/integrated-preprocessing-language-routing-gate.md)
 
 ### Maintainability checkpoint boundary
 
-The post-Phase-8 repair and its replacement candidate use the behavior-named
-[meeting-transcription maintainability checkpoint](../runbooks/meeting-transcription-maintainability-checkpoint.md)
-and its `meeting-transcription-maintainability-checkpoint` manifest. The older
-[integrated product checkpoint gate](../runbooks/integrated-product-checkpoint-gate.md)
-is the historical Checkpoint B contract and must not be used for this candidate.
-Each manifest is distinct from the frozen Phase 6 gate, so no checkpoint receipt
-can be presented as a continuation or rerun of a phase-specific admission. The
-gate retains exact head, manifest, child-definition, single-attempt, and
-private-evidence bounds.
+The meeting checkpoint uses a licensed public fixture to exercise Tiron, anonymous-speaker History, cancellation and teardown. Its 18 checks bind one revision, manifest and attempt. Model quality, capacity and locale promotion need their own evidence. The runbook and merged repair retain the procedures and outcome. [Meeting checkpoint](../runbooks/meeting-transcription-maintainability-checkpoint.md) · [PR #143](https://github.com/ZoOtMcNoOt/yap/pull/143)
 
-Patched candidate `393710999b53a4bd1b00639e30c0fec88b152530` passed the
-canonical native build, receipt-bound image preflight, real History and
-cancellation lifecycle with independent teardown, its single complete 18-child
-matrix, independent receipt validation, and required CI and CodeQL jobs. PR
-#143 merged the reviewed closure as
-`8fb511ad2fd7217a87e95ddba31d74dfa474fac2`.
+Checkpoint B and Phase 6 each have a separate manifest and receipt. [Checkpoint B](../runbooks/integrated-product-checkpoint-gate.md)
 
-The gate uses a license-clear public meeting fixture to prove the current
-Tiron result, anonymous-speaker History, active-cancellation, and teardown
-lifecycle through the product boundary. It does not rerun the separate model
-quality/capacity campaign or promote any provider candidate. Aggregate candidate
-research cannot promote a locale, provider, or alignment capability by itself.
-Private recordings, raw benchmark output, host paths, and scan evidence remain
-outside Git and hosted artifacts.
+### Local speech and installed capture
 
-The local-language resource harness has two distinct development-host modes.
-Its accelerated mode measures throughput, model load, incremental memory, and
-ASR interference; its source-paced mode feeds the production-sized bounded
-local-ASR queue at ten-millisecond source cadence while concurrently sampling
-scheduler wake delay, frame loss, queue high-water, CPU use, and bounded drain.
-A developer-host affinity limit is useful diagnostic evidence but cannot
-replace current-host rendered-UI/audio interference and sustained-session
-qualification. It also cannot be relabeled as representative low-end physical
-battery or thermal certification.
+Run the prepared-audio and installed-device checks on the same candidate. The native harness uses ten-millisecond frames, counts accepted, dropped and decoded samples, and measures queue depth, scheduling delay and drain time. Its accelerated run measures model load, throughput, memory and ASR interference. The source-paced run measures whether the worker keeps up with capture. It records whether text appeared and keeps transcript content private. [Language-routing qualification](../runbooks/target-client-language-routing-qualification.md)
 
-The Phase 6 target-client qualification is executable as two deliberately
-separate evidence channels under the
-[target-client language-routing runbook](../runbooks/target-client-language-routing-qualification.md).
-The native collector records and validates the actual Windows processor and
-processor count; an optional named-hardware constraint remains available for
-later physical-device certification. It also rejects a dirty/different head,
-in-repository evidence, missing model artifacts, and altered fixture identity
-before it starts model inference. Its bounded repeated-session mode has no
-server client and does not claim physical capture or UI behavior. The
-release-mode WDIO path then consumes the same checked-head native receipt,
-requires a fresh profile with no configured server and no listener at the
-numeric-loopback development origin, and proves a 30-second unattended
-default-microphone/rendered-UI lifecycle smoke while the launcher supplies the
-licensed stimulus through the current Windows output device. Speech, routing,
-and transcription semantics come from the preceding checked-head prepared-audio
-profile, so the 30-second UI smoke does not fail merely because Windows output
-is isolated from the selected microphone. It retains no transcript or recording
-content. This application-level no-server boundary keeps Wi-Fi
-available to the operator and does not claim whole-host network isolation. A
-matched low-end physical power/thermal comparison and longer manual
-physical-device soak remain required only before default-on or Phase 10 release
-qualification; missing telemetry can never be turned into a passing
-hardware-certification claim.
+Use the nine-case `short-boundaries` profile for the bounded duration check. Blank output is allowed on the 250, 500 and 750 ms cases. Speech-bearing cases from one to 30 seconds require text. The 15-case `complete-local-duration-ladders` profile, a physical-device soak and matched battery and thermal measurements are required for default-on or release qualification. The runbook specifies the builder, mono PCM16/16-kHz sources, private cache and hashes. [Duration profiles](../adr/0024-global-language-routing.md)
 
-The deterministic local-duration runner starts at Yap's prepared-audio-frame
-boundary, not at the physical microphone. It binds the exact checked Git SHA,
-public runtime-plan hash, an out-of-band-hash-pinned private suite, every track
-manifest, and both raw-WAV and decoded-PCM identity. It streams ten-millisecond
-frames through the production-sized local-ASR queue, reuses the single live
-worker across start/finalize cycles, and records exact accepted/dropped/decoded
-sample counts, drain/finalization timing, and text-present booleans without
-recording transcript text. It deliberately does not replace the native
-microphone/rendered-UI target-device test or natural quick-correction accuracy
-scoring. The machine plan therefore names this boundary
-`desktop-prepared-audio-frame-to-final`; stronger microphone-to-final claims
-require the separate hardware gate.
+The Windows device check runs the release client with a fresh profile and a default microphone for 30 seconds. The native receipt identifies the host, model and licensed stimulus. Rendering and capture have their own checks because some hosts isolate the output from the microphone. Recognition accuracy needs natural reference recordings. [Installed-device procedure](../runbooks/target-client-language-routing-qualification.md)
 
-Build that suite with
-`python -m yap_server.evaluation.local_stream_duration_suite`, one or more
-repeated `--source` arguments naming vetted mono PCM16/16-kHz WAVs, and the
-external `YAP_EVAL_CACHE`. The required `--profile short-boundaries` selection
-reads the nine 250-ms-through-30-second cases from the validated plan. The
-separate `--profile complete-local-duration-ladders` selection retains all 15
-cases for default-on or Phase 10 release qualification. Each functional profile
-has a distinct immutable collection identity. The builder decodes and hashes
-each source once, rechecks raw identity before publishing the selected cases as
-one atomic private collection, and prints the `suite.json` path and SHA-256
-needed by the native gate.
-`--expect-text-case` is opt-in per planned case; it
-asserts only that text appears and must not be used to turn looped runtime
-controls into accuracy evidence. The Phase 6 `short-boundaries` gate permits
-blank 250/500/750-ms inputs and requires text for the speech-bearing one-second,
-1.12-second, two-second, five-second, ten-second, and 30-second cases. Source
-license/provenance records and natural references remain separately vetted
-private-corpus inputs.
+### Resident speech providers and evaluation data
 
-The [ASR evaluation corpus and runtime qualification](../research/2026-07-17-asr-evaluation-corpus-and-runtime-matrix.md)
-owns the reusable corpus tiers, provenance manifest, per-slice metrics, live
-and batch duration ladder, and risk-weighted concurrency matrix. Natural
-quality evidence and deterministic duration/load evidence are separate. Phase
-6 consumes the bounded current-route regression and runtime-safety slices; the
-broad natural-quality subset activates when a resident provider or the Phase 8
-Tiron challenger is actually considered for promotion.
-`server/asr-evaluation-plan.json` is the machine-validated runtime matrix. Every
-quality case also carries a model-revision exposure decision; public benchmark
-membership does not prove the model did not train on it. Only contractually
-excluded or post-model-freeze sealed cases support independent promotion.
+| Evidence | Acceptance boundary |
+| --- | --- |
+| Provider lifecycle on GB10 | Use the frozen runtime plan and image locks. Run Cohere vLLM and Nemotron NeMo separately on an internal network. Check typed model readiness, exact durations, request and owner isolation, cancellation, recovery and teardown. Compare listener, firewall and service state before and after. [Provider setup](../runbooks/yap-server-node-setup.md) |
+| Capacity and resources | Bind the exact revision, model, suite, audio and serving lock before and after each run. Exercise the planned concurrency waves, exact maximum batch and c8/1,600 resource profiles. The observation window is at least 125 seconds. Record provider CPU/RSS separately from end-to-end latency. Whole-host capacity still requires deployment evidence. [Serving contract](../adr/0025-provider-specific-asr-serving.md) · [Runtime matrix](../../server/asr-evaluation-plan.json) |
+| Provider-specific behavior | For vLLM, trace separate multipart requests and check that cancellation leaves sibling requests intact. For NeMo, check fixed and automatic locale, word or segment timing, identity and streaming state at c1 and c8. Automatic segmentation can change the transcript. Record text differences for quality review. Retired Triton runs remain historical evidence. [Evaluation matrix](../research/2026-07-17-asr-evaluation-corpus-and-runtime-matrix.md) |
+| Independent accuracy | Qualify a model revision only on natural, rights-reviewed audio with independently established exposure and a blind, adjudicated human reference. The private registry pins the candidate set, case identities, reviews, scoring policy and inference result. The scorer rechecks audio and derives duration from decoded samples. Public benchmarks with unknown exposure and generated duration controls remain regression fixtures. Only aggregate results leave the private cache. [Promotion rules](../research/2026-07-17-asr-evaluation-corpus-and-runtime-matrix.md#metrics-and-fail-closed-promotion-rules) |
 
-Resident-provider qualification aggregates additionally bind the full checked
-Git head, clean worktree state, runtime-plan hash, and exact provider-serving
-lock hash. The runner reads those identities before work and again before
-publishing the evidence envelope. This prevents an otherwise valid private
-result from being relabeled as evidence for a later candidate; the enclosing
-GB10 lifecycle gate must still attest the launched image and teardown boundary.
-Every provider workload also consumes one out-of-band-hash-pinned duration suite
-derived from that plan; ad hoc track-manifest lists are not a gate interface.
-Only the selected cell's audio is admitted, the loaded tracks are reused by the
-runner, and the suite plus selected audio are re-read before evidence is
-published.
-
-The resident exact-duration runner selects only the matching unpaced plan
-ladder, executes each duration once at c1, and may add the exact four-hour
-boundary only to `batch-file`. Its aggregate is explicitly scoped to duration
-transport and lifecycle and carries no representative-accuracy claim. Natural
-WER, deterministic long-form sentinel integrity, concurrency, and provider
-promotion remain independent evidence even when every duration completes. A
-canonical empty transcript is a valid completed transport result for silence or
-audio too short to decode; provider-behavior, request-lifecycle, and resource-
-lifecycle loads still require every speech-bearing result to be non-empty.
-
-Provider-behavior exact-track loads require one non-empty lexical identity per
-repeated audio duration and report formatting identities separately. They are
-model-promotion evidence, not the Phase 6 replacement-candidate boundary. A
-`request-lifecycle` load instead requires every identity-rich job/result,
-non-empty speech-fixture output, provider-idle read-back, and planned concurrency
-while recording lexical variance; repeating the same input cannot prove
-cross-request mixing. A `resource-lifecycle` load adds the frozen resource
-profile and teardown requirements while likewise recording transcript variance
-without converting lifecycle evidence into a model-promotion gate.
-
-The resident NeMo fixed/automatic cell is likewise request-lifecycle evidence.
-It requires both result shapes, model/audio/job identity, fixed locale, automatic
-language segments, and model/plan-bound source-time spans at c1/c8. Lexical and
-exact-text parity are recorded but not required: automatic utterance
-segmentation can alter decoding, and provider-quality comparison belongs to the
-Phase 8 Tiron gate.
-
-The resident-provider lifecycle wrapper is the checked-head owner for the
-launched-image and teardown boundary. It verifies already-present model assets,
-verifies already-prepared exact-head ARM64 images against frozen private
-preparation-receipt hashes, creates a labeled internal Docker bridge, launches
-and records the receipt-bound immutable image IDs with
-no Docker-published port or external egress, owns bounded numeric-loopback proxy
-process groups, and runs vLLM and NeMo sequentially. It
-requires typed exact-model readiness, the bounded candidate-safety duration/
-load/specialized cells, and each c8/1,600 resource profile. The resource
-observation window is at least 125 seconds, so its last-half tail exceeds the
-predeclared 60-second minimum even when the provider gets faster. Finalization
-rejects missing/extra children, partial concurrency,
-omitted exact-maximum batch evidence, stale head/suite hashes, changed host
-listener/firewall/service-unit state, or a retained provider container,
-proxy, launcher, or network. Raw samples, service logs, host snapshots, audio, and
-transcripts stay in the dedicated mode-0700 external cache. Focused contract
-tests do not consume this GB10 gate, representative quality, or the complete
-Phase 6 matrix. Provider cgroup samples exclude host-proxy CPU/RSS, while
-request wall latency includes the proxy; the Phase 10 system gate owns
-whole-host and persistent-supervision evidence.
-
-That decision covers base-model and adapter/fine-tune lineage, and transformed
-copies inherit their source exposure. Missing lineage evidence stays `unknown`.
-The manifest is not its own trust root: independent cases use the dedicated
-promotion loader, a private registry, an out-of-band registry SHA-256, and
-hash-verified candidate-lock/freeze/exposure artifacts binding the complete
-candidate set and exact case hashes. Every independent case also requires one
-case-level human-reference receipt. The registry authorizes two distinct
-listeners and an independent adjudicator, plus locale-reviewer and rights-owner
-roles, and separately pins the blind assignment, reviews, adjudication, locale
-basis, rights decision, source identity, attribution, and preprocessing
-artifacts. Reviewed rights, known defects, locale, fractional recording time,
-source URI/retrieval time, suite/condition labels, audio shape, speaker/timing
-metadata, and candidate exposure set must match the manifest exactly. Artifact
-reads recheck opened-handle cache containment, reject nonportable/alternate-stream
-paths, and enforce per-file plus aggregate bounds. Schema v2 admits only natural
-source audio
-to that gate and rejects duplicate raw or decoded audio; derived and generated
-inputs stay nonpromotion. Controlled suite/condition labels make required
-acoustic slices auditable, while typed derivation recipes bind source-audio and
-recipe hashes and cannot silently masquerade as natural coverage.
-The private registry also binds an exact scorer lock and canonical per-case
-evaluation-policy digest. Promotion scoring must use `score_manifest_case`,
-which verifies the private reference, scorer lock, manifest identity, model,
-hash-pinned inference-result/runtime lock, and manifest-frozen language/metric
-policies before invoking the scorer. The inference-result lock binds the case,
-hypothesis hash, raw and decoded audio, candidate lock, exact model revision,
-and runtime identity. The adapter streams the verified PCM WAV and derives its
-duration; a self-attested manifest duration cannot dilute silence metrics.
-Private case evidence remains under `YAP_EVAL_CACHE`; public evidence is
-aggregate and omits transcript and critical-policy hashes.
-No production review registry or trust anchor is tracked in Git. Implementing
-the fail-closed loader does not create a production-quality claim, and the
-resident Phase 6 provider services remain unpromoted. A completed production
-registry is required when a route is selected for promotion, not merely to
-retain a replaceable candidate behind Yap's bounded contract.
-The locked public ASR fixture is therefore an exposure-unknown regression
-comparator, not a promotion holdout. Exact-duration controls are generated and
-validated outside Git under `YAP_EVAL_CACHE`; their benchmark evidence must
-report null WER, zero accuracy-sample increment, and independent-promotion
-ineligibility even when the worker returns transcript text internally.
-The Cohere vLLM gate uses independent multipart transcription requests rather
-than Yap-owned tensor batching. It measures the exact duration ladder and
-c1/c2/c4/c8 waves, verifies every response against an identity-rich request and
-reference transcript, and records server-observed concurrency, latency,
-throughput, memory, and queue behavior. Continuous batching is an internal vLLM
-optimization; Yap must never concatenate, pad, or mix audio across owners to
-manufacture a batch. Cancellation is accepted only when the client connection
-closes, bounded acknowledgement completes, siblings remain isolated, an
-immediate request recovers, and teardown leaves no listener, container, or GPU
-work attributable to the checked run. A server-side success after client
-cancellation is recorded explicitly rather than misreported as preemption.
-
-Nemotron NeMo streaming uses a separate gate because it has different state,
-cache, and streaming-boundary semantics. It cannot inherit Cohere vLLM parity or
-capacity evidence. The retired Triton batching probes remain historical negative
-evidence and are not part of the current Phase 6 matrix.
+The original test strategy retains the exact acceptance cells, failure conditions, scoring locks and historical evidence boundaries. [Qualification details](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/specs/testing-strategy.md#maintainability-checkpoint-boundary)
 
 ### Windows installer safety boundary
 
@@ -499,17 +234,15 @@ The supported-load callback test runs 48 kHz stereo capture converted to the req
 
 ## 4. CI matrix (pinned native runtimes)
 
-The active native-runtime CI requirement is the pinned Nemotron/sherpa path.
-The `llama-server` columns below preserve the historical solo/local design only;
-they are not current team Scribe acceptance criteria. Team correction and agent
-routes are instead qualified against their exact authenticated server profiles.
+Use the pinned Nemotron/sherpa recognizer for local dictation. Team correction and agent workflows use the configured authenticated server. The installed desktop checks run on these targets. [Installer results](https://github.com/ZoOtMcNoOt/yap/actions/runs/46258188905)
 
-| OS | Nemotron live smoke | Historical local LLM study | E2E |
-|----|----------------|--------------------|-----|
-| Windows x64 | ✅ profiler + fixture | not active | ✅ |
-| macOS arm64 | ✅ | not active | ✅ |
-| macOS x64 | if retained | not active | — |
-| Linux x64 | best-effort | not active | — |
+| Target | Exercised in the installed client | Still needs target evidence |
+| --- | --- | --- |
+| Windows x64 | Reinstall, reopen offline History, copy and export saved transcripts | Fresh capture with a working audio input, cold stop and restart |
+| macOS on Apple silicon | Reinstall, offline History, native export, fresh loopback dictation and restart | Reliable capture and recognition across timings, speakers and physical devices |
+| Debian x64 | Reinstall, offline History, native export, fresh loopback dictation and restart | Physical audio devices and qualification on other advertised Linux configurations |
+
+Intel Mac support remains conditional. The Apple silicon run covers its named architecture.
 
 - Nemotron versions are pinned in the executing native/runtime lock owners. A
   future local LLM product would require its own new lock and gate.

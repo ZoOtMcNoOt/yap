@@ -2,7 +2,7 @@
 
 **Owner:** Grant McNatt. **Date:** 2026-10-02. **Scope:** current working tree, cloud Chromium and deterministic native-boundary fixtures. **Result:** 30/30 supported UI acceptance areas verified within this scope.
 
-The [completion plan](../../plans/completed/2026-10-02-hardware-free-product-completion.md) measures six workspaces against five acceptance areas. This record concerns supported software flows. It does not score model accuracy, Windows capture, enterprise identity, or production readiness. Future formats, dedicated export, personalization, and other intended features remain in the [roadmap](../../roadmap/ROADMAP.md).
+This milestone covered six workspaces and five acceptance areas. The original plan preserves its checklist, test commands and handoff. The active queue tracks device, model and deployment qualification. [Completed plan](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/plans/completed/2026-10-02-hardware-free-product-completion.md) · [Active queue](../../plans/active/2026-10-02-yap-project-hill-climb.md#execution-queue)
 
 ## Acceptance matrix
 

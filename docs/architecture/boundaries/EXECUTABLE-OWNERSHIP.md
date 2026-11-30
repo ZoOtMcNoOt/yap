@@ -10,6 +10,8 @@ it does not promote the evaluation runtimes into supervised production
 services. Paths are relative to the repository root. Later implementation must
 update this map only after its behavior is executable and verified.
 
+The role verification records distinguish server runs from desktop tests. Installed enterprise sign-in still requires tenant qualification. Failed candidates and merge receipts are available in the [original role qualification record](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/architecture/boundaries/EXECUTABLE-OWNERSHIP.md#27-scribe-transcript-correction)
+
 ## Dependency direction
 
 ```text
@@ -30,7 +32,7 @@ desktop jobs/drain
 
 desktop settings/identity commands
   -> desktop native token manager/provider interface
-  -> [no approved production provider adapter]
+  -> opt-in Windows WAM adapter or unavailable provider
 
 desktop live authorization
   -> bounded native WebSocket actor + session lease
@@ -560,7 +562,8 @@ owner's state but may not recreate its transition logic.
   development profile still uses explicit loopback and a user-managed SSH
   forward.
 - **Authoritative owner:** the Rust native provider interface owns the token
-  acquisition contract but has no production implementation; Rust owns token
+  acquisition contract. Windows can opt in to WAM. Production selection and
+  tenant qualification remain open. Rust owns token
   projection, account binding, session invalidation, and request injection. The
   common server OIDC layer owns JWT/discovery verification, the Entra policy
   owns tenant/audience/scope/client/role requirements, and the identity and
@@ -973,16 +976,13 @@ residency, sustained capacity, or a production SLO.
 - **Duplicate owner:** none. The deleted renderer/Ollama Polish implementation is
   not retained as a fallback or compatibility path.
 
-Exact Scribe source-lock head `e5858424...` passed its private gate; hosted-green
-head `bc9a88bc...` passed all 12 required checks and PR #164 merged the workflow
-as `ec3af506...`.
+[Verification](../../evidence/scribe-transcript-correction/VERIFICATION.md)
 
 ### 28. Archivist reviewed-source ingestion and product staging
 
 - **Entry point:** `yap_server/agents/archivist_service.py` owns one synchronous
   BACKGROUND_IO broker workflow; `yap_server/agents/archivist.py` owns the
-  reviewed-capture-to-compiled-generation boundary. The unmerged product
-  candidate adds `api/archivist_ingestion_requests.py` plus
+  reviewed-capture-to-compiled-generation boundary. The product uses `api/archivist_ingestion_requests.py` plus
   `agents/archivist_ingestion_service.py`/`archivist_ingestion_runner.py` for
   authenticated asynchronous HTTP jobs, native `archivist_ingestion.rs` plus
   `server_connector/archivist.rs` for the bearer/job/result boundary, and
@@ -1017,19 +1017,7 @@ as `ec3af506...`.
   `archivist.py` owns private compilation; existing ledgers retain durable
   authority.
 
-Exact source candidate `3ec9885e...` passed focused unit checks, the complete
-1,207-test portable server suite, and two real PostgreSQL retry/restart/
-cross-owner/cancellation tests with exact six-part teardown. Hosted-green head
-`e1899db7...` passed all 12 checks and PR #165 merged the core as
-`2a7ec819...`. Exact product head `a2e9b551...` privately qualified its
-authenticated server/database/broker boundary with public-safe evidence SHA-256
-`9ec9e373...`: 10/10 exact terminals, 9 staged, 1 queued cancellation, 0 active
-generations, exact replay, and complete teardown. Native/renderer behavior is
-exact-head public-test green, including terminal cancellation/quit
-reconciliation before the native connection lease is released. Hosted head
-`69215c43...` passed all 12 required checks, and PR #177 merged the vertical as
-`e397af8b...`. The private gate is not a native-to-renderer run or live
-enterprise identity exchange.
+[Core verification](../../evidence/archivist-ingestion/VERIFICATION.md) · [Product verification](../../evidence/archivist-product-vertical/VERIFICATION.md)
 
 ### 29. Student learning-question workflow
 
@@ -1062,41 +1050,12 @@ enterprise identity exchange.
 - **Duplicate owner:** none. Retrieval owns evidence, the Rust broker owns the
   lease, the Qwen client owns one bounded inference, and the audit ledger owns
   only the redacted terminal record.
+- **Product composition.** `api/student_question_requests.py` authenticates the request. `student_question_service.py` and `student_product_runtime.py` own the bounded job and call the Student core. Native Rust owns bearer use, transport and response validation. The desktop displays the validated questions.
 
-Exact candidate `452c8b76...` produced a nominally green private receipt, but
-adversarial review demonstrated unsupported-premise admission and invalidated
-that evidence. Exact `476f7a9c...` then returned terminal
-`deterministic-no-student`. Exact evidence-index successor `0970d74c...`
-also returned terminal `deterministic-no-student` after a model-selected
-subject was absent from its exact quote/evidence; the server rejected it. The
-current prompt/test repair changes protected inputs and is complete-portable-
-test green and privately qualified at exact head `428d6e48...` on the unchanged
-full Qwen rapid profile, with public-safe evidence SHA-256 `f597cca7...`.
-Hosted-green head `b03c6e79...` passed all 12 required checks and PR #166 merged
-the internal core as `2254605e...`.
-
-Exact product successor `778a7545...` adds `student_question_service.py` and
-`student_product_runtime.py` as the bounded asynchronous product owner,
-`api/student_question_requests.py` as the authenticated HTTP adapter, native
-Rust as bearer/transport/response-validation owner, and the renderer's Student
-workspace as presentation owner. The product wrapper delegates semantic work to
-the unchanged qualified Student core; it creates no second evidence, question,
-citation, proposal, or knowledge authority. Its owner-private gate returned
-`student-authenticated-product-server-boundary-qualified` with 11/11 exact
-terminals and public-safe evidence SHA-256 `c46cf7df...`. Native/renderer
-behavior is exact-head public-test evidence rather than a private client round
-trip. Hosted head `53ce570b...` passed all 12 checks, and PR #178 merged the
-vertical as `6546970b...`.
+[Core verification](../../evidence/student-learning/VERIFICATION.md) · [Product verification](../../evidence/student-product-vertical/VERIFICATION.md)
 
 ### 30. Curator knowledge-proposal core
 
-- **Status:** privately qualified internal core at exact head `7cd24deb...` with
-  public-safe evidence SHA-256 `b60df1e2...`; hosted-green head `593e627b...`
-  passed all 12 checks, and PR #168 merged it as `284ab96b...`. Exact
-  `6aa33e4d...` privately qualified the HTTP/native/renderer product boundary
-  with public-safe evidence SHA-256 `328f6640...`; hosted head `b983adb7...`
-  passed all 12 checks, and PR #179 merged it as `70303872...`. No active-
-  knowledge or production promotion exists.
 - **Entry point:** `yap_server/agents/curator_service.py` owns an internal
   complex-route workflow for only `explicit-proposal` and
   `reviewed-student-answer` submissions.
@@ -1115,37 +1074,12 @@ vertical as `6546970b...`.
 - **Duplicate owner:** none. Permission-safe retrieval owns evidence;
   `CuratorService` owns the workflow; the existing proposal ledger owns
   noncanonical proposal state; activation remains outside Curator.
+- **Product composition.** `api/curator_proposal_requests.py` authenticates the request. `curator_proposal_service.py` and `curator_product_runtime.py` own the bounded job and call the Curator core. Native Rust owns the bearer, transport, validation and cancellation. The desktop displays the reviewed result.
 
-The exact gate completed eight cases/eight owners with four proposals, four
-rejections, zero terminal failures, complex capacity eight plus a queued ninth
-owner, unchanged warm/broker identities, PostgreSQL restart/read-back and exact
-teardown. Candidate `7ba4e45c...` failed closed on the empty forced-tool content-
-envelope contract, wrote no Curator qualification receipt, established no
-admissible Curator success evidence, and remains terminal; no teardown result is
-attributed to it. See the
-[Curator verification record](../../evidence/curator-knowledge-proposals/VERIFICATION.md).
-
-The product successor adds `curator_proposal_service.py` and
-`curator_product_runtime.py` as the bounded asynchronous server owner,
-`api/curator_proposal_requests.py` as the authenticated HTTP adapter, native
-Rust as bearer/transport/result/cancellation owner, and the renderer's Curator
-components as presentation owner. It delegates semantic work to the unchanged
-Curator core and introduces no second evidence, proposal, citation, or
-activation authority. Exact product head `6aa33e4d...` matched 10/10 server
-terminals, preserved source truth, read back durable state across two PostgreSQL
-restarts, contained complex c8 plus a queued ninth owner, and completed exact
-teardown. Hosted head `b983adb7...` passed all 12 checks and PR #179 merged the
-vertical as `70303872...`; the private receipt does not qualify native/renderer
-or live enterprise identity exchange. See
-the [Curator product record](../../evidence/curator-product-vertical/VERIFICATION.md).
+[Core verification](../../evidence/curator-knowledge-proposals/VERIFICATION.md) · [Product verification](../../evidence/curator-product-vertical/VERIFICATION.md)
 
 ### 31. Librarian permission-safe evidence core
 
-- **Status:** privately qualified at exact head `56b7f5d0...`; hosted head
-  `7505247e...` merged the internal core through PR #169 as `d7a7e003...`.
-  Exact `e2ba1864...` privately qualified the authenticated HTTP server boundary;
-  hosted head `67a79ce2...` passed all 12 checks, and PR #174 merged the HTTP/
-  native/Knowledge product vertical as `98af78c9...`.
 - **Entry point:** `yap_server/agents/librarian_service.py` owns one bounded
   authenticated Server-IO read. It acquires no model-route lease.
 - **Authoritative owner:** the Postgres permission-safe retrieval owner pins the
@@ -1156,8 +1090,7 @@ the [Curator product record](../../evidence/curator-product-vertical/VERIFICATIO
   proposal and activates no generation.
 - **Failure/recovery:** stale generation, revocation, unavailable evidence,
   deadline, cancellation, audit failure, and admission failure return typed
-  fail-closed outcomes. Exact predecessor `ecdcb8ee...` is terminal and not
-  reused because its nominal eight-owner wave produced seven broker submissions.
+  fail-closed outcomes.
 - **Duplicate owner:** none. The broker owns the Server-IO lease; permission-safe
   retrieval owns evidence; `LibrarianService` owns workflow termination; the
   result-audit ledger owns durable outcome identity.
@@ -1168,17 +1101,10 @@ the [Curator product record](../../evidence/curator-product-vertical/VERIFICATIO
   evidence validation, cancellation, and shutdown containment. React receives
   only validated query state and never a bearer token.
 
-See the [Librarian verification record](../../evidence/librarian-permission-safe-evidence/VERIFICATION.md).
+[Core verification](../../evidence/librarian-permission-safe-evidence/VERIFICATION.md) · [Product verification](../../evidence/librarian-product-vertical/VERIFICATION.md)
 
 ### 32. Analyst grounded cited-answer core
 
-- **Status:** privately qualified merged internal core. Exact executable head
-  `0665c486...` supplied qualification; lock-only `8fee7a5c...` publishes the
-  matching route lock; hosted head `da1127f8...` merged through PR #170 as
-  `52c45d22...`. Exact `78b2c638...` privately qualified the authenticated
-  product server boundary with public-safe evidence SHA-256 `f26adfc0...`;
-  hosted head `4c8db7c2...` passed all 12 checks and PR #180 merged the native/
-  renderer successor as `c95fcf1a...`.
 - **Entry point:** `yap_server/agents/analyst_service.py` owns one bounded
   authenticated interactive complex-route request composed through
   `analyst_runtime.py`.
@@ -1204,24 +1130,10 @@ See the [Librarian verification record](../../evidence/librarian-permission-safe
   containment. React receives only validated product state and never a bearer
   token or internal request/evidence hashes.
 
-Three synchronized repeat waves matched 24 of 24 normal invocations, all 29
-terminals matched, and 12 answers contained 15 server-owned citations. Exact
-`63c3d9fd...` remains terminal no-receipt evidence from the superseded schedule-
-sensitive runtime and is not reused. See the
-[Analyst verification record](../../evidence/analyst-grounded-cited-answers/VERIFICATION.md).
-The separate 10-request product gate matched 4 complete, 5 unavailable, and 1
-cancelled terminal with exact answers/citations, owner isolation, two database
-restart/read-backs, complex capacity containment, and teardown. See the
-[Analyst product record](../../evidence/analyst-product-vertical/VERIFICATION.md).
+[Core verification](../../evidence/analyst-grounded-cited-answers/VERIFICATION.md) · [Product verification](../../evidence/analyst-product-vertical/VERIFICATION.md)
 
 ### 33. Coordinator source-cited proposal-bundle core
 
-- **Status:** privately qualified merged internal core at exact executable head
-  `fed729b3...`. Hosted head `53ee0152...` passed all 12 checks, and PR #171
-  merged it as `67d836da...`. Exact `05400fb3...` privately qualified the
-  authenticated product server/database/broker boundary with public-safe
-  evidence SHA-256 `394112ad...`; hosted head `6890a9f5...` passed all 12
-  checks and PR #181 merged it as `3fd5eaed...`.
 - **Entry point:** `yap_server/agents/coordinator_service.py` owns one bounded
   authenticated background complex-route request composed through
   `coordinator_runtime.py`. It submits no nested role-service request.
@@ -1252,26 +1164,10 @@ restart/read-backs, complex capacity containment, and teardown. See the
   containment. React receives only validated product state and never a bearer
   token or internal request/evidence hashes.
 
-Three synchronized repeat waves matched 24 of 24 normal service calls, all 29
-terminals matched, and 15 server-derived noncanonical review-required bundles
-contained 18 selected items and 18 citations. Exact `11f325bb...` remains
-terminal no-receipt evidence from the superseded deadline-lifecycle verifier
-and is not reused. See the
-[Coordinator verification record](../../evidence/coordinator-proposal-bundles/VERIFICATION.md).
-The separate 10-request product gate matched 5 complete, 4 unavailable, and 1
-cancelled terminal with exact bundles/citations, owner isolation, two database
-restart/read-backs, complex capacity containment, and teardown. See the
-[Coordinator product record](../../evidence/coordinator-product-vertical/VERIFICATION.md).
+[Core verification](../../evidence/coordinator-proposal-bundles/VERIFICATION.md) · [Product verification](../../evidence/coordinator-product-vertical/VERIFICATION.md)
 
 ### 34. Auditor source-cited review-findings core
 
-- **Status:** privately qualified merged internal core at exact executable head
-  `08b06f6d...`. Hosted head `937a4129...` passed all 12 checks and PR #172
-  merged it as `1b255e9a...`. Exact `87924d5f...` privately qualified the
-  authenticated product server/database/broker boundary with public-safe
-  evidence SHA-256 `b5a31c21...`. Hosted head `6bb72953...` passed all six CI
-  jobs reported for PR #183, which rebase-merged the tree-identical product
-  successor with main tip `13d9e3ef...`.
 - **Entry point:** `yap_server/agents/auditor_service.py` owns one bounded
   authenticated idle-only complex-route request composed through
   `auditor_runtime.py`. It submits no nested role-service request.
@@ -1304,18 +1200,7 @@ restart/read-backs, complex capacity containment, and teardown. See the
   and quit containment. React receives only validated product state and never
   a bearer token or internal request/evidence hashes.
 
-Three synchronized repeat waves matched 24 of 24 normal service calls, all 29
-terminals matched, and 12 server-derived noncanonical review-required reports
-contained 15 findings and 30 citations. The active/pending non-idle block and
-post-terminal resumption contract was observed without changing provider or
-broker identity. See the
-[Auditor verification record](../../evidence/auditor-source-cited-review-findings/VERIFICATION.md).
-The separate 10-request product gate matched 4 complete, 5 unavailable, and 1
-cancelled terminal with exact reports/citations, owner isolation, two database
-restart/read-backs, complex capacity containment, and teardown. See the
-[Auditor product record](../../evidence/auditor-product-vertical/VERIFICATION.md).
-Its private gate does not qualify a native/renderer round trip or live enterprise
-identity-provider exchange.
+[Core verification](../../evidence/auditor-source-cited-review-findings/VERIFICATION.md) · [Product verification](../../evidence/auditor-product-vertical/VERIFICATION.md)
 
 ## Persistent-state owners
 

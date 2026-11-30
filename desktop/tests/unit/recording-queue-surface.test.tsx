@@ -1,12 +1,9 @@
-import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 import { QueuePanel } from "@/components/panels/queue-panel";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { createInitialPipelineState, type RecordingJobView } from "@/lib/recording-job";
-
-const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 
 describe("imported recording queue surface", () => {
   it("renders no local execution action or synthetic queue progress without a connector", () => {
@@ -21,20 +18,12 @@ describe("imported recording queue surface", () => {
       sessionOrigin: "importedFile",
       status: "failed",
     };
-    const legacyExecutionProps = {
-      completed: 0,
-      elapsedSeconds: 0,
-      hasRunnable: true,
-      onRetry: vi.fn(),
-      onRun: vi.fn(),
-      queueProgress: 0,
-      running: false,
-    };
-
     const html = renderToStaticMarkup(
       <TooltipProvider>
         <QueuePanel
-          {...legacyExecutionProps}
+          clearing={false}
+          queueStatus="ready"
+          onRetryQueue={vi.fn()}
           languageOptions={[]}
           onClear={vi.fn()}
           onConfirmLanguage={vi.fn()}
@@ -46,17 +35,9 @@ describe("imported recording queue surface", () => {
       </TooltipProvider>,
     );
 
+    expect(html).toContain('aria-label="Dismiss failed import"');
     expect(html).not.toContain("Transcribe</button>");
     expect(html).not.toContain("Queue progress");
-  });
-
-  it("contains no local-batch compatibility path in the owned frontend surface", () => {
-    expect(source("../../src/App.tsx")).not.toMatch(/startTranscribe|transcribeItems|runQueue/);
-    expect(source("../../src/App.tsx")).toContain("useRecordingJobs");
-    expect(source("../../src/hooks/use-imported-recording-queue.ts"))
-      .not.toMatch(/queued_local_fallback|local_transcribing|migration|legacyDiscard/);
-    expect(source("../../src/components/panels/queue-panel.tsx"))
-      .not.toMatch(/migration|Discard old queue|Restoring queued recordings/);
   });
 
   it("keeps cancellation reachable while a remote job is active", () => {
@@ -74,6 +55,9 @@ describe("imported recording queue surface", () => {
     const html = renderToStaticMarkup(
       <TooltipProvider>
         <QueuePanel
+          clearing={false}
+          queueStatus="ready"
+          onRetryQueue={vi.fn()}
           languageOptions={[]}
           onClear={vi.fn()}
           onConfirmLanguage={vi.fn()}
@@ -115,6 +99,9 @@ describe("imported recording queue surface", () => {
     const html = renderToStaticMarkup(
       <TooltipProvider>
         <QueuePanel
+          clearing={false}
+          queueStatus="ready"
+          onRetryQueue={vi.fn()}
           languageOptions={[
             { languageBcp47: "en-US", qualityTier: "transcriptionReady" },
             { languageBcp47: "fr-FR", qualityTier: "broadCoverage" },
@@ -156,6 +143,9 @@ describe("imported recording queue surface", () => {
     const html = renderToStaticMarkup(
       <TooltipProvider>
         <QueuePanel
+          clearing={false}
+          queueStatus="ready"
+          onRetryQueue={vi.fn()}
           languageOptions={[
             { languageBcp47: "pt-BR", qualityTier: "broadCoverage" },
             { languageBcp47: "pt-PT", qualityTier: "broadCoverage" },

@@ -40,6 +40,11 @@ fn damaged_import_fails_its_exact_job_before_attaching_a_server_manifest() {
     assert_eq!(error.job_id(), Some(job.job_id.as_str()));
     assert!(!error.is_cancelled());
     assert!(error.to_string().contains("damaged packet"));
+    assert!(error
+        .detail
+        .recovery_message()
+        .unwrap()
+        .contains("intact copy"));
     assert!(resources
         .ledger()
         .get_prepared_remote_job(&job.job_id)
@@ -54,14 +59,26 @@ fn damaged_import_fails_its_exact_job_before_attaching_a_server_manifest() {
     assert_eq!(fs::read_dir(&remote_jobs).unwrap().count(), 0);
     let drain = RemoteJobDrain::from_resources_for_test(Arc::clone(&resources), owner);
     drain
-        .fail_preprocessing_job(&job.job_id, 1_720_000_000_300)
+        .fail_preprocessing_job(
+            &job.job_id,
+            error.detail.recovery_message(),
+            1_720_000_000_300,
+        )
         .unwrap();
     let failed = resources.ledger().get_job(&job.job_id).unwrap().unwrap();
     assert_eq!(failed.status, RecordingJobStatus::Failed);
-    assert_eq!(failed.error_code.as_deref(), Some("PREPROCESSING_FAILED"));
+    assert_eq!(failed.error_code.as_deref(), Some("SOURCE_FILE_REJECTED"));
+    assert!(crate::jobs::RecordingJobView::from_record(&failed).requires_new_source);
+    let mut legacy = failed.clone();
+    for code in ["CLIENT_PREFLIGHT_FAILED", "PREPROCESSING_FAILED"] {
+        legacy.error_code = Some(code.into());
+        assert!(crate::jobs::RecordingJobView::from_record(&legacy).requires_new_source);
+    }
+    legacy.error_message = Some("Temporary preparation failure".into());
+    assert!(!crate::jobs::RecordingJobView::from_record(&legacy).requires_new_source);
     assert_eq!(
         failed.error_message.as_deref(),
-        Some("The recording could not be prepared. Check the file, then select it again.")
+        error.detail.recovery_message()
     );
     assert_eq!(
         resources
@@ -108,6 +125,7 @@ fn background_preprocessing_requires_durable_native_selection_authority() {
     assert!(error
         .to_string()
         .contains("Recording file is not registered for playback"));
+    assert!(error.detail.recovery_message().is_none());
     assert!(!remote_jobs.join(&job.job_id).exists());
 
     let validated = crate::recording_access::validate_recording_job_source_at(
@@ -226,7 +244,11 @@ fn preprocessing_failure_identifies_and_fails_only_its_exact_job() {
     assert_eq!(error.job_id(), Some("job-a-preprocessing-failure"));
     assert!(!error.is_cancelled());
     drain
-        .fail_preprocessing_job(error.job_id().unwrap(), 1_720_000_000_300)
+        .fail_preprocessing_job(
+            error.job_id().unwrap(),
+            error.detail.recovery_message(),
+            1_720_000_000_300,
+        )
         .unwrap();
     assert_eq!(
         resources

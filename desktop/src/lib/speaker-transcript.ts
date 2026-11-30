@@ -69,6 +69,7 @@ export type SpeakerTranscriptDetailState =
   | { status: "unavailable" }
   | { status: "loading" }
   | { message: string; status: "error" }
+  | { status: "invalidated"; message: string; hadTurns: boolean }
   | {
       sourceResultSha256: string;
       status: "ready";

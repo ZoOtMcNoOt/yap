@@ -235,7 +235,7 @@ test("lightweight seeking uses visible bounds, exact endpoints, ARIA, and releas
   await expect(slider).toHaveAttribute("aria-valuenow", "100");
   await expect(slider).toHaveAttribute("aria-valuetext", "1:40 of 1:40");
 
-  await page.getByRole("button", { name: "Remove file" }).click();
+  await page.getByRole("button", { name: "Cancel recording" }).click();
   await expect(page.getByRole("button", { name: "Select large.wav" })).toHaveCount(0);
 });
 

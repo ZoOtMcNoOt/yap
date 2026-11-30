@@ -12,16 +12,17 @@ it("sends only native source identity and accepts its confirmed saved receipt", 
   const receipt = {
     status: "saved",
     path: "/exports/timed.json",
+    format: "json",
     sessionId: identity.sessionId,
     sourceResultSha256: identity.sourceResultSha256,
   };
   invoke.mockResolvedValue(receipt);
-  expect(await exportSpeakerTranscript(identity)).toEqual(receipt);
-  expect(invoke).toHaveBeenCalledWith("export_speaker_transcript", identity);
+  expect(await exportSpeakerTranscript(identity, "json")).toEqual(receipt);
+  expect(invoke).toHaveBeenCalledWith("export_speaker_transcript", { ...identity, format: "json" });
 });
 it("preserves an explicitly cancelled picker", async () => {
   invoke.mockResolvedValue({ status: "cancelled" });
-  expect(await exportSpeakerTranscript(identity)).toEqual({
+  expect(await exportSpeakerTranscript(identity, "json")).toEqual({
     status: "cancelled",
   });
 });
@@ -29,16 +30,19 @@ it.each([
   null,
   { status: "finished" },
   { status: "saved" },
+  { ...identity, status: "saved", path: "/exports/timed.vtt", format: "webvtt" },
   { status: "saved", path: " ", ...identity },
   {
     status: "saved",
     path: "/exports/timed.json",
+    format: "json",
     sessionId: "foreign",
     sourceResultSha256: identity.sourceResultSha256,
   },
   {
     status: "saved",
     path: "/exports/timed.json",
+    format: "json",
     sessionId: identity.sessionId,
     sourceResultSha256: "b".repeat(64),
   },
@@ -46,7 +50,7 @@ it.each([
   "refuses mismatching or incomplete receipt %# with retained write uncertainty",
   async (receipt) => {
     invoke.mockResolvedValue(receipt);
-    await expect(exportSpeakerTranscript(identity)).rejects.toThrow(
+    await expect(exportSpeakerTranscript(identity, "json")).rejects.toThrow(
       "file may already have been saved",
     );
   },

@@ -61,6 +61,15 @@ fn allow_insecure_private_server() -> bool {
     std::env::var("YAP_ALLOW_INSECURE_PRIVATE_SERVER").as_deref() == Ok("1")
 }
 
+pub(crate) fn hex_sha256(value: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+
+    Sha256::digest(value)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
 #[tauri::command]
 pub(crate) fn server_connection_status(
     window: tauri::WebviewWindow,

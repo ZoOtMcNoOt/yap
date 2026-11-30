@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { installRecordingJourneyBridge } from "./recording-journey-bridge";
+import { installRecordingJourneyBridge, journeyTranscript } from "./recording-journey-bridge";
 
 const hash = "a".repeat(64);
 async function install(page: Page) {
@@ -13,6 +13,7 @@ async function install(page: Page) {
     const base = host.__TAURI_INTERNALS__.invoke;
     const state = {
       mode: "saved",
+      detailHash: "a".repeat(64),
       calls: [] as unknown[],
       finish: undefined as (() => void) | undefined,
     };
@@ -41,16 +42,21 @@ async function install(page: Page) {
       }
       if (command === "history_speaker_transcript") {
         const { identity } = args as { identity: { sessionId: string } };
+        if (state.mode === "delayedRead" && identity.sessionId === "restored-1") {
+          await new Promise<void>((resolve) => { state.finish = resolve; });
+          throw new Error("Old speaker transcript is unavailable.");
+        }
+        if (state.mode === "unreadable") throw new Error("Speaker timings could not be read.");
         return {
           sessionId: identity.sessionId,
-          sourceResultSha256: "a".repeat(64),
+          sourceResultSha256: state.detailHash,
           turns: [
             {
               turnId: "turn-000001",
               speakerId: "speaker-1",
               startMs: 17,
               endMs: 1900,
-              text: "Café — 日本語",
+              text: state.detailHash === "a".repeat(64) ? "Café — 日本語" : "Refreshed speaker turn",
               overlapGroupId: "overlap-1",
             },
             {
@@ -68,21 +74,23 @@ async function install(page: Page) {
       state.calls.push(args);
       if (state.mode === "cancelled") return { status: "cancelled" };
       if (state.mode === "failed")
-        throw "The saved timed speaker transcript could not be verified. Refresh history and retry.";
+        throw { sourceError: "The saved timed speaker transcript could not be verified." };
       if (state.mode === "pending" || state.mode === "pendingFailure") {
         const fail = state.mode === "pendingFailure";
         await new Promise<void>((resolve) => {
           state.finish = resolve;
         });
-        if (fail) throw "private first-source failure";
+        if (fail) throw { sourceError: "private first-source failure" };
       }
       const identity = args as {
+        format: string;
         sessionId: string;
         sourceResultSha256: string;
       };
       return {
         status: "saved",
-        path: "C:\\Exports\\timed.json",
+        format: identity.format,
+        path: identity.format === "webvtt" ? "C:\\Exports\\timed.vtt" : "C:\\Exports\\timed.json",
         sessionId: identity.sessionId,
         sourceResultSha256:
           state.mode === "wrongHash"
@@ -139,6 +147,7 @@ test("exports the exact saved timed speaker identity while preserving original t
       outputPath: "C:\\Yap\\remote-jobs\\restored-1\\transcript.txt",
       sessionId: "restored-1",
       sourceResultSha256: hash,
+      format: "json",
     },
   ]);
   await expect(
@@ -151,7 +160,63 @@ test("exports the exact saved timed speaker identity while preserving original t
     dialog.getByText("Unknown speaker", { exact: true }).first(),
   ).toBeVisible();
 });
-for (const outcome of ["cancelled", "failed", "wrongHash"]) {
+test("refreshes unreadable speaker timings before an explicit export from the same review", async ({ page }) => {
+  const dialog = await start(page);
+  await mode(page, "failed");
+  await exportButton(page).click();
+  const refresh = dialog.getByRole("button", { name: "Refresh speaker transcript" });
+  await expect(refresh).toBeVisible();
+  await expect(dialog.getByText("Café — 日本語", { exact: true })).toHaveCount(0);
+  await expect(dialog.getByText(journeyTranscript, { exact: true })).toBeVisible();
+  await expect(exportButton(page)).toBeFocused();
+  await expect(exportButton(page)).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "Export WebVTT subtitles for restored.mp3" })).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "Export original transcript for restored.mp3" })).toBeEnabled();
+  await page.keyboard.press("Enter");
+  await mode(page, "unreadable");
+  await refresh.click();
+  await expect(dialog.getByRole("alert")).toContainText("could not be read");
+  await expect(exportButton(page)).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Export original transcript for restored.mp3" })).toBeEnabled();
+  await page.evaluate(() => {
+    const state = (globalThis as unknown as { __timedExport: { mode: string; detailHash: string } }).__timedExport;
+    state.detailHash = "b".repeat(64);
+    state.mode = "saved";
+  });
+  await refresh.click();
+  await expect(dialog.getByText("Refreshed speaker turn", { exact: true })).toBeVisible();
+  await expect(exportButton(page)).toBeEnabled();
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  const exports = () => page.evaluate(() =>
+    (globalThis as unknown as { __timedExport: { calls: Array<{ sessionId: string; sourceResultSha256: string }> } })
+      .__timedExport.calls.map(({ sessionId, sourceResultSha256 }) => [sessionId, sourceResultSha256]),
+  );
+  expect(await exports()).toEqual([["restored-1", hash]]);
+  await exportButton(page).click();
+  await expect(page.getByText("Timed speaker transcript exported", { exact: true })).toBeVisible();
+  expect(await exports()).toEqual([["restored-1", hash], ["restored-1", "b".repeat(64)]]);
+});
+
+test("a late refresh failure stays with the recording that requested it", async ({ page }) => {
+  const first = await start(page);
+  await mode(page, "failed");
+  await exportButton(page).click();
+  await mode(page, "delayedRead");
+  await first.getByRole("button", { name: "Refresh speaker transcript" }).click();
+  await expect(exportButton(page)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  const second = await review(page, "second.mp3");
+  await expect(exportButton(page, "second.mp3")).toBeEnabled();
+  await page.evaluate(() => (globalThis as unknown as { __timedExport: { finish: () => void } }).__timedExport.finish());
+  await exportButton(page, "second.mp3").click();
+  await expect(page.getByText("Timed speaker transcript exported", { exact: true })).toBeVisible();
+  await expect(second.getByRole("alert")).toHaveCount(0);
+  expect(await page.evaluate(() => (globalThis as unknown as {
+    __timedExport: { calls: Array<{ sessionId: string }> };
+  }).__timedExport.calls.map(({ sessionId }) => sessionId))).toEqual(["restored-1", "restored-2"]);
+});
+
+for (const outcome of ["cancelled", "wrongHash"]) {
   test(`timed speaker export ${outcome} preserves source and permits explicit retry`, async ({
     page,
   }) => {
@@ -165,9 +230,7 @@ for (const outcome of ["cancelled", "failed", "wrongHash"]) {
       ).toBeVisible();
     else
       await expect(dialog.getByRole("alert")).toContainText(
-        outcome === "failed"
-          ? "could not be verified"
-          : "file may already have been saved",
+        "file may already have been saved",
       );
     await expect(
       page.getByText("Timed speaker transcript exported", { exact: true }),
@@ -175,6 +238,8 @@ for (const outcome of ["cancelled", "failed", "wrongHash"]) {
     await expect(
       dialog.getByText("Café — 日本語", { exact: true }),
     ).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Refresh speaker transcript" }))
+      .toHaveCount(0);
     await expect(button).toBeFocused();
     await mode(page, "saved");
     await button.click();
@@ -246,4 +311,61 @@ test("timed export is keyboard accessible and readable at narrow width with redu
       fullPage: true,
     });
   }
+});
+
+test("WebVTT export uses the reviewed recording and supports cancellation and retry", async ({ page }) => {
+  const dialog = await start(page);
+  const subtitles = dialog.getByRole("button", { name: "Export WebVTT subtitles for restored.mp3" });
+  await mode(page, "cancelled");
+  await subtitles.click();
+  await expect(page.getByText("Subtitle export cancelled", { exact: true })).toBeVisible();
+  await mode(page, "saved");
+  await subtitles.click();
+  await expect(page.getByText("Subtitles exported", { exact: true })).toBeVisible();
+  const calls = await page.evaluate(() =>
+    (globalThis as unknown as { __timedExport: { calls: unknown[] } }).__timedExport.calls);
+  const request = {
+    outputPath: "C:\\Yap\\remote-jobs\\restored-1\\transcript.txt",
+    sessionId: "restored-1", sourceResultSha256: hash, format: "webvtt",
+  };
+  expect(calls).toEqual([request, request]);
+});
+
+test("a browser reads the native export fixture as two overlapping subtitle cues", async ({ page }) => {
+  await page.route("**/timed-speaker-subtitles.vtt", route =>
+    route.fulfill({ path: "tests/fixtures/timed-speaker-subtitles.vtt", contentType: "text/vtt; charset=utf-8" }));
+  await page.goto("/");
+  const cues = await page.evaluate(async () => {
+    const video = document.createElement("video");
+    const track = document.createElement("track");
+    track.kind = "subtitles";
+    track.srclang = "en";
+    track.src = "/tests/fixtures/timed-speaker-subtitles.vtt";
+    const loaded = new Promise<void>((resolve, reject) => {
+      track.onload = () => resolve();
+      track.onerror = () => reject(new Error("Subtitle track failed to load"));
+    });
+    video.append(track);
+    document.body.append(video);
+    track.track.mode = "hidden";
+    await loaded;
+    return Array.from(track.track.cues ?? [], entry => {
+      const cue = entry as VTTCue;
+      const payload = cue.getCueAsHTML();
+      return { id: cue.id, start: cue.startTime, end: cue.endTime, text: payload.textContent,
+        voice: payload.querySelector("[title]")?.getAttribute("title") ?? null };
+    });
+  });
+  expect(cues).toEqual([
+    { id: "turn-000001", start: 0.017, end: 1.9, text: "Café — 日本語 & <b> -->", voice: "speaker-1" },
+    { id: "turn-000002", start: 0.8, end: 3661.002, text: "Unknown speaker", voice: null },
+  ]);
+});
+
+test("history keeps text export available for a recording without speaker timing", async ({ page }) => {
+  await installRecordingJourneyBridge(page, "complete");
+  await page.goto("/");
+  const dialog = await review(page);
+  await expect(dialog.getByRole("button", { name: "Export original transcript for restored.mp3" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Export WebVTT subtitles for restored.mp3" })).toHaveCount(0);
 });

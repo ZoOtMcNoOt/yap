@@ -16,6 +16,7 @@ fn decode_to_canonical_wav(
     let (input, _) = crate::bounded_file::open_regular_file(source, u64::MAX)
         .map_err(|error| format!("failed to open imported audio: {error}"))?;
     super::decode_to_canonical_wav(source, &input, &mut file, active)
+        .map_err(|error| error.to_string())
 }
 
 fn decode_import_if_compressed(
@@ -30,6 +31,7 @@ fn decode_import_if_compressed(
     let fingerprint = crate::media_protocol::inspect_media_source(source)?;
     let file = crate::media_protocol::open_unchanged_media_source(source, &fingerprint)?;
     super::decode_import_if_compressed(source, &file, &fingerprint, job_id, root, active)
+        .map_err(|error| error.to_string())
 }
 
 fn fixture(name: &str) -> std::path::PathBuf {
@@ -71,7 +73,7 @@ fn cancel_after_plaintext(
     });
     drop(observer);
     drop(owned);
-    (result, observed_size)
+    (result.map_err(|error| error.to_string()), observed_size)
 }
 
 fn decode(name: &str) -> (DecodedSource, Vec<u8>) {
@@ -1197,6 +1199,46 @@ fn aac_tail_metadata_and_movie_rounding_preserve_available_audio() {
     assert!(rounded.output_sample_count.abs_diff(expected) <= 1);
     assert!(magnitude(&samples(&bytes)[8_000..], 440.0) > 0.01);
 }
+#[test]
+fn mixed_audio_tracks_are_refused_before_a_partial_result_can_be_prepared() {
+    for name in [
+        "mixed-audio.mp4",
+        "mixed-ogg.ogg",
+        "tone-two-tracks.m4a",
+        "tone-two-tracks.ogg",
+    ] {
+        let root = scratch("mixed-tracks");
+        let source = root.join(name);
+        let bytes = std::fs::read(fixture(name)).unwrap();
+        std::fs::write(&source, &bytes).unwrap();
+        let fingerprint = crate::media_protocol::inspect_media_source(&source).unwrap();
+        let file =
+            crate::media_protocol::open_unchanged_media_source(&source, &fingerprint).unwrap();
+        let result = super::decode_import_if_compressed(
+            &source,
+            &file,
+            &fingerprint,
+            "mixed",
+            &root,
+            || Ok(()),
+        );
+        let error = match result {
+            Err(error) => error,
+            Ok(_) => panic!("a partial import was admitted for {name}"),
+        };
+        assert!(
+            error.recovery_message().is_some_and(
+                |hint| hint.contains("one audio track") && hint.contains("Choose files")
+            ),
+            "{name}: {error}"
+        );
+        assert_eq!(std::fs::read(&source).unwrap(), bytes);
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+        drop(file);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
 #[test]
 fn aac_unsupported_or_damaged_inputs_preserve_sources_and_other_files() {
     let valid = std::fs::read(fixture("tone-44k-stereo.m4a")).unwrap();

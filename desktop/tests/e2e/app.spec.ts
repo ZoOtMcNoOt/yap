@@ -84,10 +84,10 @@ test("Transcribe and Help describe the organization server queue", async ({ page
   // The browser preview cannot complete a first run, so the takeover stays
   // out of it and the ordinary import hero shows directly.
   await expect(page.getByTestId("first-run-welcome")).toHaveCount(0);
-  await expect(page.getByText("Drop recordings here")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Set up recording imports" })).toBeVisible();
   await expect(page.getByText("Private on this device", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Drop files to run", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("Set up transcription above to start adding recordings.", { exact: true }))
+  await expect(page.getByRole("button", { name: "Set up transcription", exact: true }))
     .toBeVisible();
 
   await page.locator('[data-sidebar="menu-button"]').filter({ hasText: /^Help$/ }).click();

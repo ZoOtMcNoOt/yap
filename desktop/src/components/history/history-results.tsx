@@ -17,7 +17,9 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import {
+  isAudioOnlySavedRecording,
   isRecoverableTranscriptHistoryEntry,
+  isRecoveredAudioRecording,
   isUntrustedNativeLiveTranscriptHistoryEntry,
 } from "@/native-history";
 import type { TranscriptHistoryEntry } from "@/history-model";
@@ -34,19 +36,23 @@ function HistoryEntryRow({
   actions,
   entry,
   loadPreviewText,
+  previewText,
   onSelect,
   selectedOutputPath,
 }: {
   actions: HistoryEntryActions;
   entry: TranscriptHistoryEntry;
   loadPreviewText: (entry: TranscriptHistoryEntry) => Promise<string>;
+  previewText?: string;
   onSelect: (entry: TranscriptHistoryEntry, origin?: DOMRect) => void;
   selectedOutputPath?: string;
 }) {
   const selected = entry.outputPath === selectedOutputPath;
   const recoverable = isRecoverableTranscriptHistoryEntry(entry);
   const hideOnly = isUntrustedNativeLiveTranscriptHistoryEntry(entry);
-  const selectable = !recoverable && !hideOnly;
+  const audioOnly = isAudioOnlySavedRecording(entry);
+  const recoveredAudio = isRecoveredAudioRecording(entry);
+  const selectable = !recoverable && !hideOnly && !audioOnly;
 
   function selectEntry(event: MouseEvent<HTMLElement>) {
     if (!selectable) return;
@@ -80,18 +86,30 @@ function HistoryEntryRow({
         onClick={selectable ? selectEntry : undefined}
       >
         <div className="flex min-w-0 items-start gap-2">
-          {recoverable ? (
-            <span className="shrink-0 text-xs font-medium text-muted-foreground">Partial</span>
+          {audioOnly ? (
+            <button aria-label={`${recoveredAudio ? "Open recovered recording" : "Open recording"} ${entry.name}`} className="min-w-0 text-left" onClick={() => actions.onOpen(entry)} type="button">
+              <span className="block truncate font-medium">{entry.name}</span>
+              <span className="text-xs text-muted-foreground">{recoveredAudio ? "Recovered partial audio" : "Saved audio"}</span>
+            </button>
+          ) : recoverable ? (
+            <div className="min-w-0">
+              <span className="block truncate font-medium">{entry.name}</span>
+              <span className="text-xs text-muted-foreground">Partial recording</span>
+            </div>
           ) : hideOnly ? (
             <span className="truncate text-sm text-muted-foreground">{entry.name}</span>
           ) : (
             <HistoryEntryPreview
               entry={entry}
               onLoadPreviewText={loadPreviewText}
+              previewText={previewText}
               onReview={(origin) => onSelect(entry, origin)}
             />
           )}
         </div>
+        {(audioOnly || (selectable && entry.origin === "live")) && entry.warning ? (
+          <p className="mt-1 text-xs text-muted-foreground">{entry.warning}</p>
+        ) : null}
       </TableCell>
       <TableCell className="w-[4.5rem] align-top text-right">
         <div className="flex items-center justify-end gap-0.5">
@@ -128,6 +146,7 @@ export function HistoryResults({
   hiddenCount,
   indexingBodies,
   loadPreviewText,
+  previewTextByPath,
   nextLimit,
   onRetrySearch,
   onSelect,
@@ -140,6 +159,7 @@ export function HistoryResults({
   hiddenCount: number;
   indexingBodies: boolean;
   loadPreviewText: (entry: TranscriptHistoryEntry) => Promise<string>;
+  previewTextByPath: Readonly<Record<string, string>>;
   nextLimit: number;
   onRetrySearch: () => void;
   onSelect: (entry: TranscriptHistoryEntry, origin?: DOMRect) => void;
@@ -180,6 +200,7 @@ export function HistoryResults({
                   entry={entry}
                   key={entry.outputPath}
                   loadPreviewText={loadPreviewText}
+                  previewText={previewTextByPath[entry.outputPath]}
                   onSelect={onSelect}
                   selectedOutputPath={selectedOutputPath}
                 />

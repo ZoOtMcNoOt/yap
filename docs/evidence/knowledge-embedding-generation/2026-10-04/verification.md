@@ -2,7 +2,7 @@
 
 Owner: Grant McNatt. Date: 2026-10-04. Status: 6/7 outcomes locally software
 verified; reviewed all-six-job exact-head hosted integration remains pending. This is the dated local baseline;
-[integration evidence](integration.md) supersedes its pending gate with the
+[integration evidence](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/evidence/knowledge-embedding-generation/2026-10-04/integration.md) supersedes its pending gate with the
 actual reviewed six-green-job merge.
 
 The actual source-preparation journey stopped at staging: no authenticated action
@@ -53,10 +53,10 @@ boundary, disabled route, strict requests and immutable published-data recovery.
 Desktop rebuild controls, larger rebuild orchestration, actual provider/corpus
 qualification and the entire remaining roadmap stay open.
 
-[Review corrections](review-verification.md) retain actual oversized-numeric
+[Review corrections](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/evidence/knowledge-embedding-generation/2026-10-04/review-verification.md) retain actual oversized-numeric
 provider/HTTP failures and the shared-serializer fix, renewed complete suites,
 and consistent integration-status descriptions. The test population is unchanged.
 
-[Browser verification](browser-verification.md) retains run 557's original
+[Browser verification](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/evidence/knowledge-embedding-generation/2026-10-04/browser-verification.md) retains run 557's original
 notification-stack click timeout, the actual trace investigation and locally
 verified interaction correction. All six jobs must be renewed on its exact head.

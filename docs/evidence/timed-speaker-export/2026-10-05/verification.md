@@ -37,7 +37,7 @@ private Vite cache passed all 257 runnable cases, with the one declared
 Windows-only exclusion (17.5m). Cases, assertions, one worker and timeouts
 remained unchanged. Logs are retained at `/tmp/yap-timed-export-browser-final.log`.
 The subsequent Windows-only assertion correction is documented in
-[its failure and renewal record](windows-path-renewal.md).
+[its failure and renewal record](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/evidence/timed-speaker-export/2026-10-05/windows-path-renewal.md).
 
 The first build rejected an optional session ID; the action now requires a
 verified saved session and the TypeScript/Vite build passes. The first population
@@ -56,4 +56,4 @@ Full reviewed six-job green integration after PR
 #208 and PR #209 remains required; the entire roadmap remains active.
 
 The subsequent real cancelled-warmup destruction failure and required production
-repair are retained in [the ownership repair record](warmup-destruction-repair.md).
+repair are retained in [the ownership repair record](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/evidence/timed-speaker-export/2026-10-05/warmup-destruction-repair.md).

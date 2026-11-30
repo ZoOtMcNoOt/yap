@@ -15,11 +15,11 @@ enum PreprocessingStepErrorKind {
 pub(super) struct PreprocessingStepError {
     job_id: Option<String>,
     kind: PreprocessingStepErrorKind,
-    detail: String,
+    pub(super) detail: remote::PreparationError,
 }
 
 impl PreprocessingStepError {
-    fn unidentified(detail: impl Into<String>) -> Self {
+    fn unidentified(detail: String) -> Self {
         Self {
             job_id: None,
             kind: PreprocessingStepErrorKind::Failed,
@@ -27,7 +27,7 @@ impl PreprocessingStepError {
         }
     }
 
-    fn for_job(job_id: String, detail: String, cancelled: bool) -> Self {
+    fn for_job(job_id: String, detail: remote::PreparationError, cancelled: bool) -> Self {
         Self {
             job_id: Some(job_id),
             kind: if cancelled {
@@ -49,13 +49,13 @@ impl PreprocessingStepError {
 
     #[cfg(test)]
     fn into_detail(self) -> String {
-        self.detail
+        self.detail.to_string()
     }
 }
 
 impl std::fmt::Display for PreprocessingStepError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.detail)
+        self.detail.fmt(formatter)
     }
 }
 
@@ -123,7 +123,9 @@ pub(super) fn prepare_client_preflight_for_resources(
     let ledger = resources.ledger();
     let candidate = ledger
         .get_job(job_id)
-        .map_err(|error| PreprocessingStepError::for_job(job_id.into(), error.to_string(), false))?
+        .map_err(|error| {
+            PreprocessingStepError::for_job(job_id.into(), error.to_string().into(), false)
+        })?
         .ok_or_else(|| {
             PreprocessingStepError::for_job(
                 job_id.into(),
@@ -143,7 +145,9 @@ pub(super) fn prepare_client_preflight_for_resources(
     }
     if ledger
         .get_client_preflight_artifact(job_id)
-        .map_err(|error| PreprocessingStepError::for_job(job_id.into(), error.to_string(), false))?
+        .map_err(|error| {
+            PreprocessingStepError::for_job(job_id.into(), error.to_string().into(), false)
+        })?
         .is_some()
     {
         return Ok(false);
@@ -152,8 +156,8 @@ pub(super) fn prepare_client_preflight_for_resources(
     let mut durable_cancellation_observed = false;
     let cancellation = resources
         .begin_preprocessing(job_id)
-        .map_err(|detail| PreprocessingStepError::for_job(job_id.into(), detail, false))?;
-    let outcome = (|| -> Result<(), String> {
+        .map_err(|detail| PreprocessingStepError::for_job(job_id.into(), detail.into(), false))?;
+    let outcome = (|| -> Result<(), remote::PreparationError> {
         ensure_job_is_active(
             ledger,
             job_id,
@@ -231,7 +235,7 @@ pub(super) fn prepare_client_preflight_for_resources(
                             "durable client preflight commit failed ({error}); owned spool cleanup also failed ({cleanup_error})"
                         )
                     })?;
-                Err(error.to_string())
+                Err(error.to_string().into())
             }
         }
     })();
@@ -290,7 +294,7 @@ fn prepare_next_queued_job_impl(
     } = request;
     let candidate = if let Some(job_id) = exact_job_id {
         let candidate = ledger.get_job(job_id).map_err(|error| {
-            PreprocessingStepError::for_job(job_id.to_owned(), error.to_string(), false)
+            PreprocessingStepError::for_job(job_id.to_owned(), error.to_string().into(), false)
         })?;
         match candidate {
             Some(candidate)
@@ -344,7 +348,7 @@ fn prepare_next_queued_job_impl(
     }
     let mut cancellation = None;
     let mut durable_cancellation_observed = false;
-    let outcome = (|| -> Result<(), String> {
+    let outcome = (|| -> Result<(), remote::PreparationError> {
         cancellation = resources
             .map(|resources| resources.begin_preprocessing(&job_id))
             .transpose()?;
@@ -458,6 +462,7 @@ fn prepare_next_queued_job_impl(
             remote_jobs_directory,
             updated_at_ms,
         )
+        .map_err(Into::into)
     })();
 
     match outcome {

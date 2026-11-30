@@ -103,9 +103,7 @@ immutable result identities are defined in [OpenAPI](openapi/README.md).
 The development profile bounds HTTP work, queue depth, retained records and
 chunks. Its four-hour mono PCM16/16 kHz admission ceiling is a resource boundary;
 it does not establish representative transcription quality at that duration.
-Detailed limits and provider qualification commands remain in the
-[node runbook](../docs/runbooks/yap-server-node-setup.md) and the preserved
-[batch-runtime reference](../docs/archive/implementation-evidence/2026-10-03-server-implementation-history.md#loopback-batch-asr-path).
+See the [loopback batch development profile](../docs/runbooks/yap-server-node-setup.md#loopback-batch-development-profile) for limits and provider qualification commands.
 
 ### Knowledge and reviewed agents
 
@@ -190,11 +188,7 @@ counts and bounded outcomes. Historical passing gates certify their recorded
 heads and environments; they do not qualify current changes, simultaneous model
 residency, sustained capacity or production deployment.
 
-The complete prior server README, including all phase narratives, qualification
-receipts, rejected candidates and detailed evaluation commands, is preserved in
-the [server implementation history](../docs/archive/implementation-evidence/2026-10-03-server-implementation-history.md).
-Current verification belongs in [status](../docs/CURRENT-STATUS.md) and the
-[evidence index](../docs/evidence/README.md).
+The [historical qualification receipts and evaluation commands](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/archive/implementation-evidence/2026-10-03-server-implementation-history.md) record earlier server runs. See [current status](../docs/CURRENT-STATUS.md) and the [evidence index](../docs/evidence/README.md) for later results.
 
 ## Repository map
 

@@ -100,7 +100,7 @@ a failed observation, not integration credit.
 
 ## Independent review corrections
 
-[Review verification](review-verification.md) records the exact-head independent
+[Review verification](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/evidence/knowledge-rebuild/2026-10-04/review-verification.md) records the exact-head independent
 review, original reproductions and corrections for identity-error clearing,
 staging descriptor binding and activation descriptor binding through lost-reply
 recovery. Run 561 passed all six jobs on the pre-correction head; the corrections

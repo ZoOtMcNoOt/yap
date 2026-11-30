@@ -10,6 +10,7 @@ use tauri_plugin_dialog::DialogExt;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 pub(crate) mod accepted_correction;
+pub(crate) mod accepted_revision_json;
 pub(crate) mod speaker_transcript;
 
 const EXPORT_UNCONFIRMED: &str = "Export could not be confirmed. Check the selected destination before trying again; the file may already have been saved.";
@@ -66,19 +67,65 @@ pub(crate) async fn export_transcript(
     .map_err(|_| EXPORT_UNCONFIRMED.to_string())?
 }
 
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub(crate) enum TranscriptExportError {
+    Source {
+        #[serde(rename = "sourceError")]
+        message: String,
+    },
+    Other(String),
+}
+
+impl TranscriptExportError {
+    fn source(message: String) -> Self {
+        Self::Source { message }
+    }
+
+    pub(crate) fn into_message(self) -> String {
+        match self {
+            Self::Source { message } | Self::Other(message) => message,
+        }
+    }
+}
+
+impl From<String> for TranscriptExportError {
+    fn from(message: String) -> Self {
+        Self::Other(message)
+    }
+}
+
 fn export_selected_transcript(
     original: &str,
     selected: &Path,
     app_data: &Path,
     read_current: impl FnOnce() -> Result<String, String>,
 ) -> Result<TranscriptExport, String> {
+    export_checked_content(
+        original,
+        selected,
+        app_data,
+        ExportKind::Transcript,
+        read_current,
+    )
+    .map(|path| TranscriptExport::Saved { path })
+    .map_err(TranscriptExportError::into_message)
+}
+
+fn export_checked_content(
+    original: &str,
+    selected: &Path,
+    app_data: &Path,
+    kind: ExportKind,
+    read_current: impl FnOnce() -> Result<String, String>,
+) -> Result<String, TranscriptExportError> {
     validate_text(original)?;
-    let destination = export_destination(selected, app_data, ExportKind::Transcript)?;
-    let current = read_current()?;
+    let destination = export_destination(selected, app_data, kind)?;
+    let current = read_current().map_err(TranscriptExportError::source)?;
     if current != original {
-        return Err(
+        return Err(TranscriptExportError::source(
             "The transcript changed while choosing a destination. Review it and retry.".into(),
-        );
+        ));
     }
     crate::atomic_text::write_new(&destination, original).map_err(|error| {
         if error.kind() == std::io::ErrorKind::AlreadyExists {
@@ -89,9 +136,7 @@ fn export_selected_transcript(
             EXPORT_UNCONFIRMED.to_string()
         }
     })?;
-    Ok(TranscriptExport::Saved {
-        path: destination.path().to_string_lossy().into_owned(),
-    })
+    Ok(destination.path().to_string_lossy().into_owned())
 }
 
 fn validate_text(text: &str) -> Result<(), String> {
@@ -105,8 +150,10 @@ fn validate_text(text: &str) -> Result<(), String> {
 
 pub(crate) enum ExportKind {
     Transcript,
+    AcceptedWordTimings,
+    RevisionBackup,
     ConnectionReview,
-    SpeakerTranscript,
+    SpeakerTranscript(speaker_transcript::TimedExportFormat),
 }
 
 pub(crate) fn export_destination(
@@ -115,9 +162,11 @@ pub(crate) fn export_destination(
     kind: ExportKind,
 ) -> Result<crate::atomic_text::NewFileDestination, String> {
     let (extension, description) = match kind {
+        ExportKind::AcceptedWordTimings => ("json", "saved word timings"),
+        ExportKind::RevisionBackup => ("json", "correction backup"),
         ExportKind::Transcript => ("txt", "transcript"),
         ExportKind::ConnectionReview => ("json", "review package"),
-        ExportKind::SpeakerTranscript => ("json", "timed speaker transcript"),
+        ExportKind::SpeakerTranscript(format) => (format.extension(), "timed speaker transcript"),
     };
     if !selected.is_absolute() {
         return Err(format!(

@@ -386,9 +386,12 @@ async fn run(app: tauri::AppHandle) {
                     ));
                     if !error.is_cancelled() {
                         if let Some(job_id) = error.job_id() {
-                            if let Err(persist_error) = app
-                                .state::<RemoteJobDrain>()
-                                .fail_preprocessing_job(job_id, now)
+                            if let Err(persist_error) =
+                                app.state::<RemoteJobDrain>().fail_preprocessing_job(
+                                    job_id,
+                                    error.detail.recovery_message(),
+                                    now,
+                                )
                             {
                                 crate::diagnostics::log(&format!(
                                     "remote preprocessing failure could not be persisted; backing off: {persist_error}"
@@ -407,7 +410,7 @@ async fn run(app: tauri::AppHandle) {
                     ));
                     if let Err(persist_error) = app
                         .state::<RemoteJobDrain>()
-                        .fail_preprocessing_job(&job_id, now)
+                        .fail_preprocessing_job(&job_id, None, now)
                     {
                         crate::diagnostics::log(&format!(
                             "remote preprocessing panic could not be persisted: {persist_error}"

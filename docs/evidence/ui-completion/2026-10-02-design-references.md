@@ -2,7 +2,7 @@
 
 **Owner:** Grant McNatt. **Reviewed:** 2026-10-02; shared terminology and proposal-discovery references added 2026-10-03.
 
-References inform the [hardware-free completion goal](../../plans/completed/2026-10-02-hardware-free-product-completion.md). Preserve Yap's identity and native ownership; adapt interaction patterns without copying brand assets or unrelated product behavior.
+References inform the [October UI milestone](2026-10-02-acceptance.md). Preserve Yap's identity and native ownership; adapt interaction patterns without copying brand assets or unrelated product behavior.
 
 ## Screens
 

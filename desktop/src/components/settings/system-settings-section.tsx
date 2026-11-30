@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { type Ref, useId } from "react";
 
 import { SettingsDisclosure, SettingsGroup, SettingsRow } from "@/components/settings/settings-primitives";
 import { ServerSettingsRows } from "@/components/settings/server-settings-rows";
@@ -27,6 +27,7 @@ export function SystemSettingsSection({
   onFallbackAction,
   onSetLocalComputeTarget,
   server,
+  serverDisclosure,
   sileroVad,
   languageDetector,
 }: {
@@ -38,6 +39,7 @@ export function SystemSettingsSection({
   onFallbackAction: (actionId: FallbackLifecycleActionId) => void;
   onSetLocalComputeTarget: (targetId: string) => void;
   server: ServerSettingsDraftController;
+  serverDisclosure?: Ref<HTMLButtonElement>;
   sileroVad: SileroVadControl;
   languageDetector: AcousticLanguageDetectorControl;
 }) {
@@ -134,7 +136,7 @@ export function SystemSettingsSection({
           ))}
         </div>
       </SettingsRow>
-      <SettingsDisclosure label="Organization server">
+      <SettingsDisclosure label="Organization server" defaultOpen={Boolean(serverDisclosure)} triggerRef={serverDisclosure}>
         <ServerSettingsRows server={server} />
       </SettingsDisclosure>
       <SettingsDisclosure defaultOpen={advancedNeedsAttention}>
