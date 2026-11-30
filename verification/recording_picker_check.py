@@ -97,6 +97,7 @@ def exercise_recording_picker(executable, root, launch, control, copy_transcript
         path.write_bytes((fixtures / name).read_bytes())
         refused[path] = "one audio track"
     recovery = {}
+    rejected_ids = {}
 
     def hashes():
         return {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in sources.iterdir()}
@@ -147,15 +148,27 @@ def exercise_recording_picker(executable, root, launch, control, copy_transcript
                         failed = wait_job(path, "failed")
                         assert instruction in failed[2] and "Choose files" in failed[2] and failed[3] is None, failed
                         recovery[path] = failed[2]
+                        rejected_ids[path] = failed[0]
                         control(app, "press", "Select " + path.name)
                         control(app, "text", failed[2])
+                        control(app, "press", "Choose another file")
+                        control(app, "cancel", "Choose recordings")
+                        control(app, "text", failed[2])
+                        assert wait_job(path, "failed") == failed
+                        assert db.execute("SELECT COUNT(*) FROM recording_jobs").fetchone() == (len(recovery),)
                         assert (jobs.creates, jobs.uploads, len(processor.recordings)) == (0, 0, 0)
                         assert db.execute("SELECT COUNT(*) FROM client_preflight_artifacts WHERE job_id=?", (failed[0],)).fetchone() == (0,)
 
                     for index, path in enumerate(accepted):
-                        pick(path)
+                        if path.name == "exported second track.wav":
+                            control(app, "press", "Select mixed-audio.mp4")
+                            control(app, "press", "Choose another file")
+                            control(app, "open", str(path))
+                        else:
+                            pick(path)
                         control(app, "press", "Confirm language")
                         completed = wait_job(path, "complete")
+                        assert completed[0] not in rejected_ids.values()
                         assert len(processor.recordings) == index + 1
                         saved, received = processor.recordings[index]
                         assert Path(completed[3]).read_text(encoding="utf-8").strip() == saved
@@ -180,11 +193,20 @@ def exercise_recording_picker(executable, root, launch, control, copy_transcript
         finally:
             server.shutdown()
             thread.join()
+    # Earlier releases stored these same refusals under the stage that detected them.
+    with closing(sqlite3.connect(profile / "jobs.sqlite3")) as db, db:
+        assert set(db.execute("SELECT job_id,error_code FROM recording_jobs WHERE status='failed'")) == {
+            (job_id, "SOURCE_FILE_REJECTED") for job_id in rejected_ids.values()
+        }
+        for path, code in ((damaged, "CLIENT_PREFLIGHT_FAILED"), (sources / "mixed-audio.mp4", "PREPROCESSING_FAILED")):
+            db.execute("UPDATE recording_jobs SET error_code=? WHERE job_id=?", (code, rejected_ids[path]))
     with launch(executable, profile) as app:
         control(app, "press", "Transcribe")
         for path, instruction in recovery.items():
             control(app, "press", "Select " + path.name)
             control(app, "text", instruction)
+            control(app, "press", "Show import options")
+            control(app, "text", "Recording server unavailable")
         control(app, "press", "Retry connection")
         control(app, "text", "Recording server unavailable")
         with create_server(reconnect_settings, job_service=jobs, asr_capabilities=catalog) as restored:
@@ -194,8 +216,11 @@ def exercise_recording_picker(executable, root, launch, control, copy_transcript
             try:
                 control(app, "press", "Choose files")
                 control(app, "cancel", "Choose recordings")
-                control(app, "press", "Select " + damaged.name)
-                control(app, "text", recovery[damaged])
+                for path, instruction in recovery.items():
+                    control(app, "press", "Select " + path.name)
+                    control(app, "press", "Choose another file")
+                    control(app, "cancel", "Choose recordings")
+                    control(app, "text", instruction)
             finally:
                 restored.shutdown()
                 worker.join()
@@ -207,9 +232,14 @@ def exercise_recording_picker(executable, root, launch, control, copy_transcript
     assert [path.read_bytes() for path in connector_files] == connection_before
     assert jobs.creates == jobs.uploads == len(processor.recordings) == len(accepted)
     with closing(sqlite3.connect((profile / "jobs.sqlite3").as_uri() + "?mode=ro", uri=True)) as db:
+        assert dict(db.execute("SELECT display_name,job_id FROM recording_jobs WHERE status='failed'")) == {
+            path.name: job_id for path, job_id in rejected_ids.items()
+        }
         assert dict(db.execute("SELECT status, COUNT(*) FROM recording_jobs GROUP BY status")) == {
             "complete": len(accepted), "failed": len(refused),
         }
     assert hashes() == originals
+    print("Choosing another file kept each rejected job on Cancel and imported the separate second-track export once. "
+          "Both historical refusal codes and the current code kept their recovery actions after restart.", flush=True)
     print(f"Picker Cancel created no jobs. Damaged MP3 and both multi-track recordings sent no audio. Each of {len(accepted)} valid files completed once, "
           "the video audio and the exported second track matched their reference PCM, all transcripts copied offline and all source hashes matched. Retry connection restored the picker without rewriting server settings or adding jobs.", flush=True)
