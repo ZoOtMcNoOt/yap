@@ -7,6 +7,7 @@ param(
   [string]$ProductRoot = "",
   [switch]$CheckConnectionReview,
   [switch]$CheckImportQueue,
+  [switch]$CheckOrganizationSignIn,
   [ValidateRange(1, 900)]
   [int]$ProcessTimeoutSeconds = 180,
   [ValidateRange(1, 120)]
@@ -200,6 +201,10 @@ try {
 }
 
 try {
+  if ($CheckOrganizationSignIn) {
+    & python (Join-Path $repoRoot "verification/test-installed-organization-signin.py") $appExecutable
+    if ($LASTEXITCODE -ne 0) { throw "Installed organization sign-in failed." }
+  }
   if ($CheckImportQueue) {
     & python (Join-Path $repoRoot "verification/test-installed-import-queue.py") $appExecutable
     if ($LASTEXITCODE -ne 0) { throw "Installed import queue recovery failed." }

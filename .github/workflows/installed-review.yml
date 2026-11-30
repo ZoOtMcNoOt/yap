@@ -1,19 +1,19 @@
-name: Installed import queue recovery
+name: Installed organization sign-in
 
 on:
   push:
-    branches: [qualification/installed-import-queue]
+    branches: [qualification/installed-organization-signin]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: installed-import-queue-${{ github.ref }}
+  group: installed-organization-signin-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  recovery:
+  organization-signin:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -41,21 +41,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          ref: f2a293889b245083c917f8d229cdf86616b1239d
+          ref: ea90bd3a0e3ac9bc97679e1e9e6abd3f4cf759eb
           path: product
-      - name: Load the installed History fixtures
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          ref: 0d92ce46c04d58597fd6a17a372c6c3356ef40bf
-          path: history-fixtures
-          sparse-checkout: |
-            verification/package-profile.py
-            verification/fixtures/package-profile/
-            desktop/src-tauri/tests/fixtures/accepted-word-timings/
-            desktop/src-tauri/tests/fixtures/tone-mono-vorbis.webm
-            server/tests/fixtures/asr/2086-149220-0033.wav
-          sparse-checkout-cone-mode: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           version: 11.7.0
@@ -85,20 +72,11 @@ jobs:
         working-directory: product/desktop
       - run: pnpm tauri build --verbose --debug --ci --bundles ${{ matrix.bundle }} -- --locked
         working-directory: product/desktop
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: "0.11.21"
-          enable-cache: false
-      - name: Prepare the loopback batch service
-        shell: bash
-        run: |
-          uv sync --project product/server --locked --no-dev --python "$(python -c 'import sys; print(sys.executable)')" --no-python-downloads
-          python -c 'from pathlib import Path; import os; print(Path("product/server/.venv", "Scripts" if os.name == "nt" else "bin").resolve())' >> "$GITHUB_PATH"
       - name: Exercise the installed Windows app
         if: runner.os == 'Windows'
         shell: pwsh
         working-directory: desktop
-        run: ./tests/scripts/smoke-nsis.ps1 -BundleDirectory "$env:GITHUB_WORKSPACE/product/desktop/src-tauri/target/debug/bundle/nsis" -ProductRoot "$env:GITHUB_WORKSPACE/product" -CheckImportQueue
+        run: ./tests/scripts/smoke-nsis.ps1 -BundleDirectory "$env:GITHUB_WORKSPACE/product/desktop/src-tauri/target/debug/bundle/nsis" -ProductRoot "$env:GITHUB_WORKSPACE/product" -CheckOrganizationSignIn
       - name: Exercise the installed Linux app
         if: runner.os == 'Linux'
         env:
@@ -108,7 +86,7 @@ jobs:
         run: |
           sudo apt-get install -y ./product/desktop/src-tauri/target/debug/bundle/deb/*.deb
           dpkg-query -W yap
-          xvfb-run -a -s '-screen 0 1280x900x24' dbus-run-session -- python verification/test-installed-import-queue.py /usr/bin/yap-desktop
+          xvfb-run -a -s '-screen 0 1280x900x24' dbus-run-session -- python verification/test-installed-organization-signin.py /usr/bin/yap-desktop
       - name: Exercise the installed macOS app
         if: runner.os == 'macOS'
         shell: bash
@@ -123,4 +101,4 @@ jobs:
           )
           app="$work/Applications/Yap.app"
           binary=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")
-          python3 verification/test-installed-import-queue.py "$app/Contents/MacOS/$binary"
+          python3 verification/test-installed-organization-signin.py "$app/Contents/MacOS/$binary"
