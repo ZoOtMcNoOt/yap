@@ -29,12 +29,14 @@ def verify_connection_review_package(
     *,
     tenant_id: str,
     source_revision: str,
+    expected_package_sha256: str | None = None,
 ) -> dict[str, str | int]:
     """Return a source-match receipt; infer no approval or current server access."""
 
     package, digest = read_json_object_with_identity(
         package_path,
         maximum_bytes=MAX_REVIEW_PACKAGE_BYTES,
+        expected_sha256=expected_package_sha256,
         field="connection review package",
     )
     _fields(
@@ -153,7 +155,9 @@ def verify_connection_review_package(
     return {
         "schemaVersion": 1,
         "kind": "connection-review-validation",
-        "status": "source-matched",
+        "status": "export-and-source-matched"
+        if expected_package_sha256 is not None
+        else "source-matched",
         "packageSha256": digest,
         "proposalId": str(package["proposalId"]),
         "generationSha256": generation.generation_sha256,
@@ -167,6 +171,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--bundle-root", required=True, type=Path)
     parser.add_argument("--tenant-id", required=True)
     parser.add_argument("--source-revision", required=True)
+    parser.add_argument(
+        "--expected-package-sha256",
+        help="Match the checksum from the desktop export receipt",
+    )
     args = parser.parse_args(argv)
     try:
         receipt = verify_connection_review_package(
@@ -174,13 +182,14 @@ def main(argv: list[str] | None = None) -> int:
             args.bundle_root,
             tenant_id=args.tenant_id,
             source_revision=args.source_revision,
+            expected_package_sha256=args.expected_package_sha256,
         )
     except (ValueError, OSError, RecursionError):
         # Validation exceptions can contain source text. Keep operator output
         # content-free, including failed Pydantic/OKF validation.
         print(
             "Review package could not be matched. Check its format and the selected "
-            "source bundle, tenant and revision.",
+            "source bundle, tenant, revision and expected package checksum.",
             file=sys.stderr,
         )
         return 2

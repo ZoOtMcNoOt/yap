@@ -122,5 +122,31 @@ fn reserved_recording_session_is_canonical_for_worker_frames_gaps_and_commit() {
     assert_eq!(scan.complete.len(), 1);
     assert_eq!(scan.complete[0].manifest.session_id, recording_session_id);
 
+    crate::live::recordings::save_finalized_capture_to_dir_for_test(
+        &directory,
+        "recognized words",
+        result,
+    )
+    .unwrap();
+    let revision: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(directory.join(format!("live-{recording_session_id}.transcript.r1.json")))
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(revision["status"], "partial");
+    assert_eq!(revision["transcript"], "recognized words");
+    assert!(revision.get("correctionSegments").is_none());
+
+    let reopened = crate::live::recordings::list_session_catalog_from_dir(&directory).unwrap();
+    assert_eq!(reopened.sessions.len(), 1);
+    assert_eq!(
+        reopened.sessions[0].session_id,
+        recording_session_id.as_str()
+    );
+    assert_eq!(
+        reopened.sessions[0].warning.as_deref(),
+        Some("Some microphone audio is missing from this recording.")
+    );
+
     std::fs::remove_dir_all(directory).unwrap();
 }

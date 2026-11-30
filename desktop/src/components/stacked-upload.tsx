@@ -28,7 +28,7 @@ import {
 import type { FixedBatchLanguageOption } from "@/language-preference";
 import {
   isRecordingActive,
-  isRecordingCancellable,
+  recordingQueueAction,
   type RecordingJobStatus,
   type RecordingJobView,
 } from "@/lib/recording-job";
@@ -225,13 +225,9 @@ function UploadCard({
   const meta = statusMeta[item.status];
   const Icon = meta.icon;
   const isActive = isRecordingActive(item.status);
-  const isCancellable = isRecordingCancellable(item.status);
-  const canRemove = item.status === "failed" || isCancellable;
-  const removeLabel = isActive && isCancellable ? "Cancel recording" : "Remove file";
+  const action = recordingQueueAction(item.status);
+  const removeLabel = action === "dismiss" ? "Dismiss failed import" : "Cancel recording";
   const language = recordingLanguageSummary(item.languageDecision);
-  // One element per fact: the badge is the sole status element while a job is
-  // in flight; once it settles, the description carries the outcome and the
-  // badge disappears so finished rows read quietly.
   const settledLabel = item.status === "complete"
       ? "Saved"
       : item.status === "partial"
@@ -290,12 +286,11 @@ function UploadCard({
               </TooltipTrigger>
               <TooltipContent>Reveal transcript</TooltipContent>
             </Tooltip>
-          ) : (
+          ) : action ? (
             <Tooltip>
               <TooltipTrigger asChild>
                 <AttachmentAction
                   aria-label={removeLabel}
-                  disabled={!canRemove}
                   onClick={(event) => {
                     event.stopPropagation();
                     onRemove(item.id);
@@ -308,7 +303,7 @@ function UploadCard({
               </TooltipTrigger>
               <TooltipContent>{removeLabel}</TooltipContent>
             </Tooltip>
-          )}
+          ) : null}
         </AttachmentActions>
 
         <AttachmentTrigger aria-label={`Select ${item.name}`} onClick={() => onSelect(item.id)} />

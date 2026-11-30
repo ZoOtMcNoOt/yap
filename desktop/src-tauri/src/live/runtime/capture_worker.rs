@@ -3,7 +3,7 @@ use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
     mpsc, Arc, Mutex,
 };
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tauri::Manager;
 
@@ -66,7 +66,7 @@ pub(super) fn run_capture_worker(
     run_guarded_capture_packet_worker(
         &recording_guard,
         || {
-            run_capture_packet_loop(
+            let timing = run_capture_packet_loop(
                 ports,
                 errors,
                 move |packet, losses| {
@@ -124,18 +124,26 @@ pub(super) fn run_capture_worker(
                     })
                 },
             );
+            if !timing.longest_processing.0.is_zero() {
+                crate::diagnostics::log(&format!(
+                    "capture worker timing: longest wait={}us before source frame {}, longest processing={}us at source frame {}",
+                    timing.longest_wait.0.as_micros(), timing.longest_wait.1,
+                    timing.longest_processing.0.as_micros(), timing.longest_processing.1,
+                ));
+            }
         },
         move |message| spawn_stream_crash_handler(app, runtime, session, message),
     );
     if let Ok(mut coordinator) = coordinator.lock() {
         for outcome in coordinator.outcomes() {
             crate::diagnostics::log(&format!(
-                "audio sink {:?} accepted={} dropped={} closed={} error={:?}",
+                "audio sink {:?} accepted={} dropped={} closed={} error={:?} queue high-water mark={}",
                 outcome.kind,
                 outcome.accepted_frames,
                 outcome.dropped_frames,
                 outcome.closed,
-                outcome.error
+                outcome.error,
+                coordinator.high_water_mark(outcome.kind).unwrap_or_default(),
             ));
         }
         coordinator.handoff_recording_completion();
@@ -173,13 +181,21 @@ pub(super) fn run_guarded_capture_packet_worker<R, C>(
     }
 }
 
+#[derive(Default)]
+pub(super) struct CaptureWorkerTiming {
+    // Each duration is paired with the source-frame position of its packet.
+    pub(super) longest_wait: (Duration, u64),
+    pub(super) longest_processing: (Duration, u64),
+}
+
 pub(super) fn run_capture_packet_loop<P, E, L>(
     ports: CapturePorts,
     errors: mpsc::Receiver<cpal::StreamError>,
     process_packet: P,
     process_error: E,
     process_loss: L,
-) where
+) -> CaptureWorkerTiming
+where
     P: FnMut(&CapturePacket, &crate::audio::timeline::LossAccumulator) -> bool,
     E: FnMut(cpal::StreamError) -> bool,
     L: FnMut(
@@ -193,7 +209,7 @@ pub(super) fn run_capture_packet_loop<P, E, L>(
         process_packet,
         process_error,
         process_loss,
-    );
+    )
 }
 
 pub(super) fn run_capture_packet_loop_with_timeout<P, E, L>(
@@ -203,7 +219,8 @@ pub(super) fn run_capture_packet_loop_with_timeout<P, E, L>(
     mut process_packet: P,
     mut process_error: E,
     mut process_loss: L,
-) where
+) -> CaptureWorkerTiming
+where
     P: FnMut(&CapturePacket, &crate::audio::timeline::LossAccumulator) -> bool,
     E: FnMut(cpal::StreamError) -> bool,
     L: FnMut(
@@ -215,6 +232,8 @@ pub(super) fn run_capture_packet_loop_with_timeout<P, E, L>(
         returned_buffers,
         losses,
     } = ports;
+    let mut timing = CaptureWorkerTiming::default();
+    let mut last_return = Instant::now();
     loop {
         if drain_capture_losses(&losses, &mut process_loss) == CaptureLossDrainStep::Stop {
             break;
@@ -231,9 +250,20 @@ pub(super) fn run_capture_packet_loop_with_timeout<P, E, L>(
         }
         match packets.recv_timeout(receive_timeout) {
             Ok(mut packet) => {
+                let received = Instant::now();
+                let wait = received.duration_since(last_return);
+                let position = packet.source_position_frames;
                 let should_exit = process_packet(&packet, &losses);
                 packet.samples.clear();
                 let _ = returned_buffers.try_send(packet.samples);
+                last_return = Instant::now();
+                let processing = last_return.duration_since(received);
+                if wait > timing.longest_wait.0 {
+                    timing.longest_wait = (wait, position);
+                }
+                if processing > timing.longest_processing.0 {
+                    timing.longest_processing = (processing, position);
+                }
                 if should_exit {
                     break;
                 }
@@ -243,6 +273,7 @@ pub(super) fn run_capture_packet_loop_with_timeout<P, E, L>(
         }
     }
     drain_capture_losses_on_shutdown(&losses, &mut process_loss);
+    timing
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

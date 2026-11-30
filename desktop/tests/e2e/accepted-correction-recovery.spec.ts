@@ -91,9 +91,9 @@ for (const width of [360, 1440]) {
         expect((await preview.boundingBox())?.height).toBeLessThan(130);
       }
     }
-    await expect(
-      page.getByRole("button", { name: "Correct transcript", exact: true }),
-    ).toBeDisabled();
+    const requestCorrection = page.getByRole("button", { name: "Correct transcript", exact: true });
+    await expect(requestCorrection).toBeDisabled();
+    await expect(requestCorrection).toHaveAccessibleDescription(/review saved revisions offline/i);
     await expect(
       page.getByRole("button", { name: "Save revision", exact: true }),
     ).toHaveCount(0);
@@ -358,7 +358,7 @@ test("a mounted source switch hides and abandons the previous accepted-revision 
             schemaVersion: 1,
             outputPath: args.outputPath,
             ...proof,
-            revisionCount: one ? 1 : 0,
+            revisionCount: one ? 1 : 0, acceptedRevisionSha256: one ? "d".repeat(64) : null,
             acceptedRevision: one
               ? {
                   ...proof,

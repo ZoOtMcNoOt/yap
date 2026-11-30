@@ -64,7 +64,7 @@ pub(super) fn list_session_files_from_dir_at(
 }
 
 #[cfg(test)]
-pub(super) fn list_session_catalog_from_dir(
+pub(in crate::live) fn list_session_catalog_from_dir(
     dir: &std::path::Path,
 ) -> Result<SavedLiveSessionCatalog, String> {
     list_session_catalog_from_dir_at(dir, OffsetDateTime::now_utc())
@@ -129,23 +129,30 @@ fn list_history_sources_from_dir_at_while_owned(
         .map(|committed| {
             let name = format!("live-{}", committed.manifest.session_id);
             let audio = dir.join(&committed.manifest.audio_file);
+            let output = committed_session_output_path(dir, &committed);
+            let id = committed.manifest.session_id.as_str();
+            let mut warning = pending
+                .session_warnings
+                .get(id)
+                .or_else(|| retention_warnings.get(id))
+                .cloned();
+            if output == audio
+                && dir.join(format!("{name}.txt"))
+                    .symlink_metadata()
+                    .is_ok_and(|metadata| metadata.is_file())
+            {
+                warning = super::save::combine_warning(
+                    warning,
+                    "Yap could not verify the matching text file. Choose Show in folder to inspect it beside the recording.",
+                );
+            }
             SavedLiveSession {
                 session_id: committed.manifest.session_id.to_string(),
                 name,
                 source_path: stable_existing_path_string(&audio),
-                output_path: stable_existing_path_string(&committed_session_output_path(
-                    dir, &committed,
-                )),
+                output_path: stable_existing_path_string(&output),
                 created_at_ms: committed_at_ms(&committed.manifest.committed_at_utc),
-                warning: pending
-                    .session_warnings
-                    .get(committed.manifest.session_id.as_str())
-                    .cloned()
-                    .or_else(|| {
-                        retention_warnings
-                            .get(committed.manifest.session_id.as_str())
-                            .cloned()
-                    }),
+                warning: super::with_capture_gap_warning(warning, Some(&committed)),
                 capture_commit_path: Some(stable_existing_path_string(&dir.join(format!(
                     "live-{}.commit.json",
                     committed.manifest.session_id
@@ -154,10 +161,8 @@ fn list_history_sources_from_dir_at_while_owned(
             }
         })
         .collect::<Vec<_>>();
-    for recoverable_session in &recoverable {
-        let session_id =
-            crate::audio::session::SessionId::new(recoverable_session.session_id.clone())?;
-        if let Some(saved) = saved_recovered_session(dir, &session_id)? {
+    for recovered in &scan.recovered_partial {
+        if let Some(saved) = saved_recovered_session(dir, &recovered.session_id)? {
             sessions.push(saved);
         }
     }

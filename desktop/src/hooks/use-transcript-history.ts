@@ -1,15 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
   filterHiddenBrowserTranscriptHistory,
   hideTranscriptHistory,
-  recordVisibleTranscriptHistoryEntries,
+  normalizeTranscriptHistory,
   transcriptPathIdentity,
   type TranscriptHistoryEntry,
 } from "@/history-model";
 import {
   hideNativeHistoryEntry,
+  historyCatalogEntryKey,
   nativeHistoryIdentity,
 } from "@/history-catalog";
 import {
@@ -45,127 +46,83 @@ export function createTranscriptHistoryStore({
   replaceHistory,
   storage,
 }: TranscriptHistoryStoreOptions) {
-  let acceptedNativeGeneration = 0;
-  const acceptedNativeGenerationByOutput = new Map<
-    string,
-    { generation: number; sessionId: string }
-  >();
+  let pending: {
+    removed: Set<string>;
+    recovered: Map<string, TranscriptHistoryEntry>;
+  } | undefined;
 
-  const pruneAcceptedNativeGenerations = (history: TranscriptHistoryEntry[]) => {
-    const retainedOutputIdentities = new Set(
-      history
-        .filter(isNativeLiveTranscriptHistoryEntry)
-        .map((entry) => transcriptPathIdentity(entry.outputPath)),
-    );
-    for (const outputIdentity of acceptedNativeGenerationByOutput.keys()) {
-      if (!retainedOutputIdentities.has(outputIdentity)) {
-        acceptedNativeGenerationByOutput.delete(outputIdentity);
-      }
+  const replaceRecoveredHistoryEntry = (previousPath: string, recovered: TranscriptHistoryEntry) => {
+    const previousIdentity = transcriptPathIdentity(previousPath);
+    const recoveredIdentity = transcriptPathIdentity(recovered.outputPath);
+    const visible = filterHiddenBrowserTranscriptHistory(getCurrentHistory(), readHiddenTranscriptHistory(storage));
+    const retained = previousIdentity === recoveredIdentity ? visible : removeTranscriptHistory(visible, previousPath);
+    const next = normalizeTranscriptHistory([recovered, ...retained]);
+    if (pending && recovered.sessionId && isNativeLiveTranscriptHistoryEntry(recovered)) {
+      pending.recovered.set(recovered.sessionId, recovered);
+      pending.removed.delete(historyCatalogEntryKey(recovered));
     }
-  };
-
-  const recordVisibleHistoryEntries = (
-    entries: TranscriptHistoryEntry[],
-    warning: string,
-  ) => {
-    if (!entries.length) return false;
-
-    const hiddenHistoryOutputs = readHiddenTranscriptHistory(storage);
-    const current = filterHiddenBrowserTranscriptHistory(
-      getCurrentHistory(),
-      hiddenHistoryOutputs,
-    );
-    const visibleEntries = filterHiddenBrowserTranscriptHistory(entries, hiddenHistoryOutputs);
-    const next = recordVisibleTranscriptHistoryEntries(
-      current,
-      visibleEntries,
-      [],
-    );
-    if (next === getCurrentHistory()) return false;
-    try {
-      writeTranscriptHistory(next, storage);
-    } catch (error) {
-      onWarning(warning, error);
-      return false;
-    }
-
-    const candidateNativeOutputIdentities = new Set(
-      entries
-        .filter(isNativeLiveTranscriptHistoryEntry)
-        .map((entry) => transcriptPathIdentity(entry.outputPath)),
-    );
-    const acceptedNativeEntries = next
-      .filter(isNativeLiveTranscriptHistoryEntry)
-      .filter((entry) => (
-        candidateNativeOutputIdentities.has(transcriptPathIdentity(entry.outputPath))
-      ));
-    if (acceptedNativeEntries.length) {
-      acceptedNativeGeneration += 1;
-      for (const entry of acceptedNativeEntries) {
-        if (!entry.sessionId) continue;
-        acceptedNativeGenerationByOutput.set(
-          transcriptPathIdentity(entry.outputPath),
-          { generation: acceptedNativeGeneration, sessionId: entry.sessionId },
-        );
-      }
-    }
-    pruneAcceptedNativeGenerations(next);
     replaceHistory(next);
-    return true;
   };
 
   const captureNativeHistoryReconciliation = (): NativeHistoryReconciliation => {
-    const baselineGeneration = acceptedNativeGeneration;
-    let applied = false;
+    const changes = {
+      removed: new Set<string>(),
+      recovered: new Map<string, TranscriptHistoryEntry>(),
+    };
+    pending = changes;
 
     return (entries, warning) => {
-      if (applied) return undefined;
-      applied = true;
+      if (pending !== changes) return undefined;
+      pending = undefined;
 
-      const acceptedAfterBaseline = getCurrentHistory().filter((entry) => {
-        const metadata = acceptedNativeGenerationByOutput.get(
-          transcriptPathIdentity(entry.outputPath),
-        );
-        return metadata !== undefined
-          && metadata.generation > baselineGeneration
-          && metadata.sessionId === entry.sessionId;
-      });
-      const acceptedSessions = new Set(
-        acceptedAfterBaseline.flatMap((entry) => entry.sessionId ?? []),
-      );
+      const recovered = [...changes.recovered.values()];
       const mergedNativeEntries = [
-        ...acceptedAfterBaseline,
+        ...recovered,
         ...entries.filter((entry) => (
-          !entry.sessionId || !acceptedSessions.has(entry.sessionId)
+          entry.origin !== "live" || !entry.sessionId || !changes.recovered.has(entry.sessionId)
         )),
-      ];
+      ].filter((entry) => !changes.removed.has(historyCatalogEntryKey(entry)));
       const browserHistory = readTranscriptHistory(storage);
       const hiddenHistory = readHiddenTranscriptHistory(storage);
-      try {
-        writeTranscriptHistory(
-          browserTranscriptHistoryEntries(browserHistory, mergedNativeEntries),
-          storage,
-        );
-      } catch (error) {
-        onWarning(warning, error);
-        return undefined;
+      const browserEntries = browserTranscriptHistoryEntries(browserHistory, [...entries, ...recovered]);
+      if (browserEntries.length < browserHistory.length) {
+        try {
+          writeTranscriptHistory(browserEntries, storage);
+        } catch (error) {
+          onWarning(warning, error);
+        }
       }
       const next = reconcileNativeTranscriptHistoryEntries(
-        browserHistory,
+        browserEntries,
         mergedNativeEntries,
         [],
       );
 
       const visibleHistory = filterHiddenBrowserTranscriptHistory(next, hiddenHistory);
-      pruneAcceptedNativeGenerations(visibleHistory);
       replaceHistory(visibleHistory);
       return visibleHistory;
     };
   };
 
+  const forgetHistoryEntry = (entry: TranscriptHistoryEntry) => {
+    const { outputPath } = entry;
+    if (pending && nativeHistoryIdentity(entry)) pending.removed.add(historyCatalogEntryKey(entry));
+    const cached = readTranscriptHistory(storage);
+    const remaining = removeTranscriptHistory(cached, outputPath);
+    if (remaining.length < cached.length) {
+      try {
+        writeTranscriptHistory(remaining, storage);
+      } catch (error) {
+        onWarning("Transcript history removal could not be saved.", error);
+      }
+    }
+    replaceHistory(removeTranscriptHistory(getCurrentHistory(), outputPath));
+  };
+
   return {
     captureNativeHistoryReconciliation,
-    recordVisibleHistoryEntries,
+    forgetHistoryEntry,
+    replaceRecoveredHistoryEntry,
   };
 }
 
@@ -177,10 +134,6 @@ export function useTranscriptHistory() {
     historyRef.current = next;
     setHistory(next);
   }, []);
-
-  useEffect(() => {
-    historyRef.current = history;
-  }, [history]);
 
   const historyStoreRef = useRef<ReturnType<typeof createTranscriptHistoryStore> | null>(null);
   if (!historyStoreRef.current) {
@@ -195,7 +148,8 @@ export function useTranscriptHistory() {
   }
   const {
     captureNativeHistoryReconciliation,
-    recordVisibleHistoryEntries,
+    forgetHistoryEntry,
+    replaceRecoveredHistoryEntry,
   } = historyStoreRef.current;
 
   const rememberHiddenHistoryEntry = useCallback(async (entry: TranscriptHistoryEntry) => {
@@ -217,22 +171,11 @@ export function useTranscriptHistory() {
     return true;
   }, []);
 
-  const forgetHistoryEntry = useCallback((outputPath: string) => {
-    const next = removeTranscriptHistory(historyRef.current, outputPath);
-    try {
-      writeTranscriptHistory(next);
-    } catch (error) {
-      console.warn("Transcript history removal could not be saved.", error);
-      toast.warning("Transcript history removal could not be saved.");
-    }
-    replaceHistory(next);
-  }, [replaceHistory]);
-
   return {
     captureNativeHistoryReconciliation,
     forgetHistoryEntry,
     history,
-    recordVisibleHistoryEntries,
+    replaceRecoveredHistoryEntry,
     rememberHiddenHistoryEntry,
   };
 }

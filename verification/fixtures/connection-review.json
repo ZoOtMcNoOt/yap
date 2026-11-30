@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "kind": "connection-review",
+  "status": "proposed",
+  "proposalId": "c6444ecebebea6818cd314f44da64cd8351c47ca283692b554f2666f1c51774e",
+  "generationSha256": "7a23261042c43725716f82cdce038fd94f201f7171e565be8b538394330acabd",
+  "candidate": {
+    "schemaVersion": 1,
+    "sourceConceptId": "projects/voiceos",
+    "targetConceptId": "decisions/public",
+    "relationshipType": "references",
+    "rationale": "The reviewed project references the public decision."
+  },
+  "sources": [
+    {
+      "node": {
+        "conceptId": "decisions/public",
+        "type": "Decision",
+        "title": "Public Decision",
+        "sourcePath": "decisions/public.md",
+        "sourceRevision": "b3afd08a579f5880afbf860885210c2f1fa630da",
+        "contentSha256": "385b95b41f473ace5a692ed624d7e123072589f67cc4ef68d3c5b936cab7f4ef"
+      },
+      "citation": {
+        "conceptId": "decisions/public",
+        "sourceRevision": "b3afd08a579f5880afbf860885210c2f1fa630da",
+        "contentSha256": "385b95b41f473ace5a692ed624d7e123072589f67cc4ef68d3c5b936cab7f4ef",
+        "charStart": 47,
+        "charEnd": 79
+      },
+      "text": "[Project](/projects/voiceos.md)."
+    },
+    {
+      "node": {
+        "conceptId": "projects/voiceos",
+        "type": "Project",
+        "title": "VoiceOS",
+        "sourcePath": "projects/voiceos.md",
+        "sourceRevision": "b3afd08a579f5880afbf860885210c2f1fa630da",
+        "contentSha256": "6ebab0ce28586c509eacb7e6a97c78c70dd92452494dda816664e92d68ca807e"
+      },
+      "citation": {
+        "conceptId": "projects/voiceos",
+        "sourceRevision": "b3afd08a579f5880afbf860885210c2f1fa630da",
+        "contentSha256": "6ebab0ce28586c509eacb7e6a97c78c70dd92452494dda816664e92d68ca807e",
+        "charStart": 44,
+        "charEnd": 81
+      },
+      "text": "See [Decision](/decisions/public.md)."
+    }
+  ]
+}

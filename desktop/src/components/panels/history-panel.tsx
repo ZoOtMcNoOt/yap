@@ -1,11 +1,13 @@
 import { FileText } from "@phosphor-icons/react/FileText";
 import { MagnifyingGlass as Search } from "@phosphor-icons/react/MagnifyingGlass";
-import { useEffect, useMemo, useState } from "react";
+import { X } from "@phosphor-icons/react/X";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { HistoryEntryActions, HistoryPanelProps } from "@/components/history/history-panel-contract";
 import { HistoryResults } from "@/components/history/history-results";
 import { projectHistorySearchDisplay } from "@/components/history/history-search";
 import { useHistorySearch } from "@/components/history/use-history-search";
+import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Empty, EmptyDescription, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
@@ -31,13 +33,14 @@ export function HistoryPanel({
   onTranscribe,
   selectedOutputPath,
 }: HistoryPanelProps) {
-  const [searchOpen, setSearchOpen] = useState(false);
+  const searchInput = useRef<HTMLInputElement>(null);
   const [searchFilter, setSearchFilter] = useState("");
   const [renderLimit, setRenderLimit] = useState(historyRenderWindowSize);
   const {
     filteredEntries,
     indexingBodies,
     loadPreviewText,
+    previewTextByPath,
     retrySearchFailures,
     unavailablePreviewPaths,
   } = useHistorySearch({
@@ -74,9 +77,14 @@ export function HistoryPanel({
     onReveal,
   };
 
+  function retrySearch() {
+    retrySearchFailures();
+    searchInput.current?.focus();
+  }
+
   function clearSearch() {
     setSearchFilter("");
-    setSearchOpen(false);
+    searchInput.current?.focus();
   }
 
   return (
@@ -92,35 +100,35 @@ export function HistoryPanel({
         ) : null}
         {entries.length ? (
           <>
-            <div className="flex items-center justify-end">
-              {searchOpen ? (
-                <div className="flex h-9 w-64 max-w-full items-center gap-3 text-muted-foreground">
-                  <Search className="size-5 shrink-0 text-muted-foreground/70" weight="regular" />
-                  <input
-                    aria-label="Search past transcripts"
-                    autoComplete="off"
-                    autoCorrect="off"
-                    autoFocus
-                    className="h-full min-w-0 flex-1 border-0 bg-transparent p-0 text-base font-normal text-foreground outline-none placeholder:text-muted-foreground/85 focus-visible:outline-none"
-                    onChange={(event) => setSearchFilter(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Escape") clearSearch();
-                    }}
-                    placeholder="Search past transcripts"
-                    spellCheck={false}
-                    type="text"
-                    value={searchFilter}
-                  />
-                </div>
-              ) : (
+            <div className="grid w-full items-center sm:max-w-sm">
+              <Search aria-hidden="true" className="pointer-events-none z-10 col-start-1 row-start-1 ml-3 size-4 text-muted-foreground" />
+              <Input
+                ref={searchInput}
+                aria-label="Search past transcripts"
+                autoComplete="off"
+                autoCorrect="off"
+                className="col-start-1 row-start-1 pr-10 pl-9"
+                onChange={(event) => setSearchFilter(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape" && searchFilter) {
+                    event.stopPropagation();
+                    clearSearch();
+                  }
+                }}
+                placeholder="Search past transcripts"
+                spellCheck={false}
+                value={searchFilter}
+              />
+              {searchFilter && (
                 <Button
-                  aria-label="Search past transcripts"
-                  onClick={() => setSearchOpen(true)}
-                  size="icon-xs"
+                  aria-label="Clear search"
+                  className="col-start-1 row-start-1 mr-1 justify-self-end"
+                  onClick={clearSearch}
+                  size="icon-sm"
                   type="button"
                   variant="ghost"
                 >
-                  <Search />
+                  <X />
                 </Button>
               )}
             </div>
@@ -135,8 +143,9 @@ export function HistoryPanel({
                   hiddenCount={historyWindow.hiddenCount}
                   indexingBodies={indexingBodies}
                   loadPreviewText={loadPreviewText}
+                  previewTextByPath={previewTextByPath}
                   nextLimit={historyWindow.nextLimit}
-                  onRetrySearch={retrySearchFailures}
+                  onRetrySearch={retrySearch}
                   onSelect={onSelect}
                   onShowOlder={setRenderLimit}
                   selectedOutputPath={selectedOutputPath}
@@ -153,7 +162,7 @@ export function HistoryPanel({
                 <div className="flex flex-col items-center gap-3 py-8 text-sm text-muted-foreground">
                   <p>Some transcripts are unavailable. No available recordings match that search.</p>
                   <Button
-                    onClick={retrySearchFailures}
+                    onClick={retrySearch}
                     size="sm"
                     type="button"
                     variant="outline"
@@ -164,9 +173,6 @@ export function HistoryPanel({
               ) : (
                 <div className="flex flex-col items-center gap-3 py-8 text-sm text-muted-foreground">
                   <p>No recordings match that search.</p>
-                  <Button onClick={clearSearch} size="sm" type="button" variant="outline">
-                    Clear search
-                  </Button>
                 </div>
               )}
             </ScrollArea>

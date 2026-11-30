@@ -16,9 +16,29 @@ pnpm tauri dev
 
 The interface and fixture tests run without model weights. Local dictation needs an installed speech model. The [package workflow used by the installer checks](https://github.com/ZoOtMcNoOt/yap/blob/c58c1c61d5af2fb83044f4c319f56605b5eea302/.github/workflows/desktop-packages.yml) shows the native speech runtime and build command for each host.
 
-## Native desktop packages
+## Verify local dictation
 
-After staging the pinned speech runtime, run `pnpm tauri build --debug --ci -- --locked` from `desktop/` on the target OS. Reinstall checks exercise Windows x64 NSIS, Apple silicon DMG and Debian x64 DEB packages. Production signing and notarization remain open. [Installed desktop checks](https://github.com/ZoOtMcNoOt/yap/actions/runs/46252665215) · [Current status](../docs/CURRENT-STATUS.md)
+From the repository root, run `python verification/test-desktop-dictation.py`
+on Windows, macOS or Linux to download and verify the pinned Nemotron model.
+Pass `--installed-models PATH` to use an existing Yap models directory offline.
+The native recognizer must transcribe the reference recording, return empty
+text for silence, and transcribe the recording again after the session resets.
+
+## Build a development installer
+
+From `desktop/`, run `pnpm install --frozen-lockfile` and
+`pnpm tauri build --debug --ci -- --locked` on the target desktop.
+
+| Host | Package under `src-tauri/target/debug/bundle/` | Hosted startup check |
+| --- | --- | --- |
+| Windows x64 | NSIS installer in `nsis/` | The Windows installer workflow exercises installation and launch. |
+| Apple silicon macOS | Disk image in `dmg/` | The runner copies Yap.app off the disk image, ejects it and launches the installed copy with a fresh profile. |
+| Linux x64 | Debian package in `deb/` | The runner installs the package in Debian 13, checks its desktop entry and waits for a visible X11 window. |
+
+The macOS check also verifies the bundle identifier and microphone permission
+description. Both new checks compare each installed resource to its source.
+These checks cover development packages. Signing, microphone capture and
+real-model dictation have separate qualification steps.
 
 ## Desktop automation
 

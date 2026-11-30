@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { loadHistorySpeakerTranscript } from "@/history-catalog";
 import type { TranscriptHistoryEntry } from "@/history-model";
@@ -9,13 +9,14 @@ const loadingSpeakerTranscript: SpeakerTranscriptDetailState = { status: "loadin
 
 type IdentityBoundSpeakerTranscript = {
   detail: SpeakerTranscriptDetailState;
-  identity?: string;
+  identity: string;
+  attempt: number;
 };
 
 export function useHistorySpeakerTranscript(entry?: TranscriptHistoryEntry) {
-  const [loaded, setLoaded] = useState<IdentityBoundSpeakerTranscript>({
-    detail: unavailableSpeakerTranscript,
-  });
+  const [loaded, setLoaded] = useState<IdentityBoundSpeakerTranscript>();
+  const [attempt, setAttempt] = useState(0);
+  const refresh = useCallback(() => setAttempt((current) => current + 1), []);
   const sessionId = entry?.speakerTranscriptAvailable ? entry.sessionId : undefined;
   const outputPath = entry?.speakerTranscriptAvailable ? entry.outputPath : undefined;
   const identity = sessionId && outputPath
@@ -24,12 +25,11 @@ export function useHistorySpeakerTranscript(entry?: TranscriptHistoryEntry) {
 
   useEffect(() => {
     if (!identity || !sessionId || !outputPath) {
-      setLoaded({ detail: unavailableSpeakerTranscript });
+      setLoaded(undefined);
       return;
     }
 
     let current = true;
-    setLoaded({ detail: loadingSpeakerTranscript, identity });
     void loadHistorySpeakerTranscript({
       origin: "remote",
       outputPath,
@@ -44,6 +44,7 @@ export function useHistorySpeakerTranscript(entry?: TranscriptHistoryEntry) {
             turns: loaded.turns,
           },
           identity,
+          attempt,
         });
       },
       (error: unknown) => {
@@ -54,14 +55,25 @@ export function useHistorySpeakerTranscript(entry?: TranscriptHistoryEntry) {
             status: "error",
           },
           identity,
+          attempt,
         });
       },
     );
     return () => {
       current = false;
     };
-  }, [identity, outputPath, sessionId]);
+  }, [attempt, identity, outputPath, sessionId]);
 
-  if (!identity) return unavailableSpeakerTranscript;
-  return loaded.identity === identity ? loaded.detail : loadingSpeakerTranscript;
+  function invalidate(message: string) {
+    setLoaded(current => {
+      if (!current || current.identity !== identity || current.attempt !== attempt || current.detail.status !== "ready") return current;
+      return { ...current, detail: { status: "invalidated", message, hadTurns: current.detail.turns.length > 0 } };
+    });
+  }
+
+  if (!identity) return { detail: unavailableSpeakerTranscript, refresh, invalidate };
+  const detail = loaded?.identity === identity && loaded.attempt === attempt
+    ? loaded.detail
+    : loadingSpeakerTranscript;
+  return { detail, refresh, invalidate };
 }

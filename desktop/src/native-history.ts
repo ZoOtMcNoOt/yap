@@ -197,6 +197,20 @@ export function savedLiveSessionActionIdentity(
   };
 }
 
+export function isRecoveredAudioRecording(entry: TranscriptHistoryEntry) {
+  return entry.recoveryState === "recovered"
+    && Boolean(entry.captureCommitPath && recoverableLiveSessionActionIdentity(entry))
+    && transcriptPathIdentity(entry.outputPath) === transcriptPathIdentity(entry.sourcePath)
+    && historyArtifactPath(entry.sourcePath).name.endsWith(".wav");
+}
+
+export function isAudioOnlySavedRecording(entry: TranscriptHistoryEntry) {
+  return isRecoveredAudioRecording(entry) || (
+    Boolean(savedLiveSessionActionIdentity(entry))
+    && transcriptPathIdentity(entry.outputPath) === transcriptPathIdentity(entry.sourcePath)
+  );
+}
+
 export function recoverableLiveSessionActionIdentity(
   entry: TranscriptHistoryEntry,
 ): RecoverableLiveSessionActionIdentity | undefined {
@@ -224,12 +238,16 @@ export function historyEntryPlaybackPath(entry: TranscriptHistoryEntry) {
   return savedLiveSessionActionIdentity(entry) ? entry.sourcePath : undefined;
 }
 
-export function savedSessionToTranscriptHistoryEntry(session: SavedTranscriptSession): TranscriptHistoryEntry {
+export function savedSessionToTranscriptHistoryEntry(session: SavedTranscriptSession) {
+  return trustNativeTranscriptHistoryEntry(projectSavedSession(session));
+}
+
+export function projectSavedSession(session: SavedTranscriptSession): TranscriptHistoryEntry {
   const createdAt = Number.isFinite(session.createdAtMs) && session.createdAtMs > 0
     ? new Date(session.createdAtMs).toISOString()
     : new Date().toISOString();
 
-  return trustNativeTranscriptHistoryEntry({
+  return {
     captureCommitPath: session.captureCommitPath ?? undefined,
     createdAt,
     name: session.name,
@@ -243,5 +261,5 @@ export function savedSessionToTranscriptHistoryEntry(session: SavedTranscriptSes
     recoveryState: session.recoveryState ?? undefined,
     resultSummary: session.resultSummary ?? undefined,
     speakerTranscriptAvailable: session.speakerTranscriptAvailable || undefined,
-  });
+  };
 }

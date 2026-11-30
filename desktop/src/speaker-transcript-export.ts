@@ -1,5 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
+export type TimedExportFormat = "json" | "webvtt";
+
 export type SpeakerTranscriptExportIdentity = {
   outputPath: string;
   sessionId: string;
@@ -8,22 +10,25 @@ export type SpeakerTranscriptExportIdentity = {
 
 export async function exportSpeakerTranscript(
   identity: SpeakerTranscriptExportIdentity,
+  format: TimedExportFormat,
 ) {
   const result = await invoke<
     | { status: "cancelled" }
     | {
         status: "saved";
         path: string;
+        format: TimedExportFormat;
         sessionId: string;
         sourceResultSha256: string;
       }
-  >("export_speaker_transcript", identity);
+  >("export_speaker_transcript", { ...identity, format });
   if (
     !result ||
     (result.status !== "cancelled" &&
       (result.status !== "saved" ||
         typeof result.path !== "string" ||
         !result.path.trim() ||
+        result.format !== format ||
         result.sessionId !== identity.sessionId ||
         result.sourceResultSha256 !== identity.sourceResultSha256))
   ) {

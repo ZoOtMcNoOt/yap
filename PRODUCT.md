@@ -29,7 +29,7 @@ Additional formats are tracked on the [roadmap](docs/roadmap/ROADMAP.md). AAC di
 - **Knowledge** — cited search/answers and human review of proposals/conflicts
 - **Settings and Help** — setup, recovery, and concise guidance
 
-Transcript history lives on Home. Review offers copy, open, reveal and **Export text** for the original UTF-8 transcript. Export creates a new file outside Yap data and preserves existing files. If completion is unconfirmed, a file may already exist: check the destination before explicitly retrying. This guidance also applies to saved-correction exports. Timed-speaker JSON merged in [#210](https://github.com/ZoOtMcNoOt/yap/pull/210). Installed development builds also export WebVTT and recover source word times for uniquely matched corrections. Those changes await integration. [History and timing checks](https://github.com/ZoOtMcNoOt/yap/pull/259)
+Transcript history lives on Home. Review offers copy, open, reveal and **Export text** for the original UTF-8 transcript. Export creates a new file outside Yap data and preserves existing files. If completion is unconfirmed, a file may already exist: check the destination before explicitly retrying. This guidance also applies to saved-correction exports. For recordings with verified speaker turns, **Export timed speakers** saves the original JSON projection and **Export subtitles** saves a WebVTT track. Both use the original millisecond timings. For saved corrections, **Word timings** shows and exports the original intervals when every accepted word has a unique ordered match. Other corrections retain plain-text export.
 
 In **Correct**, Scribe can suggest edits to a connected recording. **Save revision** keeps the edit alongside the original ASR transcript. History opens the latest accepted version. Choose an earlier revision to read, copy or export it offline. Yap checks the selected source and revision again after you choose a destination. [Revision selection, damaged files and recovery](docs/specs/accepted-correction-history.md)
 
@@ -43,7 +43,7 @@ In **Knowledge**, search approved sources, ask a question, explore connections o
 | Analyst | Answer using current cited evidence. |
 | Student | Ask a learning question about an exact cited excerpt. |
 | Curator | Create a source-bound proposal with a copyable review reference. |
-| Coordinator | Assemble a noncanonical proposal bundle for human review. |
+| Coordinator | Assemble a review-only bundle and copy an individual proposal’s reference alongside its citations. |
 | Auditor | Report source-cited findings without changing knowledge or scheduling actions. |
 
 The native client and private server own credentials, source admission, permissions, transport and durable jobs. Local reading and setup remain available during an outage. Completed background jobs offer a review action and keep the current workspace open.

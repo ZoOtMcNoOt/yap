@@ -114,7 +114,7 @@ pub(in crate::live::recordings) fn delete_committed_session_in_dir_with_publicat
 where
     F: FnMut(bool),
 {
-    let intent = build_deletion_intent(dir, capture, reason)?;
+    let (intent, _admissions) = build_deletion_intent(dir, capture, reason)?;
     let intent_name = deletion_intent_name(&intent.session_id);
     let intent_path = dir.join(&intent_name);
     write_deletion_intent_with_publication_barrier_while_owned(

@@ -1,6 +1,8 @@
 import type { RecordingLanguageDecision } from "@/lib/recording-language";
 import type { TranscriptResultSummary } from "@/lib/transcript-result-summary";
 
+export type RecordingQueueStatus = "loading" | "ready" | "readError" | "listenError";
+
 export const queuedServerMessage =
   "Queued for your organization's transcription server. It will start when Yap connects.";
 
@@ -54,6 +56,7 @@ export type RecordingJobView = {
   playbackPath?: string;
   outputPath?: string;
   error?: string;
+  requiresNewSource?: boolean;
   name: string;
   sessionMode: "dictation" | "meeting";
   sessionOrigin: "liveCapture" | "importedFile";
@@ -104,6 +107,11 @@ export function isRecordingCancellable(status: RecordingJobStatus) {
     status === "uploading" ||
     status === "server_processing" ||
     status === "saving";
+}
+
+export function recordingQueueAction(status: RecordingJobStatus) {
+  if (status === "failed") return "dismiss";
+  return isRecordingCancellable(status) ? "cancel" : null;
 }
 
 export function isRecordingFinished(status?: RecordingJobStatus) {

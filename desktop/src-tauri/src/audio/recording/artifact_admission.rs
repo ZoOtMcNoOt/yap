@@ -13,6 +13,8 @@ pub(crate) fn admit_regular_artifact(path: &Path) -> Result<RegularArtifactIdent
         path: path.to_path_buf(),
         identity: file_identity(&file)?,
         require_single_link: false,
+        #[cfg(unix)]
+        _file: file,
     })
 }
 
@@ -39,8 +41,10 @@ fn admit_expected_regular_artifact_with_link_policy(
         path: actual_path.to_path_buf(),
         identity: file_identity(&actual)?,
         require_single_link,
+        #[cfg(unix)]
+        _file: actual,
     };
-    admitted.ensure_link_ownership(&actual)?;
+    admitted.ensure_link_ownership(&expected)?;
     Ok(admitted)
 }
 

@@ -7,6 +7,7 @@ import { isWorkspaceView, type RailAction, type WorkspaceView } from "@/lib/work
 export type WorkspaceNavigationState = {
   activeRail: RailAction;
   detailsOpen: boolean;
+  settingsTarget?: "server";
   helpOpen: boolean;
   railCollapsed: boolean;
   workspaceView: WorkspaceView;
@@ -15,7 +16,7 @@ export type WorkspaceNavigationState = {
 export type WorkspaceNavigationAction =
   | { type: "closeDetails" }
   | { type: "closeHelp" }
-  | { type: "openWorkspace"; action: RailAction }
+  | { type: "openWorkspace"; action: RailAction; settingsTarget?: "server" }
   | { type: "setDetailsOpen"; open: boolean }
   | { type: "setHelpOpen"; open: boolean }
   | { type: "setRailCollapsed"; collapsed: boolean }
@@ -53,6 +54,7 @@ export function workspaceNavigationStateForAction(
         ...state,
         activeRail: state.activeRail === "details" ? state.workspaceView : state.activeRail,
         detailsOpen: false,
+        settingsTarget: undefined,
       };
     case "closeHelp":
       return {
@@ -62,7 +64,7 @@ export function workspaceNavigationStateForAction(
       };
     case "openWorkspace":
       if (action.action === "details") {
-        return { ...state, activeRail: "details", detailsOpen: true, helpOpen: false };
+        return { ...state, activeRail: "details", detailsOpen: true, helpOpen: false, settingsTarget: action.settingsTarget };
       }
       if (action.action === "help") {
         return { ...state, activeRail: "help", detailsOpen: false, helpOpen: true };
@@ -79,7 +81,7 @@ export function workspaceNavigationStateForAction(
     case "setRailCollapsed":
       return { ...state, railCollapsed: action.collapsed };
     case "showDetails":
-      return { ...state, activeRail: "details", detailsOpen: true, helpOpen: false };
+      return { ...state, activeRail: "details", detailsOpen: true, helpOpen: false, settingsTarget: undefined };
   }
 }
 
@@ -95,8 +97,8 @@ export function useWorkspaceNavigation({
     onOpenDetailsRef.current = onOpenDetails;
   }, [onOpenDetails]);
 
-  const openWorkspace = useCallback((action: RailAction) => {
-    setNavigation((state) => workspaceNavigationStateForAction(state, { type: "openWorkspace", action }));
+  const openWorkspace = useCallback((action: RailAction, settingsTarget?: "server") => {
+    setNavigation((state) => workspaceNavigationStateForAction(state, { type: "openWorkspace", action, settingsTarget }));
     const effect = workspaceNavigationEffectForIntent({ type: "openWorkspace", action });
     if (effect === "refreshDetails") onOpenDetailsRef.current();
   }, []);
@@ -146,6 +148,7 @@ export function useWorkspaceNavigation({
     activeRail: navigation.activeRail,
     closeDetails,
     detailsOpen: navigation.detailsOpen,
+    settingsTarget: navigation.settingsTarget,
     helpOpen: navigation.helpOpen,
     onDetailsOpenChange,
     onHelpOpenChange,

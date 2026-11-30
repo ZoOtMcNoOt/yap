@@ -78,11 +78,7 @@ fn openable_app_path_from_registry_paths_with_limits(
         return Err("Only Yap recording and transcript files can be opened.".into());
     }
     if canonical_path_is_inside_owned_live_directory(&path, owned_dir) {
-        return crate::live::recordings::canonical_committed_live_path_from_dir(
-            &path,
-            owned_dir,
-            crate::live::recordings::is_transcript_path(&path),
-        );
+        return crate::live::recordings::openable_live_path_from_dir(&path, owned_dir);
     }
     for (registry_path, limit) in registry_paths {
         if registered_canonical_recording_path_at_with_limit(&path, registry_path, *limit).is_ok() {

@@ -2,12 +2,12 @@ use std::collections::HashSet;
 
 use reqwest::{StatusCode, Url};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use super::authorization::{
     AuthenticatedDispatchError, AuthenticatedRequestDispatcher, AuthenticatedResponse,
     RequestAuthorizationError,
 };
+use super::hex_sha256;
 
 const MAXIMUM_RESPONSE_BYTES: usize = 256 * 1024;
 const MAXIMUM_FOCUS_CHARACTERS: usize = 1_024;
@@ -533,13 +533,6 @@ fn report_sha256(report: &AuditorReport) -> Option<String> {
 fn canonical_sha256(value: &impl Serialize) -> Option<String> {
     let encoded = serde_json::to_vec(value).ok()?;
     Some(hex_sha256(&encoded))
-}
-
-fn hex_sha256(value: &[u8]) -> String {
-    Sha256::digest(value)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
 }
 
 fn valid_sha256(value: &str) -> bool {

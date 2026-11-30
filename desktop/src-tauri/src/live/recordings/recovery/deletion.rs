@@ -83,7 +83,7 @@ where
     F: FnOnce(),
 {
     ensure_recoverable_session(dir, session_id)?;
-    let intent = build_recoverable_deletion_intent(dir, session_id, expected)?;
+    let (intent, _admissions) = build_recoverable_deletion_intent(dir, session_id, expected)?;
     let intent_name = deletion_intent_name(session_id);
     write_deletion_intent_with_publication_barrier_while_owned(
         &dir.join(&intent_name),
@@ -98,7 +98,8 @@ pub(in crate::live::recordings) fn build_recoverable_deletion_intent(
     dir: &Path,
     session_id: &crate::audio::session::SessionId,
     expected: Option<&recording::RegularArtifactIdentity>,
-) -> Result<DeletionIntent, String> {
+) -> Result<(DeletionIntent, Vec<recording::RegularArtifactIdentity>), String> {
+    let mut admissions = Vec::new();
     let mut names = BTreeSet::new();
     for suffix in [
         ".wav.part",
@@ -135,7 +136,7 @@ pub(in crate::live::recordings) fn build_recoverable_deletion_intent(
 
     let mut artifacts = names
         .into_iter()
-        .map(|name| admit_deletion_artifact(dir, &name))
+        .map(|name| admit_deletion_artifact(dir, &name, &mut admissions))
         .collect::<Result<Vec<_>, _>>()?;
     let anchor_index = if let Some(expected) = expected {
         artifacts
@@ -163,7 +164,7 @@ pub(in crate::live::recordings) fn build_recoverable_deletion_intent(
         artifacts,
     };
     validate_deletion_intent(&intent)?;
-    Ok(intent)
+    Ok((intent, admissions))
 }
 
 pub(in crate::live::recordings) fn ensure_recoverable_session(

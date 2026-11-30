@@ -12,7 +12,9 @@ export async function installQueuedServerBridge(
     primaryLanguageConfirmFailsOnce?: boolean;
     primaryLanguageCheckFails?: boolean;
     suggestedLanguage?: string;
+    connectionRecovery?: "delayed" | "retry";
     serverRefreshNeverSettles?: boolean;
+    rejectedImport?: boolean;
   } = {},
 ) {
   await page.addInitScript(
@@ -26,7 +28,9 @@ export async function installQueuedServerBridge(
       primaryLanguageConfirmFailsOnce,
       primaryLanguageCheckFails,
       suggestedLanguage,
+      connectionRecovery,
       serverRefreshNeverSettles,
+      rejectedImport,
     }) => {
       Object.defineProperty(globalThis, "isTauri", { value: true });
       const calls: string[] = [];
@@ -34,9 +38,15 @@ export async function installQueuedServerBridge(
       const serverCalls: Array<{ args: unknown; command: string }> = [];
       const shortcutCalls: Array<{ args: unknown; command: string }> = [];
       let localServerAvailable = localServerOffer;
+      const health = Promise.withResolvers<void>();
+      let serverAvailable = false;
       Object.assign(globalThis, {
         __queuedServerBoundaryTest: {
           calls,
+          finishHealthCheck() {
+            serverAvailable = true;
+            health.resolve();
+          },
           languageCalls,
           serverCalls,
           setLocalServerAvailable: (available: boolean) => {
@@ -96,7 +106,9 @@ export async function installQueuedServerBridge(
         sessionMode: "meeting",
         sessionOrigin: "importedFile",
         sourcePath: `C:\\recordings\\${state}-interview.wav`,
-        status: "queued_server",
+        status: rejectedImport ? "failed" : "queued_server",
+        requiresNewSource: rejectedImport,
+        error: rejectedImport ? "Export one audio track and choose the new file." : undefined,
       };
       const languageCatalog = {
         catalogRevision: "language-picker-keyboard-test-catalog-v1",
@@ -212,6 +224,9 @@ export async function installQueuedServerBridge(
               if (primaryLanguageCheckFails) {
                 throw new Error("Language settings could not be read.");
               }
+              if (connectionRecovery && serverSnapshot.state !== "ready") {
+                return { ...primaryLanguageStatus, capabilityCatalog: null };
+              }
               return primaryLanguageStatus;
             }
             if (command === "confirm_primary_language") {
@@ -246,6 +261,12 @@ export async function installQueuedServerBridge(
             }
             if (command === "live_language_routing_status")
               return liveLanguageRoutingStatus;
+            if (command === "refresh_server_connection" && connectionRecovery) {
+              if (connectionRecovery === "delayed") await health.promise;
+              if (!serverAvailable) return serverSnapshot;
+              serverSnapshot = { ...serverSnapshot, state: "ready", errorCode: null,
+                capabilities: { ...serverSnapshot.capabilities, batchJobs: true, jobStatus: true } };
+            }
             if (
               command === "refresh_server_connection" &&
               serverRefreshNeverSettles
@@ -353,7 +374,7 @@ export async function installQueuedServerBridge(
                 outputPath: (args as { outputPath: string }).outputPath,
                 sourceRevisionSha256: "a".repeat(64),
                 sourceSha256: "b".repeat(64),
-                revisionCount: 0,
+                revisionCount: 0, acceptedRevisionSha256: null,
                 acceptedRevision: null,
               };
             if (command === "read_text_file" || command === "read_text_preview")
@@ -373,6 +394,8 @@ export async function installQueuedServerBridge(
         options.primaryLanguageConfirmFailsOnce ?? false,
       primaryLanguageCheckFails: options.primaryLanguageCheckFails ?? false,
       suggestedLanguage: options.suggestedLanguage ?? "en-US",
+      connectionRecovery: options.connectionRecovery,
+      rejectedImport: options.rejectedImport,
       serverRefreshNeverSettles: options.serverRefreshNeverSettles ?? false,
       state: serverState,
     },
