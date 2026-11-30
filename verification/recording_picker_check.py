@@ -205,6 +205,8 @@ def exercise_recording_picker(executable, root, launch, control, copy_transcript
         for path, instruction in recovery.items():
             control(app, "press", "Select " + path.name)
             control(app, "text", instruction)
+            if path == damaged:
+                control(app, "press", "Correct")
             control(app, "press", "Show import options")
             control(app, "text", "Recording server unavailable")
         control(app, "press", "Retry connection")

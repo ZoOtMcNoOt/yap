@@ -36,7 +36,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          ref: e7431c60faf9821df23990b8fa2a4c410220957a
+          ref: 0165e646e4c087610d55e252f2b1b9a0afd38fca
           path: product
       - name: Load the installed History fixtures
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
