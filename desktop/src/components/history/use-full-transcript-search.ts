@@ -1,12 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useMemo, useState } from "react";
 
-import { normalizeHistorySearchText } from "@/components/history/history-search";
+import { historySearchPassage } from "@/components/history/history-search";
 import { createHistoryReadScheduler, historyPreviewSearchBatchSize } from "@/lib/history-preview-loader";
 
 type FullSearchCache = {
   query: string;
-  checked: Map<string, boolean>;
+  checked: Map<string, string | null>;
   retry: number;
   failed: Set<string>;
 };
@@ -18,7 +18,7 @@ export function useFullTranscriptSearch({ paths, catalog, query, retry, previews
   retry: number;
   previewsPending: boolean;
 }) {
-  const [scheduler] = useState(() => createHistoryReadScheduler<boolean>(2));
+  const [scheduler] = useState(() => createHistoryReadScheduler<string | null>(2));
   const [settledQuery, setSettledQuery] = useState("");
   const [cache, setCache] = useState<FullSearchCache>(() => ({
     query: "", checked: new Map(), retry, failed: new Set(),
@@ -31,24 +31,27 @@ export function useFullTranscriptSearch({ paths, catalog, query, retry, previews
 
   useEffect(() => {
     setCache((current) => {
-      if ([...current.checked.keys(), ...current.failed].every((path) => catalog.has(path))) return current;
+      const sameQuery = current.query === query;
+      if (sameQuery && [...current.checked.keys(), ...current.failed].every((path) => catalog.has(path))) return current;
       return {
         ...current,
-        checked: new Map([...current.checked].filter(([path]) => catalog.has(path))),
+        query,
+        checked: sameQuery ? new Map([...current.checked].filter(([path]) => catalog.has(path))) : new Map(),
         failed: new Set([...current.failed].filter((path) => catalog.has(path))),
       };
     });
-  }, [catalog]);
+  }, [catalog, query]);
 
   const { batchKey, matches, unavailable } = useMemo(() => {
     const pending: string[] = [];
-    const matches = new Set<string>();
+    const matches = new Map<string, string>();
     const unavailable = new Set<string>();
     for (const path of paths) {
       if (cache.retry === retry && cache.failed.has(path)) {
         unavailable.add(path);
       } else if (cache.query === query && cache.checked.has(path)) {
-        if (cache.checked.get(path)) matches.add(path);
+        const passage = cache.checked.get(path);
+        if (passage) matches.set(path, passage);
       } else if (pending.length < historyPreviewSearchBatchSize) {
         pending.push(path);
       }
@@ -65,7 +68,7 @@ export function useFullTranscriptSearch({ paths, catalog, query, retry, previews
     void Promise.all(batch.map((path) =>
       scheduler.read(async () => {
         const text = await invoke<string>("read_text_file", { path });
-        return !signal.aborted && normalizeHistorySearchText(text).includes(query);
+        return signal.aborted ? null : historySearchPassage(text, query);
       }, signal),
     )).then((outcomes) => {
       if (signal.aborted) return;

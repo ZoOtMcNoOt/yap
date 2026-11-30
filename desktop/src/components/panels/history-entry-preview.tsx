@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { TranscriptResultSummaryLine } from "@/components/transcript-result-summary";
@@ -17,6 +17,7 @@ export function HistoryEntryPreview({
 }) {
   const [loading, setLoading] = useState(false);
   const [visible, setVisible] = useState(false);
+  const previewId = useId();
   const buttonRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
@@ -75,6 +76,7 @@ export function HistoryEntryPreview({
   return (
     <Button
       ref={buttonRef}
+      aria-describedby={label !== entry.name ? previewId : undefined}
       aria-label={`Review recording ${entry.name}`}
       className="h-auto w-full min-w-0 justify-start rounded-sm p-0 text-left font-medium hover:bg-transparent hover:underline"
       onClick={(event) => {
@@ -89,7 +91,7 @@ export function HistoryEntryPreview({
       <span className="flex min-w-0 flex-col gap-1">
         <span className="block w-full truncate text-left font-medium">{entry.name}</span>
         {label !== entry.name && (
-          <span className="line-clamp-4 whitespace-normal text-left font-normal text-muted-foreground">{label}</span>
+          <span id={previewId} className="line-clamp-4 wrap-anywhere whitespace-normal text-left font-normal text-muted-foreground">{label}</span>
         )}
         <TranscriptResultSummaryLine summary={entry.resultSummary} />
       </span>

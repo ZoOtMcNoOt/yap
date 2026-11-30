@@ -2,11 +2,21 @@ import { describe, expect, it } from "vitest";
 
 import {
   historySearchFailurePaths,
+  historySearchPassage,
   isHistoryBodySearchPending,
   projectHistorySearchDisplay,
 } from "@/components/history/history-search";
 
 describe("history panel transcript search", () => {
+  it("shows the first matching passage in its original case after Unicode lowercase expansion", () => {
+    const text = "İ".repeat(1_000) + "🚲".repeat(24) + "Café opens Friday. " + "x".repeat(300);
+    const passage = historySearchPassage(text, "café");
+    expect(passage).toMatch(/^…🚲{24}Café opens Friday\./u);
+    expect(passage).toMatch(/…$/);
+    expect(Array.from(passage!)).toHaveLength(170);
+    expect(historySearchPassage(text, "absent")).toBeNull();
+  });
+
   it("settles failed preview reads as unavailable instead of pending forever", () => {
     expect(isHistoryBodySearchPending({
       cachedOutputPaths: new Set(),

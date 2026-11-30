@@ -8,6 +8,34 @@ export function normalizeHistorySearchText(text: string) {
   return text.normalize("NFC").toLowerCase();
 }
 
+export function historySearchPassage(text: string, normalizedQuery: string): string | null {
+  if (!normalizedQuery) return null;
+  const source = text.normalize("NFC");
+  const folded = source.toLowerCase();
+  const match = folded.indexOf(normalizedQuery);
+  if (match < 0) return null;
+
+  let start = match;
+  if (folded.length !== source.length) {
+    // Lowercasing can expand a character, as with İ. Locate it in the displayed text.
+    let foldedOffset = 0;
+    start = 0;
+    for (const character of source) {
+      foldedOffset += character.toLowerCase().length;
+      if (foldedOffset > match) break;
+      start += character.length;
+    }
+  }
+
+  // Read enough UTF-16 units for the longest possible code points in each window.
+  const leadingChars = 24;
+  const followingChars = 144;
+  const before = Array.from(source.slice(Math.max(0, start - 2 * leadingChars), start)).slice(-leadingChars).join("");
+  const after = Array.from(source.slice(start, start + 2 * followingChars)).slice(0, followingChars).join("");
+  return (start > before.length ? "…" : "") + before + after
+    + (start + after.length < source.length ? "…" : "");
+}
+
 export function historySearchFailurePaths(
   failure: HistorySearchFailureState,
   searchBodies: boolean,
