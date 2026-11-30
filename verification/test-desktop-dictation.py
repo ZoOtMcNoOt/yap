@@ -1,6 +1,7 @@
 """Exercise the native desktop recognizer with the licensed LibriSpeech recording."""
 
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -9,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import time
 from tempfile import TemporaryDirectory
 import wave
 
@@ -23,6 +25,32 @@ RELEASE = f"sherpa-onnx-{MODEL_ID}-2026-06-11"
 ARCHIVE_SHA256 = "adbdd5e9fef87300c37cebfcfc4f1ebe56845c860c8a760af0a1dd65ce9beed3"
 
 
+@contextmanager
+def open_model_archive(archive):
+    decoder = shutil.which("7z") or shutil.which("7zz")
+    if decoder is None:
+        print("Extracting the verified speech model with Python bzip2.", flush=True)
+        with tarfile.open(archive, "r|bz2") as package:
+            yield package
+        return
+
+    print("Extracting the verified speech model with 7-Zip.", flush=True)
+    command = [decoder, "x", "-tbzip2", "-mmt=4", "-so", str(archive)]
+    with subprocess.Popen(command, stdout=subprocess.PIPE) as process:
+        try:
+            with tarfile.open(fileobj=process.stdout, mode="r|", bufsize=1024 * 1024) as package:
+                yield package
+            # The tar reader may stop at its end marker before the decoder writes the final padding.
+            while process.stdout.read(65536):
+                pass
+            if exit_code := process.wait():
+                raise subprocess.CalledProcessError(exit_code, command)
+        finally:
+            process.stdout.close()
+            if process.poll() is None:
+                process.kill()
+
+
 def stage_model(directory):
     archive = directory / "model.tar.bz2"
     url = f"https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/{RELEASE}.tar.bz2"
@@ -35,7 +63,8 @@ def stage_model(directory):
     model.mkdir(parents=True)
     names = ("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt")
     files = {f"{RELEASE}/{name}": model / name for name in names}
-    with tarfile.open(archive, "r|bz2") as package:
+    started = time.monotonic()
+    with open_model_archive(archive) as package:
         for member in package:
             if member.name in files and member.isfile():
                 with package.extractfile(member) as src, files.pop(member.name).open("xb") as dst:
@@ -43,6 +72,7 @@ def stage_model(directory):
     if files:
         raise ValueError("The release archive is missing a required model file")
     archive.unlink()
+    print(f"Extracted all four speech model files in {time.monotonic() - started:.1f}s.", flush=True)
 
 
 def check_sessions(output, inputs, samples, audio_ms, reference):
