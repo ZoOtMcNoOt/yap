@@ -1,6 +1,7 @@
 """Exercise the installed native picker against Yap's loopback batch service."""
 from concurrent.futures import Future
 from contextlib import closing
+from dataclasses import replace
 from datetime import UTC, datetime
 import hashlib
 import json
@@ -104,6 +105,9 @@ def exercise_recording_picker(executable, root, launch, control, copy_transcript
         (profile / "server-settings.json").write_text(json.dumps(dict(schemaVersion=2, enabled=True, baseUrl=origin)))
         (profile / "server-origin-approval.json").write_text(json.dumps(dict(schemaVersion=1, origin=origin)))
         (profile / "primary-language.json").write_text(json.dumps(dict(schemaVersion=1, languageBcp47="en-US")))
+        connector_files = [profile / name for name in ("server-settings.json", "server-origin-approval.json")]
+        connection_before = [path.read_bytes() for path in connector_files]
+        reconnect_settings = replace(settings, port=server.server_port)
         thread = Thread(target=server.serve_forever)
         thread.start()
         try:
@@ -159,6 +163,27 @@ def exercise_recording_picker(executable, root, launch, control, copy_transcript
             control(app, "press", "Review recording " + path.name)
             copy_transcript(app, f"Copy transcript for {path.name}", text)
             control(app, "press", "Close")
+        control(app, "press", "Transcribe")
+        control(app, "press", "Retry connection")
+        control(app, "text", "Recording server unavailable")
+        with create_server(reconnect_settings, job_service=jobs, asr_capabilities=catalog) as restored:
+            control(app, "press", "Retry connection")
+            worker = Thread(target=restored.serve_forever)
+            worker.start()
+            try:
+                control(app, "press", "Choose files")
+                control(app, "cancel", "Choose recordings")
+                control(app, "press", "Select " + damaged.name)
+                control(app, "text", failed[2])
+            finally:
+                restored.shutdown()
+                worker.join()
+    assert [path.read_bytes() for path in connector_files] == connection_before
+    assert jobs.creates == jobs.uploads == len(processor.recordings) == len(accepted)
+    with closing(sqlite3.connect((profile / "jobs.sqlite3").as_uri() + "?mode=ro", uri=True)) as db:
+        assert dict(db.execute("SELECT status, COUNT(*) FROM recording_jobs GROUP BY status")) == {
+            "complete": len(accepted), "failed": 1,
+        }
     assert hashes() == originals
     print(f"Picker Cancel created no jobs. Damaged MP3 sent no audio. Each of {len(accepted)} valid files completed once, "
-          "the WAV matched all 16000 PCM bytes, all transcripts copied offline and all source hashes matched.", flush=True)
+          "the WAV matched all 16000 PCM bytes, all transcripts copied offline and all source hashes matched. Retry connection restored the picker without rewriting server settings or adding jobs.", flush=True)
