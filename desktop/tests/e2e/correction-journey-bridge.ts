@@ -12,6 +12,7 @@ export async function installCorrectionJourneyBridge(
     preaccepted?: boolean;
     available?: boolean;
     recoveryFailure?: boolean;
+    statusFailureOnce?: boolean;
     misboundRecovery?: boolean;
     sameCorrectionHash?: boolean;
   } = {},
@@ -48,6 +49,7 @@ export async function installCorrectionJourneyBridge(
         }]);
       let sequence = 0;
       let publicationFails = false;
+      let statusFailure = options.statusFailureOnce;
       let view = {
         schemaVersion: 1,
         requestId: "",
@@ -167,7 +169,13 @@ export async function installCorrectionJourneyBridge(
           };
           return view;
         }
-        if (command === "transcript_correction_status") return view;
+        if (command === "transcript_correction_status") {
+          if (statusFailure) {
+            statusFailure = false;
+            throw new Error("Could not reach the correction server.");
+          }
+          return view;
+        }
         if (command === "cancel_transcript_correction") {
           mutations.push({ command, args });
           view = {

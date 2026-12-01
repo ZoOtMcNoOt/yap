@@ -50,6 +50,7 @@ export function TranscriptCorrectionPanel({
   originalText?: string;
 }) {
   const statusId = useId();
+  const statusRef = useRef<HTMLParagraphElement>(null);
   const correction = useTranscriptCorrection({ available, item });
   const awaitingTranscript = item && !isRecordingFinished(item.status)
     && item.status !== "failed" && item.status !== "cancelled";
@@ -156,11 +157,32 @@ export function TranscriptCorrectionPanel({
         </div>
 
         <div className="text-sm leading-6 text-muted-foreground">
-          <p id={statusId}>{correction.statusLine}</p>
+          <p id={statusId} ref={statusRef} role="status" tabIndex={-1}>{correction.statusLine}</p>
           {correction.correctedText ? (
             <p>Saving accepts these suggested edits as a separate revision.</p>
           ) : null}
         </div>
+        {correction.error ? (
+          <Alert variant="destructive">
+            <AlertDescription>
+              <p>{correction.error} Raw transcript unchanged.</p>
+              {correction.retryStatus ? (
+                <Button
+                  className="w-fit"
+                  onClick={() => {
+                    correction.retryStatus?.();
+                    statusRef.current?.focus();
+                  }}
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                >
+                  Retry status
+                </Button>
+              ) : null}
+            </AlertDescription>
+          </Alert>
+        ) : null}
 
         {correction.ready ? (
           <div className="grid gap-2 border-t border-border/60 pt-4">
@@ -368,13 +390,6 @@ export function TranscriptCorrectionPanel({
           />
         ) : null}
 
-        {correction.error ? (
-          <Alert variant="destructive">
-            <AlertDescription>
-              {correction.error} Raw transcript unchanged.
-            </AlertDescription>
-          </Alert>
-        ) : null}
         {correction.published ? (
           <Alert>
             <Save />
