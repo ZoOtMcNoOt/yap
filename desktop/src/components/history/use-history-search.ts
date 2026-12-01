@@ -279,7 +279,6 @@ export function useHistorySearch({
     catalog: searchableOutputPathSet,
     query: normalizedQuery,
     retry: retryGeneration,
-    previewsPending: indexingBodies,
   });
 
   const resultPreviews = useMemo(() => {

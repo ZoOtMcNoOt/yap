@@ -65,24 +65,29 @@ describe("history preview loader", () => {
     expect(reads).toBe(2);
   });
 
-  it("prunes settled paths and does not retain late reads for removed entries", async () => {
+  it.each(["success", "failure"])("keeps a replacement preview when a removed read ends in %s", async (outcome) => {
     const loader = createPreviewTextLoader();
-    const release = Promise.withResolvers<string>();
-    const entry = { outputPath: "removed.txt" };
-    let reads = 0;
-    const readText = () => {
-      reads += 1;
-      return reads === 1 ? release.promise : Promise.resolve("fresh text");
-    };
+    const entry = { outputPath: "reused.txt" };
+    const oldRead = Promise.withResolvers<string>();
+    const newRead = Promise.withResolvers<string>();
+    const published: string[] = [];
+    const publish = (_path: string, text: string) => published.push(text);
 
-    const late = loader.load(entry, {}, readText, () => undefined);
+    const removed = loader.load(entry, {}, () => oldRead.promise, publish);
     loader.prune(new Set());
-    release.resolve("late text");
-    await late;
     loader.prune(new Set([entry.outputPath]));
-
-    expect(await loader.load(entry, {}, readText, () => undefined)).toBe("fresh text");
-    expect(reads).toBe(2);
+    const replacement = loader.load(entry, {}, () => newRead.promise, publish);
+    if (outcome === "success") {
+      oldRead.resolve("removed transcript");
+      await removed;
+    } else {
+      oldRead.reject(new Error("removed file"));
+      await expect(removed).rejects.toThrow("removed file");
+    }
+    const joined = loader.load(entry, {}, () => Promise.reject(new Error("unexpected read")), publish);
+    newRead.resolve("replacement transcript");
+    expect(await Promise.all([replacement, joined])).toEqual(["replacement transcript", "replacement transcript"]);
+    expect(published).toEqual(["replacement transcript", "replacement transcript"]);
   });
 
   it("invalidates late preview results when a newer search begins", () => {
