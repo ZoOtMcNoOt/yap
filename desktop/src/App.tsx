@@ -178,11 +178,12 @@ export default function App() {
     onStatusChange: setStatus,
   });
   const localServer = useLocalServerOffer({ serverState: settings.serverState });
-  const stagingAvailable = settings.serverSnapshot.state === "ready" && settings.serverSnapshot.capabilities.archivistIngestions;
+  const stagingAvailable = settings.serverState === "ready" && settings.serverSnapshot.capabilities.archivistIngestions;
+  const stagingCanReconnect = settings.serverState === "connecting" || settings.serverState === "retrying" || settings.serverState === "offline";
   const archivist = useArchivistIngestion({
     authorityRevision: settings.serverSnapshot.authorityRevision,
     available: stagingAvailable,
-    recordingId: stagingRecordingId,
+    recordingId: stagingAvailable || stagingCanReconnect ? stagingRecordingId : undefined,
   });
   const languageCatalog = settings.language.status?.capabilityCatalog;
   const languageOptions = useMemo(
@@ -494,7 +495,7 @@ export default function App() {
         previewText={previewText}
         revealPath={revealPath}
         reviewMorphOrigin={reviewMorphOrigin}
-        knowledgeStaging={stagingAvailable && stagingRecordingId && selectedHistoryEntry?.recordingId === stagingRecordingId
+        knowledgeStaging={(stagingAvailable || archivist.active) && stagingRecordingId && selectedHistoryEntry?.recordingId === stagingRecordingId
           ? archivist : undefined}
         selectedHistoryItem={selectedHistoryItem}
         selectedHistoryEntry={selectedHistoryEntry}

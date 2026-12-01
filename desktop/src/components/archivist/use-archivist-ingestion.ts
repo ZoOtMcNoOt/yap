@@ -54,7 +54,7 @@ export function useArchivistIngestion({
   authorityRevision: string;
   recordingId?: string;
 }) {
-  const source = useMemo(() => ({ available, authorityRevision, recordingId }), [available, authorityRevision, recordingId]);
+  const source = useMemo(() => ({ authorityRevision, recordingId }), [authorityRevision, recordingId]);
   const [job, setJob] = useState<{
     source: typeof source;
     view?: ArchivistIngestionJobView;
@@ -77,7 +77,7 @@ export function useArchivistIngestion({
   }, [source]);
 
   useEffect(() => {
-    if (!requestId || error) return;
+    if (!available || !requestId || error) return;
     let watching = true;
     const ownsRequest = () => watching && activeRequest.current === requestId;
     const poll = async () => {
@@ -109,10 +109,10 @@ export function useArchivistIngestion({
     };
     void poll();
     return () => { watching = false; };
-  }, [error, requestId, source]);
+  }, [available, error, requestId, source]);
 
   const stage = useCallback(async () => {
-    if (!source.available || !source.recordingId || startPending.current || activeRequest.current) return;
+    if (!available || !source.recordingId || startPending.current || activeRequest.current) return;
     startPending.current = true;
     const submitted = epoch.current;
     setStarting(true);
@@ -134,17 +134,20 @@ export function useArchivistIngestion({
       startPending.current = false;
       setStarting(false);
     }
-  }, [source]);
+  }, [available, source]);
 
   const staged = view?.status === "staged";
   const submitting = Boolean(current && starting);
+  const active = submitting || Boolean(requestId);
+  const paused = active && !available;
   return {
-    active: submitting || Boolean(requestId),
+    active,
     canStage: Boolean(available && recordingId && !starting && !requestId && !staged),
-    error,
+    error: paused ? undefined : error,
     stage,
-    retryStatus: requestId && error ? () => setJob({ source, view }) : undefined,
+    retryStatus: available && requestId && error ? () => setJob({ source, view }) : undefined,
     staged,
-    statusLine: archivistStatusLine({ available, starting: submitting, view }),
+    statusLine: paused ? "Reconnect to the organization server to check this staging request."
+      : archivistStatusLine({ available, starting: submitting, view }),
   };
 }
