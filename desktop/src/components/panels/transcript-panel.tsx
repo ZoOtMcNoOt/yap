@@ -348,13 +348,7 @@ export function TranscriptPanel({
               </div>
             ) : isDone ? (
               transcriptText.state === "ready" ? (
-                speakerTranscript?.status === "loading" ? (
-                  <div className="flex flex-col gap-3" data-testid="speaker-transcript-loading">
-                    <Skeleton className="h-4 w-1/4" />
-                    <Skeleton className="h-4 w-full" />
-                    <Skeleton className="h-4 w-5/6" />
-                  </div>
-                ) : speakerPage ? (
+                speakerPage ? (
                   <div className="space-y-5" data-testid="speaker-attributed-transcript">
                     {speakerPage.turns.map((turn) => (
                       <section key={turn.turnId}>
