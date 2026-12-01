@@ -106,9 +106,9 @@
       "repository": "https://github.com/webdriverio/desktop-mobile",
       "revision": {
         "status": "reviewed",
-        "value": "fb4a544bcc49605f6c6fb34f04b292abf428a72a",
+        "value": "ba733f664e034976499fd3d43cf940f357f904c4",
         "evidence": {
-          "commitUrl": "https://github.com/webdriverio/desktop-mobile/commit/fb4a544bcc49605f6c6fb34f04b292abf428a72a",
+          "commitUrl": "https://github.com/webdriverio/desktop-mobile/commit/ba733f664e034976499fd3d43cf940f357f904c4",
           "licensePath": "LICENSE",
           "licenseSha256": "20c84663dbfa685b230f362509fdbaea7819f5da166afea9857c4d96dcc7e0bc",
           "reviewScope": "upstream revision and license attribution",
@@ -116,11 +116,11 @@
           "upstreamFiles": [
             {
               "path": "packages/tauri-plugin-webdriver/Cargo.toml",
-              "sha256": "0609713d3d0e04e2a1951e205df2676e49e9689736d68428f2e6cbc1ab80bcaa"
+              "sha256": "22729555090856fafe20334c5444d41d0d4427407d0cd83cef9a4add263753a2"
             },
             {
               "path": "packages/tauri-plugin-webdriver/src/platform/windows.rs",
-              "sha256": "3e613f9ca310e9c66d872f6315dd1205cbb7f73a9d7565abf45476d38bff841e"
+              "sha256": "24e60c89744be523cb7f3c0563aed32fdff22caa636be51b1bf65597065e4815"
             }
           ]
         }
@@ -130,11 +130,11 @@
       "files": [
         {
           "path": "desktop/src-tauri/Cargo.toml",
-          "sha256": "36ef11714ab7001962b066cb150b7b66e69f5aba69db580c94ba4740f4fcdfec"
+          "sha256": "fd6b6c86b38c22930a096b9864d65e51b164efd53f7715fe449047060173efaa"
         },
         {
           "path": "desktop/src-tauri/Cargo.lock",
-          "sha256": "53592198c29083ffcd83be86265db5b6306a16ffc09d450745794b296c1be621"
+          "sha256": "b8e6de922c49515b261233a342f1843afed83b09069d02445cd918112074cfbb"
         }
       ]
     },
