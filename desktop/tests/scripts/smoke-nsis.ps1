@@ -205,7 +205,12 @@ function Test-InstalledWorkspace {
         "-Recover", $Recover, "-ProfileDirectory", "`"$appDataRoot`"", "-BackupDirectory", "`"$backupDirectory`""
       ) -Label "Read the reinstalled transcript through Windows UI Automation"
     }
-    [InstalledWorkspace]::Minimize($window, $LaunchTimeoutSeconds)
+    $controls = Join-Path $desktopRoot "../verification/windows-review-controls.ps1"
+    Invoke-BoundedProcess -FilePath (Join-Path $PSHOME "pwsh.exe") -ArgumentList @(
+      "-NoProfile", "-NonInteractive", "-STA", "-File", "`"$controls`"",
+      "-AppPid", $appProcess.Id, "-Action", "press", "-Value", "Minimize"
+    ) -TimeoutSeconds $LaunchTimeoutSeconds -Label "Press the installed workspace Minimize button"
+    [InstalledWorkspace]::WaitForMinimize($window, $LaunchTimeoutSeconds)
     Invoke-BoundedProcess -FilePath $appExecutable -TimeoutSeconds $LaunchTimeoutSeconds -Label "Second launch with minimized workspace"
     [InstalledWorkspace]::WaitForRestore($window, $appProcess.Id, $LaunchTimeoutSeconds)
     [void][InstalledWorkspace]::Find($appProcess.Id, $LaunchTimeoutSeconds, "Yap Live")

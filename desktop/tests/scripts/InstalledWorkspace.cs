@@ -41,11 +41,8 @@ public static class InstalledWorkspace
         return window;
     }
 
-    public static void Minimize(IntPtr window, int seconds)
+    public static void WaitForMinimize(IntPtr window, int seconds)
     {
-        const uint WM_SYSCOMMAND = 0x0112, SC_MINIMIZE = 0xF020;
-        if (!PostMessageW(window, WM_SYSCOMMAND, new UIntPtr(SC_MINIMIZE), IntPtr.Zero))
-            throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
         Wait(() => IsIconic(window), seconds, "The original window did not minimize.");
     }
 
