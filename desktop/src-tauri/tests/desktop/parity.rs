@@ -1,6 +1,6 @@
 use yap_desktop_lib::stt::parity::parse_verbose_json_has_timestamps;
 
-const MOCK_VERBOSE_JSON: &str = include_str!("fixtures/parity-contract.verbose.json");
+const MOCK_VERBOSE_JSON: &str = include_str!("../fixtures/parity-contract.verbose.json");
 
 #[test]
 fn mock_verbose_json_contract_carries_timestamps() {
