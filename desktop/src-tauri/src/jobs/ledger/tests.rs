@@ -573,6 +573,22 @@ fn multi_import_catalog_rebind_rolls_back_when_a_later_existing_job_conflicts() 
     );
 }
 
+impl JobLedger {
+    pub(in crate::jobs) fn with_full_terminal_history_for_test() -> Self {
+        let ledger = Self::open_in_memory().unwrap();
+        let history: Vec<_> = (0..MAX_TERMINAL_JOB_HISTORY)
+            .map(|index| {
+                let mut job = imported_job(&format!("previous-{index:04}"));
+                job.status = RecordingJobStatus::Cancelled;
+                job.cancellation_requested = true;
+                job
+            })
+            .collect();
+        ledger.insert_jobs(&history).unwrap();
+        ledger
+    }
+}
+
 fn imported_job(id: &str) -> NewRecordingJob {
     imported_job_at(id, std::env::temp_dir().join(format!("{id}.wav")))
 }

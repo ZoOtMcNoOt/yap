@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::BTreeSet;
 
 #[test]
 fn create_imports_is_all_or_nothing_for_invalid_paths_and_snapshot_is_stably_ordered() {
@@ -97,7 +98,7 @@ fn restart_keeps_a_missing_external_source_visible_but_never_reauthorizes_it() {
 }
 
 #[test]
-fn product_bound_counts_existing_recoverable_jobs_across_create_calls() {
+fn full_import_queue_reuses_slots_after_cancel_and_dismiss() {
     let dir = temp_dir("product-bound");
     let paths = (0..MAX_RECORDING_JOBS)
         .map(|index| {
@@ -108,13 +109,11 @@ fn product_bound_counts_existing_recoverable_jobs_across_create_calls() {
         .collect::<Vec<_>>();
     let overflow = dir.join("overflow.wav");
     fs::write(&overflow, b"RIFF-overflow-fixture").unwrap();
-    let jobs = RecordingJobs::from_ledger(JobLedger::open_in_memory().unwrap(), &dir);
+    let jobs = RecordingJobs::from_ledger(JobLedger::with_full_terminal_history_for_test(), &dir);
     let media = MediaOwner::new();
 
-    assert_eq!(
-        jobs.create_imports(&media, paths, 4_000).unwrap().len(),
-        MAX_RECORDING_JOBS
-    );
+    let active = jobs.create_imports(&media, paths, 4_000).unwrap();
+    assert_eq!(active.len(), MAX_RECORDING_JOBS);
     let admissions_before_overflow = media.active_admission_count_for_test();
     let registry_before_overflow = fs::read(&jobs.registry_path).unwrap();
     let error = jobs
@@ -134,6 +133,34 @@ fn product_bound_counts_existing_recoverable_jobs_across_create_calls() {
         jobs.snapshot(&media, 4_002).unwrap().len(),
         MAX_RECORDING_JOBS
     );
+    assert_eq!(
+        media.active_admission_count_for_test(),
+        admissions_before_overflow
+    );
+
+    jobs.cancel(&media, &active[0].id, 4_003, || {}).unwrap();
+    let after_cancel = jobs.create_imports(&media, vec![&overflow], 4_004).unwrap();
+    assert_eq!(after_cancel[0].status, RecordingJobStatus::Preflighting);
+
+    jobs.ledger()
+        .fail_source_validation(&active[1].id, "TEST_FAILED", 4_005)
+        .unwrap();
+    jobs.dismiss(&media, &active[1].id, 4_006, || {}).unwrap();
+    let last = dir.join("after-dismiss.wav");
+    fs::write(&last, b"RIFF-replacement-fixture").unwrap();
+    let after_dismiss = jobs.create_imports(&media, vec![last], 4_007).unwrap();
+    assert_eq!(after_dismiss[0].status, RecordingJobStatus::Preflighting);
+
+    let remaining: BTreeSet<_> = active[2..]
+        .iter()
+        .chain(&after_cancel)
+        .chain(&after_dismiss)
+        .map(|job| PathBuf::from(job.source_path.as_ref().unwrap()))
+        .collect();
+    for registry in [&jobs.registry_path, &jobs.selection_registry_path] {
+        let retained = crate::recording_access::read_registered_playback_paths(registry).unwrap();
+        assert_eq!(retained.into_iter().collect::<BTreeSet<_>>(), remaining);
+    }
     assert_eq!(
         media.active_admission_count_for_test(),
         admissions_before_overflow
