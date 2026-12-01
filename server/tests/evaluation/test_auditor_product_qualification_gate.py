@@ -90,6 +90,7 @@ class AuditorProductQualificationGateTests(unittest.TestCase):
             "desktop/src/components/auditor/use-auditor-report.ts",
             "desktop/src-tauri/src/auditor_report.rs",
             "desktop/src-tauri/src/server_connector/auditor.rs",
+            "desktop/tests/fixtures/auditor-server-report.json",
             "desktop/tests/unit/auditor-product.test.tsx",
             "desktop/tests/wdio/smoke.spec.js",
             "infra/yap-server-node/agent-vllm-server.sh",

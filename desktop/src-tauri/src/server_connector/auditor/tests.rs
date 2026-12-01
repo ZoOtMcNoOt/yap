@@ -1,7 +1,8 @@
 use super::*;
 
 // Produced by the server's AuditorReportJobView.to_wire() with two findings.
-const SERVER_REPORT: &[u8] = include_bytes!("tests/server_report.json");
+const SERVER_REPORT: &[u8] =
+    include_bytes!("../../../../tests/fixtures/auditor-server-report.json");
 
 #[test]
 fn complete_server_report_is_accepted_within_the_requested_finding_limit() {
