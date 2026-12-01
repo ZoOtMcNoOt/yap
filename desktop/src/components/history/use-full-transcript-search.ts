@@ -1,8 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useState } from "react";
 
 import { historySearchPassage } from "@/components/history/history-search";
-import { createHistoryReadScheduler, historyPreviewSearchBatchSize } from "@/lib/history-preview-loader";
+import { createPreviewSearchLoader } from "@/lib/history-preview-loader";
 
 type FullSearchCache = {
   query: string;
@@ -18,7 +18,7 @@ export function useFullTranscriptSearch({ paths, catalog, query, retry, previews
   retry: number;
   previewsPending: boolean;
 }) {
-  const [scheduler] = useState(() => createHistoryReadScheduler<string | null>(2));
+  const [loader] = useState(() => createPreviewSearchLoader(2));
   const [settledQuery, setSettledQuery] = useState("");
   const [cache, setCache] = useState<FullSearchCache>(() => ({
     query: "", checked: new Map(), retry, failed: new Set(),
@@ -42,8 +42,8 @@ export function useFullTranscriptSearch({ paths, catalog, query, retry, previews
     });
   }, [catalog, query]);
 
-  const { batchKey, matches, unavailable } = useMemo(() => {
-    const pending: string[] = [];
+  const { pendingPaths, matches, unavailable } = useMemo(() => {
+    const pendingPaths: string[] = [];
     const matches = new Map<string, string>();
     const unavailable = new Set<string>();
     for (const path of paths) {
@@ -52,38 +52,42 @@ export function useFullTranscriptSearch({ paths, catalog, query, retry, previews
       } else if (cache.query === query && cache.checked.has(path)) {
         const passage = cache.checked.get(path);
         if (passage) matches.set(path, passage);
-      } else if (pending.length < historyPreviewSearchBatchSize) {
-        pending.push(path);
+      } else {
+        pendingPaths.push(path);
       }
     }
-    // Upload progress refreshes the catalog. Identical paths must keep their in-flight reads.
-    return { batchKey: pending.length ? JSON.stringify(pending) : "", matches, unavailable };
+    return { pendingPaths, matches, unavailable };
   }, [paths, query, retry, cache]);
 
+  // A completed read or an identical catalog refresh must not restart the other reads.
+  const pathsKey = useMemo(() => JSON.stringify(paths), [paths]);
+  const pendingEntries = useEffectEvent(() => pendingPaths.map((outputPath) => ({ outputPath })));
   useEffect(() => {
-    if (!batchKey || previewsPending || query !== settledQuery) return;
+    if (previewsPending || query !== settledQuery) return;
+    const entries = pendingEntries();
+    if (!entries.length) return;
     const controller = new AbortController();
     const { signal } = controller;
-    const batch: string[] = JSON.parse(batchKey);
-    void Promise.all(batch.map((path) =>
-      scheduler.read(async () => {
-        const text = await invoke<string>("read_text_file", { path });
-        return signal.aborted ? null : historySearchPassage(text, query);
-      }, signal),
-    )).then((outcomes) => {
-      if (signal.aborted) return;
-      setCache((current) => {
-        const checked = new Map(current.query === query ? current.checked : []);
-        const failed = new Set(current.retry === retry ? current.failed : []);
-        outcomes.forEach((outcome, index) => {
-          if (outcome.status === "failed") failed.add(batch[index]);
-          if (outcome.status === "loaded") checked.set(batch[index], outcome.value);
+    void loader.load({
+      entries,
+      signal,
+      loadText: async ({ outputPath }) => {
+        const text = await invoke<string>("read_text_file", { path: outputPath });
+        return signal.aborted ? "" : historySearchPassage(text, query) ?? "";
+      },
+      onBatch: ({ loaded, failedOutputPaths }) => {
+        setCache((current) => {
+          if (signal.aborted) return current;
+          const checked = new Map(current.query === query ? current.checked : []);
+          const failed = new Set(current.retry === retry ? current.failed : []);
+          for (const { outputPath, text } of loaded) checked.set(outputPath, text || null);
+          for (const path of failedOutputPaths) failed.add(path);
+          return { query, retry, checked, failed };
         });
-        return { query, retry, checked, failed };
-      });
+      },
     });
     return () => controller.abort();
-  }, [batchKey, previewsPending, query, retry, scheduler, settledQuery]);
+  }, [loader, pathsKey, previewsPending, query, retry, settledQuery]);
 
-  return { matches, unavailable, pending: Boolean(batchKey) };
+  return { matches, unavailable, pending: pendingPaths.length > 0 };
 }

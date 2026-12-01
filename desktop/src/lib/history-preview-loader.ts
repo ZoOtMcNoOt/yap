@@ -153,6 +153,7 @@ async function loadPreviewSearchEntriesWithScheduler<Entry extends PreviewTextEn
     signal,
   }: PreviewSearchLoadOptions<Entry>,
   scheduler: ReturnType<typeof createHistoryReadScheduler<string>>,
+  concurrency: number,
 ) {
   let batch: PreviewSearchBatch = { failedOutputPaths: [], loaded: [] };
   let flushTimeout: ReturnType<typeof setTimeout> | undefined;
@@ -212,7 +213,7 @@ async function loadPreviewSearchEntriesWithScheduler<Entry extends PreviewTextEn
   }
 
   try {
-    const workerCount = Math.min(entries.length, historyPreviewSearchConcurrency);
+    const workerCount = Math.min(entries.length, concurrency);
     await Promise.all(Array.from({ length: workerCount }, () => loadNext()));
     publishBatch();
   } finally {
@@ -221,11 +222,11 @@ async function loadPreviewSearchEntriesWithScheduler<Entry extends PreviewTextEn
   }
 }
 
-export function createPreviewSearchLoader() {
-  const scheduler = createHistoryReadScheduler<string>(historyPreviewSearchConcurrency);
+export function createPreviewSearchLoader(concurrency = historyPreviewSearchConcurrency) {
+  const scheduler = createHistoryReadScheduler<string>(concurrency);
   return {
     load<Entry extends PreviewTextEntry>(options: PreviewSearchLoadOptions<Entry>) {
-      return loadPreviewSearchEntriesWithScheduler(options, scheduler);
+      return loadPreviewSearchEntriesWithScheduler(options, scheduler, concurrency);
     },
   };
 }
