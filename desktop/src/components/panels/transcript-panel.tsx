@@ -316,7 +316,13 @@ export function TranscriptPanel({
         tabIndex={modal ? 0 : undefined}
       >
         {item ? (
-          <RecordingPlayer item={item} onOpen={onOpen} onReveal={onReveal} variant={variant} />
+          <RecordingPlayer
+            key={item.playbackPath}
+            item={item}
+            onOpen={onOpen}
+            onReveal={onReveal}
+            variant={variant}
+          />
         ) : null}
         {languageLabelReview}
         <TranscriptArea className={cn("min-h-[280px] bg-[var(--surface-transcript)]", modal ? "grow" : "flex-1")}>

@@ -1,12 +1,11 @@
 import { isTauri } from "@tauri-apps/api/core";
+import { ArrowClockwise } from "@phosphor-icons/react/ArrowClockwise";
 import { FileAudio } from "@phosphor-icons/react/FileAudio";
 import { FolderOpen } from "@phosphor-icons/react/FolderOpen";
 import { Pause } from "@phosphor-icons/react/Pause";
 import { Play } from "@phosphor-icons/react/Play";
 import {
-  useEffect,
   useId,
-  useMemo,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
@@ -40,25 +39,14 @@ export function RecordingPlayer({
   const dragPointerIdRef = useRef<number | undefined>(undefined);
   const audioRef = useRef<HTMLAudioElement>(null);
   const lightweightTrackRef = useRef<HTMLDivElement>(null);
-  const statusId = useId();
   const errorId = useId();
   const [currentSeconds, setCurrentSeconds] = useState(0);
   const [progressSeconds, setProgressSeconds] = useState(0);
-  const [nativeMetadata, setNativeMetadata] = useState<{
-    durationSeconds: number;
-    recordingSrc: string;
-  }>();
+  const [durationSeconds, setDurationSeconds] = useState<number>();
   const [failed, setFailed] = useState(false);
   const [playing, setPlaying] = useState(false);
   const recordingPath = item.playbackPath;
   const sourcePath = item.sourcePath;
-  const recordingSrc = useMemo(
-    () => (isTauri() && recordingPath ? recordingPath : undefined),
-    [recordingPath],
-  );
-  const durationSeconds = nativeMetadata && nativeMetadata.recordingSrc === recordingSrc
-    ? nativeMetadata.durationSeconds
-    : undefined;
   const waveformMode = durationSeconds === undefined ? "pending" : "lightweight";
   const recordingStatus = failed
     ? "Playback unavailable"
@@ -69,19 +57,10 @@ export function RecordingPlayer({
         : item.status === "failed"
           ? "Transcription failed"
           : "Queued";
+  const playbackAction = failed ? "Retry playback of" : playing ? "Pause recording" : "Play recording";
   const canSeek = !failed && durationSeconds !== undefined && durationSeconds > 0;
 
-  useEffect(() => {
-    setCurrentSeconds(0);
-    setProgressSeconds(0);
-    displayedSecondRef.current = 0;
-    dragPointerIdRef.current = undefined;
-    setNativeMetadata(undefined);
-    setFailed(false);
-    setPlaying(false);
-  }, [recordingSrc]);
-
-  if (!recordingPath || !recordingSrc || !sourcePath) return null;
+  if (!isTauri() || !recordingPath || !sourcePath) return null;
 
   function setDisplaySeconds(seconds: number) {
     const wholeSeconds = Math.floor(seconds);
@@ -92,9 +71,8 @@ export function RecordingPlayer({
 
   function syncMediaDuration() {
     const duration = audioRef.current?.duration;
-    if (recordingSrc && duration && Number.isFinite(duration)) {
-      setNativeMetadata({ durationSeconds: duration, recordingSrc });
-      setFailed(false);
+    if (duration && Number.isFinite(duration)) {
+      setDurationSeconds(duration);
     }
   }
 
@@ -149,8 +127,19 @@ export function RecordingPlayer({
       setFailed(true);
       return;
     }
-    if (audio.paused) {
-      void audio.play().catch(() => setFailed(true));
+    if (failed || audio.paused) {
+      setFailed(false);
+      if (audio.error) {
+        setDurationSeconds(undefined);
+        setProgressSeconds(0);
+        setDisplaySeconds(0);
+        audio.load();
+      }
+      void audio.play().catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        setPlaying(false);
+        setFailed(true);
+      });
     } else {
       audio.pause();
     }
@@ -180,7 +169,7 @@ export function RecordingPlayer({
                   : formatElapsed(Math.floor(durationSeconds))}
               </Badge>
             </div>
-            <p className="truncate text-xs text-muted-foreground" id={statusId} title={sourcePath}>
+            <p className="truncate text-xs text-muted-foreground" title={sourcePath}>
               {recordingStatus}
             </p>
           </div>
@@ -217,25 +206,29 @@ export function RecordingPlayer({
       >
         <div className="flex items-center gap-3">
           <Button
-            aria-label={playing ? `Pause recording ${item.name}` : `Play recording ${item.name}`}
-            disabled={failed}
+            aria-describedby={failed ? errorId : undefined}
+            aria-label={`${playbackAction} ${item.name}`}
             onClick={togglePlayback}
             size="icon-lg"
             type="button"
             variant="secondary"
           >
-            <span className="relative size-4">
-              <Play
-                className={`absolute inset-0 translate-x-px transition-[opacity,filter,scale] duration-300 ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:translate-x-px motion-reduce:scale-100 motion-reduce:blur-0 motion-reduce:transition-none ${
-                  playing ? "scale-[0.25] opacity-0 blur-[4px]" : "scale-100 opacity-100 blur-0"
-                }`}
-              />
-              <Pause
-                className={`absolute inset-0 transition-[opacity,filter,scale] duration-300 ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:scale-100 motion-reduce:blur-0 motion-reduce:transition-none ${
-                  playing ? "scale-100 opacity-100 blur-0" : "scale-[0.25] opacity-0 blur-[4px]"
-                }`}
-              />
-            </span>
+            {failed ? (
+              <ArrowClockwise />
+            ) : (
+              <span className="relative size-4">
+                <Play
+                  className={`absolute inset-0 translate-x-px transition-[opacity,filter,scale] duration-300 ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:translate-x-px motion-reduce:scale-100 motion-reduce:blur-0 motion-reduce:transition-none ${
+                    playing ? "scale-[0.25] opacity-0 blur-[4px]" : "scale-100 opacity-100 blur-0"
+                  }`}
+                />
+                <Pause
+                  className={`absolute inset-0 transition-[opacity,filter,scale] duration-300 ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:scale-100 motion-reduce:blur-0 motion-reduce:transition-none ${
+                    playing ? "scale-100 opacity-100 blur-0" : "scale-[0.25] opacity-0 blur-[4px]"
+                  }`}
+                />
+              </span>
+            )}
           </Button>
           <div
             aria-label={`Seek recording ${item.name}`}
@@ -309,26 +302,28 @@ export function RecordingPlayer({
       </div>
       {failed ? (
         <p className="text-sm text-muted-foreground" id={errorId}>
-          This recording is unsupported, moved, or unavailable in the app. Open it from disk instead.
+          This recording couldn’t play. Retry playback or open it from disk.
         </p>
       ) : null}
       <audio
         aria-hidden="true"
         className="hidden"
-        onCanPlay={() => setFailed(false)}
         onDurationChange={syncMediaDuration}
         onEnded={() => {
           setPlaying(false);
           syncMediaTime();
         }}
-        onError={() => setFailed(true)}
+        onError={() => {
+          setPlaying(false);
+          setFailed(true);
+        }}
         onLoadedMetadata={syncMediaDuration}
         onPause={() => setPlaying(false)}
         onPlay={() => setPlaying(true)}
         onTimeUpdate={syncMediaTime}
         preload="metadata"
         ref={audioRef}
-        src={recordingSrc}
+        src={recordingPath}
       />
     </section>
   );
