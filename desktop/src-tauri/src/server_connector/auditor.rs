@@ -7,7 +7,8 @@ use super::authorization::{
     AuthenticatedDispatchError, AuthenticatedRequestDispatcher, AuthenticatedResponse,
     RequestAuthorizationError,
 };
-use super::hex_sha256;
+use super::source_citation::SourceCitation;
+use super::{canonical_json_sha256, valid_sha256};
 
 const MAXIMUM_RESPONSE_BYTES: usize = 256 * 1024;
 const MAXIMUM_FOCUS_CHARACTERS: usize = 1_024;
@@ -15,9 +16,6 @@ const MAXIMUM_FINDINGS: usize = 5;
 const FINDING_KIND: &str = "potential-contradiction";
 const FINDING_SUMMARY: &str = "These two current reviewed knowledge statements may conflict.";
 const CITATIONS_PER_FINDING: usize = 2;
-const MAXIMUM_CITATION_TEXT_CHARACTERS: usize = 2_000;
-const MAXIMUM_CONCEPT_CHARACTERS: usize = 512;
-const MAXIMUM_SOURCE_REVISION_CHARACTERS: usize = 512;
 const MAXIMUM_REASON_CHARACTERS: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -66,38 +64,10 @@ impl AuditorRequest {
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct AuditorCitation {
-    pub(crate) concept_id: String,
-    pub(crate) source_revision: String,
-    pub(crate) content_sha256: String,
-    pub(crate) char_start: u64,
-    pub(crate) char_end: u64,
-    pub(crate) text: String,
-}
-
-impl AuditorCitation {
-    fn is_valid(&self) -> bool {
-        !self.concept_id.is_empty()
-            && self.concept_id.trim() == self.concept_id
-            && self.concept_id.chars().count() <= MAXIMUM_CONCEPT_CHARACTERS
-            && !self.source_revision.is_empty()
-            && self.source_revision.trim() == self.source_revision
-            && self.source_revision.chars().count() <= MAXIMUM_SOURCE_REVISION_CHARACTERS
-            && valid_sha256(&self.content_sha256)
-            && self.char_end > self.char_start
-            && self.char_end <= i64::MAX as u64
-            && self.char_end - self.char_start == self.text.chars().count() as u64
-            && !self.text.is_empty()
-            && self.text.chars().count() <= MAXIMUM_CITATION_TEXT_CHARACTERS
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct AuditorFinding {
     pub(crate) kind: String,
     pub(crate) summary: String,
-    pub(crate) citations: Vec<AuditorCitation>,
+    pub(crate) citations: Vec<SourceCitation>,
     pub(crate) finding_sha256: String,
     pub(crate) requires_review: bool,
 }
@@ -116,7 +86,7 @@ impl AuditorFinding {
         let identities = self
             .citations
             .iter()
-            .map(citation_identity)
+            .map(SourceCitation::identity)
             .collect::<HashSet<_>>();
         identities.len() == self.citations.len()
             && finding_sha256(self).as_deref() == Some(self.finding_sha256.as_str())
@@ -491,18 +461,8 @@ fn map_dispatch(error: AuthenticatedDispatchError) -> AuditorClientError {
     }
 }
 
-fn citation_identity(citation: &AuditorCitation) -> (&str, &str, &str, u64, u64) {
-    (
-        citation.concept_id.as_str(),
-        citation.source_revision.as_str(),
-        citation.content_sha256.as_str(),
-        citation.char_start,
-        citation.char_end,
-    )
-}
-
 fn finding_sha256(finding: &AuditorFinding) -> Option<String> {
-    canonical_sha256(&serde_json::json!({
+    canonical_json_sha256(serde_json::json!({
         "citations": finding.citations,
         "kind": finding.kind,
         "summary": finding.summary,
@@ -514,11 +474,11 @@ fn report_citation_sha256(findings: &[AuditorFinding]) -> Option<String> {
         .iter()
         .map(|finding| &finding.citations)
         .collect::<Vec<_>>();
-    canonical_sha256(&value)
+    canonical_json_sha256(serde_json::to_value(value).ok()?)
 }
 
 fn report_sha256(report: &AuditorReport) -> Option<String> {
-    canonical_sha256(&serde_json::json!({
+    canonical_json_sha256(serde_json::json!({
         "canonical": false,
         "citationSha256": report.citation_sha256,
         "evidenceSha256": report.evidence_sha256,
@@ -528,18 +488,6 @@ fn report_sha256(report: &AuditorReport) -> Option<String> {
         "schemaVersion": 1,
         "sourceAdmissionSha256": report.source_admission_sha256,
     }))
-}
-
-fn canonical_sha256(value: &impl Serialize) -> Option<String> {
-    let encoded = serde_json::to_vec(value).ok()?;
-    Some(hex_sha256(&encoded))
-}
-
-fn valid_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
 }
 
 fn valid_product_request_id(value: &str) -> bool {

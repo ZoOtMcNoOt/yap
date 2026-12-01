@@ -88,6 +88,7 @@ from yap_server.evaluation.owned_postgres_knowledge_runtime import (
     load_knowledge_database_runtime_lock,
 )
 from yap_server.evaluation.private_json_evidence import (
+    new_private_evidence_destination,
     write_new_private_json_evidence,
 )
 from yap_server.private_artifact import read_json_object_with_identity
@@ -1338,38 +1339,6 @@ def _candidate_input_paths(repository_root: Path) -> tuple[Path, ...]:
     return paths
 
 
-def _new_private_evidence_destination(
-    path: Path,
-    *,
-    repository_root: Path,
-) -> Path:
-    requested = Path(path)
-    absolute = Path(os.path.abspath(requested))
-    if (
-        not requested.is_absolute()
-        or requested != absolute
-        or requested.exists()
-        or requested.is_symlink()
-        or requested == repository_root
-        or repository_root in requested.parents
-    ):
-        raise ValueError(
-            "Librarian product evidence destination must be new and outside the repository"
-        )
-    existing = requested.parent
-    while not existing.exists():
-        if existing == existing.parent:
-            raise ValueError(
-                "Librarian product evidence destination must be new and outside the repository"
-            )
-        existing = existing.parent
-    if existing.is_symlink() or existing.resolve(strict=True) != existing:
-        raise ValueError(
-            "Librarian product evidence destination must be new and outside the repository"
-        )
-    return requested
-
-
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Qualify the authenticated Librarian product vertical",
@@ -1413,9 +1382,8 @@ def run_librarian_product_qualification_gate(
     runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
 ) -> Mapping[str, object]:
     root = repository_root.resolve(strict=True)
-    private_evidence_destination = _new_private_evidence_destination(
-        evidence_destination,
-        repository_root=root,
+    private_evidence_destination = new_private_evidence_destination(
+        evidence_destination, repository_root=root, gate="Librarian product"
     )
     candidate = admit_checked_candidate(
         repository_root=root,

@@ -1,4 +1,6 @@
-use super::{connection_candidate::ConnectionCandidate, curator::CuratorSourceCitation};
+use super::{
+    connection_candidate::ConnectionCandidate, curator::CuratorSourceCitation, valid_sha256,
+};
 use reqwest::{StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -39,7 +41,9 @@ impl ConnectionsRequest {
     fn is_valid(&self) -> bool {
         match self {
             Self::Pending {} => true,
-            Self::Proposal { proposal_id } | Self::Discard { proposal_id } => hash(proposal_id),
+            Self::Proposal { proposal_id } | Self::Discard { proposal_id } => {
+                valid_sha256(proposal_id)
+            }
             Self::Browse { search } => {
                 search.chars().count() <= 128
                     && search.trim() == search
@@ -48,7 +52,7 @@ impl ConnectionsRequest {
             Self::Read {
                 concept_id,
                 generation_sha256,
-            } => text(concept_id, 512) && hash(generation_sha256),
+            } => text(concept_id, 512) && valid_sha256(generation_sha256),
         }
     }
 }
@@ -71,7 +75,7 @@ impl ConnectionNode {
             && text(&self.title, 1024)
             && text(&self.source_path, 512)
             && text(&self.source_revision, 512)
-            && hash(&self.content_sha256)
+            && valid_sha256(&self.content_sha256)
     }
 }
 
@@ -189,7 +193,7 @@ impl ConnectionProposal {
         &self,
         displayed_generation: &str,
     ) -> Result<String, ConnectionsError> {
-        if !hash(displayed_generation) || self.generation_sha256 != displayed_generation {
+        if !valid_sha256(displayed_generation) || self.generation_sha256 != displayed_generation {
             return Err(ConnectionsError::new("knowledgeChanged", false));
         }
         // This type enters the product only through strict authenticated decoding.
@@ -281,17 +285,11 @@ fn text(value: &str, maximum: usize) -> bool {
         && value.chars().count() <= maximum
         && !value.chars().any(char::is_control)
 }
-fn hash(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
-}
 fn context(schema: u8, generation: &str, permission: &str, authorization: &str) -> bool {
     schema == 1
         && [generation, permission, authorization]
             .iter()
-            .all(|v| hash(v))
+            .all(|v| valid_sha256(v))
 }
 fn valid_nodes(nodes: &[ConnectionNode], maximum: usize) -> bool {
     let mut ids = HashSet::new();
@@ -315,7 +313,7 @@ fn decode(
             if page.schema_version != 1
                 || page.proposals.len() > 64
                 || page.proposals.iter().any(|entry| {
-                    !hash(&entry.proposal_id)
+                    !valid_sha256(&entry.proposal_id)
                         || !references.insert(entry.proposal_id.as_str())
                         || entry.created_at_utc.len() > 64
                         || !entry.created_at_utc.ends_with('Z')
@@ -334,8 +332,8 @@ fn decode(
             let disposition: ConnectionProposalDisposition =
                 serde_json::from_slice(body).map_err(|_| invalid())?;
             if disposition.schema_version != 1
-                || !hash(&disposition.generation_sha256)
-                || !hash(&disposition.proposal_id)
+                || !valid_sha256(&disposition.generation_sha256)
+                || !valid_sha256(&disposition.proposal_id)
                 || disposition.proposal_id != *proposal_id
             {
                 return Err(invalid());
@@ -352,7 +350,7 @@ fn decode(
                 &proposal.permission_hash,
                 &proposal.authorization_hash,
             ) || proposal.proposal_id != *proposal_id
-                || !hash(&proposal.proposal_id)
+                || !valid_sha256(&proposal.proposal_id)
                 || !proposal.candidate.is_valid()
                 || proposal.sources.len() != 2
                 || proposal.sources.iter().any(|source| {
@@ -423,7 +421,7 @@ fn decode(
                     return Err(invalid());
                 };
                 if !nodes.contains_key(edge.target_concept_id.as_str())
-                    || !hash(&edge.relationship_id)
+                    || !valid_sha256(&edge.relationship_id)
                     || !edges.insert(edge.relationship_id.as_str())
                     || !text(&edge.kind, 128)
                     || (edge.source_concept_id != *concept_id

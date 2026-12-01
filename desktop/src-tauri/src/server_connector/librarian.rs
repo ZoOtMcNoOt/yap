@@ -8,6 +8,7 @@ use super::authorization::{
     AuthenticatedDispatchError, AuthenticatedRequestDispatcher, AuthenticatedResponse,
     RequestAuthorizationError,
 };
+use super::valid_sha256;
 
 const MAXIMUM_RESPONSE_BYTES: usize = 256 * 1024;
 const MAXIMUM_SEARCH_CHARACTERS: usize = 1_024;
@@ -507,13 +508,6 @@ fn evidence_sha256(evidence: &LibrarianEvidencePack) -> Option<String> {
             .map(|byte| format!("{byte:02x}"))
             .collect(),
     )
-}
-
-fn valid_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
 }
 
 fn valid_product_request_id(value: &str) -> bool {

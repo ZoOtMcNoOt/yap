@@ -375,10 +375,16 @@ class LibrarianQualificationGateTests(unittest.TestCase):
         for value in (15_000, 16_001):
             with self.assertRaisesRegex(ValueError, "deadline contract"):
                 gate._require_exact_deadline_contract(value)
-        with self.assertRaisesRegex(ValueError, "outside the repository"):
-            gate._new_private_evidence_destination(
-                REPOSITORY_ROOT / "librarian-private.json",
+        with self.assertRaisesRegex(
+            ValueError, "Librarian evidence destination must be new and outside"
+        ):
+            gate.run_librarian_qualification_gate(
                 repository_root=REPOSITORY_ROOT,
+                checked_head="a" * 40,
+                evidence_destination=REPOSITORY_ROOT / "receipt.json",
+                admission_socket_path=Path("/unused/admission.sock"),
+                rapid_state_path=Path("/unused/rapid.json"),
+                complex_state_path=Path("/unused/complex.json"),
             )
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "knowledge.dsn"

@@ -7,16 +7,14 @@ use super::authorization::{
     AuthenticatedDispatchError, AuthenticatedRequestDispatcher, AuthenticatedResponse,
     RequestAuthorizationError,
 };
-use super::hex_sha256;
+use super::source_citation::{citation_sha256, SourceCitation};
+use super::{canonical_json_sha256, valid_sha256};
 
 const MAXIMUM_RESPONSE_BYTES: usize = 256 * 1024;
 const MAXIMUM_OBJECTIVE_CHARACTERS: usize = 1_024;
 const MAXIMUM_ITEMS: usize = 5;
 const MAXIMUM_PROPOSAL_CHARACTERS: usize = 2_048;
 const MAXIMUM_CITATIONS_PER_ITEM: usize = 8;
-const MAXIMUM_CITATION_TEXT_CHARACTERS: usize = 2_000;
-const MAXIMUM_CONCEPT_CHARACTERS: usize = 512;
-const MAXIMUM_SOURCE_REVISION_CHARACTERS: usize = 512;
 const MAXIMUM_REASON_CHARACTERS: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -65,39 +63,11 @@ impl CoordinatorRequest {
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct CoordinatorCitation {
-    pub(crate) concept_id: String,
-    pub(crate) source_revision: String,
-    pub(crate) content_sha256: String,
-    pub(crate) char_start: u64,
-    pub(crate) char_end: u64,
-    pub(crate) text: String,
-}
-
-impl CoordinatorCitation {
-    fn is_valid(&self) -> bool {
-        !self.concept_id.is_empty()
-            && self.concept_id.trim() == self.concept_id
-            && self.concept_id.chars().count() <= MAXIMUM_CONCEPT_CHARACTERS
-            && !self.source_revision.is_empty()
-            && self.source_revision.trim() == self.source_revision
-            && self.source_revision.chars().count() <= MAXIMUM_SOURCE_REVISION_CHARACTERS
-            && valid_sha256(&self.content_sha256)
-            && self.char_end > self.char_start
-            && self.char_end <= i64::MAX as u64
-            && self.char_end - self.char_start == self.text.chars().count() as u64
-            && !self.text.is_empty()
-            && self.text.chars().count() <= MAXIMUM_CITATION_TEXT_CHARACTERS
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct CoordinatorProposalBundleItem {
     pub(crate) proposal_id: String,
     pub(crate) proposal_type: String,
     pub(crate) proposed_content: String,
-    pub(crate) citations: Vec<CoordinatorCitation>,
+    pub(crate) citations: Vec<SourceCitation>,
     pub(crate) citation_sha256: String,
     pub(crate) candidate_sha256: String,
 }
@@ -120,7 +90,7 @@ impl CoordinatorProposalBundleItem {
         let identities = self
             .citations
             .iter()
-            .map(citation_identity)
+            .map(SourceCitation::identity)
             .collect::<HashSet<_>>();
         identities.len() == self.citations.len()
             && citation_sha256(&self.citations).as_deref() == Some(self.citation_sha256.as_str())
@@ -502,33 +472,6 @@ fn map_dispatch(error: AuthenticatedDispatchError) -> CoordinatorClientError {
     }
 }
 
-fn citation_identity(citation: &CoordinatorCitation) -> (&str, &str, &str, u64, u64) {
-    (
-        citation.concept_id.as_str(),
-        citation.source_revision.as_str(),
-        citation.content_sha256.as_str(),
-        citation.char_start,
-        citation.char_end,
-    )
-}
-
-fn citation_sha256(citations: &[CoordinatorCitation]) -> Option<String> {
-    let value = citations
-        .iter()
-        .map(|citation| {
-            serde_json::json!({
-                "charEnd": citation.char_end,
-                "charStart": citation.char_start,
-                "conceptId": citation.concept_id,
-                "contentSha256": citation.content_sha256,
-                "sourceRevision": citation.source_revision,
-                "text": citation.text,
-            })
-        })
-        .collect::<Vec<_>>();
-    canonical_sha256(&value)
-}
-
 fn bundle_citation_sha256(items: &[CoordinatorProposalBundleItem]) -> Option<String> {
     let value = items
         .iter()
@@ -539,11 +482,11 @@ fn bundle_citation_sha256(items: &[CoordinatorProposalBundleItem]) -> Option<Str
             })
         })
         .collect::<Vec<_>>();
-    canonical_sha256(&value)
+    canonical_json_sha256(serde_json::Value::Array(value))
 }
 
 fn bundle_sha256(bundle: &CoordinatorProposalBundle) -> Option<String> {
-    canonical_sha256(&serde_json::json!({
+    canonical_json_sha256(serde_json::json!({
         "canonical": false,
         "citationSha256": bundle.citation_sha256,
         "evidenceSha256": bundle.evidence_sha256,
@@ -552,18 +495,6 @@ fn bundle_sha256(bundle: &CoordinatorProposalBundle) -> Option<String> {
         "requiresReview": true,
         "schemaVersion": 1,
     }))
-}
-
-fn canonical_sha256(value: &impl Serialize) -> Option<String> {
-    let encoded = serde_json::to_vec(value).ok()?;
-    Some(hex_sha256(&encoded))
-}
-
-fn valid_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
 }
 
 fn valid_product_request_id(value: &str) -> bool {

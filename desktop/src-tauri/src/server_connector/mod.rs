@@ -25,6 +25,7 @@ pub(crate) mod terminology;
 #[cfg(debug_assertions)]
 mod demo_access_token_provider;
 mod native_access_token_provider;
+mod source_citation;
 mod state;
 pub(crate) mod transcript_correction;
 #[cfg(windows)]
@@ -59,6 +60,19 @@ pub use state::{ServerCapabilities, ServerConnectionSnapshot};
 
 fn allow_insecure_private_server() -> bool {
     std::env::var("YAP_ALLOW_INSECURE_PRIVATE_SERVER").as_deref() == Ok("1")
+}
+
+fn canonical_json_sha256(mut value: serde_json::Value) -> Option<String> {
+    value.sort_all_objects();
+    let bytes = serde_json::to_vec(&value).ok()?;
+    Some(hex_sha256(&bytes))
+}
+
+fn valid_sha256(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
 }
 
 pub(crate) fn hex_sha256(value: &[u8]) -> String {

@@ -49,10 +49,6 @@ test("reviewed source to explicit publication and retained restore preserves loc
   await expect(
     page.getByText("reviewed/organization", { exact: true }),
   ).toBeVisible();
-  await page
-    .getByRole("tab", { name: "Rebuild", exact: true })
-    .scrollIntoViewIfNeeded();
-  await page.screenshot({ path: "/tmp/yap-rebuild-wide.png", fullPage: true });
   await publish(page);
   await expect(page.getByRole("status")).toContainText(
     "Reviewed knowledge published.",
@@ -205,13 +201,6 @@ test("narrow reduced-motion rebuilding remains keyboard operable without horizon
       () => document.documentElement.scrollWidth <= window.innerWidth,
     ),
   ).toBe(true);
-  await page
-    .getByRole("tab", { name: "Rebuild", exact: true })
-    .scrollIntoViewIfNeeded();
-  await page.screenshot({
-    path: "/tmp/yap-rebuild-narrow.png",
-    fullPage: true,
-  });
 });
 
 test("denied reviewers and pruned retained references remain contained", async ({

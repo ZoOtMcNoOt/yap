@@ -7,11 +7,70 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from yap_server.evaluation.private_json_evidence import (
+    new_private_evidence_destination,
     write_new_private_json_evidence,
 )
 
 
 class PrivateJsonEvidenceTests(unittest.TestCase):
+    def test_qualification_requires_a_new_absolute_path_outside_the_repository(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            repository = root / "repository"
+            repository.mkdir()
+            existing = root / "old.json"
+            existing.touch()
+            destination = root / "new" / "receipt.json"
+            self.assertEqual(
+                new_private_evidence_destination(
+                    destination, repository_root=repository, gate="Analyst"
+                ),
+                destination,
+            )
+            self.assertFalse(destination.parent.exists())
+            for invalid in (
+                existing,
+                Path("relative.json"),
+                repository,
+                repository / "new.json",
+                root / "nested" / ".." / "new.json",
+            ):
+                with self.subTest(path=invalid):
+                    with self.assertRaisesRegex(
+                        ValueError,
+                        "Analyst evidence destination must be new and outside",
+                    ):
+                        new_private_evidence_destination(
+                            invalid, repository_root=repository, gate="Analyst"
+                        )
+
+    def test_qualification_rejects_linked_and_dangling_ancestors(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            repository = root / "repository"
+            repository.mkdir()
+            linked = root / "linked"
+            dangling = root / "dangling"
+            try:
+                linked.symlink_to(repository, target_is_directory=True)
+                dangling.symlink_to(root / "absent", target_is_directory=True)
+            except OSError:
+                self.skipTest("directory links are unavailable")
+            for alias in (linked, dangling):
+                for invalid in (alias, alias / "nested" / "receipt.json"):
+                    with self.subTest(path=invalid):
+                        with self.assertRaisesRegex(
+                            ValueError,
+                            "Analyst product evidence destination must be new and outside",
+                        ):
+                            new_private_evidence_destination(
+                                invalid,
+                                repository_root=repository,
+                                gate="Analyst product",
+                            )
+
     def test_publishes_canonical_owner_private_create_once_json(self) -> None:
         with TemporaryDirectory() as directory:
             path = Path(directory) / "evidence.json"

@@ -1,4 +1,7 @@
-use crate::{language::valid_bcp47, server_connector::LidPreflightCapability};
+use crate::{
+    language::valid_bcp47,
+    server_connector::{valid_sha256, LidPreflightCapability},
+};
 
 use super::LidPreflightError;
 
@@ -306,11 +309,4 @@ fn language_code(raw_label: &str) -> Option<String> {
 fn valid_raw_label(value: &str) -> bool {
     let length = value.chars().count();
     (1..=128).contains(&length) && !value.chars().any(char::is_control)
-}
-
-fn valid_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }

@@ -18,6 +18,7 @@ from yap_server.auth import AuthenticatedPrincipal, PrincipalKey
 from yap_server.knowledge.agent_reasoning_routes import ReasoningRetryableError
 from yap_server.knowledge.knowledge_tool_contract import KnowledgeToolCancelled
 
+from .job_retention import prune_terminal_jobs
 from .transcript_correction import (
     BoundTranscriptCorrectionRequest,
     TranscriptCorrectionRequest,
@@ -29,9 +30,7 @@ from .transcript_correction_model import TranscriptCorrectionCancelled
 
 
 _MAXIMUM_INFLIGHT_JOBS = 64
-_MAXIMUM_RETAINED_TERMINAL_JOBS = 256
 _JOB_DEADLINE_SECONDS = 60.0
-_TERMINAL_RETENTION_SECONDS = 15 * 60.0
 _ADMISSION_POLL_SECONDS = 0.1
 _CLOSE_TIMEOUT_SECONDS = 5.0
 _SCRIBE_WORK = AgentWorkSpec(
@@ -203,7 +202,7 @@ class TranscriptCorrectionService:
             raise TypeError("transcript correction principal type is invalid")
         with self._lock:
             self._require_open_locked()
-            self._prune_locked()
+            prune_terminal_jobs(self._jobs, now=time.monotonic())
             inflight_jobs = sum(
                 job.terminal_at is None for job in self._jobs.values()
             )
@@ -647,31 +646,6 @@ class TranscriptCorrectionService:
             )
         if self._fenced_reason is not None:
             raise TranscriptCorrectionContainmentError(self._fenced_reason)
-
-    def _prune_locked(self) -> None:
-        cutoff = time.monotonic() - _TERMINAL_RETENTION_SECONDS
-        terminal_jobs = sorted(
-            (
-                (job.terminal_at, request_id)
-                for request_id, job in self._jobs.items()
-                if job.terminal_at is not None
-            ),
-            key=lambda item: (item[0], item[1]),
-        )
-        expired = {
-            request_id
-            for terminal_at, request_id in terminal_jobs
-            if terminal_at is not None and terminal_at < cutoff
-        }
-        retained = [
-            request_id
-            for _, request_id in terminal_jobs
-            if request_id not in expired
-        ]
-        excess = max(0, len(retained) - _MAXIMUM_RETAINED_TERMINAL_JOBS)
-        expired.update(retained[:excess])
-        for request_id in expired:
-            self._jobs.pop(request_id, None)
 
 
 def _submit_error(outcome: str) -> TranscriptCorrectionServiceError:

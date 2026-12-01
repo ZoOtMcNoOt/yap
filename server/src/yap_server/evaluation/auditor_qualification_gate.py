@@ -78,12 +78,16 @@ from yap_server.evaluation.checked_candidate import (
     admit_checked_candidate,
     bind_checked_candidate_evidence,
 )
+from yap_server.evaluation.complex_qualification_profile import (
+    require_full_complex_profile,
+)
 from yap_server.evaluation.owned_postgres_knowledge_runtime import (
     OwnedPostgresKnowledgeRuntime,
     StartedKnowledgeDatabase,
     load_knowledge_database_runtime_lock,
 )
 from yap_server.evaluation.private_json_evidence import (
+    new_private_evidence_destination,
     write_new_private_json_evidence,
 )
 from yap_server.knowledge.generation_ledger import (
@@ -408,9 +412,8 @@ def run_auditor_qualification_gate(
     """Qualify Auditor on the already-warm full complex route."""
 
     root = repository_root.resolve(strict=True)
-    private_evidence_destination = _new_private_evidence_destination(
-        evidence_destination,
-        repository_root=root,
+    private_evidence_destination = new_private_evidence_destination(
+        evidence_destination, repository_root=root, gate="Auditor"
     )
     candidate = admit_checked_candidate(
         repository_root=root,
@@ -430,11 +433,7 @@ def run_auditor_qualification_gate(
     profile_path = root / "server/agent-service-profiles/complex-orchestration.json"
     candidate_lock_path = root / "server/agent-reasoning-candidates.lock.json"
     profile = load_auditor_service_profile(profile_path, candidate_lock_path)
-    _require_full_complex_profile(
-        profile.maximum_sequences,
-        profile.batch_invariant,
-        profile.launch_arguments,
-    )
+    require_full_complex_profile(profile, role="Auditor")
     if (
         acceptance.maximum_normal_p95_milliseconds != _MAXIMUM_P95_MILLISECONDS
         or profile.maximum_sequences != _BROKER_ACTIVE_CAPACITY
@@ -1664,30 +1663,6 @@ def _require_exact_deadline_contract(maximum_p95_milliseconds: int) -> None:
         raise ValueError("Auditor qualification deadline contract differs")
 
 
-def _require_full_complex_profile(
-    maximum_sequences: int,
-    batch_invariant: bool,
-    launch_arguments: tuple[str, ...],
-) -> None:
-    arguments = {
-        launch_arguments[index]: launch_arguments[index + 1]
-        for index in range(len(launch_arguments) - 1)
-        if launch_arguments[index].startswith("--")
-        and not launch_arguments[index + 1].startswith("--")
-    }
-    if (
-        maximum_sequences != _BROKER_ACTIVE_CAPACITY
-        or batch_invariant is not True
-        or arguments.get("--gpu-memory-utilization") != "0.70"
-        or arguments.get("--max-model-len") != "8192"
-        or arguments.get("--max-num-seqs") != "8"
-        or arguments.get("--max-num-batched-tokens") != "8192"
-        or "--no-enable-prefix-caching" not in launch_arguments
-        or "--enable-prefix-caching" in launch_arguments
-    ):
-        raise ValueError("Auditor qualification requires the full complex profile")
-
-
 def _candidate_input_paths(repository_root: Path) -> tuple[Path, ...]:
     server = repository_root / "server"
     fixed = (
@@ -1711,6 +1686,7 @@ def _candidate_input_paths(repository_root: Path) -> tuple[Path, ...]:
         server / "tests/agents/test_auditor_service.py",
         server / "tests/evaluation/test_agent_admission_broker_observation.py",
         server / "tests/evaluation/test_agent_service_lifecycle_observation.py",
+        server / "tests/evaluation/test_complex_qualification_profile.py",
         server / "tests/evaluation/test_auditor_qualification.py",
         server / "tests/evaluation/test_auditor_qualification_gate.py",
         server / "tests/evaluation/test_checked_candidate.py",
@@ -1734,38 +1710,6 @@ def _candidate_input_paths(repository_root: Path) -> tuple[Path, ...]:
     if len(set(paths)) != len(paths) or any(not path.is_file() for path in paths):
         raise ValueError("Auditor qualification candidate inputs are incomplete")
     return paths
-
-
-def _new_private_evidence_destination(
-    path: Path,
-    *,
-    repository_root: Path,
-) -> Path:
-    requested = Path(path)
-    absolute = Path(os.path.abspath(requested))
-    if (
-        not requested.is_absolute()
-        or requested != absolute
-        or requested.exists()
-        or requested.is_symlink()
-        or requested == repository_root
-        or repository_root in requested.parents
-    ):
-        raise ValueError(
-            "Auditor evidence destination must be new and outside the repository"
-        )
-    existing = requested.parent
-    while not existing.exists():
-        if existing.is_symlink() or existing.parent == existing:
-            raise ValueError(
-                "Auditor evidence destination must be new and outside the repository"
-            )
-        existing = existing.parent
-    if existing.is_symlink() or existing.resolve(strict=True) != existing:
-        raise ValueError(
-            "Auditor evidence destination must be new and outside the repository"
-        )
-    return requested
 
 
 def _write_new_private_text(path: Path, value: str) -> None:

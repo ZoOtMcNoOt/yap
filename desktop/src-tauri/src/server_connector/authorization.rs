@@ -14,6 +14,8 @@ use reqwest::{
 use tokio::sync::{watch, Notify};
 use zeroize::Zeroizing;
 
+use super::valid_sha256;
+
 mod live_websocket;
 
 pub use live_websocket::{
@@ -60,11 +62,7 @@ pub(crate) struct AccountBinding(String);
 
 impl AccountBinding {
     pub(crate) fn new(value: String) -> Result<Self, RequestAuthorizationError> {
-        if value.len() != 64
-            || !value
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
-        {
+        if !valid_sha256(&value) {
             return Err(RequestAuthorizationError::InvalidToken);
         }
         Ok(Self(value))
@@ -80,11 +78,7 @@ pub(crate) struct AuthenticationBinding(String);
 
 impl AuthenticationBinding {
     pub(crate) fn new(value: String) -> Result<Self, RequestAuthorizationError> {
-        if value.len() != 64
-            || !value
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
-        {
+        if !valid_sha256(&value) {
             return Err(RequestAuthorizationError::InvalidToken);
         }
         Ok(Self(value))

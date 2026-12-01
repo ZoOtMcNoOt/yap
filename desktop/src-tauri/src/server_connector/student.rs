@@ -5,6 +5,7 @@ use super::authorization::{
     AuthenticatedDispatchError, AuthenticatedRequestDispatcher, AuthenticatedResponse,
     RequestAuthorizationError,
 };
+use super::valid_sha256;
 
 const MAXIMUM_RESPONSE_BYTES: usize = 256 * 1024;
 const MAXIMUM_TOPIC_CHARACTERS: usize = 128;
@@ -460,13 +461,6 @@ fn map_dispatch(error: AuthenticatedDispatchError) -> StudentClientError {
         }
         AuthenticatedDispatchError::Transport(_) => StudentClientError::Transport,
     }
-}
-
-fn valid_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
 }
 
 fn valid_conversation_concept_id(value: &str) -> bool {

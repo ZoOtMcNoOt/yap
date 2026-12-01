@@ -8,6 +8,32 @@ from pathlib import Path
 import stat
 
 
+def new_private_evidence_destination(
+    path: Path, *, repository_root: Path, gate: str
+) -> Path:
+    """Check a qualification receipt location before starting the private workload."""
+    requested = Path(path)
+    error = f"{gate} evidence destination must be new and outside the repository"
+    if (
+        not requested.is_absolute()
+        or requested != Path(os.path.abspath(requested))
+        or requested.exists()
+        or requested.is_symlink()
+        or requested == repository_root
+        or repository_root in requested.parents
+    ):
+        raise ValueError(error)
+
+    existing = requested.parent
+    while not existing.exists():
+        if existing.is_symlink() or existing.parent == existing:
+            raise ValueError(error)
+        existing = existing.parent
+    if existing.is_symlink() or existing.resolve(strict=True) != existing:
+        raise ValueError(error)
+    return requested
+
+
 def write_new_private_json_evidence(path: Path, value: object) -> None:
     _ensure_private_parent(path.parent)
     if path.exists() or path.is_symlink():
@@ -53,4 +79,4 @@ def _require_owner_private_directory(path: Path) -> None:
         raise ValueError("private JSON evidence parent must be owner-private")
 
 
-__all__ = ["write_new_private_json_evidence"]
+__all__ = ["new_private_evidence_destination", "write_new_private_json_evidence"]

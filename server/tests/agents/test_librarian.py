@@ -234,7 +234,7 @@ class LibrarianContractTests(unittest.TestCase):
         self.assertNotIn("retrievalScore", repr(wire))
         self.assertEqual(
             librarian_work_sha256(request, evidence),
-            librarian_work_sha256(request, evidence),
+            "51f75ae50f2f8acdc92ed223ede0e409f483b9087c18965e9a83e1fc532b62f1",
         )
         self.assertNotEqual(
             librarian_request_sha256(request),

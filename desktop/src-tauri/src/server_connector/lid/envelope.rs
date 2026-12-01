@@ -4,7 +4,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use crate::server_connector::{
-    capabilities::AsrExecutionMode, AsrCapabilityCatalog, LidPreflightCapability,
+    capabilities::AsrExecutionMode, valid_sha256, AsrCapabilityCatalog, LidPreflightCapability,
 };
 
 use super::{
@@ -302,13 +302,6 @@ pub(super) fn valid_request_id(value: &str) -> bool {
         && bytes
             .iter()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
-}
-
-fn valid_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 fn format_sha256(value: impl AsRef<[u8]>) -> String {

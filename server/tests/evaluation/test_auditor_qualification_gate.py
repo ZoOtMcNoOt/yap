@@ -66,44 +66,6 @@ class AuditorQualificationGateTests(unittest.TestCase):
             }.issubset(relative)
         )
 
-    def test_full_complex_profile_cannot_be_throttled(self) -> None:
-        exact = (
-            "vllm",
-            "serve",
-            "model",
-            "--max-model-len",
-            "8192",
-            "--gpu-memory-utilization",
-            "0.70",
-            "--max-num-seqs",
-            "8",
-            "--max-num-batched-tokens",
-            "8192",
-            "--no-enable-prefix-caching",
-        )
-        gate._require_full_complex_profile(8, True, exact)
-        for sequences, batch_invariant, arguments in (
-            (7, True, exact),
-            (8, False, exact),
-            (8, True, tuple("0.60" if item == "0.70" else item for item in exact)),
-            (8, True, tuple("7" if item == "8" else item for item in exact)),
-            (8, True, tuple("4096" if item == "8192" else item for item in exact)),
-            (
-                8,
-                True,
-                tuple(item for item in exact if item != "--no-enable-prefix-caching"),
-            ),
-        ):
-            with self.subTest(
-                sequences=sequences,
-                batch_invariant=batch_invariant,
-                arguments=arguments,
-            ):
-                with self.assertRaisesRegex(ValueError, "full complex profile"):
-                    gate._require_full_complex_profile(
-                        sequences, batch_invariant, arguments
-                    )
-
     def test_idle_only_probe_observes_active_and_pending_non_idle_exclusion(
         self,
     ) -> None:
@@ -370,10 +332,16 @@ class AuditorQualificationGateTests(unittest.TestCase):
         for value in (84_999, 85_001):
             with self.assertRaisesRegex(ValueError, "deadline contract"):
                 gate._require_exact_deadline_contract(value)
-        with self.assertRaisesRegex(ValueError, "outside the repository"):
-            gate._new_private_evidence_destination(
-                REPOSITORY_ROOT / "auditor-private.json",
+        with self.assertRaisesRegex(
+            ValueError, "Auditor evidence destination must be new and outside"
+        ):
+            gate.run_auditor_qualification_gate(
                 repository_root=REPOSITORY_ROOT,
+                checked_head="a" * 40,
+                evidence_destination=REPOSITORY_ROOT / "receipt.json",
+                admission_socket_path=Path("/unused/admission.sock"),
+                rapid_state_path=Path("/unused/rapid.json"),
+                complex_state_path=Path("/unused/complex.json"),
             )
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "knowledge.dsn"

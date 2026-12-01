@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 
 use sha2::{Digest, Sha256};
 
-use super::config;
+use super::{config, valid_sha256};
 use crate::{
     jobs::{RecordingLanguageDecision, RecordingLanguageMode},
     language::valid_bcp47,
@@ -246,7 +246,7 @@ impl AsrCapabilityCatalog {
 
     fn validate(&self) -> Result<(), AsrCatalogError> {
         if self.schema_version != 1
-            || !lower_hex(&self.catalog_revision, 64)
+            || !valid_sha256(&self.catalog_revision)
             || !(1..=MAX_PROVIDERS).contains(&self.providers.len())
         {
             return Err(AsrCatalogError::Malformed);
