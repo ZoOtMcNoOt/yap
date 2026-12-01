@@ -21,16 +21,16 @@ class AsrEvaluationRuntimeTests(unittest.TestCase):
 
         self.assertEqual(
             project["project"]["optional-dependencies"]["evaluation"],
-            ["rapidfuzz==3.14.6", "regex==2026.11.25"],
+            ["rapidfuzz==3.14.7", "regex==2026.11.30"],
         )
-        self.assertIn("rapidfuzz==3.14.6", requirements)
+        self.assertIn("rapidfuzz==3.14.7", requirements)
         self.assertIn(
-            "96a548979cd939b2c69358a0f5088a408524fbf7454f04bf90939fa971e64310",
+            "79ce2d95c03af7b7eb188451d24d63ec808c667813ee02c1ae51fba1e17a05b9",
             requirements,
         )
-        self.assertIn("regex==2026.11.25", requirements)
+        self.assertIn("regex==2026.11.30", requirements)
         self.assertIn(
-            "036ae3dd8d501bd3b4daa47b17a2c1e4450b9707bf8e44b0a9b57d25ddd4c1b0",
+            "c5107e3dc89b8cd6797630312abb48a7e1de8b681d3a3781877d26709651f982",
             requirements,
         )
         for locked_line in requirements.splitlines():
@@ -56,8 +56,8 @@ class AsrEvaluationRuntimeTests(unittest.TestCase):
             encoding="utf-8"
         )
 
-        self.assertIn("RapidFuzz 3.14.6", notice)
-        self.assertIn("regex 2026.11.25", notice)
+        self.assertIn("RapidFuzz 3.14.7", notice)
+        self.assertIn("regex 2026.11.30", notice)
         self.assertIn("not part of the desktop application or serving hot path", notice)
 
 

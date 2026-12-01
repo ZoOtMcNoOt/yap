@@ -259,9 +259,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
-          version: "0.11.21"
+          version: "0.13.11"
           enable-cache: true
           cache-dependency-glob: server/uv.lock
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -590,9 +590,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
-          version: "0.11.21"
+          version: "0.13.11"
           enable-cache: true
           cache-dependency-glob: server/uv.lock
       - name: Populate the exact server dependency cache
@@ -854,9 +854,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
-          version: "0.11.21"
+          version: "0.13.11"
           enable-cache: true
           cache-dependency-glob: server/uv.lock
       - name: Verify Linux PowerShell and Docker
@@ -875,8 +875,8 @@ jobs:
         working-directory: server
         run: |
           $UvIdentity = (& uv --version)
-          if ($LASTEXITCODE -ne 0 -or $UvIdentity -notmatch '^uv 0\.11\.21(?: |$)') {
-            throw "Mock OIDC CI requires uv 0.11.21."
+          if ($LASTEXITCODE -ne 0 -or $UvIdentity -notmatch '^uv 0\.13\.11(?: |$)') {
+            throw "Mock OIDC CI requires uv 0.13.11."
           }
           $PythonIdentity = (& python -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')
           if ($LASTEXITCODE -ne 0 -or $PythonIdentity -cne "3.12") {

@@ -560,7 +560,7 @@ class TranscriptScoringTests(unittest.TestCase):
 
         self.assertEqual(
             set(project["project"]["optional-dependencies"]["evaluation"]),
-            {"rapidfuzz==3.14.6", "regex==2026.11.25"},
+            {"rapidfuzz==3.14.7", "regex==2026.11.30"},
         )
 
     def test_scorer_lock_freezes_the_complete_public_scorer_identity(self) -> None:

@@ -15,7 +15,7 @@ RUN python3 -m pip install \
       --only-binary=:all: \
       --require-hashes \
       --requirement /tmp/yap-asr-evaluation-requirements.lock \
-    && python3 -c 'import importlib.metadata as m, sys; assert sys.version_info[:2] == (3, 12); assert m.version("rapidfuzz") == "3.14.6"; assert m.version("regex") == "2026.11.25"' \
+    && python3 -c 'import importlib.metadata as m, sys; assert sys.version_info[:2] == (3, 12); assert m.version("rapidfuzz") == "3.14.7"; assert m.version("regex") == "2026.11.30"' \
     && rm -f /tmp/yap-asr-evaluation-requirements.lock
 
 COPY THIRD_PARTY_NOTICES.md /opt/yap-server/EVALUATION_THIRD_PARTY_NOTICES.md

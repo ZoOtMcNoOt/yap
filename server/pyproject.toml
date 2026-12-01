@@ -17,8 +17,8 @@ yap-server = "yap_server.__main__:main"
 
 [project.optional-dependencies]
 evaluation = [
-    "rapidfuzz==3.14.6",
-    "regex==2026.11.25",
+    "rapidfuzz==3.14.7",
+    "regex==2026.11.30",
 ]
 test = [
     "numpy==2.5.5",
