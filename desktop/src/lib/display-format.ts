@@ -11,53 +11,48 @@ function historyEntryTime(entry: { createdAt: string }) {
   return Number.isFinite(time) ? time : 0;
 }
 
-function historyDayLabel(date: Date) {
-  const today = new Date();
-  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
-  const key = localDayKey(date);
-  if (key === localDayKey(today)) return "Today";
-  if (key === localDayKey(yesterday)) return "Yesterday";
-  return new Intl.DateTimeFormat(undefined, {
-    weekday: "long",
-    month: "short",
-    day: "numeric",
-  }).format(date);
-}
-
 export function formatElapsed(seconds: number) {
   const minutes = Math.floor(seconds / 60);
   const remainder = seconds % 60;
   return `${minutes}:${String(remainder).padStart(2, "0")}`;
 }
 
-export function formatHistoryTime(value: string) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "Saved";
+export type HistoryDayGroup<T> = {
+  key: string;
+  label: string;
+  rows: { entry: T; time: string }[];
+};
 
-  return new Intl.DateTimeFormat(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(date);
+export function currentHistoryCalendar() {
+  const now = new Date();
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const { locale, timeZone } = new Intl.DateTimeFormat().resolvedOptions();
+  return { today: localDayKey(now), yesterday: localDayKey(yesterday), locale, timeZone };
 }
 
-export function groupHistoryByDay<T extends { createdAt: string }>(entries: T[]) {
+export function groupHistoryByDay<T extends { createdAt: string }>(entries: T[], calendar = currentHistoryCalendar()) {
   const sorted = [...entries].sort((a, b) => historyEntryTime(b) - historyEntryTime(a));
-  const groups: { key: string; label: string; entries: T[] }[] = [];
-  const indexByKey = new Map<string, number>();
+  const groups = new Map<string, HistoryDayGroup<T>>();
+  const dayLabels = new Map([
+    [calendar.today, "Today"],
+    [calendar.yesterday, "Yesterday"],
+    ["unknown", "Earlier"],
+  ]);
+  const dayFormat = new Intl.DateTimeFormat(calendar.locale, {
+    timeZone: calendar.timeZone, weekday: "long", month: "short", day: "numeric",
+  });
+  const timeFormat = new Intl.DateTimeFormat(calendar.locale, { timeZone: calendar.timeZone, hour: "numeric", minute: "2-digit" });
 
   for (const entry of sorted) {
     const date = new Date(entry.createdAt);
-    const key = Number.isNaN(date.getTime()) ? "unknown" : localDayKey(date);
-    const label = Number.isNaN(date.getTime()) ? "Earlier" : historyDayLabel(date);
-    const index = indexByKey.get(key);
-
-    if (index === undefined) {
-      indexByKey.set(key, groups.length);
-      groups.push({ key, label, entries: [entry] });
-    } else {
-      groups[index].entries.push(entry);
+    const valid = !Number.isNaN(date.getTime());
+    const key = valid ? localDayKey(date) : "unknown";
+    let group = groups.get(key);
+    if (!group) {
+      group = { key, label: dayLabels.get(key) ?? dayFormat.format(date), rows: [] };
+      groups.set(key, group);
     }
+    group.rows.push({ entry, time: valid ? timeFormat.format(date) : "Saved" });
   }
-
-  return groups;
+  return [...groups.values()];
 }

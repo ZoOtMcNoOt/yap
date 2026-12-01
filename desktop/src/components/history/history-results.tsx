@@ -23,18 +23,13 @@ import {
   isUntrustedNativeLiveTranscriptHistoryEntry,
 } from "@/native-history";
 import type { TranscriptHistoryEntry } from "@/history-model";
-import { formatHistoryTime } from "@/lib/display-format";
+import type { HistoryDayGroup } from "@/lib/display-format";
 import { cn } from "@/lib/utils";
-
-type HistoryGroup = {
-  entries: TranscriptHistoryEntry[];
-  key: string;
-  label: string;
-};
 
 function HistoryEntryRow({
   actions,
   entry,
+  time,
   loadPreviewText,
   previewText,
   onSelect,
@@ -42,6 +37,7 @@ function HistoryEntryRow({
 }: {
   actions: HistoryEntryActions;
   entry: TranscriptHistoryEntry;
+  time: string;
   loadPreviewText: (entry: TranscriptHistoryEntry) => Promise<string>;
   previewText?: string;
   onSelect: (entry: TranscriptHistoryEntry, origin?: DOMRect) => void;
@@ -76,7 +72,7 @@ function HistoryEntryRow({
         )}
         onClick={selectable ? selectEntry : undefined}
       >
-        {formatHistoryTime(entry.createdAt)}
+        {time}
       </TableCell>
       <TableCell
         className={cn(
@@ -155,7 +151,7 @@ export function HistoryResults({
   unavailablePreviewPaths,
 }: {
   actions: HistoryEntryActions;
-  groups: HistoryGroup[];
+  groups: HistoryDayGroup<TranscriptHistoryEntry>[];
   hiddenCount: number;
   indexingBodies: boolean;
   loadPreviewText: (entry: TranscriptHistoryEntry) => Promise<string>;
@@ -194,11 +190,12 @@ export function HistoryResults({
           </h3>
           <Table>
             <TableBody>
-              {group.entries.map((entry) => (
+              {group.rows.map(({ entry, time }) => (
                 <HistoryEntryRow
                   actions={actions}
                   entry={entry}
                   key={entry.outputPath}
+                  time={time}
                   loadPreviewText={loadPreviewText}
                   previewText={previewTextByPath[entry.outputPath]}
                   onSelect={onSelect}

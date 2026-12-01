@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { installWorkspaceAcceptanceBridge } from "./workspace-acceptance-bridge";
-import { journeyTranscript } from "./recording-journey-bridge";
+import { installRecordingJourneyBridge, journeyTranscript } from "./recording-journey-bridge";
 
 async function calls(page: Page) {
   return page.evaluate(() => (globalThis as unknown as {
@@ -20,6 +20,61 @@ async function finishHistoryRefresh(page: Page) {
   }).__workspaceAcceptance.releaseHistory());
   await expect(page.getByText("Catalog refresh completed.", { exact: true })).toBeVisible();
 }
+
+test("older History rows keep keyboard focus when the catalog refreshes", async ({ page }) => {
+  await installRecordingJourneyBridge(page, "queued_server");
+  await page.addInitScript(() => {
+    const entries = Array.from({ length: 90 }, (_, index) => ({
+      createdAt: new Date(Date.UTC(2025, 0, 1, 0, index)).toISOString(),
+      name: `Archive ${index}`,
+      outputPath: `/archive/${index}.txt`,
+      sourcePath: `/archive/${index}.wav`,
+    }));
+    localStorage.setItem("yap.transcriptHistory.v1", JSON.stringify(entries));
+  });
+  await page.goto("/");
+  await expect(page.getByText("Loading transcript history…", { exact: true })).toHaveCount(0);
+  const older = page.getByRole("button", { name: "Review recording Archive 0", exact: true });
+  const showOlder = page.getByRole("button", { name: "Show older", exact: true });
+  await expect(older).toHaveCount(0);
+  await showOlder.click();
+  await older.focus();
+  await expect(older).toBeFocused();
+  await older.scrollIntoViewIfNeeded();
+
+  await page.evaluate(() => (globalThis as unknown as {
+    __recordingJourney: { setState: (status: string) => void };
+  }).__recordingJourney.setState("complete"));
+  await expect(page.getByRole("button", { name: "Review recording restored.mp3", exact: true })).toBeAttached();
+  await expect(older).toBeFocused();
+  await expect(older).toBeInViewport();
+  await older.press("Enter");
+  const review = page.getByRole("dialog", { name: "Archive 0", exact: true });
+  await expect(review).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("textbox", { name: "Search past transcripts" }).fill("Archive");
+  await expect(showOlder).toBeAttached();
+  await expect(older).toHaveCount(0);
+});
+
+test("open History updates the recording day at local midnight", async ({ page }) => {
+  const beforeMidnight = await page.evaluate(() => new Date(2026, 0, 1, 23, 59, 30).getTime());
+  await page.clock.install({ time: beforeMidnight });
+  await page.addInitScript((time) => {
+    localStorage.setItem("yap.transcriptHistory.v1", JSON.stringify([{
+      createdAt: new Date(time).toISOString(),
+      name: "Evening note",
+      outputPath: "/archive/evening.txt",
+      sourcePath: "/archive/evening.wav",
+    }]));
+  }, beforeMidnight);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Today", exact: true })).toBeVisible();
+  await page.clock.fastForward(31_000);
+  await expect(page.getByRole("heading", { name: "Yesterday", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Review recording Evening note" })).toBeVisible();
+});
 
 function makeHistoryCacheReadOnly() {
   const write = Storage.prototype.setItem;
