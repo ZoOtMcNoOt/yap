@@ -12,8 +12,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Empty, EmptyDescription, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { groupHistoryByDay } from "@/lib/display-format";
-import { historyRenderWindowSize, renderHistoryWindow } from "@/lib/history-render-window";
+import { currentHistoryCalendar, groupHistoryByDay } from "@/lib/display-format";
+import { expandedHistoryLimit, renderHistoryWindow } from "@/lib/history-render-window";
 
 export function HistoryPanel({
   catalogState = "ready",
@@ -36,7 +36,26 @@ export function HistoryPanel({
 }: HistoryPanelProps) {
   const searchInput = useRef<HTMLInputElement>(null);
   const [searchFilter, setSearchFilter] = useState("");
-  const [renderLimit, setRenderLimit] = useState(historyRenderWindowSize);
+  const [expandedPaths, setExpandedPaths] = useState<ReadonlySet<string>>();
+  const [calendar, setCalendar] = useState(currentHistoryCalendar);
+  useEffect(() => {
+    function updateCalendar() {
+      const next = currentHistoryCalendar();
+      setCalendar((previous) => previous.today === next.today && previous.timeZone === next.timeZone
+        && previous.locale === next.locale ? previous : next);
+    }
+    let timer: number;
+    function tick() {
+      updateCalendar();
+      timer = window.setTimeout(tick, 60_000 - Date.now() % 60_000);
+    }
+    tick();
+    window.addEventListener("focus", updateCalendar);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", updateCalendar);
+    };
+  }, []);
   const {
     filteredEntries,
     indexingBodies,
@@ -50,17 +69,13 @@ export function HistoryPanel({
     query: searchFilter,
   });
 
-  useEffect(() => {
-    setRenderLimit(historyRenderWindowSize);
-  }, [entries, searchFilter]);
-
-  const historyWindow = useMemo(
-    () => renderHistoryWindow(filteredEntries, renderLimit),
-    [filteredEntries, renderLimit],
-  );
+  const historyWindow = useMemo(() => {
+    const limit = expandedPaths ? expandedHistoryLimit(filteredEntries, expandedPaths) : undefined;
+    return renderHistoryWindow(filteredEntries, limit);
+  }, [filteredEntries, expandedPaths]);
   const visibleGroups = useMemo(
-    () => groupHistoryByDay(historyWindow.visibleEntries),
-    [historyWindow.visibleEntries],
+    () => groupHistoryByDay(historyWindow.visibleEntries, calendar),
+    [historyWindow.visibleEntries, calendar],
   );
   const searchDisplay = projectHistorySearchDisplay({
     hasUnavailableBodies: unavailablePreviewPaths.size > 0,
@@ -84,8 +99,13 @@ export function HistoryPanel({
     searchInput.current?.focus();
   }
 
+  function updateSearch(value: string) {
+    setSearchFilter(value);
+    setExpandedPaths(undefined);
+  }
+
   function clearSearch() {
-    setSearchFilter("");
+    updateSearch("");
     searchInput.current?.focus();
   }
 
@@ -110,7 +130,7 @@ export function HistoryPanel({
                 autoComplete="off"
                 autoCorrect="off"
                 className="col-start-1 row-start-1 pr-10 pl-9"
-                onChange={(event) => setSearchFilter(event.target.value)}
+                onChange={(event) => updateSearch(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === "Escape" && searchFilter) {
                     event.stopPropagation();
@@ -149,7 +169,7 @@ export function HistoryPanel({
                   nextLimit={historyWindow.nextLimit}
                   onRetrySearch={retrySearch}
                   onSelect={onSelect}
-                  onShowOlder={setRenderLimit}
+                  onShowOlder={(limit) => setExpandedPaths(new Set(filteredEntries.slice(0, limit).map((entry) => entry.outputPath)))}
                   selectedOutputPath={selectedOutputPath}
                   unavailablePreviewPaths={unavailablePreviewPaths}
                 />
