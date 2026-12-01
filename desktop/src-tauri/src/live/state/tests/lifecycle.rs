@@ -2,12 +2,58 @@ use super::super::*;
 use crate::{live::settings::LiveSettings, runtime};
 
 #[test]
+fn a_delayed_microphone_check_cannot_clear_a_newer_start_failure() {
+    let state = LiveSessionState::new(LiveSettings::default());
+    let checking = state.snapshot();
+    let blocked = state.block_with_error("Model unavailable.");
+    assert!(state
+        .update_if_unchanged(&checking, |view| view.error = None)
+        .is_none());
+    assert_eq!(state.snapshot(), blocked);
+}
+
+#[test]
+fn listening_reports_the_opened_input_and_keeps_the_saved_preference() {
+    let state = LiveSessionState::new(LiveSettings {
+        input_device_id: Some("1:USB mic".into()),
+        ..LiveSettings::default()
+    });
+    for (label, recovered) in [("Built-in mic", true), ("USB mic", false)] {
+        let armed = state
+            .try_begin_local_start(LiveCaptureMode::Toggle)
+            .unwrap();
+        assert_eq!(armed.input_device_id.as_deref(), Some("1:USB mic"));
+        assert!(armed.input_device_label.is_none());
+        let view = state
+            .try_begin_listening_from_armed(crate::live::devices::ResolvedInputDevice {
+                label: Some(label.into()),
+                recovered,
+            })
+            .unwrap();
+        assert_eq!(view.input_device_label.as_deref(), Some(label));
+        assert_eq!(
+            view.preferred_input_device_label.as_deref(),
+            Some("USB mic")
+        );
+        assert_eq!(view.input_device_id, armed.input_device_id);
+        assert_eq!(
+            view.error.as_deref(),
+            recovered.then_some("Selected microphone unavailable. Using another input.")
+        );
+        state.try_begin_saving(false).unwrap();
+        state.finish_saving();
+    }
+}
+
+#[test]
 fn capture_start_cannot_overwrite_a_saving_lease() {
     let state = LiveSessionState::new(LiveSettings::default());
     state.update(|view| view.status = LiveSessionStatus::Armed);
     state.try_begin_saving(false).unwrap();
 
-    assert!(state.try_begin_listening_from_armed().is_none());
+    assert!(state
+        .try_begin_listening_from_armed(Default::default())
+        .is_none());
     assert_eq!(state.snapshot().status, LiveSessionStatus::Saving);
 }
 
@@ -76,7 +122,7 @@ fn stopping_during_microphone_start_cannot_republish_previous_words() {
     });
     state.remember_completed_transcript("previous dictation");
     state
-        .try_begin_local_start(LiveCaptureMode::Toggle, None, None)
+        .try_begin_local_start(LiveCaptureMode::Toggle)
         .unwrap();
     let saving = state.try_begin_saving(false).unwrap();
     assert!(crate::live::recordings::transcript_text(&saving).is_none());
@@ -90,7 +136,7 @@ fn stopping_during_microphone_start_cannot_republish_previous_words() {
 fn only_an_armed_local_start_can_be_cancelled_back_to_idle() {
     let state = LiveSessionState::new(LiveSettings::default());
     state
-        .try_begin_local_start(LiveCaptureMode::Toggle, None, Some("Default".into()))
+        .try_begin_local_start(LiveCaptureMode::Toggle)
         .unwrap();
 
     let cancelled = state.try_cancel_armed_local_start().unwrap();
@@ -101,9 +147,11 @@ fn only_an_armed_local_start_can_be_cancelled_back_to_idle() {
     assert!(state.try_cancel_armed_local_start().is_none());
 
     state
-        .try_begin_local_start(LiveCaptureMode::Toggle, None, Some("Default".into()))
+        .try_begin_local_start(LiveCaptureMode::Toggle)
         .unwrap();
-    state.try_begin_listening_from_armed().unwrap();
+    state
+        .try_begin_listening_from_armed(Default::default())
+        .unwrap();
     assert!(state.try_cancel_armed_local_start().is_none());
     assert_eq!(state.snapshot().status, LiveSessionStatus::Listening);
 }

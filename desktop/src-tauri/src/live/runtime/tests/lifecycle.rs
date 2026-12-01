@@ -81,7 +81,7 @@ fn stop_unwinds_an_uninstalled_capture_start() {
     let runtime = Arc::new(LiveRuntime::new());
     let state = LiveSessionState::new(LiveSettings::default());
     state
-        .try_begin_local_start(LiveCaptureMode::Toggle, None, Some("Default".into()))
+        .try_begin_local_start(LiveCaptureMode::Toggle)
         .unwrap();
     let intent = runtime.capture_start_intent();
     let start_operation = runtime.transition.begin_start();
@@ -122,7 +122,7 @@ fn stop_unwinds_an_uninstalled_capture_start() {
     stop_done_rx.recv_timeout(Duration::from_secs(1)).unwrap();
     stopper.join().unwrap();
     assert!(state
-        .try_begin_local_start(LiveCaptureMode::Toggle, None, Some("Default".into()))
+        .try_begin_local_start(LiveCaptureMode::Toggle)
         .is_some());
 }
 
@@ -185,7 +185,7 @@ fn stale_uninstalled_start_cannot_clear_a_newer_armed_session() {
     let runtime = LiveRuntime::new();
     let state = LiveSessionState::new(LiveSettings::default());
     state
-        .try_begin_local_start(LiveCaptureMode::Toggle, None, Some("Default".into()))
+        .try_begin_local_start(LiveCaptureMode::Toggle)
         .unwrap();
     runtime.inner.lock().unwrap().set_session_for_test(8);
     runtime.active_session.store(8, Ordering::SeqCst);

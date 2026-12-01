@@ -9,7 +9,9 @@ fn last_completed_transcript_survives_a_new_active_session() {
 
     state.remember_completed_transcript("finished words");
     state.update(|view| view.status = LiveSessionStatus::Armed);
-    state.try_begin_listening_from_armed().unwrap();
+    state
+        .try_begin_listening_from_armed(Default::default())
+        .unwrap();
     state.update_partial("new unfinished words");
 
     assert_eq!(

@@ -131,9 +131,11 @@ fn quit_completion_remembers_and_saves_without_injecting() {
 fn only_the_saving_claim_holder_runs_completion_effects() {
     let state = LiveSessionState::new(LiveSettings::default());
     state
-        .try_begin_local_start(crate::live::state::LiveCaptureMode::PushToTalk, None, None)
+        .try_begin_local_start(crate::live::state::LiveCaptureMode::PushToTalk)
         .unwrap();
-    state.try_begin_listening_from_armed().unwrap();
+    state
+        .try_begin_listening_from_armed(Default::default())
+        .unwrap();
     state.update_final("Finished words");
     let first = state.try_begin_saving(true).unwrap();
     assert!(state.try_begin_saving(true).is_none());

@@ -151,13 +151,7 @@ fn start_live_runtime_serialized(
         return StartLifecycleResult::Complete(view);
     }
 
-    let requested_device_id = live.snapshot().input_device_id;
-    let resolved = live::devices::resolve_input_device(requested_device_id.as_deref());
-    let Some(armed) = live.try_begin_local_start(
-        active_capture_mode,
-        requested_device_id.clone(),
-        resolved.label.clone(),
-    ) else {
+    let Some(armed) = live.try_begin_local_start(active_capture_mode) else {
         return StartLifecycleResult::Complete(live.snapshot());
     };
     if let Err(error) = live::overlay_window::ensure_active(&app) {
@@ -167,20 +161,12 @@ fn start_live_runtime_serialized(
 
     match live_runtime.start_local_capture(
         app.clone(),
-        requested_device_id,
+        armed.input_device_id,
         active_capture_mode,
         intent,
     ) {
         Ok(Some(start)) => {
-            let view = if resolved.recovered
-                && live::state::is_live_capture_active(live.snapshot().status)
-            {
-                live.update(|view| {
-                    view.error = Some("Selected microphone unavailable. Using default.".into());
-                })
-            } else {
-                live.snapshot()
-            };
+            let view = live.snapshot();
             if live::state::is_live_capture_active(view.status) {
                 if let Err(error) = live::overlay_window::ensure_active(&app) {
                     crate::diagnostics::log(&format!("live overlay start show failed: {error}"));

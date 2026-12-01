@@ -166,7 +166,7 @@ impl LiveRuntime {
         drop(inner);
 
         let state = app.state::<LiveSessionState>();
-        let Some(view) = state.try_begin_listening_from_armed() else {
+        let Some(view) = state.try_begin_listening_from_armed(resolved.selection) else {
             let mut inner = self.inner.lock().expect("live runtime poisoned");
             let (shutdown_errors, _) = inner.stop_capture();
             drop(inner);

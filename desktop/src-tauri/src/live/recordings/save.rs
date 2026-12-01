@@ -89,6 +89,7 @@ pub(crate) fn save_finalized_capture_to_dir_for_test(
         overlay_focus_hotkey: crate::live::settings::OVERLAY_CONTROLS_HOTKEY.into(),
         input_device_id: None,
         input_device_label: None,
+        preferred_input_device_label: None,
         level: None,
         partial_text: None,
         final_text: Some(text.to_string()),

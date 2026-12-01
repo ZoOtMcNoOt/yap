@@ -14,6 +14,7 @@ fn live_view(final_text: Option<&str>, partial_text: Option<&str>) -> live::stat
         overlay_focus_hotkey: crate::live::settings::OVERLAY_CONTROLS_HOTKEY.into(),
         input_device_id: None,
         input_device_label: None,
+        preferred_input_device_label: None,
         level: None,
         partial_text: partial_text.map(str::to_string),
         final_text: final_text.map(str::to_string),
