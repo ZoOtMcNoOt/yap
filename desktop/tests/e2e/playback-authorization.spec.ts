@@ -206,6 +206,71 @@ test("Rust-projected playback stays available without queue reauthorization", as
       .__playbackTest.restoreCalls)).toBe(0);
 });
 
+test("an unavailable recording can play again from its existing authorized source", async ({ page }) => {
+  await installPlaybackBridge(page, ["C:\\interview.wav"]);
+  let available = true;
+  let recovery: Promise<void> | undefined;
+  const requested = new Set<string>();
+  await page.route("http://127.0.0.1:43123/media/**", async (route) => {
+    requested.add(route.request().url());
+    if (recovery) await recovery;
+    return available ? route.fallback() : route.fulfill({ status: 503, body: "" });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Transcribe", exact: true }).click();
+  const player = page.getByRole("region", { name: "Recording playback" });
+  const audio = player.locator("audio");
+  const slider = player.getByRole("slider");
+  await expect(slider).toHaveAttribute("aria-disabled", "false");
+
+  available = false;
+  await audio.evaluate((element) => element.load());
+  await expect.poll(() => audio.evaluate((element) => element.error !== null)).toBe(true);
+  const retry = player.getByRole("button", { name: "Retry playback of interview.wav" });
+  await expect(retry).toBeEnabled();
+
+  available = true;
+  const pending = Promise.withResolvers<void>();
+  recovery = pending.promise;
+  try {
+    await retry.focus();
+    await page.keyboard.press("Enter");
+    await expect(retry).toHaveCount(0);
+    await expect(slider).toHaveAttribute("aria-disabled", "true");
+  } finally {
+    pending.resolve();
+  }
+  await expect.poll(() => audio.evaluate((element) => element.ended)).toBe(true);
+  await expect(player.getByRole("button", { name: "Play recording interview.wav" })).toBeFocused();
+  await expect(slider).toHaveAttribute("aria-disabled", "false");
+  expect([...requested]).toEqual([await audio.getAttribute("src")]);
+  expect(await page.evaluate(() =>
+    (globalThis as unknown as { __playbackTest: { restoreCalls: number } })
+      .__playbackTest.restoreCalls)).toBe(0);
+});
+
+test("pausing before audio arrives leaves playback ready to resume", async ({ page }) => {
+  await installPlaybackBridge(page, ["C:\\interview.wav"]);
+  const { promise, resolve } = Promise.withResolvers<void>();
+  await page.route("http://127.0.0.1:43123/media/**", async (route) => {
+    await promise;
+    await route.fallback();
+  });
+  const player = page.getByRole("region", { name: "Recording playback" });
+  const play = player.getByRole("button", { name: "Play recording interview.wav" });
+  try {
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: "Transcribe", exact: true }).click();
+    await play.click();
+    await player.getByRole("button", { name: "Pause recording interview.wav" }).click();
+    await expect(play).toBeEnabled();
+  } finally {
+    resolve();
+  }
+  await play.click();
+  await expect.poll(() => player.locator("audio").evaluate((audio) => audio.ended)).toBe(true);
+});
+
 test("lightweight seeking uses visible bounds, exact endpoints, ARIA, and release", async ({ page }) => {
   await installPlaybackBridge(page, ["C:\\large.wav"]);
   await page.goto("/");
