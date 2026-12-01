@@ -8,7 +8,7 @@ import { FileText } from "@phosphor-icons/react/FileText";
 import { Books } from "@phosphor-icons/react/Books";
 import { Question as HelpCircle } from "@phosphor-icons/react/Question";
 import { ArrowCounterClockwise as RotateCcw } from "@phosphor-icons/react/ArrowCounterClockwise";
-import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 
 import { RecordingPlayer } from "@/components/playback/recording-player";
 import { recordingActivityDescription, recordingActivityLabel } from "@/components/playback/recording-status";
@@ -118,6 +118,8 @@ export function TranscriptPanel({
   const chooseSource = item?.requiresNewSource ? replacementAction : undefined;
   const isError = item?.status === "failed";
   const [speakerPageIndex, setSpeakerPageIndex] = useState(0);
+  const firstTurnRef = useRef<HTMLElement>(null);
+  const focusPageStart = useRef(false);
   const hasSeparateSpeakerTranscript = speakerTranscript?.status !== undefined
     && speakerTranscript.status !== "unavailable";
   const speakerTurns = speakerTranscript?.status === "ready" ? speakerTranscript.turns : undefined;
@@ -136,6 +138,19 @@ export function TranscriptPanel({
   useEffect(() => {
     setSpeakerPageIndex(0);
   }, [item?.id, speakerTranscript?.status === "ready" ? speakerTranscript.sourceResultSha256 : undefined]);
+
+  function openSpeakerPage(index: number) {
+    focusPageStart.current = true;
+    setSpeakerPageIndex(index);
+  }
+
+  useLayoutEffect(() => {
+    if (!focusPageStart.current) return;
+    focusPageStart.current = false;
+    const turn = firstTurnRef.current;
+    turn?.focus({ preventScroll: true });
+    turn?.scrollIntoView({ block: "start" });
+  }, [speakerPageIndex]);
 
   useEffect(() => {
     if (!isDone || !item?.outputPath) return;
@@ -362,8 +377,12 @@ export function TranscriptPanel({
               transcriptText.state === "ready" ? (
                 speakerPage ? (
                   <div className="space-y-5" data-testid="speaker-attributed-transcript">
-                    {speakerPage.turns.map((turn) => (
-                      <section key={turn.turnId}>
+                    {speakerPage.turns.map((turn, index) => (
+                      <section
+                        key={turn.turnId}
+                        ref={index === 0 ? firstTurnRef : undefined}
+                        tabIndex={index === 0 && speakerPage.pageCount > 1 ? -1 : undefined}
+                      >
                         <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                           {speakerTranscriptSpeakerLabel(turn.speakerId)}
                           {" · "}
@@ -387,7 +406,7 @@ export function TranscriptPanel({
                         <ButtonGroup aria-label="Speaker transcript pages">
                           <Button
                             disabled={speakerPage.index === 0}
-                            onClick={() => setSpeakerPageIndex((index) => Math.max(0, index - 1))}
+                            onClick={() => openSpeakerPage(speakerPage.index - 1)}
                             size="sm"
                             type="button"
                             variant="secondary"
@@ -396,7 +415,7 @@ export function TranscriptPanel({
                           </Button>
                           <Button
                             disabled={speakerPage.index + 1 >= speakerPage.pageCount}
-                            onClick={() => setSpeakerPageIndex((index) => index + 1)}
+                            onClick={() => openSpeakerPage(speakerPage.index + 1)}
                             size="sm"
                             type="button"
                             variant="secondary"

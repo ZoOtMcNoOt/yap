@@ -2,9 +2,9 @@ import { expect, test, type Page } from "@playwright/test";
 import { installRecordingJourneyBridge, journeyTranscript } from "./recording-journey-bridge";
 
 const hash = "a".repeat(64);
-async function install(page: Page) {
+async function install(page: Page, meetingLength?: number) {
   await installRecordingJourneyBridge(page, "complete");
-  await page.addInitScript(() => {
+  await page.addInitScript((meetingLength) => {
     const host = globalThis as unknown as {
       waitForSpeakerDetails?: () => Promise<void>;
       __TAURI_INTERNALS__: {
@@ -52,7 +52,13 @@ async function install(page: Page) {
         return {
           sessionId: identity.sessionId,
           sourceResultSha256: state.detailHash,
-          turns: [
+          turns: meetingLength ? Array.from({ length: meetingLength }, (_, index) => ({
+            turnId: `turn-${String(index + 1).padStart(6, "0")}`,
+            speakerId: `speaker-${1 + index % 2}`,
+            startMs: index * 1000,
+            endMs: (index + 1) * 1000,
+            text: `Meeting passage ${index + 1}.`,
+          })) : [
             {
               turnId: "turn-000001",
               speakerId: "speaker-1",
@@ -100,7 +106,7 @@ async function install(page: Page) {
             : identity.sourceResultSha256,
       };
     };
-  });
+  }, meetingLength);
 }
 async function mode(page: Page, value: string) {
   await page.evaluate((value) => {
@@ -126,6 +132,28 @@ function exportButton(page: Page, name = "restored.mp3") {
     exact: true,
   });
 }
+
+test("turning a speaker transcript page resumes reading at its first turn", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 480 });
+  await install(page, 400);
+  await page.goto("/");
+  const dialog = await review(page);
+  const next = dialog.getByRole("button", { name: "Next", exact: true });
+  const previous = dialog.getByRole("button", { name: "Previous", exact: true });
+
+  await next.focus();
+  await page.keyboard.press("Enter");
+  const secondPageStart = dialog.getByText("Meeting passage 201.", { exact: true });
+  await expect(secondPageStart).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Tab");
+  await expect(previous).toBeFocused();
+
+  await previous.click();
+  const firstPageStart = dialog.getByText("Meeting passage 1.", { exact: true });
+  await expect(firstPageStart).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Tab");
+  await expect(next).toBeFocused();
+});
 
 test("shows the original transcript while speaker details load, then exports the saved timings", async ({
   page,
