@@ -26,6 +26,7 @@ export default defineConfig({
       },
     },
   ],
+  reporter: process.env.GITHUB_ACTIONS === "true" ? "github" : undefined,
   outputDir: "./results/playwright",
   testDir: "./e2e",
   timeout: 20_000,
