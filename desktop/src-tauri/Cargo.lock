@@ -5001,8 +5001,9 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-wdio-webdriver"
-version = "1.4.0"
-source = "git+https://github.com/webdriverio/desktop-mobile?rev=fb4a544bcc49605f6c6fb34f04b292abf428a72a#fb4a544bcc49605f6c6fb34f04b292abf428a72a"
+version = "1.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5a775b0b59f6f12b38d1f28667311a89cd07f532f540e27d65c6eadfba1156d8"
 dependencies = [
  "async-trait",
  "axum",

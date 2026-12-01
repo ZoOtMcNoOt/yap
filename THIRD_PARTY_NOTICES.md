@@ -33,15 +33,10 @@ notice shared by the bindings and the bundled libopus source.
 
 ## WebdriverIO optional native test driver
 
-The optional WDIO WebDriver plugin uses the MIT-licensed upstream fix at
-`webdriverio/desktop-mobile` revision
-`fb4a544bcc49605f6c6fb34f04b292abf428a72a` ([upstream PR #687](https://github.com/webdriverio/desktop-mobile/pull/687)).
-Its Windows bindings match Tauri 2.12 / WebView2 0.39. The reviewed controller
-boundary transfers an owned COM reference; on the current graph its types match.
-This test-only dependency is excluded from the normal production graph and is
-not a production WebDriver service. Return to a compatible published registry
-release after the required native smoke checks pass on that release.
-Exact revision/license/source hashes are in `THIRD_PARTY_PROVENANCE.json`.
+The native smoke tests use the MIT-licensed tauri-plugin-wdio-webdriver 1.5.1
+from the WebdriverIO Community. Cargo records the registry archive checksum.
+The reviewed source and license hashes are in `THIRD_PARTY_PROVENANCE.json`.
+[Published crate](https://crates.io/crates/tauri-plugin-wdio-webdriver/1.5.1)
 
 MIT License
 

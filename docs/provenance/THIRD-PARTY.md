@@ -50,15 +50,10 @@ that approval.
 
 ## Optional native test driver
 
-The WDIO embedded WebDriver dependency pins reviewed upstream revision
-`fb4a544bcc49605f6c6fb34f04b292abf428a72a` from the WebdriverIO repository.
-It fixes Tauri 2.12's Windows/WebView2 binding mismatch; the public 1.4.0 release
-still fails that build. The MIT notice is retained in the root notices, and the
-machine manifest binds the license, reviewed manifest/Windows source and local
-Cargo declarations. No driver source is copied into Yap, and the optional driver
-is excluded from the normal production graph. Return to a compatible registry
-release after its required native smoke checks pass. See the
-[dependency evidence](../evidence/dependency-refresh/2026-10-03/verification.md).
+The optional native test driver comes from crates.io. Cargo locks its archive
+checksum. The provenance manifest records the corresponding upstream revision,
+MIT license and reviewed Windows bindings. The root notices include the license.
+[Published driver](https://crates.io/crates/tauri-plugin-wdio-webdriver/1.5.1)
 
 ## Dependency and runtime provenance
 
