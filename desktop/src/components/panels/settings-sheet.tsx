@@ -34,7 +34,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
-import type { LiveCaptureMode, LiveInputDeviceView, LiveSessionView } from "@/lib/live-session";
+import type { LiveCaptureMode, LiveSessionView } from "@/lib/live-session";
 import type { AcousticLanguageDetectorControl } from "@/hooks/use-acoustic-language-detector-control";
 import type { LiveLanguageRoutingControl } from "@/hooks/use-live-language-routing";
 import type { SileroVadControl } from "@/hooks/use-silero-vad-control";
@@ -48,7 +48,6 @@ export type SettingsSheetProps = {
   fallbackModel: FallbackModelView | null;
   liveBusy: boolean;
   liveStartPending: boolean;
-  liveInputDevices: LiveInputDeviceView[];
   languageDetector: AcousticLanguageDetectorControl;
   liveLanguageRouting: LiveLanguageRoutingControl;
   liveSettingsError: string;
@@ -92,7 +91,6 @@ export function SettingsSheet({
   fallbackModel,
   liveBusy,
   liveStartPending,
-  liveInputDevices,
   languageDetector,
   liveLanguageRouting,
   liveSettingsError,
@@ -209,7 +207,6 @@ export function SettingsSheet({
                   <GeneralSettingsSection
                     liveActive={liveActive}
                     liveBusy={liveBusy}
-                    liveInputDevices={liveInputDevices}
                     liveLanguageRouting={liveLanguageRouting}
                     liveOverlayAction={liveOverlayAction}
                     liveSettingsError={liveSettingsError}

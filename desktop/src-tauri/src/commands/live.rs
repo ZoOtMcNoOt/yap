@@ -8,17 +8,7 @@ pub(super) fn live_status(
     state: tauri::State<'_, live::LiveSessionState>,
 ) -> Result<live::state::LiveSessionView, String> {
     authorization::ensure_main(&window)?;
-    Ok(state.update(|view| {
-        let requested_id = view.input_device_id.clone();
-        let resolved = live::devices::resolve_input_device(requested_id.as_deref());
-        if requested_id.is_some() {
-            view.input_device_id = resolved.id;
-        }
-        view.input_device_label = resolved.label;
-        if resolved.recovered {
-            view.error = Some("Selected microphone unavailable. Using default.".into());
-        }
-    }))
+    Ok(state.snapshot())
 }
 
 #[tauri::command]

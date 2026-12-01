@@ -2,6 +2,22 @@ use super::super::*;
 use crate::{live::settings::LiveSettings, runtime};
 
 #[test]
+fn restored_input_keeps_its_selection_and_readable_label_without_discovery() {
+    for (id, label) in [
+        ("2:Studio: USB", "Studio: USB"),
+        ("Legacy mic", "Legacy mic"),
+    ] {
+        let settings = LiveSettings {
+            input_device_id: Some(id.into()),
+            ..LiveSettings::default()
+        };
+        let view = LiveSessionView::from_settings(&settings);
+        assert_eq!(view.input_device_id.as_deref(), Some(id));
+        assert_eq!(view.input_device_label.as_deref(), Some(label));
+    }
+}
+
+#[test]
 fn live_start_uses_local_fallback_without_server() {
     assert_eq!(
         live_route_for(runtime::state::SetupState::FallbackReady, false),
