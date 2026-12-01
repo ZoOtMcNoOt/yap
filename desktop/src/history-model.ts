@@ -4,6 +4,7 @@ import {
 } from "@/lib/transcript-result-summary";
 
 export type TranscriptHistoryEntry = {
+  recordingId?: string;
   captureCommitPath?: string;
   name: string;
   origin?: "live" | "remote";
@@ -29,6 +30,7 @@ function isHistoryEntry(value: unknown): value is TranscriptHistoryEntry {
     typeof entry.outputPath === "string" &&
     typeof entry.createdAt === "string" &&
     (entry.origin === undefined || entry.origin === "live" || entry.origin === "remote") &&
+    (entry.recordingId === undefined || typeof entry.recordingId === "string") &&
     (entry.sessionId === undefined || typeof entry.sessionId === "string") &&
     (entry.warning === undefined || typeof entry.warning === "string") &&
     (entry.captureCommitPath === undefined || typeof entry.captureCommitPath === "string") &&

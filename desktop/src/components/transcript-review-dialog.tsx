@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
-  type ReactNode,
+  type ComponentProps, type ReactNode,
 } from "react";
 
 import { TranscriptPanel } from "@/components/panels/transcript-panel";
@@ -53,6 +53,7 @@ export function TranscriptReviewDialog({
   exportBusy,
   exportError,
   item,
+  knowledgeStaging,
   languageLabelReview,
   morphOrigin,
   onCopy,
@@ -76,6 +77,7 @@ export function TranscriptReviewDialog({
   exportBusy?: boolean;
   exportError?: string;
   item?: RecordingJobView;
+  knowledgeStaging?: ComponentProps<typeof TranscriptPanel>["knowledgeStaging"];
   languageLabelReview?: ReactNode;
   morphOrigin?: MorphRect;
   onCopy: (item: RecordingJobView) => void;
@@ -201,6 +203,7 @@ export function TranscriptReviewDialog({
               exportBusy={exportBusy}
               exportError={exportError}
               item={item}
+              knowledgeStaging={knowledgeStaging}
               languageLabelReview={languageLabelReview}
               onCopy={onCopy}
               onCorrect={onCorrect}

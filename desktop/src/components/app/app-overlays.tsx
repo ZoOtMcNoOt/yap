@@ -41,6 +41,7 @@ type AppOverlaysProps = {
   previewText?: string;
   revealPath: (path: string) => unknown;
   reviewMorphOrigin?: ComponentProps<typeof TranscriptReviewDialog>["morphOrigin"];
+  knowledgeStaging?: ComponentProps<typeof TranscriptReviewDialog>["knowledgeStaging"];
   selectedHistoryItem?: RecordingJobView;
   selectedHistoryEntry?: TranscriptHistoryEntry;
   settings: ReturnType<typeof useSettingsControl>;
@@ -76,6 +77,7 @@ export function AppOverlays({
   previewText,
   revealPath,
   reviewMorphOrigin,
+  knowledgeStaging,
   selectedHistoryItem,
   selectedHistoryEntry,
   settings,
@@ -131,6 +133,7 @@ export function AppOverlays({
       />
       <HelpSheet onOpenChange={onHelpOpenChange} onOpenSettings={() => openWorkspace("details")} open={helpOpen} />
       <TranscriptReviewDialog
+        knowledgeStaging={knowledgeStaging}
         onExportTimed={onExportTimed}
         speakerFailure={speakerFailure}
         exportBusy={exportBusy}

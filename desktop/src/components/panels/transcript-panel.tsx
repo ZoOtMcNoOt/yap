@@ -1,3 +1,4 @@
+import type { useArchivistIngestion } from "@/components/archivist/use-archivist-ingestion";
 import type { TranscriptReviewFailure } from "@/hooks/use-transcript-file-actions";
 import type { TimedExportFormat } from "@/speaker-transcript-export";
 import { Copy } from "@phosphor-icons/react/Copy";
@@ -91,14 +92,7 @@ export function TranscriptPanel({
   failureRef?: Ref<HTMLDivElement>;
   replacementAction?: { label: string; run: () => void };
   item?: RecordingJobView;
-  knowledgeStaging?: {
-    active: boolean;
-    canStage: boolean;
-    error: string;
-    onStage: () => void;
-    staged: boolean;
-    statusLine: string;
-  };
+  knowledgeStaging?: ReturnType<typeof useArchivistIngestion>;
   languageLabelReview?: ReactNode;
   onCopy: (item: RecordingJobView) => void;
   onCorrect?: () => void;
@@ -136,6 +130,7 @@ export function TranscriptPanel({
   const speakerPage = speakerProjection?.mode === "attributed" ? speakerProjection : undefined;
   const transcriptText = projectTranscriptText(text);
   const isMac = navigator.platform.startsWith("Mac");
+  const stagingStatusRef = useRef<HTMLParagraphElement>(null);
   const copyButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -203,6 +198,8 @@ export function TranscriptPanel({
                 "mt-2 text-xs",
                 knowledgeStaging.error ? "text-destructive" : "text-muted-foreground",
               )}
+              ref={stagingStatusRef}
+              tabIndex={-1}
               role={knowledgeStaging.error ? "alert" : "status"}
             >
               {knowledgeStaging.error || knowledgeStaging.statusLine}
@@ -275,11 +272,23 @@ export function TranscriptPanel({
                   </Button>
                 ))
               ) : null}
-              {knowledgeStaging ? (
+              {knowledgeStaging?.retryStatus ? (
+                <Button
+                  onClick={() => {
+                    knowledgeStaging.retryStatus?.();
+                    stagingStatusRef.current?.focus();
+                  }}
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                >
+                  <RotateCcw data-icon="inline-start" />Retry staging status
+                </Button>
+              ) : knowledgeStaging ? (
                 <Button
                   aria-label={`Stage ${item.name} for knowledge review`}
                   disabled={!knowledgeStaging.canStage}
-                  onClick={knowledgeStaging.onStage}
+                  onClick={knowledgeStaging.stage}
                   size="sm"
                   title={knowledgeStaging.statusLine}
                   type="button"

@@ -15,10 +15,6 @@ export default defineConfig(async (environment) =>
           path.resolve(import.meta.dirname, "../index.html"),
           path.resolve(
             import.meta.dirname,
-            "fixtures/archivist-ingestion-owner.html",
-          ),
-          path.resolve(
-            import.meta.dirname,
             "fixtures/transcript-correction-owner.html",
           ),
         ],
