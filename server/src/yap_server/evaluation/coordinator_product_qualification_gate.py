@@ -77,12 +77,18 @@ from yap_server.evaluation.checked_candidate import (
     admit_checked_candidate,
     bind_checked_candidate_evidence,
 )
+from yap_server.evaluation.complex_qualification_profile import (
+    require_full_complex_profile,
+)
 from yap_server.evaluation.owned_postgres_knowledge_runtime import (
     OwnedPostgresKnowledgeRuntime,
     StartedKnowledgeDatabase,
     load_knowledge_database_runtime_lock,
 )
-from yap_server.evaluation.private_json_evidence import write_new_private_json_evidence
+from yap_server.evaluation.private_json_evidence import (
+    new_private_evidence_destination,
+    write_new_private_json_evidence,
+)
 from yap_server.knowledge.knowledge_proposals import PostgresCoordinatorEvidenceReader
 from yap_server.knowledge.knowledge_tool_contract import KnowledgeToolCancelled
 from yap_server.pools.agent_vllm_service_profile import (
@@ -114,7 +120,6 @@ from .coordinator_qualification_gate import (
     _expected_proposal_rows,
     _proposal_rows,
     _require_exact_teardown,
-    _require_full_complex_profile,
     _restart_database,
     _sorted_rows,
     _tool_audit_rows,
@@ -1453,38 +1458,6 @@ def _candidate_input_paths(repository_root: Path) -> tuple[Path, ...]:
     return paths
 
 
-def _new_private_evidence_destination(
-    path: Path,
-    *,
-    repository_root: Path,
-) -> Path:
-    requested = Path(path)
-    absolute = Path(os.path.abspath(requested))
-    if (
-        not requested.is_absolute()
-        or requested != absolute
-        or requested.exists()
-        or requested.is_symlink()
-        or requested == repository_root
-        or repository_root in requested.parents
-    ):
-        raise ValueError(
-            "Coordinator product evidence destination must be new and outside the repository"
-        )
-    existing = requested.parent
-    while not existing.exists():
-        if existing == existing.parent:
-            raise ValueError(
-                "Coordinator product evidence destination must be new and outside the repository"
-            )
-        existing = existing.parent
-    if existing.is_symlink() or existing.resolve(strict=True) != existing:
-        raise ValueError(
-            "Coordinator product evidence destination must be new and outside the repository"
-        )
-    return requested
-
-
 def _private_observations(
     observations: Sequence[CoordinatorProductObservation],
 ) -> list[dict[str, object]]:
@@ -1528,9 +1501,8 @@ def run_coordinator_product_qualification_gate(
     runner: Runner = subprocess.run,
 ) -> dict[str, object]:
     root = repository_root.resolve(strict=True)
-    private_destination = _new_private_evidence_destination(
-        evidence_destination,
-        repository_root=root,
+    private_destination = new_private_evidence_destination(
+        evidence_destination, repository_root=root, gate="Coordinator product"
     )
     candidate = admit_checked_candidate(
         repository_root=root,
@@ -1551,11 +1523,7 @@ def run_coordinator_product_qualification_gate(
     profile_path = root / "server/agent-service-profiles/complex-orchestration.json"
     candidate_lock_path = root / "server/agent-reasoning-candidates.lock.json"
     profile = load_coordinator_service_profile(profile_path, candidate_lock_path)
-    _require_full_complex_profile(
-        profile.maximum_sequences,
-        profile.batch_invariant,
-        profile.launch_arguments,
-    )
+    require_full_complex_profile(profile, role="Coordinator")
     if (
         acceptance.maximum_normal_p95_milliseconds
         != semantic_acceptance.maximum_normal_p95_milliseconds

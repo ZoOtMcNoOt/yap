@@ -64,6 +64,7 @@ from yap_server.evaluation.owned_postgres_knowledge_runtime import (
     load_knowledge_database_runtime_lock,
 )
 from yap_server.evaluation.private_json_evidence import (
+    new_private_evidence_destination,
     write_new_private_json_evidence,
 )
 from yap_server.knowledge.generation_ledger import (
@@ -118,9 +119,8 @@ def run_student_qualification_gate(
     """Qualify Student without launching, swapping, or reducing its model."""
 
     root = repository_root.resolve(strict=True)
-    private_evidence_destination = _new_private_evidence_destination(
-        evidence_destination,
-        repository_root=root,
+    private_evidence_destination = new_private_evidence_destination(
+        evidence_destination, repository_root=root, gate="Student"
     )
     candidate = admit_checked_candidate(
         repository_root=root,
@@ -762,6 +762,7 @@ def _candidate_input_paths(repository_root: Path) -> tuple[Path, ...]:
         server / "tests/agents/test_student_runtime.py",
         server / "tests/evaluation/test_agent_admission_broker_observation.py",
         server / "tests/evaluation/test_student_qualification.py",
+        server / "tests/evaluation/test_private_json_evidence.py",
         server / "tests/evaluation/test_student_qualification_gate.py",
         server / "orchestrator/Cargo.toml",
         server / "orchestrator/Cargo.lock",
@@ -784,38 +785,6 @@ def _candidate_input_paths(repository_root: Path) -> tuple[Path, ...]:
     if len(set(paths)) != len(paths) or any(not path.is_file() for path in paths):
         raise ValueError("Student qualification candidate inputs are incomplete")
     return paths
-
-
-def _new_private_evidence_destination(
-    path: Path,
-    *,
-    repository_root: Path,
-) -> Path:
-    requested = Path(path)
-    absolute = Path(os.path.abspath(requested))
-    if (
-        not requested.is_absolute()
-        or requested != absolute
-        or requested.exists()
-        or requested.is_symlink()
-        or requested == repository_root
-        or repository_root in requested.parents
-    ):
-        raise ValueError(
-            "Student evidence destination must be new and outside the repository"
-        )
-    existing = requested.parent
-    while not existing.exists():
-        if existing.is_symlink() or existing.parent == existing:
-            raise ValueError(
-                "Student evidence destination must be new and outside the repository"
-            )
-        existing = existing.parent
-    if existing.is_symlink() or existing.resolve(strict=True) != existing:
-        raise ValueError(
-            "Student evidence destination must be new and outside the repository"
-        )
-    return requested
 
 
 def _write_new_private_text(path: Path, value: str) -> None:

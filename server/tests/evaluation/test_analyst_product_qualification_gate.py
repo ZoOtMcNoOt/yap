@@ -332,22 +332,18 @@ class AnalystProductQualificationGateTests(unittest.TestCase):
         self.assertEqual(len(failure), 1)
         self.assertIsInstance(failure[0], KnowledgeToolCancelled)
 
-    def test_private_destination_is_create_once_and_outside_repository(self) -> None:
-        with tempfile.TemporaryDirectory() as value:
-            outside = Path(value).resolve() / "receipt.json"
-            self.assertEqual(
-                gate._new_private_evidence_destination(
-                    outside,
-                    repository_root=REPOSITORY_ROOT,
-                ),
-                outside,
+    def test_gate_rejects_repository_evidence_before_qualification(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError, "Analyst product evidence destination must be new and outside"
+        ):
+            gate.run_analyst_product_qualification_gate(
+                repository_root=REPOSITORY_ROOT,
+                checked_head="a" * 40,
+                evidence_destination=REPOSITORY_ROOT / "receipt.json",
+                admission_socket_path=Path("/unused/admission.sock"),
+                rapid_state_path=Path("/unused/rapid.json"),
+                complex_state_path=Path("/unused/complex.json"),
             )
-            outside.write_text("reserved", encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "new and outside"):
-                gate._new_private_evidence_destination(
-                    outside,
-                    repository_root=REPOSITORY_ROOT,
-                )
 
     def test_gate_owns_two_restarts_http_runtimes_and_private_receipt(self) -> None:
         acceptance = gate.load_analyst_product_acceptance(
@@ -381,17 +377,6 @@ class AnalystProductQualificationGateTests(unittest.TestCase):
         )
         observations = tuple(object() for _ in range(10))
         authentication = {"exact": True}
-        profile = SimpleNamespace(
-            maximum_sequences=8,
-            batch_invariant=True,
-            launch_arguments=(),
-            candidate_id="candidate",
-            expected_model="model",
-            model_revision="b" * 40,
-            runtime_id="runtime",
-            profile_sha256="c" * 64,
-            candidate_lock_sha256="d" * 64,
-        )
         semantic_acceptance = SimpleNamespace(
             maximum_normal_p95_milliseconds=85_000,
             plan_sha256="e" * 64,
@@ -425,8 +410,6 @@ class AnalystProductQualificationGateTests(unittest.TestCase):
                     "return_value": semantic_acceptance
                 },
                 "load_analyst_qualification_corpus": {"return_value": corpus},
-                "load_analyst_service_profile": {"return_value": profile},
-                "_require_full_complex_profile": {},
                 "build_checked_admission_broker": {"return_value": "1" * 64},
                 "read_service_state": {"return_value": {"processGeneration": 7}},
                 "validate_state_identity": {},

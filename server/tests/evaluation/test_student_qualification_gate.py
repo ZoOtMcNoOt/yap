@@ -324,10 +324,15 @@ class StudentQualificationGateTests(unittest.TestCase):
             self.assertIn(b"private question", body)
 
     def test_private_destination_and_credential_are_create_once(self) -> None:
-        with self.assertRaisesRegex(ValueError, "outside the repository"):
-            gate._new_private_evidence_destination(
-                REPOSITORY_ROOT / "student-private.json",
+        with self.assertRaisesRegex(
+            ValueError, "Student evidence destination must be new and outside"
+        ):
+            gate.run_student_qualification_gate(
                 repository_root=REPOSITORY_ROOT,
+                checked_head="a" * 40,
+                evidence_destination=REPOSITORY_ROOT / "receipt.json",
+                admission_socket_path=Path("/unused/admission.sock"),
+                rapid_state_path=Path("/unused/rapid.json"),
             )
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "knowledge.dsn"

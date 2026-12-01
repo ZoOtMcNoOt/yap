@@ -79,7 +79,10 @@ from yap_server.evaluation.owned_postgres_knowledge_runtime import (
     StartedKnowledgeDatabase,
     load_knowledge_database_runtime_lock,
 )
-from yap_server.evaluation.private_json_evidence import write_new_private_json_evidence
+from yap_server.evaluation.private_json_evidence import (
+    new_private_evidence_destination,
+    write_new_private_json_evidence,
+)
 from yap_server.evaluation.student_qualification import (
     StudentExpectedEvidence,
     StudentQualificationAcceptance,
@@ -774,38 +777,6 @@ def _candidate_input_paths(repository_root: Path) -> tuple[Path, ...]:
     if any(not path.is_file() for path in paths):
         raise ValueError("Student product candidate inputs are incomplete")
     return paths
-
-
-def _new_private_evidence_destination(
-    path: Path,
-    *,
-    repository_root: Path,
-) -> Path:
-    requested = Path(path)
-    absolute = Path(os.path.abspath(requested))
-    if (
-        not requested.is_absolute()
-        or requested != absolute
-        or requested.exists()
-        or requested.is_symlink()
-        or requested == repository_root
-        or repository_root in requested.parents
-    ):
-        raise ValueError(
-            "Student product evidence destination must be new and outside the repository"
-        )
-    existing = requested.parent
-    while not existing.exists():
-        if existing == existing.parent:
-            raise ValueError(
-                "Student product evidence destination must be new and outside the repository"
-            )
-        existing = existing.parent
-    if existing.is_symlink() or existing.resolve(strict=True) != existing:
-        raise ValueError(
-            "Student product evidence destination must be new and outside the repository"
-        )
-    return requested
 
 
 def _request_wire(request: StudentRequest) -> dict[str, object]:
@@ -1843,9 +1814,8 @@ def run_student_product_qualification_gate(
     runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
 ) -> Mapping[str, object]:
     root = repository_root.resolve(strict=True)
-    private_destination = _new_private_evidence_destination(
-        evidence_destination,
-        repository_root=root,
+    private_destination = new_private_evidence_destination(
+        evidence_destination, repository_root=root, gate="Student product"
     )
     candidate = admit_checked_candidate(
         repository_root=root,

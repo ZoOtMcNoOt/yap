@@ -42,6 +42,7 @@ from yap_server.evaluation.owned_postgres_knowledge_runtime import (
     load_knowledge_database_runtime_lock,
 )
 from yap_server.evaluation.private_json_evidence import (
+    new_private_evidence_destination,
     write_new_private_json_evidence,
 )
 from yap_server.knowledge.terminology_authorization import (
@@ -83,9 +84,8 @@ def run_transcript_correction_qualification_gate(
     """Qualify one clean Scribe candidate without launching or swapping its model."""
 
     root = repository_root.resolve(strict=True)
-    private_evidence_destination = _new_private_evidence_destination(
-        evidence_destination,
-        repository_root=root,
+    private_evidence_destination = new_private_evidence_destination(
+        evidence_destination, repository_root=root, gate="Scribe"
     )
     candidate = admit_checked_candidate(
         repository_root=root,
@@ -218,34 +218,6 @@ def run_transcript_correction_qualification_gate(
     return receipt
 
 
-def _new_private_evidence_destination(
-    path: Path,
-    *,
-    repository_root: Path,
-) -> Path:
-    requested = Path(path)
-    absolute = Path(os.path.abspath(requested))
-    if (
-        not requested.is_absolute()
-        or requested != absolute
-        or requested.exists()
-        or requested.is_symlink()
-        or requested == repository_root
-        or repository_root in requested.parents
-    ):
-        raise ValueError("Scribe evidence destination must be new and outside the repository")
-    existing = requested.parent
-    while not existing.exists():
-        if existing.is_symlink() or existing.parent == existing:
-            raise ValueError(
-                "Scribe evidence destination must be new and outside the repository"
-            )
-        existing = existing.parent
-    if existing.is_symlink() or existing.resolve(strict=True) != existing:
-        raise ValueError("Scribe evidence destination must be new and outside the repository")
-    return requested
-
-
 def _candidate_input_paths(repository_root: Path) -> tuple[Path, ...]:
     server = repository_root / "server"
     fixed = (
@@ -296,6 +268,7 @@ def _candidate_input_paths(repository_root: Path) -> tuple[Path, ...]:
         server / "tests/agents/test_transcript_correction_service.py",
         server / "tests/agents/test_transcript_correction_terminology.py",
         server / "tests/evaluation/test_transcript_correction_qualification.py",
+        server / "tests/evaluation/test_private_json_evidence.py",
         server / "tests/evaluation/test_transcript_correction_qualification_gate.py",
         server / "tests/evaluation/test_transcript_correction_source_evidence.py",
         server / "tests/evaluation/test_agent_admission_broker_observation.py",

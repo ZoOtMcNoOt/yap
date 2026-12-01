@@ -462,27 +462,17 @@ class StudentProductQualificationGateTests(unittest.TestCase):
         )
         self.assertFalse(failed["qualified"])
 
-    def test_private_destination_is_create_once_and_outside_repository(self) -> None:
-        with tempfile.TemporaryDirectory() as value:
-            outside = Path(value).resolve() / "receipt.json"
-            self.assertEqual(
-                gate._new_private_evidence_destination(
-                    outside,
-                    repository_root=REPOSITORY_ROOT,
-                ),
-                outside,
-            )
-            outside.write_text("reserved", encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "new and outside"):
-                gate._new_private_evidence_destination(
-                    outside,
-                    repository_root=REPOSITORY_ROOT,
-                )
-
-        with self.assertRaisesRegex(ValueError, "new and outside"):
-            gate._new_private_evidence_destination(
-                REPOSITORY_ROOT / "student-private-receipt.json",
+    def test_gate_rejects_repository_evidence_before_qualification(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError, "Student product evidence destination must be new and outside"
+        ):
+            gate.run_student_product_qualification_gate(
                 repository_root=REPOSITORY_ROOT,
+                checked_head="a" * 40,
+                evidence_destination=REPOSITORY_ROOT / "receipt.json",
+                admission_socket_path=Path("/unused/admission.sock"),
+                rapid_state_path=Path("/unused/rapid.json"),
+                complex_state_path=Path("/unused/complex.json"),
             )
 
     def test_gate_owns_fresh_state_restarts_http_teardown_and_private_receipt(

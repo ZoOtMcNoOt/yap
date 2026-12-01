@@ -62,6 +62,7 @@ from yap_server.evaluation.owned_postgres_knowledge_runtime import (
     load_knowledge_database_runtime_lock,
 )
 from yap_server.evaluation.private_json_evidence import (
+    new_private_evidence_destination,
     write_new_private_json_evidence,
 )
 from yap_server.knowledge.generation_ledger import (
@@ -140,9 +141,8 @@ def run_librarian_qualification_gate(
     """Qualify Librarian without invoking either model provider."""
 
     root = repository_root.resolve(strict=True)
-    private_evidence_destination = _new_private_evidence_destination(
-        evidence_destination,
-        repository_root=root,
+    private_evidence_destination = new_private_evidence_destination(
+        evidence_destination, repository_root=root, gate="Librarian"
     )
     candidate = admit_checked_candidate(
         repository_root=root,
@@ -1046,38 +1046,6 @@ def _candidate_input_paths(repository_root: Path) -> tuple[Path, ...]:
     if len(set(paths)) != len(paths) or any(not path.is_file() for path in paths):
         raise ValueError("Librarian qualification candidate inputs are incomplete")
     return paths
-
-
-def _new_private_evidence_destination(
-    path: Path,
-    *,
-    repository_root: Path,
-) -> Path:
-    requested = Path(path)
-    absolute = Path(os.path.abspath(requested))
-    if (
-        not requested.is_absolute()
-        or requested != absolute
-        or requested.exists()
-        or requested.is_symlink()
-        or requested == repository_root
-        or repository_root in requested.parents
-    ):
-        raise ValueError(
-            "Librarian evidence destination must be new and outside the repository"
-        )
-    existing = requested.parent
-    while not existing.exists():
-        if existing.is_symlink() or existing.parent == existing:
-            raise ValueError(
-                "Librarian evidence destination must be new and outside the repository"
-            )
-        existing = existing.parent
-    if existing.is_symlink() or existing.resolve(strict=True) != existing:
-        raise ValueError(
-            "Librarian evidence destination must be new and outside the repository"
-        )
-    return requested
 
 
 def _write_new_private_text(path: Path, value: str) -> None:

@@ -53,11 +53,19 @@ class TranscriptCorrectionQualificationGateTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "credential is invalid"):
                 gate._write_new_private_text(path, "postgresql://changed")
 
-    def test_private_evidence_destination_rejects_the_repository(self) -> None:
-        with self.assertRaisesRegex(ValueError, "outside the repository"):
-            gate._new_private_evidence_destination(
-                REPOSITORY_ROOT / "scribe-private.json",
+    def test_gate_rejects_repository_evidence_before_qualification(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError, "Scribe evidence destination must be new and outside"
+        ):
+            gate.run_transcript_correction_qualification_gate(
                 repository_root=REPOSITORY_ROOT,
+                checked_head="a" * 40,
+                evidence_destination=REPOSITORY_ROOT / "receipt.json",
+                admission_socket_path=Path("/unused/admission.sock"),
+                rapid_state_path=Path("/unused/rapid.json"),
+                corpus_path=Path("/unused/corpus.json"),
+                corpus_sha256="b" * 64,
+                source_evidence_paths=(),
             )
 
     def test_gate_closes_services_tears_down_database_and_keeps_public_safe(self) -> None:
