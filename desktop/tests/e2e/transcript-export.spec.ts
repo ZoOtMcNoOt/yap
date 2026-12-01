@@ -240,6 +240,50 @@ test("copying a saved transcript beyond the preview limit preserves the complete
   expect(copied).toBe(transcript);
 });
 
+test("a slower History copy cannot replace the next transcript on the clipboard", async ({ page, context }) => {
+  await installExportBridge(page);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.addInitScript(() => {
+    localStorage.setItem("yap.transcriptHistory.v1", JSON.stringify([{
+      name: "Later meeting", outputPath: "/Later.txt", sourcePath: "/Later.wav",
+      createdAt: "2026-11-28T12:00:00.000Z",
+    }]));
+  });
+  await page.goto("/");
+  type CopyFixture = {
+    __TAURI_INTERNALS__: { invoke(command: string, args?: { path?: string }): Promise<unknown> };
+    finishRead(): void;
+    firstWrite?: Promise<void>;
+  };
+  await page.evaluate(() => {
+    const fixture = window as unknown as CopyFixture;
+    const host = fixture.__TAURI_INTERNALS__;
+    const invoke = host.invoke;
+    host.invoke = (command, args) => {
+      if (command !== "read_text_file") return invoke(command, args);
+      if (args?.path === "/Later.txt") return Promise.resolve("Later meeting transcript");
+      return new Promise<string>((resolve) => { fixture.finishRead = () => resolve("Earlier transcript"); });
+    };
+    const write = navigator.clipboard.write.bind(navigator.clipboard);
+    navigator.clipboard.write = (items) => {
+      const pending = write(items);
+      fixture.firstWrite ??= pending.catch(() => {});
+      return pending;
+    };
+  });
+  await page.getByRole("button", { name: "Copy transcript for restored.mp3" }).click();
+  await page.waitForFunction(() => Boolean((window as unknown as CopyFixture).finishRead));
+  await page.getByRole("button", { name: "Copy transcript for Later meeting" }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("Later meeting transcript");
+  await page.evaluate(async () => {
+    const fixture = window as unknown as CopyFixture;
+    fixture.finishRead();
+    await fixture.firstWrite;
+  });
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("Later meeting transcript");
+  await expect(page.getByText("Copy failed", { exact: true })).toHaveCount(0);
+});
+
 test("a failed source read keeps the clipboard after History has cached a preview", async ({ page, context }) => {
   await installExportBridge(page);
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
