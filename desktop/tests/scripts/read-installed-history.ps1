@@ -118,7 +118,8 @@ function Set-PickerFilename([IntPtr]$Dialog, [string]$Destination) {
     [Windows.Forms.SendKeys]::SendWait("^a^c")
     $copyTimer = [Diagnostics.Stopwatch]::StartNew()
     do {
-      if ([HistoryDesktop]::GetClipboardSequenceNumber() -ne $before -and [Windows.Forms.Clipboard]::GetText() -ceq $Destination) { return }
+      $selected = [Windows.Forms.Clipboard]::GetText()
+      if ($selected -ceq $Destination -and [HistoryDesktop]::GetClipboardSequenceNumber() -ne $before) { return }
       Start-Sleep -Milliseconds 80
     } while ($copyTimer.ElapsedMilliseconds -lt 700)
   } while ($timer.Elapsed.TotalSeconds -lt 10)
@@ -247,17 +248,22 @@ if (-not $matched) {
 }
 
 $copy = Wait-Control "Copy transcript for $recording" ([Windows.Automation.ControlType]::Button) $container
+$marker = "Before copying " + [Guid]::NewGuid()
+[Windows.Forms.Clipboard]::SetText($marker)
+if ([Windows.Forms.Clipboard]::GetText() -cne $marker) { throw "Could not initialize the disposable clipboard." }
+$expectedCopy = $reference.Replace("`r`n", "`n")
 $before = [HistoryDesktop]::GetClipboardSequenceNumber()
 Press-FocusedEnter $copy
 $copyDeadline = [Diagnostics.Stopwatch]::StartNew()
 do {
-  if ([HistoryDesktop]::GetClipboardSequenceNumber() -ne $before) {
-    $copied = [Windows.Forms.Clipboard]::GetText([Windows.Forms.TextDataFormat]::UnicodeText)
-    if ($copied.Replace("`r`n", "`n") -ceq $reference.Replace("`r`n", "`n")) { break }
-  }
+  # Request the data so an owner using delayed rendering can supply its text.
+  $copied = [Windows.Forms.Clipboard]::GetText([Windows.Forms.TextDataFormat]::UnicodeText)
+  if ($copied -cne $marker -and $copied.Replace("`r`n", "`n") -ceq $expectedCopy) { break }
+  $failure = Find-Control "Copy failed" ([Windows.Automation.ControlType]::Text)
+  if ($failure -and -not $failure.Current.IsOffscreen) { throw "The installed review reported Copy failed." }
   if ($copyDeadline.Elapsed.TotalSeconds -ge 10) {
     $changed = [HistoryDesktop]::GetClipboardSequenceNumber() -ne $before
-    throw "Copy from installed History timed out (clipboard changed=$changed, copied length=$($copied.Length), expected length=$($reference.Length))."
+    throw "Copy from installed History timed out (clipboard changed=$changed, marker retained=$($copied -ceq $marker), copied length=$($copied.Length), expected length=$($reference.Length))."
   }
   Start-Sleep -Milliseconds 100
 } while ($true)
