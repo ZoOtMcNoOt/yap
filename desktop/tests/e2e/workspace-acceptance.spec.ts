@@ -485,3 +485,50 @@ test("Settings can stop capture while local model startup is pending", async ({ 
   })).toBe(1);
   await expect(start).toBeEnabled();
 });
+
+test("dictation can restart without waiting for a microphone rescan", async ({ page }) => {
+  await installWorkspaceAcceptanceBridge(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  const scans = async () => (await calls(page)).filter(({ command }) => command === "list_input_devices").length;
+  await expect.poll(scans).toBeGreaterThan(0);
+  const initialScans = await scans();
+  await page.evaluate(() => {
+    const native = (globalThis as unknown as {
+      __TAURI_INTERNALS__: { invoke(command: string, args?: unknown): Promise<unknown> };
+    }).__TAURI_INTERNALS__;
+    const invoke = native.invoke;
+    let checkingMic = false;
+    native.invoke = async (command, args) => {
+      if (command === "start_live_session" || command === "stop_live_session") {
+        const idle = await invoke("live_status") as object;
+        return { ...idle, status: command === "start_live_session" ? "listening" : "idle" };
+      }
+      if (command === "preflight_input_device") {
+        checkingMic = true;
+        return invoke("live_status");
+      }
+      if (command === "list_input_devices") {
+        await invoke(command, args);
+        if (!checkingMic) return new Promise(() => {});
+        return [{ id: "usb", label: "USB microphone", isDefault: false, selected: false }];
+      }
+      return invoke(command, args);
+    };
+  });
+
+  const start = settings.getByRole("button", { name: "Start", exact: true });
+  const stop = settings.getByRole("button", { name: "Stop", exact: true });
+  await start.click();
+  await stop.click();
+  await expect(start).toBeEnabled();
+  await start.click();
+  await stop.click();
+  await expect(start).toBeEnabled();
+  expect(await scans()).toBe(initialScans);
+
+  await settings.getByRole("button", { name: "Check", exact: true }).click();
+  await settings.getByRole("combobox", { name: "Microphone" }).click();
+  await expect(page.getByRole("option", { name: "USB microphone" })).toBeVisible();
+});

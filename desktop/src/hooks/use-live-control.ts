@@ -82,7 +82,10 @@ export function useLiveControl() {
   }, [acceptLiveView, refreshLiveView]);
 
   const updateLive = useCallback(
-    async (action: () => Promise<LiveSessionView>, message?: string) => {
+    async (
+      action: () => Promise<LiveSessionView>,
+      { message, refreshDevices }: { message?: string; refreshDevices?: boolean } = {},
+    ) => {
       if (!isTauri()) return;
       const previous = currentCommand.current;
       if (previous && !(previous.run === startLiveSession && action === stopLiveSession)) return;
@@ -95,9 +98,11 @@ export function useLiveControl() {
         const view = await action();
         if (currentCommand.current !== command) return;
         acceptLiveView(view);
-        const devices = await listInputDevices();
-        if (currentCommand.current !== command) return;
-        setLiveInputDevices(devices);
+        if (refreshDevices) {
+          const devices = await listInputDevices();
+          if (currentCommand.current !== command) return;
+          setLiveInputDevices(devices);
+        }
         if (message) toast.success(message);
       } catch (error) {
         if (currentCommand.current !== command) return;
@@ -116,35 +121,37 @@ export function useLiveControl() {
 
   const updateLiveOverlay = useCallback(
     (enabled: boolean) => {
-      void updateLive(() => setLiveOverlayEnabled(enabled), enabled ? "Live overlay enabled" : "Live overlay hidden");
+      void updateLive(() => setLiveOverlayEnabled(enabled), {
+        message: enabled ? "Live overlay enabled" : "Live overlay hidden",
+      });
     },
     [updateLive],
   );
 
   const updateLiveHotkey = useCallback(
-    () => updateLive(recordLiveHotkey, "Live shortcut updated"),
+    () => updateLive(recordLiveHotkey, { message: "Live shortcut updated" }),
     [updateLive],
   );
 
   const resetLiveHotkey = useCallback(() => {
-    void updateLive(resetLiveHotkeyToDefault, "Live shortcut reset");
+    void updateLive(resetLiveHotkeyToDefault, { message: "Live shortcut reset" });
   }, [updateLive]);
 
   const clearLiveShortcut = useCallback(() => {
-    void updateLive(clearLiveHotkey, "Live shortcut cleared");
+    void updateLive(clearLiveHotkey, { message: "Live shortcut cleared" });
   }, [updateLive]);
 
   const updateLivePasteHotkey = useCallback(
-    () => updateLive(recordLivePasteHotkey, "Paste shortcut updated"),
+    () => updateLive(recordLivePasteHotkey, { message: "Paste shortcut updated" }),
     [updateLive],
   );
 
   const clearLivePasteShortcut = useCallback(() => {
-    void updateLive(clearLivePasteHotkey, "Paste shortcut cleared");
+    void updateLive(clearLivePasteHotkey, { message: "Paste shortcut cleared" });
   }, [updateLive]);
 
   const resetLivePasteHotkey = useCallback(() => {
-    void updateLive(resetLivePasteHotkeyToDefault, "Paste shortcut reset");
+    void updateLive(resetLivePasteHotkeyToDefault, { message: "Paste shortcut reset" });
   }, [updateLive]);
 
   const updateLiveCaptureMode = useCallback(
@@ -156,13 +163,13 @@ export function useLiveControl() {
 
   const updateInputDevice = useCallback(
     (deviceId?: string) => {
-      void updateLive(() => setInputDevice(deviceId));
+      void updateLive(() => setInputDevice(deviceId), { refreshDevices: true });
     },
     [updateLive],
   );
 
   const preflightLiveInput = useCallback(() => {
-    void updateLive(preflightInputDevice);
+    void updateLive(preflightInputDevice, { refreshDevices: true });
   }, [updateLive]);
 
   const startLive = useCallback(() => {
