@@ -4,7 +4,9 @@ import { createHash } from "node:crypto";
 import {
   chmodSync,
   closeSync,
+  copyFileSync,
   existsSync,
+  globSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -20,10 +22,9 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
-  admitIntegratedGateAttempt,
   assertGateRunnerNodeRuntime,
   assertIntegratedGateManifestMatchesAdmission,
   completeIntegratedGateAttempt,
@@ -80,6 +81,7 @@ import {
 import {
   openVerifiedCommandLog,
 } from "../../../../verification/bounded-command-log.mjs";
+import { commitGitFixture } from "./release-git-fixture.mjs";
 
 const contractRoot = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(contractRoot, "..", "..", "..", "..");
@@ -1903,12 +1905,27 @@ test("integrated gate admits only the oldest remote status in a reservation race
   }
 });
 
-test("identity admission returns no capability and stores only its protected digest", () => {
+test("identity admission returns no capability and stores only its protected digest", async (t) => {
+  // The runner resolves both Git and the canonical manifests from its own module location.
+  const repository = mkdtempSync(path.join(realpathSync.native(os.tmpdir()), "yap-gate-repo-"));
+  t.after(() => rmSync(repository, { recursive: true, force: true }));
+  for (const file of globSync([
+    "verification/*.{mjs,json}",
+    "verification/private-gate-artifacts.ps1",
+    "desktop/tests/wdio/*-evidence.js",
+    "desktop/package.json",
+  ], { cwd: repoRoot })) {
+    const destination = path.join(repository, file);
+    mkdirSync(path.dirname(destination), { recursive: true });
+    copyFileSync(path.join(repoRoot, file), destination);
+  }
+  const repositoryHead = commitGitFixture(repository);
+  const fixtureVerification = path.join(repository, "verification");
+  const fixtureManifestPath = path.join(fixtureVerification, "integrated-identity-access-gate.json");
+  const { admitIntegratedGateAttempt } = await import(
+    pathToFileURL(path.join(fixtureVerification, "integrated-gate-runner.mjs")).href
+  );
   const root = createCanonicalTemporaryDirectory("yap-identity-admission-");
-  const repositoryHead = execFileSync("git", ["rev-parse", "HEAD"], {
-    cwd: repoRoot,
-    encoding: "utf8",
-  }).trim();
   const privatePlanPath = path.join(root, "private-plan.json");
   const runtimePreparation = Object.fromEntries(
     ["cohere-vllm", "nemotron-nemo", "language-detection"].map((runtime, index) => {
@@ -1965,7 +1982,7 @@ test("identity admission returns no capability and stores only its protected dig
       () => admitIntegratedGateAttempt({
         checkedHead: repositoryHead,
         evidenceRoot: root,
-        manifestPath: identityManifestPath,
+        manifestPath: fixtureManifestPath,
         privatePlanPath,
         statusClient: rejectedStatusClient,
         verifyAdmissionPrerequisites() {
@@ -1983,7 +2000,7 @@ test("identity admission returns no capability and stores only its protected dig
     const admitted = admitIntegratedGateAttempt({
       checkedHead: repositoryHead,
       evidenceRoot: root,
-      manifestPath: identityManifestPath,
+      manifestPath: fixtureManifestPath,
       privatePlanPath,
       statusClient,
       verifyAdmissionPrerequisites({ checkedHead: prerequisiteHead }) {

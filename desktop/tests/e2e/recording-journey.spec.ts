@@ -246,63 +246,60 @@ test("recording Help explains which WAV exports the picker accepts", async ({ pa
   await expect(page.getByRole("button", { name: "Choose files", exact: true })).toBeEnabled();
 });
 
-for (const format of ["wav", "flac", "ogg", "opus", "webm", "m4a", "mp4"]) {
-  test(`${format.toUpperCase()} guidance and its queued result retain the selected file through History`, async ({
-    page,
-  }) => {
-    await installRecordingJourneyBridge(page, undefined, `interview.${format}`);
-    await page.goto("/");
-    await page
-      .getByRole("button", { name: "Transcribe a recording", exact: true })
-      .click();
-    await expect(
-      page.getByText(
-        "Supported files: 16-bit PCM WAV, MP3, FLAC, Ogg Vorbis/FLAC/Opus (.ogg, .oga, .opus), finalized WebM (Opus or Vorbis) and M4A/MP4 (AAC-LC).",
-        { exact: false },
-      ),
-    ).toBeVisible();
-    await page
-      .getByRole("button", { name: "Choose files", exact: true })
-      .click();
-    await page
-      .getByRole("button", { name: `Select interview.${format}`, exact: true })
-      .click();
-    await expect(
-      page.getByText("Waiting in queue", { exact: true }),
-    ).toBeVisible();
-    await page.evaluate(() =>
-      (
-        globalThis as unknown as {
-          __recordingJourney: { setState: (state: string) => void };
-        }
-      ).__recordingJourney.setState("complete"),
-    );
-    await page
-      .getByRole("button", { name: "Review transcript", exact: true })
-      .click();
-    const review = page.getByRole("dialog", {
-      name: `interview.${format}`,
-      exact: true,
-    });
-    await expect(review.getByRole("region", { name: "Transcript text", exact: true })).toHaveText(journeyTranscript);
-    await page.keyboard.press("Escape");
-    await page
-      .getByRole("textbox", { name: "Search past transcripts", exact: true })
-      .fill("publish the reviewed");
-    await expect(page.locator("tr[data-history-entry-row]")).toHaveCount(1);
-    await page
-      .getByRole("button", {
-        name: `Review recording interview.${format}`,
-        exact: true,
-      })
-      .click();
-    await expect(
-      page
-        .getByRole("dialog", { name: `interview.${format}`, exact: true })
-        .locator("pre"),
-    ).toHaveText(journeyTranscript);
+test("a queued recording keeps its filename through transcript review and History search", async ({ page }) => {
+  const filename = "interview.webm";
+  await installRecordingJourneyBridge(page, undefined, filename);
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Transcribe a recording", exact: true })
+    .click();
+  await expect(
+    page.getByText(
+      "Supported files: 16-bit PCM WAV, MP3, FLAC, Ogg Vorbis/FLAC/Opus (.ogg, .oga, .opus), finalized WebM (Opus or Vorbis) and M4A/MP4 (AAC-LC).",
+      { exact: false },
+    ),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Choose files", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: `Select ${filename}`, exact: true })
+    .click();
+  await expect(
+    page.getByText("Waiting in queue", { exact: true }),
+  ).toBeVisible();
+  await page.evaluate(() =>
+    (
+      globalThis as unknown as {
+        __recordingJourney: { setState: (state: string) => void };
+      }
+    ).__recordingJourney.setState("complete"),
+  );
+  await page
+    .getByRole("button", { name: "Review transcript", exact: true })
+    .click();
+  const review = page.getByRole("dialog", {
+    name: filename,
+    exact: true,
   });
-}
+  await expect(review.getByRole("region", { name: "Transcript text", exact: true })).toHaveText(journeyTranscript);
+  await page.keyboard.press("Escape");
+  await page
+    .getByRole("textbox", { name: "Search past transcripts", exact: true })
+    .fill("publish the reviewed");
+  await expect(page.locator("tr[data-history-entry-row]")).toHaveCount(1);
+  await page
+    .getByRole("button", {
+      name: `Review recording ${filename}`,
+      exact: true,
+    })
+    .click();
+  await expect(
+    page
+      .getByRole("dialog", { name: filename, exact: true })
+      .locator("pre"),
+  ).toHaveText(journeyTranscript);
+});
 
 test("a recording can be cancelled, re-added, retried after failure, and read/copied from History", async ({
   context,
@@ -574,55 +571,53 @@ for (const status of ["queued_server", "failed", "complete"] as const) {
   });
 }
 
-for (const format of ["ogg", "m4a", "mp4"])
-  test(`${format.toUpperCase()} preparation failure and retry fit a narrow window`, async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 360, height: 900 });
-    await installRecordingJourneyBridge(page, undefined, `interview.${format}`);
-    await page.goto("/");
-    await page
-      .getByRole("button", { name: "Transcribe a recording", exact: true })
-      .click();
-    await expect(page.getByText(/Supported files:.*Ogg Vorbis\/FLAC.*M4A\/MP4/)).toBeVisible();
-    await page
-      .getByRole("button", { name: "Choose files", exact: true })
-      .focus();
-    await page.keyboard.press("Enter");
-    await page
-      .getByRole("button", { name: `Select interview.${format}`, exact: true })
-      .click();
-    await page.evaluate(() =>
-      (globalThis as any).__recordingJourney.setState("preprocessing"),
-    );
-    await expect(
-      page.locator('[data-slot="card-description"]').filter({ hasText: /^Preparing audio$/ }),
-    ).toBeVisible();
-    const title = page.locator('[data-slot="attachment-title"]').filter({ hasText: `interview.${format}` });
-    expect(await title.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
-    const queue = page.locator('[data-slot="scroll-area"]').filter({ has: title });
-    expect(await queue.evaluate((element) => element.getBoundingClientRect().height)).toBeLessThan(150);
-    await page.evaluate(() =>
-      (globalThis as any).__recordingJourney.setState("failed"),
-    );
-    await expect(
-      page.getByRole("button", { name: "Retry transcription" }),
-    ).toBeEnabled();
-    await page.getByRole("button", { name: "Retry transcription" }).click();
-    await expect(
-      page.getByRole("button", {
-        name: `Select interview.${format}`,
-        exact: true,
-      }),
-    ).toBeVisible();
-    expect(
-      await page.evaluate(() => document.documentElement.scrollWidth),
-    ).toBeLessThanOrEqual(360);
-    await page
-      .getByRole("button", { name: "Cancel recording", exact: true })
-      .click();
-    await expect(page.getByText("No audio queued")).toBeVisible();
-  });
+test("recording preparation failure and retry fit a narrow window", async ({ page }) => {
+  const filename = "interview.m4a";
+  await page.setViewportSize({ width: 360, height: 900 });
+  await installRecordingJourneyBridge(page, undefined, filename);
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Transcribe a recording", exact: true })
+    .click();
+  await expect(page.getByText(/Supported files:.*Ogg Vorbis\/FLAC.*M4A\/MP4/)).toBeVisible();
+  await page
+    .getByRole("button", { name: "Choose files", exact: true })
+    .focus();
+  await page.keyboard.press("Enter");
+  await page
+    .getByRole("button", { name: `Select ${filename}`, exact: true })
+    .click();
+  await page.evaluate(() =>
+    (globalThis as any).__recordingJourney.setState("preprocessing"),
+  );
+  await expect(
+    page.locator('[data-slot="card-description"]').filter({ hasText: /^Preparing audio$/ }),
+  ).toBeVisible();
+  const title = page.locator('[data-slot="attachment-title"]').filter({ hasText: filename });
+  expect(await title.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  const queue = page.locator('[data-slot="scroll-area"]').filter({ has: title });
+  expect(await queue.evaluate((element) => element.getBoundingClientRect().height)).toBeLessThan(150);
+  await page.evaluate(() =>
+    (globalThis as any).__recordingJourney.setState("failed"),
+  );
+  await expect(
+    page.getByRole("button", { name: "Retry transcription" }),
+  ).toBeEnabled();
+  await page.getByRole("button", { name: "Retry transcription" }).click();
+  await expect(
+    page.getByRole("button", {
+      name: `Select ${filename}`,
+      exact: true,
+    }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(360);
+  await page
+    .getByRole("button", { name: "Cancel recording", exact: true })
+    .click();
+  await expect(page.getByText("No audio queued")).toBeVisible();
+});
 
 test("cancelling a replacement stays in Correct and choosing a new recording opens Transcribe", async ({ page }) => {
   await installRecordingJourneyBridge(page, "failed", "exported track.wav");

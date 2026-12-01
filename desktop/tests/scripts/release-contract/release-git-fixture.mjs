@@ -26,6 +26,11 @@ export async function createReleaseGitFixture(prefix = "yap-release-contract-") 
     await mkdir(path.dirname(absolutePath), { recursive: true });
     await writeFile(absolutePath, contents);
   }
+  const commitSha = commitGitFixture(fixtureRoot);
+  return { commitSha, files, fixtureRoot };
+}
+
+export function commitGitFixture(fixtureRoot) {
   execFileSync("git", ["init", "-q"], { cwd: fixtureRoot });
   execFileSync("git", ["config", "user.email", "release-fixture@example.invalid"], {
     cwd: fixtureRoot,
@@ -33,7 +38,7 @@ export async function createReleaseGitFixture(prefix = "yap-release-contract-") 
   execFileSync("git", ["config", "user.name", "Release Fixture"], { cwd: fixtureRoot });
   execFileSync("git", ["config", "core.autocrlf", "false"], { cwd: fixtureRoot });
   execFileSync("git", ["add", "."], { cwd: fixtureRoot });
-  execFileSync("git", ["commit", "-q", "-m", "release fixture"], { cwd: fixtureRoot });
+  execFileSync("git", ["commit", "-q", "-m", "test fixture"], { cwd: fixtureRoot });
   const commitSha = execFileSync("git", ["rev-parse", "HEAD^{commit}"], {
     cwd: fixtureRoot,
     encoding: "utf8",
@@ -42,5 +47,5 @@ export async function createReleaseGitFixture(prefix = "yap-release-contract-") 
     execFileSync("git", ["status", "--porcelain"], { cwd: fixtureRoot, encoding: "utf8" }).trim(),
     "",
   );
-  return { commitSha, files, fixtureRoot };
+  return commitSha;
 }
