@@ -394,7 +394,7 @@ test("server CI uses the reviewed exact uv environment and lock-bound cache", as
 
   assert.ok(setupUv, "server CI must use the reviewed setup-uv action revision");
   assert.deepEqual(setupUv.with, {
-    version: "0.11.21",
+    version: "0.13.11",
     "enable-cache": true,
     "cache-dependency-glob": "server/uv.lock",
   });
@@ -569,7 +569,7 @@ test("mock OIDC CI is the reviewed pinned Linux Docker closure", async () => {
   });
   assert.deepEqual(setupPython?.with, { "python-version": "3.12" });
   assert.deepEqual(setupUv?.with, {
-    version: "0.11.21",
+    version: "0.13.11",
     "enable-cache": true,
     "cache-dependency-glob": "server/uv.lock",
   });
