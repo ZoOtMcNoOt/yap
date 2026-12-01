@@ -159,7 +159,8 @@ class CoordinatorContractTests(unittest.TestCase):
             },
         )
         self.assertEqual(
-            coordinator_request_sha256(request), coordinator_request_sha256(request)
+            coordinator_request_sha256(request),
+            "951a4bd47ec91e347dd41812cb25ca1aea443bdd80e40ff817e17011cc613622",
         )
         for changed in (
             {**request.to_wire(), "schemaVersion": 1.0},
@@ -184,7 +185,7 @@ class CoordinatorContractTests(unittest.TestCase):
         validate_coordinator_evidence(_request(), evidence)
         self.assertEqual(
             coordinator_work_sha256(_request(), evidence),
-            coordinator_work_sha256(_request(), evidence),
+            "334f92e7beda0fde78224af0239b3e8de1b7a28c367a7875094fb4e892b4f41d",
         )
 
         for changes in (

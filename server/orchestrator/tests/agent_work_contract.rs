@@ -1,7 +1,11 @@
+mod support;
+
 use std::time::Duration;
 
+use support::{cancellation_token, owner, request_id, role_binding, source_sha};
+
 use yap_server_orchestrator::{
-    AgentPurpose, AgentRole, AgentWorkRequest, ExecutionRoute, SchedulingClass, WorkOwner,
+    AgentPurpose, AgentRole, AgentWorkRequest, ExecutionRoute, SchedulingClass,
 };
 
 #[test]
@@ -63,65 +67,4 @@ fn every_agent_role_has_one_exact_purpose_route_and_scheduling_class() {
         Duration::from_secs(30),
     )
     .unwrap();
-}
-
-fn role_binding(role: AgentRole) -> (AgentPurpose, ExecutionRoute, SchedulingClass) {
-    match role {
-        AgentRole::Scribe => (
-            AgentPurpose::TranscriptCorrect,
-            ExecutionRoute::RapidAutomation,
-            SchedulingClass::Hot,
-        ),
-        AgentRole::Archivist => (
-            AgentPurpose::KnowledgeIngest,
-            ExecutionRoute::ServerIo,
-            SchedulingClass::BackgroundIo,
-        ),
-        AgentRole::Student => (
-            AgentPurpose::LearningQuestions,
-            ExecutionRoute::RapidAutomation,
-            SchedulingClass::BackgroundLlm,
-        ),
-        AgentRole::Curator => (
-            AgentPurpose::KnowledgePropose,
-            ExecutionRoute::ComplexOrchestration,
-            SchedulingClass::BackgroundLlm,
-        ),
-        AgentRole::Auditor => (
-            AgentPurpose::KnowledgeAudit,
-            ExecutionRoute::ComplexOrchestration,
-            SchedulingClass::IdleOnly,
-        ),
-        AgentRole::Librarian => (
-            AgentPurpose::KnowledgeRead,
-            ExecutionRoute::ServerIo,
-            SchedulingClass::Interactive,
-        ),
-        AgentRole::Analyst => (
-            AgentPurpose::KnowledgeAnswer,
-            ExecutionRoute::ComplexOrchestration,
-            SchedulingClass::Interactive,
-        ),
-        AgentRole::Coordinator => (
-            AgentPurpose::ConversationCoordinate,
-            ExecutionRoute::ComplexOrchestration,
-            SchedulingClass::BackgroundLlm,
-        ),
-    }
-}
-
-fn owner(subject: &str) -> WorkOwner {
-    WorkOwner::new("tenant-a".to_owned(), subject.to_owned()).unwrap()
-}
-
-fn request_id(index: usize) -> String {
-    format!("agent-request-{index}")
-}
-
-fn cancellation_token(index: usize) -> String {
-    format!("{index:064x}")
-}
-
-fn source_sha(index: usize) -> String {
-    format!("{:064x}", index + 1)
 }
