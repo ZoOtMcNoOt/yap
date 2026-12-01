@@ -14,6 +14,8 @@ public static class InstalledWorkspace
     private static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")]
     private static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindowAsync(IntPtr window, int command);
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool PostMessageW(IntPtr window, uint message, UIntPtr wParam, IntPtr lParam);
 
@@ -43,9 +45,9 @@ public static class InstalledWorkspace
 
     public static void Minimize(IntPtr window, int seconds)
     {
-        const uint WM_SYSCOMMAND = 0x0112, SC_MINIMIZE = 0xF020;
-        if (!PostMessageW(window, WM_SYSCOMMAND, new UIntPtr(SC_MINIMIZE), IntPtr.Zero))
-            throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+        const int SW_MINIMIZE = 6;
+        if (!ShowWindowAsync(window, SW_MINIMIZE))
+            throw new InvalidOperationException("Windows could not queue the workspace minimize request.");
         Wait(() => IsIconic(window), seconds, "The original window did not minimize.");
     }
 

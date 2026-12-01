@@ -165,6 +165,8 @@ function Test-InstalledWorkspace {
   $evidence = & (Join-Path $PSScriptRoot "get-installed-package-evidence.ps1") -InstallLocation $installLocation -RegisteredVersion $registeredVersion
   $logPath = Join-Path $appDataRoot "logs\yap.log"
   $readyMessage = "single instance: workspace ready for activation"
+  $shownMessage = "single instance: showed the initial workspace"
+  $previousShown = Get-LogMessageCount $logPath $shownMessage
   $previousReady = Get-LogMessageCount $logPath $readyMessage
   $previousStarts = Get-LogMessageCount $logPath "app start"
   $appProcess = Start-Process -FilePath $appExecutable -PassThru
@@ -182,6 +184,12 @@ function Test-InstalledWorkspace {
     $window = [InstalledWorkspace]::Find($appProcess.Id, $LaunchTimeoutSeconds, "Yap")
     if ((Get-LogMessageCount $logPath $readyMessage) -le $previousReady) {
       throw "The installed workspace became visible before it could handle a second launch."
+    }
+    while ((Get-LogMessageCount $logPath $shownMessage) -le $previousShown) {
+      if ($appProcess.HasExited -or $launchTimer.Elapsed.TotalSeconds -ge $LaunchTimeoutSeconds) {
+        throw "The installed app did not finish showing its initial workspace."
+      }
+      Start-Sleep -Milliseconds 100
     }
     if ($CheckOfflineHistory) {
       $browserTimer = [Diagnostics.Stopwatch]::StartNew()

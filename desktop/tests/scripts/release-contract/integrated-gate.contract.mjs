@@ -420,9 +420,10 @@ const identityExactCommands = {
     "node",
     "verification/verify-windows-build-tools-optional-diagnostics-opt-out.mjs",
   ],
+  "frontend.node-runtime": ["node", "../verification/assert-node.mjs"],
   "frontend.dependencies": [
     "corepack",
-    "pnpm@11.11.0",
+    "pnpm@12.25.1",
     "install",
     "--frozen-lockfile",
     "--force",
@@ -1910,6 +1911,7 @@ test("identity admission returns no capability and stores only its protected dig
   const repository = mkdtempSync(path.join(realpathSync.native(os.tmpdir()), "yap-gate-repo-"));
   t.after(() => rmSync(repository, { recursive: true, force: true }));
   for (const file of globSync([
+    ".node-version",
     "verification/*.{mjs,json}",
     "verification/private-gate-artifacts.ps1",
     "desktop/tests/wdio/*-evidence.js",
@@ -2034,7 +2036,7 @@ test("identity admission returns no capability and stores only its protected dig
 });
 
 test("integrated gate rejects a wrong runner runtime before consuming the attempt", () => {
-  assert.doesNotThrow(() => assertGateRunnerNodeRuntime("24.14.0"));
+  assert.doesNotThrow(() => assertGateRunnerNodeRuntime("26.14.0"));
   assert.throws(
     () => assertGateRunnerNodeRuntime("26.3.1"),
     /attempt has not started/,

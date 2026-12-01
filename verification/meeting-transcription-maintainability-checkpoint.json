@@ -6,14 +6,14 @@
       "id": "frontend.node-runtime",
       "executor": "command",
       "cwd": "desktop",
-      "command": ["node", "./tests/scripts/assert-node24.mjs"],
+      "command": ["node", "../verification/assert-node.mjs"],
       "timeoutMs": 120000
     },
     {
       "id": "frontend.dependencies",
       "executor": "command",
       "cwd": "desktop",
-      "command": ["corepack", "pnpm@11.11.0", "install", "--frozen-lockfile"],
+      "command": ["corepack", "pnpm@12.25.1", "install", "--frozen-lockfile"],
       "timeoutMs": 1800000
     },
     {

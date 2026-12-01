@@ -875,7 +875,7 @@ See the complete [ownership map](boundaries/EXECUTABLE-OWNERSHIP.md) and public
 
 ## Build and verification boundaries
 
-The frontend uses Node 24 and pnpm 11.11.0. Native code uses Rust 1.96. The
+The frontend uses Node 26 LTS and pnpm 12.25.1. Native code uses Rust 1.96. The
 portable server supports Python 3.12 only. Windows automation requires
 PowerShell Core 7.4 or newer. No third-party desktop identity-provider SDK or
 sidecar is a shipped runtime or build dependency; the inbox WAM adapter remains

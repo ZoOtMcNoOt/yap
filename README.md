@@ -45,7 +45,7 @@ Start with WAV, MP3, FLAC, Ogg or a supported M4A/MP4 recording. Check the conta
 
 ### Preview the interface
 
-Use **Node 24** and **pnpm 11.11.0**. From the repository root:
+Use **Node 26.14 or newer in the 26.x LTS line** and **pnpm 12.25.1**. From the repository root:
 
 ```bash
 cd desktop

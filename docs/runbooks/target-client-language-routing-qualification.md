@@ -59,7 +59,7 @@ receive only code, plans, and the final non-sensitive status claim after review.
 - A Windows host whose actual processor name and logical-processor count are
   recorded in the private evidence. Phase 6 makes no minimum-device,
   battery-life, or thermal claim from this run.
-- A clean candidate SHA with Node 24, pnpm, Rust, the Tauri build dependencies,
+- A clean candidate SHA with Node 26 LTS, pnpm, Rust, the Tauri build dependencies,
   and all crates/packages already cached locally.
 - Verified local installations of the pinned Nemotron INT8, Silero, and
   AmberNet QDQ INT8 artifacts under one private models root. No gate step may

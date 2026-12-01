@@ -8,7 +8,7 @@
       "cwd": "desktop",
       "command": [
         "node",
-        "./tests/scripts/assert-node24.mjs"
+        "../verification/assert-node.mjs"
       ],
       "timeoutMs": 120000
     },
@@ -18,7 +18,7 @@
       "cwd": "desktop",
       "command": [
         "corepack",
-        "pnpm@11.11.0",
+        "pnpm@12.25.1",
         "install",
         "--frozen-lockfile",
         "--force",

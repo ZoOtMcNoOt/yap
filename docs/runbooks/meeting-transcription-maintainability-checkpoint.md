@@ -36,7 +36,7 @@ silently lock the client language decision.
 ## Freeze and prepare the checked image
 
 Start from a clean checkout at the exact candidate head. The Windows controller
-needs Node 24, `uv`, the Visual Studio Rust build environment, the checked
+needs Node 26 LTS, `uv`, the Visual Studio Rust build environment, the checked
 private-server SSH profile, and a private gate root outside Git. The GB10 needs
 the exact Tiron and ECAPA snapshots named by
 `server/meeting-transcription-runtime.lock.json`.

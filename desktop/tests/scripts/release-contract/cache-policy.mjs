@@ -98,16 +98,16 @@ export function assertExactPnpmStoreBindings(workflow, workflowPath) {
     assert.equal(
       setups.length,
       1,
-      `${workflowPath} ${jobName} must have exactly one pnpm 11.11.0 setup`,
+      `${workflowPath} ${jobName} must have exactly one pnpm 12.25.1 setup`,
     );
     assert.deepEqual(
       setups[0].step.with,
-      { version: "11.11.0" },
-      `${workflowPath} ${jobName} pnpm 11.11.0 setup must match the reviewed inputs`,
+      { version: "12.25.1" },
+      `${workflowPath} ${jobName} pnpm 12.25.1 setup must match the reviewed inputs`,
     );
     assert.ok(
       setups[0].index < bindings[0].index,
-      `${workflowPath} ${jobName} must set up pnpm 11.11.0 before binding its store`,
+      `${workflowPath} ${jobName} must set up pnpm 12.25.1 before binding its store`,
     );
     assert.ok(
       bindings[0].index < restoreIndex,
