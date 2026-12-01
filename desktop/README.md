@@ -4,7 +4,9 @@ Yap supports local dictation, recording queues on an organization server, and of
 
 ## Run the app
 
-Use Node 24, pnpm 11.11.0 and the repository’s Rust toolchain. Windows needs the MSVC C++ build tools and WebView2. macOS needs Xcode Command Line Tools. Linux needs the GTK 3, GTK Layer Shell, WebKitGTK 4.1, Ayatana AppIndicator, ALSA and librsvg development packages. For the managed Debian environment, follow the [cloud setup](../docs/runbooks/cloud-development.md#set-up).
+Use Node 26 LTS, pnpm 12.25.1 and the repository’s Rust toolchain. Windows needs the MSVC C++ build tools and WebView2. macOS needs Xcode Command Line Tools. Linux needs the GTK 3, GTK Layer Shell, WebKitGTK 4.1, Ayatana AppIndicator, ALSA and librsvg development packages. For the managed Debian environment, follow the [cloud setup](../docs/runbooks/cloud-development.md#set-up).
+
+For integrated verification gates, install Corepack with `npm install --global corepack@0.36.0` and run `corepack enable`. The managed Debian setup installs it for you.
 
 From the repository root, start the native app.
 
@@ -44,7 +46,7 @@ real-model dictation have separate qualification steps.
 
 Run the unit suite with `pnpm test` and check the production build with `pnpm build` from `desktop/`. For browser tests, install Chromium once with `pnpm exec playwright install chromium`, then run `pnpm test:e2e`. The managed Debian setup configures its system Chromium.
 
-Use Node 24 for WebdriverIO. From `desktop/`, run `pnpm test:desktop:build` to build the app with its embedded driver, then `pnpm test:desktop` to run the smoke suite. WDIO uses the debug `yap-desktop` executable under `src-tauri/target/debug/` (`yap-desktop.exe` on Windows). Set `APP_BINARY` to test a different build.
+Use Node 26 LTS for WebdriverIO. From `desktop/`, run `pnpm test:desktop:build` to build the app with its embedded driver, then `pnpm test:desktop` to run the smoke suite. WDIO uses the debug `yap-desktop` executable under `src-tauri/target/debug/` (`yap-desktop.exe` on Windows). Set `APP_BINARY` to test a different build.
 
 Playwright and WDIO write failure artifacts under `tests/results/`. Use `pnpm test:e2e:update` to update intended browser snapshot changes. Windows automation and installer checks require PowerShell Core 7.4 or newer.
 

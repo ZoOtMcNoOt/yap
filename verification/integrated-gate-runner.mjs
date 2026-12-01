@@ -37,6 +37,7 @@ import {
   serializeBoundedJson,
   sha256BoundedRegularFile,
 } from "./integrated-gate-artifact-bounds.mjs";
+import { supportsDesktopNode } from "./assert-node.mjs";
 import { executeBoundedCommand } from "./bounded-command-execution.mjs";
 import {
   reserveGitHubGateAdmission,
@@ -270,10 +271,9 @@ export function assertExactCleanGitHead(expectedHead) {
 }
 
 export function assertGateRunnerNodeRuntime(nodeVersion = process.versions.node) {
-  const major = Number.parseInt(nodeVersion.split(".")[0] ?? "", 10);
   requireCondition(
-    major === 24,
-    `The integrated gate runner requires Node 24.x LTS; current runtime is v${nodeVersion}. `
+    supportsDesktopNode(nodeVersion),
+    `The integrated gate runner requires the desktop Node LTS version; current runtime is v${nodeVersion}. `
       + "The admitted attempt has not started. Switch to the version in .node-version.",
   );
 }

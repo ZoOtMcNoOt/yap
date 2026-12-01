@@ -1068,38 +1068,6 @@
         ]
       },
       {
-        "name": "@types/react",
-        "version": "19.3.3",
-        "licenseExpression": "MIT",
-        "licenseTerms": [
-          "MIT"
-        ],
-        "reviewDisposition": "mapped-to-shipped-license-family",
-        "noticeDisposition": "exact-installed-notice-files",
-        "noticeDocuments": [
-          {
-            "sourceFile": "LICENSE",
-            "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
-          }
-        ]
-      },
-      {
-        "name": "@types/react-dom",
-        "version": "19.3.0",
-        "licenseExpression": "MIT",
-        "licenseTerms": [
-          "MIT"
-        ],
-        "reviewDisposition": "mapped-to-shipped-license-family",
-        "noticeDisposition": "exact-installed-notice-files",
-        "noticeDocuments": [
-          {
-            "sourceFile": "LICENSE",
-            "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
-          }
-        ]
-      },
-      {
         "name": "aria-hidden",
         "version": "1.2.6",
         "licenseExpression": "MIT",
@@ -1144,22 +1112,6 @@
           {
             "sourceFile": "license",
             "sha256": "9a9edad7baae52622bddf3c15b2ef8a33d2c89f2d25408ad13e8a7481c6b0c97"
-          }
-        ]
-      },
-      {
-        "name": "csstype",
-        "version": "3.2.4",
-        "licenseExpression": "MIT",
-        "licenseTerms": [
-          "MIT"
-        ],
-        "reviewDisposition": "mapped-to-shipped-license-family",
-        "noticeDisposition": "exact-installed-notice-files",
-        "noticeDocuments": [
-          {
-            "sourceFile": "LICENSE",
-            "sha256": "11d55bd4541c75ee7879547ac49089c489163dae49551389713c3d026cab383e"
           }
         ]
       },

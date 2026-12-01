@@ -5,9 +5,9 @@ provider-lifecycle development without a GPU or model weights.
 
 ## Set up
 
-The setup script targets the managed Debian 13 x86_64 image with Node 24,
-Python 3.12, uv, Corepack, Chromium, a C compiler, and pkg-config already present.
-It installs Rust 1.96 with Clippy/rustfmt, pnpm 11.11.0, PowerShell 7.6.0,
+The setup script targets the managed Debian 13 x86_64 image with Node 26 LTS,
+Python 3.12, uv, npm, Chromium, a C compiler, and pkg-config already present.
+It installs Corepack 0.36.0, Rust 1.96 with Clippy/rustfmt, pnpm 12.25.1, PowerShell 7.6.0,
 GTK/WebKit/audio/tray development libraries, CMake, Xvfb, and Tini. Downloads and
 native libraries live in ignored `.tools/`; no administrator access is needed.
 

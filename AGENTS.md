@@ -19,7 +19,7 @@
 ## Current development priority
 
 - Use `docs/plans/active/2026-10-02-yap-project-hill-climb.md` as the single execution queue. Continue across the entire approved roadmap in verified end-to-end increments. Completing a milestone or encountering a hardware blocker does not complete the project goal; select the next available software task.
-- Use pnpm 11.11.0 and the locked dependencies. The cloud setup and verification commands are in `docs/runbooks/cloud-development.md`.
+- Use pnpm 12.25.1 and the locked dependencies. The cloud setup and verification commands are in `docs/runbooks/cloud-development.md`.
 - Real-model and enterprise qualification gate production promotion; they do not block UI, documentation, refactoring, or hardware-free tests. Report simulated, Linux-native, Windows-native, and inference results accurately.
 - Attribute project work to Grant McNatt. Do not add AI coauthor trailers or generated-by branding; preserve third-party attribution and provenance.
 - Commit and push each verified development iteration to GitHub. Keep `main` as the shared integration branch; merge through required checks, then remove completed temporary branches. Preserve unique historical work before retiring branches.

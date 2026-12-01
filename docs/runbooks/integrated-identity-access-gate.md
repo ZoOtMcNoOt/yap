@@ -569,7 +569,7 @@ private plan for that head with new absent evidence destinations outside the
 repository. Runtime preparation receipts and every private result must also
 bind to that head.
 
-Start from a new exact checkout whose `desktop/node_modules` path is absent.
+Install Corepack 0.36.0 for Node 26 LTS following the [desktop setup](../../desktop/README.md). Start from a new exact checkout whose `desktop/node_modules` path is absent.
 Do not accept Git cleanliness as proof because that ignored path can contain a
 prior hardlinked install. Materialize the candidate's desktop dependencies
 through the pinned package manager with forced copied package files, never the
@@ -578,7 +578,7 @@ default clone/hardlink selection:
 ```powershell
 Push-Location .\desktop
 try {
-  corepack pnpm@11.11.0 install --offline --frozen-lockfile `
+  corepack pnpm@12.25.1 install --offline --frozen-lockfile `
     --force --no-optimistic-repeat-install --package-import-method=copy
   if ($LASTEXITCODE -ne 0) {
     throw "Copied dependency materialization failed with exit $LASTEXITCODE."

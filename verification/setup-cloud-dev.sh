@@ -8,10 +8,10 @@ if [[ "$ID" != debian || "$VERSION_ID" != 13 || "$(uname -m)" != x86_64 ]]; then
   echo 'This setup targets the Debian 13 x86_64 cloud workspace.' >&2
   exit 1
 fi
-node -e 'if (process.versions.node.split(".")[0] !== "24") process.exit(1)'
+node "$repo_root/verification/assert-node.mjs"
 python3 -c 'import sys; assert sys.version_info[:2] == (3, 12)'
 command -v uv >/dev/null
-command -v corepack >/dev/null
+command -v npm >/dev/null
 command -v chromium >/dev/null
 mkdir -p "$tools_root/downloads" "$tools_root/powershell" "$tools_root/sherpa" "$HOME/.local/bin"
 
@@ -22,8 +22,10 @@ else
   "$HOME/.cargo/bin/rustup" toolchain install 1.96.0 --profile minimal --component rustfmt --component clippy
   "$HOME/.cargo/bin/rustup" default 1.96.0
 fi
+npm install --prefix "$tools_root/corepack" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund corepack@0.36.0
+export PATH="$tools_root/corepack/node_modules/.bin:$PATH"
 corepack enable --install-directory "$HOME/.local/bin"
-corepack install --global pnpm@11.11.0
+corepack install --global pnpm@12.25.1
 
 download_checked() {
   local url="$1" destination="$2" checksum="$3"
