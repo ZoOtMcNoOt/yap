@@ -18,8 +18,8 @@ jobs:
     # The serial 251-case browser suite needs room beyond its 25-minute baseline.
     timeout-minutes: 40
     env:
-      POWERSHELL_74_SHA256: 266479A93B82CD0DC0F043419388FD4A738A51082821C301FFF497212FAF6760
-      POWERSHELL_74_VERSION: 7.4.17
+      POWERSHELL_74_SHA256: 5F89F51860A1A3B07937945663AFD7CBD44387361FF9985F5758939CB9BD6359
+      POWERSHELL_74_VERSION: 7.4.22
       POWERSHELL_TELEMETRY_OPTOUT: "1"
     defaults:
       run:
@@ -271,7 +271,7 @@ jobs:
       - name: Populate exact server dependencies for connector runtimes
         working-directory: server
         run: uv sync --locked --exact --python (Get-Command python.exe).Source --no-python-downloads
-      - uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       - name: Restore Cargo dependency downloads
         id: cargo-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -443,7 +443,7 @@ jobs:
         with:
           path: ~\AppData\Local\pnpm\store\v11
           key: pnpm-store-v11-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/pnpm-lock.yaml') }}
-      - uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: ${{ env.RUST_TARGET }}
@@ -696,9 +696,9 @@ jobs:
             -GitCommandName git `
             -ExpectedPowerShellExecutable '/opt/microsoft/powershell/7/pwsh' `
             -OutputFile $env:GITHUB_OUTPUT
-      - uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
-          toolchain: 1.96.0
+          toolchain: 1.100.1
           components: clippy, rustfmt
       - name: Restore server-orchestrator Cargo downloads
         id: cargo-cache

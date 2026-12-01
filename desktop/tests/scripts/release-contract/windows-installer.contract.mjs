@@ -239,11 +239,11 @@ test("tracked PowerShell automation declares its reviewed runtime boundary", asy
   const ciWorkflow = await readWorkflow(".github/workflows/ci.yml");
   const compatibilityJob = ciWorkflow.jobs?.frontend;
   assert.ok(compatibilityJob, "required frontend CI job is missing");
-  assert.equal(compatibilityJob.env.POWERSHELL_74_VERSION, "7.4.17");
+  assert.equal(compatibilityJob.env.POWERSHELL_74_VERSION, "7.4.22");
   assert.equal(compatibilityJob.env.POWERSHELL_TELEMETRY_OPTOUT, "1");
   assert.equal(
     compatibilityJob.env.POWERSHELL_74_SHA256,
-    "266479A93B82CD0DC0F043419388FD4A738A51082821C301FFF497212FAF6760",
+    "5F89F51860A1A3B07937945663AFD7CBD44387361FF9985F5758939CB9BD6359",
   );
   const installPowerShell = compatibilityJob.steps.find(
     (step) => step.name === "Install pinned PowerShell 7.4 runtime",
