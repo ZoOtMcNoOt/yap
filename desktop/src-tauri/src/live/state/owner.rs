@@ -62,6 +62,19 @@ impl LiveSessionState {
         view.clone()
     }
 
+    pub(crate) fn update_if_unchanged(
+        &self,
+        expected: &LiveSessionView,
+        update: impl FnOnce(&mut LiveSessionView),
+    ) -> Option<LiveSessionView> {
+        let mut view = self.view.lock().expect("live state poisoned");
+        if &*view != expected {
+            return None;
+        }
+        update(&mut view);
+        Some(view.clone())
+    }
+
     pub fn start(&self, setup: runtime::state::SetupState, server_ready: bool) -> LiveSessionView {
         self.clear_startup_shortcut_failure(false);
         self.update(|view| {
@@ -128,8 +141,6 @@ impl LiveSessionState {
     pub(crate) fn try_begin_local_start(
         &self,
         active_capture_mode: LiveCaptureMode,
-        input_device_id: Option<String>,
-        input_device_label: Option<String>,
     ) -> Option<LiveSessionView> {
         let mut view = self.view.lock().expect("live state poisoned");
         if !matches!(
@@ -138,11 +149,10 @@ impl LiveSessionState {
         ) {
             return None;
         }
+        view.input_device_label = None;
         view.error = None;
         view.partial_text = None;
         view.final_text = None;
-        view.input_device_id = input_device_id;
-        view.input_device_label = input_device_label;
         view.level = Some(0.0);
         view.route = LiveRoute::LocalFallback;
         view.status = LiveSessionStatus::Armed;
@@ -182,13 +192,16 @@ impl LiveSessionState {
         })
     }
 
-    pub fn try_begin_listening_from_armed(&self) -> Option<LiveSessionView> {
+    pub(crate) fn try_begin_listening_from_armed(
+        &self,
+        input: crate::live::devices::ResolvedInputDevice,
+    ) -> Option<LiveSessionView> {
         let mut view = self.view.lock().expect("live state poisoned");
         if view.status != LiveSessionStatus::Armed {
             return None;
         }
         {
-            view.error = None;
+            input.apply_to(&mut view);
             view.final_text = None;
             view.level = Some(0.0);
             view.partial_text = None;

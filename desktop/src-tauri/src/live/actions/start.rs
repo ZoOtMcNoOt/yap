@@ -17,7 +17,7 @@ pub(crate) fn start_live_from_app(app: &tauri::AppHandle) {
 }
 
 enum StartLifecycleResult {
-    Complete(live::state::LiveSessionView),
+    Complete(Box<live::state::LiveSessionView>),
     CaptureInstalled(live::runtime::LocalCaptureStart),
 }
 
@@ -87,7 +87,7 @@ pub(crate) fn start_live_runtime_with_intent(
     });
     match result {
         None => live.snapshot(),
-        Some(StartLifecycleResult::Complete(view)) => view,
+        Some(StartLifecycleResult::Complete(view)) => *view,
         Some(StartLifecycleResult::CaptureInstalled(start)) => {
             match live_runtime.complete_local_start(app.clone(), start, intent) {
                 Ok(_) => live.snapshot(),
@@ -125,7 +125,7 @@ fn start_live_runtime_serialized(
     intent: live::runtime::StartIntent,
 ) -> StartLifecycleResult {
     if live::state::is_live_session_started(live.snapshot().status) || live_runtime.is_active() {
-        return StartLifecycleResult::Complete(live.snapshot());
+        return StartLifecycleResult::Complete(Box::new(live.snapshot()));
     }
 
     if stt.is_transcribing() {
@@ -136,7 +136,7 @@ fn start_live_runtime_serialized(
             }
         }
         live::events::emit_session(&app, &view);
-        return StartLifecycleResult::Complete(view);
+        return StartLifecycleResult::Complete(Box::new(view));
     }
 
     let setup = runtime_policy::current_setup_status().runtime_setup_state();
@@ -148,17 +148,11 @@ fn start_live_runtime_serialized(
             }
         }
         live::events::emit_session(&app, &view);
-        return StartLifecycleResult::Complete(view);
+        return StartLifecycleResult::Complete(Box::new(view));
     }
 
-    let requested_device_id = live.snapshot().input_device_id;
-    let resolved = live::devices::resolve_input_device(requested_device_id.as_deref());
-    let Some(armed) = live.try_begin_local_start(
-        active_capture_mode,
-        requested_device_id.clone(),
-        resolved.label.clone(),
-    ) else {
-        return StartLifecycleResult::Complete(live.snapshot());
+    let Some(armed) = live.try_begin_local_start(active_capture_mode) else {
+        return StartLifecycleResult::Complete(Box::new(live.snapshot()));
     };
     if let Err(error) = live::overlay_window::ensure_active(&app) {
         crate::diagnostics::log(&format!("live overlay initializing show failed: {error}"));
@@ -167,20 +161,12 @@ fn start_live_runtime_serialized(
 
     match live_runtime.start_local_capture(
         app.clone(),
-        requested_device_id,
+        armed.input_device_id,
         active_capture_mode,
         intent,
     ) {
         Ok(Some(start)) => {
-            let view = if resolved.recovered
-                && live::state::is_live_capture_active(live.snapshot().status)
-            {
-                live.update(|view| {
-                    view.error = Some("Selected microphone unavailable. Using default.".into());
-                })
-            } else {
-                live.snapshot()
-            };
+            let view = live.snapshot();
             if live::state::is_live_capture_active(view.status) {
                 if let Err(error) = live::overlay_window::ensure_active(&app) {
                     crate::diagnostics::log(&format!("live overlay start show failed: {error}"));
@@ -189,10 +175,10 @@ fn start_live_runtime_serialized(
             }
             StartLifecycleResult::CaptureInstalled(start)
         }
-        Ok(None) => StartLifecycleResult::Complete(live.snapshot()),
+        Ok(None) => StartLifecycleResult::Complete(Box::new(live.snapshot())),
         Err(failure) => {
             let Some(message) = live_runtime.claim_start_failure(failure) else {
-                return StartLifecycleResult::Complete(live.snapshot());
+                return StartLifecycleResult::Complete(Box::new(live.snapshot()));
             };
             let view = live.block_with_error(&message);
             if let Err(error) = live::overlay_window::ensure_active(&app) {
@@ -201,7 +187,7 @@ fn start_live_runtime_serialized(
                 ));
             }
             live::events::emit_session(&app, &view);
-            StartLifecycleResult::Complete(view)
+            StartLifecycleResult::Complete(Box::new(view))
         }
     }
 }

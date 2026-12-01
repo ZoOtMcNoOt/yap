@@ -2,7 +2,7 @@ use std::{sync::mpsc, time::Duration};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
-use super::state::LiveInputDeviceView;
+use super::state::{LiveInputDeviceView, LiveSessionView};
 
 const MICROPHONE_PERMISSION_DENIED_PREFIX: &str = "Microphone permission denied:";
 const PREFLIGHT_INPUT_DEADLINE: Duration = Duration::from_millis(160);
@@ -62,10 +62,23 @@ struct DeviceInfo {
     is_default: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ResolvedInputDevice {
     pub label: Option<String>,
     pub recovered: bool,
+}
+
+impl ResolvedInputDevice {
+    pub(crate) fn apply_to(self, view: &mut LiveSessionView) {
+        view.error = self.recovered.then(|| {
+            if self.label.is_some() {
+                "Selected microphone unavailable. Using another input.".into()
+            } else {
+                "Selected microphone unavailable.".into()
+            }
+        });
+        view.input_device_label = self.label;
+    }
 }
 
 pub(crate) struct ResolvedCaptureDevice {
@@ -80,17 +93,20 @@ pub fn list_input_devices(selected_id: Option<&str>) -> Result<Vec<LiveInputDevi
         .into_iter()
         .map(|(info, _)| info)
         .collect::<Vec<_>>();
-    let selected = select_input_device(&devices, selected_id);
-
+    let (selected, recovered) = select_input_device(&devices, selected_id);
+    let preferred_found = selected_id.is_some() && !recovered;
+    let current = selected.map(|device| device.id.clone());
     Ok(devices
         .into_iter()
-        .map(|device| LiveInputDeviceView {
-            id: device.id.clone(),
-            label: device.label,
-            is_default: device.is_default,
-            selected: selected
-                .as_ref()
-                .is_some_and(|selected| selected.id == device.id),
+        .map(|device| {
+            let selected = current.as_ref() == Some(&device.id);
+            LiveInputDeviceView {
+                id: device.id,
+                label: device.label,
+                is_default: device.is_default,
+                selected,
+                matches_preference: selected && preferred_found,
+            }
         })
         .collect())
 }
@@ -104,12 +120,9 @@ fn resolve_input_device_from_infos(
     devices: &[DeviceInfo],
     selected_id: Option<&str>,
 ) -> ResolvedInputDevice {
-    let selected = select_input_device(devices, selected_id);
-    let recovered =
-        selected_id.is_some() && selected.as_ref().map(|device| device.id.as_str()) != selected_id;
-
+    let (selected, recovered) = select_input_device(devices, selected_id);
     ResolvedInputDevice {
-        label: selected.map(|device| device.label),
+        label: selected.map(|device| device.label.clone()),
         recovered,
     }
 }
@@ -167,9 +180,8 @@ pub(crate) fn resolve_capture_device(
         .iter()
         .map(|(info, _)| info.clone())
         .collect::<Vec<_>>();
-    let selected =
-        select_input_device(&infos, selected_id).ok_or_else(|| "No input detected.".to_string())?;
-    let recovered = selected_id.is_some_and(|requested| requested != selected.id);
+    let (selected, recovered) = select_input_device(&infos, selected_id);
+    let selected = selected.ok_or_else(|| "No input detected.".to_string())?;
     let (_, device) = devices
         .into_iter()
         .find(|(info, _)| info.id == selected.id)
@@ -179,7 +191,7 @@ pub(crate) fn resolve_capture_device(
         .map_err(|error| microphone_error(MicrophoneOperation::DefaultInputConfiguration, error))?;
     Ok(ResolvedCaptureDevice {
         selection: ResolvedInputDevice {
-            label: Some(selected.label),
+            label: Some(selected.label.clone()),
             recovered,
         },
         device,
@@ -220,23 +232,32 @@ fn device_id(index: usize, label: &str) -> String {
     format!("{index}:{label}")
 }
 
-pub(super) fn saved_device_label(id: &str) -> &str {
+pub(crate) fn saved_device_label(id: &str) -> &str {
     match id.split_once(':') {
         Some((index, label)) if index.parse::<usize>().is_ok() && !label.is_empty() => label,
         _ => id,
     }
 }
 
-fn select_input_device(devices: &[DeviceInfo], selected_id: Option<&str>) -> Option<DeviceInfo> {
-    if let Some(selected) = selected_id {
-        if let Some(device) = devices.iter().find(|device| device.id == selected) {
-            return Some(device.clone());
+fn select_input_device<'a>(
+    devices: &'a [DeviceInfo],
+    selected_id: Option<&str>,
+) -> (Option<&'a DeviceInfo>, bool) {
+    if let Some(id) = selected_id {
+        if let Some(device) = devices.iter().find(|device| device.id == id) {
+            return (Some(device), false);
+        }
+        let label = saved_device_label(id);
+        let mut same_name = devices.iter().filter(|device| device.label == label);
+        if let (Some(device), None) = (same_name.next(), same_name.next()) {
+            return (Some(device), false);
         }
     }
-    if let Some(device) = devices.iter().find(|device| device.is_default) {
-        return Some(device.clone());
-    }
-    devices.first().cloned()
+    let fallback = devices
+        .iter()
+        .find(|device| device.is_default)
+        .or_else(|| devices.first());
+    (fallback, selected_id.is_some())
 }
 
 #[cfg(test)]
@@ -404,6 +425,38 @@ mod tests {
 
         assert_eq!(resolved.label.as_deref(), Some("Built-in"));
         assert!(resolved.recovered);
+    }
+
+    #[test]
+    fn moved_input_requires_a_unique_name_when_the_saved_id_is_gone() {
+        let mut devices = vec![
+            DeviceInfo {
+                id: "0:Built-in".into(),
+                label: "Built-in".into(),
+                is_default: true,
+            },
+            DeviceInfo {
+                id: "2:Studio: USB".into(),
+                label: "Studio: USB".into(),
+                is_default: false,
+            },
+        ];
+
+        for saved in ["1:Studio: USB", "Studio: USB"] {
+            let (selected, recovered) = select_input_device(&devices, Some(saved));
+            assert_eq!(selected.unwrap().id, "2:Studio: USB");
+            assert!(!recovered);
+        }
+        devices.push(DeviceInfo {
+            id: "3:Studio: USB".into(),
+            ..devices[1].clone()
+        });
+        let (fallback, recovered) = select_input_device(&devices, Some("1:Studio: USB"));
+        assert_eq!(fallback.unwrap().id, "0:Built-in");
+        assert!(recovered);
+        let (exact, recovered) = select_input_device(&devices, Some("3:Studio: USB"));
+        assert_eq!(exact.unwrap().id, "3:Studio: USB");
+        assert!(!recovered);
     }
 
     #[test]

@@ -96,10 +96,14 @@ export function GeneralSettingsSection({
     return () => { current = false; };
   }, [microphoneMenuOpen]);
 
-  const selectedMicrophone = microphones?.find((device) => device.id === liveView.inputDeviceId);
-  const selectedLabel = liveView.inputDeviceLabel || selectedMicrophone?.label || "Saved microphone";
+  const selectedMicrophone = microphones?.find((device) => device.id === liveView.inputDeviceId)
+    ?? microphones?.find((device) => device.matchesPreference && device.label === liveView.preferredInputDeviceLabel);
+  const selectedLabel = selectedMicrophone?.label || liveView.preferredInputDeviceLabel
+    || liveView.inputDeviceLabel || "Saved microphone";
 
   const savedMicrophoneUnavailable = Boolean(microphones && liveView.inputDeviceId && !selectedMicrophone);
+  const inputLabel = liveView.inputDeviceLabel;
+  const fallbackInput = inputLabel && liveView.preferredInputDeviceLabel && inputLabel !== liveView.preferredInputDeviceLabel;
   const listMessage = discoveryMessage || (microphones?.length === 0 ? "No microphones found." : "");
 
   function changeMicrophoneMenu(open: boolean) {
@@ -141,9 +145,9 @@ export function GeneralSettingsSection({
             Check
           </Button>
         )}
-        detail={liveActive ? "Stop live before changing microphones." : "Auto falls back to the system default."}
+        detail={liveActive ? "Stop live before changing microphones." : "If your microphone is unavailable, Yap tries the system default first."}
         label="Microphone"
-        value={liveView.inputDeviceLabel || "System default"}
+        value={fallbackInput ? `Using ${inputLabel}` : inputLabel || "Check to confirm input"}
       >
         <Label className="sr-only" id={micLabelId}>Microphone</Label>
         <Select
@@ -159,7 +163,7 @@ export function GeneralSettingsSection({
             <SelectGroup>
               {liveView.inputDeviceId && (
                 <SelectItem value={liveView.inputDeviceId}>
-                  {savedMicrophoneUnavailable ? "Saved microphone (unavailable)" : selectedMicrophone?.label || selectedLabel}
+                  {savedMicrophoneUnavailable ? `${selectedLabel} (unavailable)` : selectedLabel}
                   {selectedMicrophone?.isDefault ? " (default)" : ""}
                 </SelectItem>
               )}
@@ -167,7 +171,7 @@ export function GeneralSettingsSection({
               {listMessage && (
                 <p className="px-2 py-1 text-xs text-muted-foreground" role="status">{listMessage}</p>
               )}
-              {microphones?.filter((device) => device.id !== liveView.inputDeviceId).map((device) => (
+              {microphones?.filter((device) => device.id !== selectedMicrophone?.id).map((device) => (
                 <SelectItem key={device.id} value={device.id}>
                   {device.label}{device.isDefault ? " (default)" : ""}
                 </SelectItem>

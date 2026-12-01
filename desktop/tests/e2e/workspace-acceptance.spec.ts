@@ -555,7 +555,7 @@ test("History skips microphone discovery and Settings can list inputs during a m
     if (scans === 4) {
       await new Promise<void>((resolve) => { finishLastScan = resolve; });
       return [
-        { id: "usb", label: "USB microphone", isDefault: false, selected: true },
+        { id: "2:USB microphone", label: "USB microphone", isDefault: false, selected: true, matchesPreference: true },
         { id: "desk", label: "Desk microphone", isDefault: true, selected: false },
       ];
     }
@@ -572,7 +572,8 @@ test("History skips microphone discovery and Settings can list inputs during a m
     };
     const invoke = host.__TAURI_INTERNALS__.invoke;
     void invoke("live_status").then((view) => host.__recordingJourney.emitNativeEvent("live-session", {
-      ...view as object, inputDeviceId: "saved", inputDeviceLabel: "Saved desk mic",
+      ...view as object, inputDeviceId: "1:Saved desk mic", preferredInputDeviceLabel: "Saved desk mic",
+      inputDeviceLabel: "Built-in microphone",
     }));
     host.__TAURI_INTERNALS__.invoke = (command, args) => {
       if (command === "fallback_model_status") return host.holdModelCheck();
@@ -584,7 +585,7 @@ test("History skips microphone discovery and Settings can list inputs during a m
       if (command === "set_input_device") {
         const { deviceId } = args as { deviceId?: string };
         return host.chooseMicrophone(deviceId).then(() => invoke("live_status"))
-          .then((view) => ({ ...view as object, inputDeviceId: deviceId, inputDeviceLabel: deviceId === "usb" ? "USB microphone" : null }));
+          .then((view) => ({ ...view as object, inputDeviceId: deviceId, preferredInputDeviceLabel: deviceId === "usb" ? "USB microphone" : null, inputDeviceLabel: deviceId === "usb" ? "USB microphone" : null }));
       }
       return invoke(command, args);
     };
@@ -595,6 +596,7 @@ test("History skips microphone discovery and Settings can list inputs during a m
   await expect.poll(() => modelChecks).toBeGreaterThan(0);
   expect(scans).toBe(0);
 
+  await expect(settings.getByText("Using Built-in microphone", { exact: true })).toBeVisible();
   await expect(picker).toHaveText("Saved desk mic");
   await picker.focus();
   await page.keyboard.press("Enter");
@@ -609,6 +611,7 @@ test("History skips microphone discovery and Settings can list inputs during a m
   await page.keyboard.press("Escape");
   await picker.click();
   await expect(page.getByRole("option", { name: "USB microphone" })).toBeVisible();
+  await expect(page.getByRole("option", { name: "Saved desk mic (unavailable)" })).toBeVisible();
   finishFirstScan();
   await page.evaluate(async () => {
     await (globalThis as unknown as { firstScan: Promise<unknown> }).firstScan;
@@ -628,6 +631,8 @@ test("History skips microphone discovery and Settings can list inputs during a m
   await expect.poll(() => scans).toBe(4);
   finishLastScan();
   await expect(page.getByRole("option", { name: "Desk microphone (default)" })).toBeVisible();
+  await expect(page.getByRole("option", { name: "USB microphone", exact: true })).toHaveCount(1);
+  await expect(page.getByRole("option", { name: "USB microphone (unavailable)" })).toHaveCount(0);
   await expect(systemDefault).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(picker).toHaveText("System default");

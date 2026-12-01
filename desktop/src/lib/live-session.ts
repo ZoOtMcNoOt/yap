@@ -16,6 +16,7 @@ export type LiveInputDeviceView = {
   label: string;
   isDefault: boolean;
   selected: boolean;
+  matchesPreference?: boolean;
 };
 
 export type LiveSessionView = {
@@ -29,6 +30,7 @@ export type LiveSessionView = {
   overlayFocusHotkey: string;
   inputDeviceId?: string | null;
   inputDeviceLabel?: string | null;
+  preferredInputDeviceLabel?: string | null;
   level?: number | null;
   partialText?: string | null;
   finalText?: string | null;

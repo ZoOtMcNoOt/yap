@@ -42,6 +42,7 @@ pub struct LiveInputDeviceView {
     pub label: String,
     pub is_default: bool,
     pub selected: bool,
+    pub matches_preference: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -57,6 +58,7 @@ pub struct LiveSessionView {
     pub overlay_focus_hotkey: String,
     pub input_device_id: Option<String>,
     pub input_device_label: Option<String>,
+    pub preferred_input_device_label: Option<String>,
     pub level: Option<f32>,
     pub partial_text: Option<String>,
     pub final_text: Option<String>,
@@ -113,6 +115,10 @@ impl LiveSessionView {
             .clone()
             .filter(|paste| !crate::live::hotkeys::configured_hotkeys_match(&hotkey, paste))
             .unwrap_or_default();
+        let preferred_input_device_label = settings
+            .input_device_id
+            .as_deref()
+            .map(|id| crate::live::devices::saved_device_label(id).to_owned());
         Self {
             visibility: if settings.overlay_enabled {
                 LiveOverlayVisibility::Enabled
@@ -127,10 +133,8 @@ impl LiveSessionView {
             paste_hotkey,
             overlay_focus_hotkey: crate::live::settings::OVERLAY_CONTROLS_HOTKEY.into(),
             input_device_id: settings.input_device_id.clone(),
-            input_device_label: settings
-                .input_device_id
-                .as_deref()
-                .map(|id| crate::live::devices::saved_device_label(id).to_owned()),
+            input_device_label: None,
+            preferred_input_device_label,
             level: Some(0.0),
             partial_text: None,
             final_text: None,

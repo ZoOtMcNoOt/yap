@@ -22,11 +22,13 @@ fn concurrent_start_claims_capture_once_and_leaves_listening_stoppable() {
                 // Both action callers complete preflight before racing for the state claim.
                 race_point.wait();
                 let claimed = state
-                    .try_begin_local_start(LiveCaptureMode::Toggle, None, Some("Default".into()))
+                    .try_begin_local_start(LiveCaptureMode::Toggle)
                     .is_some();
                 if claimed {
                     capture_starts.fetch_add(1, Ordering::SeqCst);
-                    state.try_begin_listening_from_armed().unwrap();
+                    state
+                        .try_begin_listening_from_armed(Default::default())
+                        .unwrap();
                 }
                 results_tx.send(claimed).unwrap();
             })

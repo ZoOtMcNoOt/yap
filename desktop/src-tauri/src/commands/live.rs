@@ -155,16 +155,20 @@ pub(super) fn set_input_device(
     device_id: Option<String>,
 ) -> Result<live::state::LiveSessionView, String> {
     authorization::ensure_main(&window)?;
-    if live::state::is_live_session_started(state.snapshot().status) {
+    let snapshot = state.snapshot();
+    if live::state::is_live_session_started(snapshot.status) {
         return Err("Stop live before changing microphones.".into());
     }
     let resolved = live::devices::resolve_input_device(device_id.as_deref());
-    let recovered = resolved.recovered;
-    let view = state.update(|view| {
-        view.input_device_id = device_id.clone();
-        view.input_device_label = resolved.label;
-        view.error = recovered.then(|| "Selected microphone unavailable. Using default.".into());
-    });
+    let Some(view) = state.update_if_unchanged(&snapshot, |view| {
+        view.preferred_input_device_label = device_id
+            .as_deref()
+            .map(|id| live::devices::saved_device_label(id).to_owned());
+        view.input_device_id = device_id;
+        resolved.apply_to(view);
+    }) else {
+        return Err("Dictation settings changed. Choose the microphone again.".into());
+    };
     live::settings::save_view(&view)?;
     live::events::emit_session(&app, &view);
     Ok(view)
@@ -181,25 +185,25 @@ pub(super) fn preflight_input_device(
     if live::state::is_live_session_started(snapshot.status) {
         return Ok(snapshot);
     }
-    let selected = snapshot.input_device_id;
     state.clear_startup_shortcut_failure(false);
-    let view = match live::devices::preflight_input_device(selected.as_deref()) {
-        Ok(resolved) => state.update(|view| {
-            view.input_device_id = selected.clone();
-            view.input_device_label = resolved.label;
-            view.level = Some(0.0);
-            view.error = resolved
-                .recovered
-                .then(|| "Selected microphone unavailable. Using default.".into());
-            view.route = live::state::LiveRoute::None;
-            view.status = live::state::LiveSessionStatus::Idle;
-        }),
-        Err(message) => state.update(|view| {
-            view.error = Some(message);
-            view.level = Some(0.0);
-            view.route = live::state::LiveRoute::Blocked;
-            view.status = live::state::LiveSessionStatus::Blocked;
-        }),
+    let result = live::devices::preflight_input_device(snapshot.input_device_id.as_deref());
+    let Some(view) = state.update_if_unchanged(&snapshot, |view| {
+        view.level = Some(0.0);
+        match result {
+            Ok(resolved) => {
+                resolved.apply_to(view);
+                view.route = live::state::LiveRoute::None;
+                view.status = live::state::LiveSessionStatus::Idle;
+            }
+            Err(message) => {
+                view.input_device_label = None;
+                view.error = Some(message);
+                view.route = live::state::LiveRoute::Blocked;
+                view.status = live::state::LiveSessionStatus::Blocked;
+            }
+        }
+    }) else {
+        return Ok(state.snapshot());
     };
     live::events::emit_session(&app, &view);
     Ok(view)

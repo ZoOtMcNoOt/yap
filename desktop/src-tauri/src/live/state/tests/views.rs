@@ -13,7 +13,8 @@ fn restored_input_keeps_its_selection_and_readable_label_without_discovery() {
         };
         let view = LiveSessionView::from_settings(&settings);
         assert_eq!(view.input_device_id.as_deref(), Some(id));
-        assert_eq!(view.input_device_label.as_deref(), Some(label));
+        assert_eq!(view.preferred_input_device_label.as_deref(), Some(label));
+        assert!(view.input_device_label.is_none());
     }
 }
 
@@ -118,6 +119,7 @@ fn overlay_view_exposes_only_rendering_state() {
         "pasteHotkey",
         "inputDeviceId",
         "inputDeviceLabel",
+        "preferredInputDeviceLabel",
         "route",
         "transcriptionDegraded",
     ] {
