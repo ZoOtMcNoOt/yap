@@ -18,19 +18,19 @@ public static class HistoryDesktop {
 "@
 
 $workspace = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$WindowHandle)
-function Find-Control([string]$Name, [Windows.Automation.ControlType]$Type) {
+function Find-Control([string]$Name, [Windows.Automation.ControlType]$Type, $Root = $workspace) {
   $byName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Name)
   $byType = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, $Type)
-  return $workspace.FindFirst([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.AndCondition]::new($byName, $byType))
+  return $Root.FindFirst([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.AndCondition]::new($byName, $byType))
 }
-function Wait-Control([string]$Label, [Windows.Automation.ControlType]$Type) {
+function Wait-Control([string]$Label, [Windows.Automation.ControlType]$Type, $Root = $workspace) {
   $deadline = [Diagnostics.Stopwatch]::StartNew()
   while ($deadline.Elapsed.TotalSeconds -lt 30) {
     $skip = Find-Control "Skip for now" ([Windows.Automation.ControlType]::Button)
     if ($skip -and $skip.Current.IsEnabled -and -not $skip.Current.IsOffscreen) {
       $skip.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
     } else {
-      $control = Find-Control $Label $Type
+      $control = Find-Control $Label $Type $Root
       if ($control -and $control.Current.IsEnabled) {
         if ($control.Current.IsOffscreen) {
           $scrollItem = $null
@@ -45,7 +45,7 @@ function Wait-Control([string]$Label, [Windows.Automation.ControlType]$Type) {
     }
     Start-Sleep -Milliseconds 150
   }
-  $control = Find-Control $Label $Type
+  $control = Find-Control $Label $Type $Root
   if ($control) {
     throw "The installed workspace found '$Label' but could not use it (enabled=$($control.Current.IsEnabled), offscreen=$($control.Current.IsOffscreen))."
   }
@@ -70,14 +70,16 @@ function Press-Button([string]$Label, [switch]$Expand) {
       return
     }
   }
-  # The keyboard path requires the button to own focus after a native picker closes.
-  $button.SetFocus()
+  Press-FocusedEnter $button
+}
+function Press-FocusedEnter($Button) {
+  $Button.SetFocus()
   $timer = [Diagnostics.Stopwatch]::StartNew()
-  while (-not $button.Current.HasKeyboardFocus -and $timer.Elapsed.TotalSeconds -lt 5) {
+  while (-not $Button.Current.HasKeyboardFocus -and $timer.Elapsed.TotalSeconds -lt 5) {
     Start-Sleep -Milliseconds 100
   }
-  if (-not $button.Current.HasKeyboardFocus -or [HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) {
-    throw "The installed workspace did not give '$Label' keyboard focus."
+  if (-not $Button.Current.HasKeyboardFocus -or [HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) {
+    throw "The installed workspace did not give '$($Button.Current.Name)' keyboard focus."
   }
   [Windows.Forms.SendKeys]::SendWait("{ENTER}")
 }
@@ -88,7 +90,7 @@ function Open-HistoryDialog([string]$Label, [string]$ExpectedTitle) {
     $handle = [HistoryDesktop]::GetLastActivePopup([IntPtr]$WindowHandle)
     if ($handle -ne [IntPtr]::Zero -and $handle -ne [IntPtr]$WindowHandle) {
       $picker = [Windows.Automation.AutomationElement]::FromHandle($handle)
-      if ($picker.Current.Name -ceq $expectedTitle -and $picker.Current.ProcessId -eq $workspace.Current.ProcessId) {
+      if ($ExpectedTitle.Equals($picker.Current.Name, [StringComparison]::Ordinal) -and $picker.Current.ProcessId -eq $workspace.Current.ProcessId) {
         if ([HistoryDesktop]::GetForegroundWindow() -eq $handle) { return $handle }
         $null = [HistoryDesktop]::SetForegroundWindow($handle)
       }
@@ -116,7 +118,8 @@ function Set-PickerFilename([IntPtr]$Dialog, [string]$Destination) {
     [Windows.Forms.SendKeys]::SendWait("^a^c")
     $copyTimer = [Diagnostics.Stopwatch]::StartNew()
     do {
-      if ([HistoryDesktop]::GetClipboardSequenceNumber() -ne $before -and [Windows.Forms.Clipboard]::GetText() -ceq $Destination) { return }
+      $selected = [Windows.Forms.Clipboard]::GetText()
+      if ($Destination.Equals($selected, [StringComparison]::Ordinal) -and [HistoryDesktop]::GetClipboardSequenceNumber() -ne $before) { return }
       Start-Sleep -Milliseconds 80
     } while ($copyTimer.ElapsedMilliseconds -lt 700)
   } while ($timer.Elapsed.TotalSeconds -lt 10)
@@ -229,7 +232,7 @@ $matched = $false
       foreach ($candidate in @(Read-TranscriptRegion $region)) {
         $actual = (([string]$candidate) -replace '\s+', ' ').Trim()
         $observedLength = [Math]::Max($observedLength, $actual.Length)
-        if ($actual -ceq $expected) {
+        if ($expected.Equals($actual, [StringComparison]::Ordinal)) {
           $matched = $true
           break ReadReview
         }
@@ -244,15 +247,25 @@ if (-not $matched) {
   throw "History verification timed out. Open action=$foundAction, visible transcript region=$foundRegion, text length=$observedLength, expected length=$($expected.Length)."
 }
 
+$copy = Wait-Control "Copy transcript for $recording" ([Windows.Automation.ControlType]::Button) $container
+$marker = "Before copying " + [Guid]::NewGuid()
+[Windows.Forms.Clipboard]::SetText($marker)
+if (-not $marker.Equals([Windows.Forms.Clipboard]::GetText(), [StringComparison]::Ordinal)) { throw "Could not initialize the disposable clipboard." }
+$expectedCopy = $reference.Replace("`r`n", "`n")
 $before = [HistoryDesktop]::GetClipboardSequenceNumber()
-Press-Button "Copy transcript for $recording"
+Press-FocusedEnter $copy
 $copyDeadline = [Diagnostics.Stopwatch]::StartNew()
 do {
-  if ([HistoryDesktop]::GetClipboardSequenceNumber() -ne $before) {
-    $copied = [Windows.Forms.Clipboard]::GetText([Windows.Forms.TextDataFormat]::UnicodeText)
-    if ($copied.Replace("`r`n", "`n") -ceq $reference.Replace("`r`n", "`n")) { break }
+  # Request the data so an owner using delayed rendering can supply its text.
+  $copied = [Windows.Forms.Clipboard]::GetText([Windows.Forms.TextDataFormat]::UnicodeText)
+  $retainedMarker = $marker.Equals($copied, [StringComparison]::Ordinal)
+  if (-not $retainedMarker -and $expectedCopy.Equals($copied.Replace("`r`n", "`n"), [StringComparison]::Ordinal)) { break }
+  $failure = Find-Control "Copy failed" ([Windows.Automation.ControlType]::Text)
+  if ($failure -and -not $failure.Current.IsOffscreen) { throw "The installed review reported Copy failed." }
+  if ($copyDeadline.Elapsed.TotalSeconds -ge 10) {
+    $changed = [HistoryDesktop]::GetClipboardSequenceNumber() -ne $before
+    throw "Copy from installed History timed out (clipboard changed=$changed, marker retained=$retainedMarker, copied length=$($copied.Length), expected length=$($reference.Length))."
   }
-  if ($copyDeadline.Elapsed.TotalSeconds -ge 10) { throw "Copy from installed History did not put the complete saved transcript on the Windows clipboard." }
   Start-Sleep -Milliseconds 100
 } while ($true)
 Write-Host "Installed Windows History displayed and copied the complete saved transcript."
@@ -310,20 +323,10 @@ foreach ($number in 2, 1) {
   if ($number -eq 1) {
     $selector = Wait-Control "Accepted revision" ([Windows.Automation.ControlType]::ComboBox)
     if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The correction review lost focus before choosing an earlier revision." }
-    $selector.SetFocus()
-    $timer = [Diagnostics.Stopwatch]::StartNew()
-    while (-not $selector.Current.HasKeyboardFocus -and $timer.Elapsed.TotalSeconds -lt 5) {
-      Start-Sleep -Milliseconds 100
-    }
     $disclosure = $selector.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
-    if ($disclosure.Current.ExpandCollapseState -ne [Windows.Automation.ExpandCollapseState]::Collapsed) {
-      throw "The accepted revision selector must be closed before selecting its oldest revision."
-    }
-    if (-not $selector.Current.HasKeyboardFocus -or [HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) {
-      throw "The accepted revision selector lost keyboard focus or foreground ownership."
-    }
-    # On a closed select, End commits the oldest option without opening a separate popup.
-    [Windows.Forms.SendKeys]::SendWait("{END}")
+    $disclosure.Expand()
+    $option = Wait-Control "Revision 1" ([Windows.Automation.ControlType]::ListItem) $selector
+    $option.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
   }
   $null = Wait-Control "Saved accepted revision $number" ([Windows.Automation.ControlType]::Text)
   $file = Join-Path $revisions ("correction-{0:D20}.json" -f $number)
