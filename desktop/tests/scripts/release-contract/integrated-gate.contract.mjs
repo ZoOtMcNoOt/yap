@@ -422,7 +422,7 @@ const identityExactCommands = {
   ],
   "frontend.dependencies": [
     "corepack",
-    "pnpm@11.7.0",
+    "pnpm@11.11.0",
     "install",
     "--frozen-lockfile",
     "--force",

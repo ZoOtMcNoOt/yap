@@ -195,7 +195,7 @@ test("pnpm cache policy rejects pnpm setup version drift", async () => {
   setup.with.version = "11.6.0";
   assert.throws(
     () => assertExactPnpmStoreBindings(unsafe, ".github/workflows/ci.yml"),
-    /pnpm 11\.7\.0 setup/,
+    /pnpm 11\.11\.0 setup/,
   );
 });
 
@@ -206,11 +206,11 @@ test("pnpm cache policy rejects a second setup after binding", async () => {
   const bindingIndex = steps.findIndex((step) => step.name === "Bind pnpm dependency store");
   steps.splice(bindingIndex + 1, 0, {
     uses: reviewedActions.setupPnpm,
-    with: { version: "11.7.0" },
+    with: { version: "11.11.0" },
   });
   assert.throws(
     () => assertExactPnpmStoreBindings(unsafe, ".github/workflows/ci.yml"),
-    /exactly one pnpm 11\.7\.0 setup/,
+    /exactly one pnpm 11\.11\.0 setup/,
   );
 });
 

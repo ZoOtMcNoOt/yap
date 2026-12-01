@@ -578,7 +578,7 @@ default clone/hardlink selection:
 ```powershell
 Push-Location .\desktop
 try {
-  corepack pnpm@11.7.0 install --offline --frozen-lockfile `
+  corepack pnpm@11.11.0 install --offline --frozen-lockfile `
     --force --no-optimistic-repeat-install --package-import-method=copy
   if ($LASTEXITCODE -ne 0) {
     throw "Copied dependency materialization failed with exit $LASTEXITCODE."

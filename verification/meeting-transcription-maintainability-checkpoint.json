@@ -13,7 +13,7 @@
       "id": "frontend.dependencies",
       "executor": "command",
       "cwd": "desktop",
-      "command": ["corepack", "pnpm@11.7.0", "install", "--frozen-lockfile"],
+      "command": ["corepack", "pnpm@11.11.0", "install", "--frozen-lockfile"],
       "timeoutMs": 1800000
     },
     {

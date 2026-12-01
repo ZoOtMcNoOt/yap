@@ -26,7 +26,7 @@ While hardware and IT checks are open, integrate Ogg Opus and finalized WebM and
 3. Verify persistence and recovery, inspect the affected UI and review the diff. Preserve raw transcripts, source identities, accepted revisions, credentials, provenance and user data. Use deterministic providers to check orchestration and named target models to check inference.
 4. Update the affected queue row with the result, its limits and a link to the check. Change the roadmap when a product decision changes and current status when a user-facing milestone lands.
 
-Use pnpm 11.7.0, Rust and locked Python dependencies. Reuse existing components, remove concrete duplication and cite the design references used for interaction changes. [Cloud environment](../../runbooks/cloud-development.md) · [Mobbin references](../../evidence/ui-completion/2026-10-02-design-references.md)
+Use pnpm 11.11.0, Rust and locked Python dependencies. Reuse existing components, remove concrete duplication and cite the design references used for interaction changes. [Cloud environment](../../runbooks/cloud-development.md) · [Mobbin references](../../evidence/ui-completion/2026-10-02-design-references.md)
 
 ## Progress and completion
 

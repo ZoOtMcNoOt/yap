@@ -4,7 +4,7 @@ Yap supports local dictation, recording queues on an organization server, and of
 
 ## Run the app
 
-Use Node 24, pnpm 11.7.0 and the repository’s Rust toolchain. Windows needs the MSVC C++ build tools and WebView2. macOS needs Xcode Command Line Tools. Linux needs the GTK 3, GTK Layer Shell, WebKitGTK 4.1, Ayatana AppIndicator, ALSA and librsvg development packages. For the managed Debian environment, follow the [cloud setup](../docs/runbooks/cloud-development.md#set-up).
+Use Node 24, pnpm 11.11.0 and the repository’s Rust toolchain. Windows needs the MSVC C++ build tools and WebView2. macOS needs Xcode Command Line Tools. Linux needs the GTK 3, GTK Layer Shell, WebKitGTK 4.1, Ayatana AppIndicator, ALSA and librsvg development packages. For the managed Debian environment, follow the [cloud setup](../docs/runbooks/cloud-development.md#set-up).
 
 From the repository root, start the native app.
 

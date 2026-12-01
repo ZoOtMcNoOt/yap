@@ -23,7 +23,7 @@ else
   "$HOME/.cargo/bin/rustup" default 1.96.0
 fi
 corepack enable --install-directory "$HOME/.local/bin"
-corepack install --global pnpm@11.7.0
+corepack install --global pnpm@11.11.0
 
 download_checked() {
   local url="$1" destination="$2" checksum="$3"
