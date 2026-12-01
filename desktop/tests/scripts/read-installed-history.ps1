@@ -90,7 +90,7 @@ function Open-HistoryDialog([string]$Label, [string]$ExpectedTitle) {
     $handle = [HistoryDesktop]::GetLastActivePopup([IntPtr]$WindowHandle)
     if ($handle -ne [IntPtr]::Zero -and $handle -ne [IntPtr]$WindowHandle) {
       $picker = [Windows.Automation.AutomationElement]::FromHandle($handle)
-      if ($picker.Current.Name -ceq $expectedTitle -and $picker.Current.ProcessId -eq $workspace.Current.ProcessId) {
+      if ($ExpectedTitle.Equals($picker.Current.Name, [StringComparison]::Ordinal) -and $picker.Current.ProcessId -eq $workspace.Current.ProcessId) {
         if ([HistoryDesktop]::GetForegroundWindow() -eq $handle) { return $handle }
         $null = [HistoryDesktop]::SetForegroundWindow($handle)
       }
@@ -119,7 +119,7 @@ function Set-PickerFilename([IntPtr]$Dialog, [string]$Destination) {
     $copyTimer = [Diagnostics.Stopwatch]::StartNew()
     do {
       $selected = [Windows.Forms.Clipboard]::GetText()
-      if ($selected -ceq $Destination -and [HistoryDesktop]::GetClipboardSequenceNumber() -ne $before) { return }
+      if ($Destination.Equals($selected, [StringComparison]::Ordinal) -and [HistoryDesktop]::GetClipboardSequenceNumber() -ne $before) { return }
       Start-Sleep -Milliseconds 80
     } while ($copyTimer.ElapsedMilliseconds -lt 700)
   } while ($timer.Elapsed.TotalSeconds -lt 10)
@@ -232,7 +232,7 @@ $matched = $false
       foreach ($candidate in @(Read-TranscriptRegion $region)) {
         $actual = (([string]$candidate) -replace '\s+', ' ').Trim()
         $observedLength = [Math]::Max($observedLength, $actual.Length)
-        if ($actual -ceq $expected) {
+        if ($expected.Equals($actual, [StringComparison]::Ordinal)) {
           $matched = $true
           break ReadReview
         }
@@ -250,7 +250,7 @@ if (-not $matched) {
 $copy = Wait-Control "Copy transcript for $recording" ([Windows.Automation.ControlType]::Button) $container
 $marker = "Before copying " + [Guid]::NewGuid()
 [Windows.Forms.Clipboard]::SetText($marker)
-if ([Windows.Forms.Clipboard]::GetText() -cne $marker) { throw "Could not initialize the disposable clipboard." }
+if (-not $marker.Equals([Windows.Forms.Clipboard]::GetText(), [StringComparison]::Ordinal)) { throw "Could not initialize the disposable clipboard." }
 $expectedCopy = $reference.Replace("`r`n", "`n")
 $before = [HistoryDesktop]::GetClipboardSequenceNumber()
 Press-FocusedEnter $copy
@@ -258,12 +258,13 @@ $copyDeadline = [Diagnostics.Stopwatch]::StartNew()
 do {
   # Request the data so an owner using delayed rendering can supply its text.
   $copied = [Windows.Forms.Clipboard]::GetText([Windows.Forms.TextDataFormat]::UnicodeText)
-  if ($copied -cne $marker -and $copied.Replace("`r`n", "`n") -ceq $expectedCopy) { break }
+  $retainedMarker = $marker.Equals($copied, [StringComparison]::Ordinal)
+  if (-not $retainedMarker -and $expectedCopy.Equals($copied.Replace("`r`n", "`n"), [StringComparison]::Ordinal)) { break }
   $failure = Find-Control "Copy failed" ([Windows.Automation.ControlType]::Text)
   if ($failure -and -not $failure.Current.IsOffscreen) { throw "The installed review reported Copy failed." }
   if ($copyDeadline.Elapsed.TotalSeconds -ge 10) {
     $changed = [HistoryDesktop]::GetClipboardSequenceNumber() -ne $before
-    throw "Copy from installed History timed out (clipboard changed=$changed, marker retained=$($copied -ceq $marker), copied length=$($copied.Length), expected length=$($reference.Length))."
+    throw "Copy from installed History timed out (clipboard changed=$changed, marker retained=$retainedMarker, copied length=$($copied.Length), expected length=$($reference.Length))."
   }
   Start-Sleep -Milliseconds 100
 } while ($true)
