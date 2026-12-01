@@ -376,30 +376,25 @@ class TranscriptCorrectionServiceTests(unittest.TestCase):
 
         self.assertTrue(completed.applied)
 
-    def test_terminal_history_is_bounded_without_evicting_inflight_work(self) -> None:
-        with mock.patch.object(
-            transcript_correction_service,
-            "_MAXIMUM_RETAINED_TERMINAL_JOBS",
-            1,
-        ):
-            service = _service(admission=_Admission(), model=_Model())
-            self.addCleanup(service.close)
-            first = service.submit(_request(), principal=_principal("alice"))
-            _wait_for(service, first.request_id, _principal("alice"), "complete")
-            second = service.submit(_request(), principal=_principal("bob"))
-            _wait_for(service, second.request_id, _principal("bob"), "complete")
+    def test_submission_expires_results_older_than_fifteen_minutes(self) -> None:
+        service = _service(admission=_Admission(), model=_Model())
+        self.addCleanup(service.close)
+        owner = _principal("alice")
+        with mock.patch.object(transcript_correction_service, "time") as clock:
+            clock.monotonic.return_value = 100.0
+            first = service.submit(_request(), principal=owner)
+            _wait_for(service, first.request_id, owner, "complete")
 
-            third = service.submit(_request(), principal=_principal("carol"))
+            clock.monotonic.return_value = 1000.0
+            second = service.submit(_request(), principal=owner)
+            _wait_for(service, second.request_id, owner, "complete")
+            self.assertIsNotNone(service.get(first.request_id, principal=owner))
 
-        self.assertIsNone(
-            service.get(first.request_id, principal=_principal("alice"))
-        )
-        self.assertIsNotNone(
-            service.get(second.request_id, principal=_principal("bob"))
-        )
-        self.assertIsNotNone(
-            service.get(third.request_id, principal=_principal("carol"))
-        )
+            clock.monotonic.return_value = 1000.1
+            third = service.submit(_request(), principal=owner)
+            _wait_for(service, third.request_id, owner, "complete")
+            self.assertIsNone(service.get(first.request_id, principal=owner))
+            self.assertIsNotNone(service.get(second.request_id, principal=owner))
 
     def test_concurrent_users_share_one_bounded_inflight_capacity(self) -> None:
         class _BlockingTerminology(_Terminology):

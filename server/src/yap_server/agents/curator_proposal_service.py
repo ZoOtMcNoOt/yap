@@ -14,11 +14,10 @@ from .curator_service import (
     CuratorJobView,
     CuratorServiceError,
 )
+from .job_retention import prune_terminal_jobs
 
 
 _MAXIMUM_INFLIGHT_REQUESTS = 64
-_MAXIMUM_RETAINED_TERMINAL_REQUESTS = 256
-_TERMINAL_RETENTION_SECONDS = 15 * 60.0
 _CLOSE_TIMEOUT_SECONDS = 62.0
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _REQUEST_ID = re.compile(r"^curator-proposal-[0-9a-f]{32}$")
@@ -178,7 +177,7 @@ class CuratorProposalService:
             raise TypeError("curator product principal type is invalid")
         with self._lock:
             self._require_open_locked()
-            self._prune_locked()
+            prune_terminal_jobs(self._jobs, now=time.monotonic())
             if sum(job.terminal_at is None for job in self._jobs.values()) >= (
                 _MAXIMUM_INFLIGHT_REQUESTS
             ):
@@ -329,29 +328,6 @@ class CuratorProposalService:
             raise CuratorProposalContainmentError("curator product service is closed")
         if self._fenced_reason is not None:
             raise CuratorProposalContainmentError(self._fenced_reason)
-
-    def _prune_locked(self) -> None:
-        cutoff = time.monotonic() - _TERMINAL_RETENTION_SECONDS
-        terminal = sorted(
-            (
-                (job.terminal_at, request_id)
-                for request_id, job in self._jobs.items()
-                if job.terminal_at is not None
-            ),
-            key=lambda item: (item[0], item[1]),
-        )
-        expired = {
-            request_id
-            for terminal_at, request_id in terminal
-            if terminal_at is not None and terminal_at < cutoff
-        }
-        retained = [
-            request_id for _, request_id in terminal if request_id not in expired
-        ]
-        excess = max(0, len(retained) - _MAXIMUM_RETAINED_TERMINAL_REQUESTS)
-        expired.update(retained[:excess])
-        for request_id in expired:
-            self._jobs.pop(request_id, None)
 
 
 def _curator_service_reason(error: CuratorServiceError) -> str:
