@@ -77,49 +77,46 @@ export function useTranscriptCorrection({
   const [cancelling, setCancelling] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [error, setError] = useState("");
+  const [statusError, setStatusError] = useState("");
+  const currentView = sourceOwned ? view : undefined;
+  const requestId = currentView && transcriptCorrectionIsActive(currentView.status)
+    ? currentView.requestId
+    : undefined;
 
-  const abandonActiveRequest = useCallback((showError: boolean) => {
+  const abandonActiveRequest = useCallback(() => {
     const requestId = activeRequestRef.current;
     activeRequestRef.current = undefined;
     if (!requestId || cancelPendingRef.current) return;
-    void cancelTranscriptCorrection(requestId).catch((cause) => {
-      if (showError)
-        toast.error(cause instanceof Error ? cause.message : String(cause));
-    });
+    void cancelTranscriptCorrection(requestId).catch(() => undefined);
   }, []);
 
   useEffect(() => {
     contextRef.current = outputPath;
     setOwnerPath(outputPath);
     epochRef.current += 1;
-    abandonActiveRequest(false);
+    abandonActiveRequest();
     setView(undefined);
     setPublished(undefined);
-
+    setStatusError("");
     setError("");
     return () => {
       epochRef.current += 1;
-      abandonActiveRequest(false);
+      abandonActiveRequest();
     };
   }, [abandonActiveRequest, outputPath]);
 
-  const pollUntilTerminal = useCallback(
-    async (requestId: string, requestedPath: string, epoch: number) => {
-      while (activeRequestRef.current === requestId) {
+  useEffect(() => {
+    if (!requestId || statusError) return;
+    let watching = true;
+    const current = () => watching && activeRequestRef.current === requestId;
+
+    const poll = async () => {
+      while (current()) {
         await pause(pollIntervalMs);
-        if (
-          activeRequestRef.current !== requestId ||
-          epochRef.current !== epoch ||
-          contextRef.current !== requestedPath
-        )
-          return;
+        if (!current()) return;
         try {
           const next = await transcriptCorrectionStatus(requestId);
-          if (
-            epochRef.current !== epoch ||
-            contextRef.current !== requestedPath
-          )
-            return;
+          if (!current()) return;
           setView(next);
           if (!transcriptCorrectionIsActive(next.status)) {
             activeRequestRef.current = undefined;
@@ -128,20 +125,17 @@ export function useTranscriptCorrection({
             return;
           }
         } catch (cause) {
-          if (
-            epochRef.current !== epoch ||
-            contextRef.current !== requestedPath
-          )
-            return;
-          activeRequestRef.current = undefined;
-          void cancelTranscriptCorrection(requestId).catch(() => undefined);
-          setError(cause instanceof Error ? cause.message : String(cause));
+          if (current()) {
+            const message = cause instanceof Error ? cause.message : String(cause);
+            setStatusError(message || "Could not read the correction status.");
+          }
           return;
         }
       }
-    },
-    [],
-  );
+    };
+    void poll();
+    return () => { watching = false; };
+  }, [requestId, statusError]);
 
   const run = useCallback(async () => {
     if (
@@ -176,7 +170,6 @@ export function useTranscriptCorrection({
       setView(next);
       if (transcriptCorrectionIsActive(next.status)) {
         activeRequestRef.current = next.requestId;
-        void pollUntilTerminal(next.requestId, requestedPath, epoch);
       }
     } catch (cause) {
       if (epochRef.current === epoch && contextRef.current === requestedPath) {
@@ -186,26 +179,27 @@ export function useTranscriptCorrection({
       startPendingRef.current = false;
       setStarting(false);
     }
-  }, [available, outputPath, pollUntilTerminal, ready, sourceOwned, starting]);
+  }, [available, outputPath, ready, sourceOwned, starting]);
 
   const cancel = useCallback(async () => {
     const requestId = activeRequestRef.current;
     if (!requestId || cancelPendingRef.current) return;
     const epoch = epochRef.current;
     const requestedPath = contextRef.current;
+    const current = () => epochRef.current === epoch &&
+      contextRef.current === requestedPath && activeRequestRef.current === requestId;
     cancelPendingRef.current = true;
     setCancelling(true);
     try {
       const next = await cancelTranscriptCorrection(requestId);
-      if (epochRef.current !== epoch || contextRef.current !== requestedPath)
-        return;
+      if (!current()) return;
+      setError("");
+      setStatusError("");
       setView(next);
       if (!transcriptCorrectionIsActive(next.status))
         activeRequestRef.current = undefined;
     } catch (cause) {
-      if (epochRef.current !== epoch || contextRef.current !== requestedPath)
-        return;
-      setError(cause instanceof Error ? cause.message : String(cause));
+      if (current()) setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       cancelPendingRef.current = false;
       setCancelling(false);
@@ -257,7 +251,6 @@ export function useTranscriptCorrection({
     }
   }, [sourceOwned, view]);
 
-  const currentView = sourceOwned ? view : undefined;
   const statusLine = useMemo(
     () => correctionStatusLine({ available, ready, view: currentView }),
     [available, ready, currentView],
@@ -276,13 +269,17 @@ export function useTranscriptCorrection({
       currentView?.status === "complete"
         ? (currentView.correctedText ?? undefined)
         : undefined,
-    error: sourceOwned ? error : "",
+    error: sourceOwned ? error || statusError : "",
+    retryStatus: requestId && statusError && !cancelling ? () => {
+      setError("");
+      setStatusError("");
+    } : undefined,
     publish,
     published: sourceOwned ? published : undefined,
     publishing,
     ready,
     run,
-    statusLine,
+    statusLine: requestId && statusError ? "Correction status is unavailable." : statusLine,
     view: currentView,
   };
 }

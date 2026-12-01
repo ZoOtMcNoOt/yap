@@ -67,3 +67,29 @@ test("review opens correction for its source, and changing sources cancels pendi
   }).__correctionJourney.mutations);
   expect(mutations).toContainEqual({ command: "cancel_transcript_correction", args: { requestId: "correction-2" } });
 });
+
+test("retrying status recovers the same correction for review and saving", async ({ page }) => {
+  await installCorrectionJourneyBridge(page, { statusFailureOnce: true });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Review recording planning.mp3", exact: true }).click();
+  await page.getByRole("button", { name: "Review corrections", exact: true }).click();
+  await page.getByRole("button", { name: "Correct transcript", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("Could not reach the correction server.");
+  await expect(page.locator("pre").first()).toHaveText(originalPlanningText);
+
+  await setCorrectionStatus(page, "complete");
+  await page.getByRole("button", { name: "Retry status", exact: true }).press("Enter");
+  await expect(page.locator("ins")).toHaveText("i");
+  await expect(page.getByRole("status").filter({ hasText: "Correction ready." })).toBeFocused();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await page.getByRole("button", { name: "Save revision", exact: true }).click();
+  await expect(page.getByText(/Saved immutable revision 1/)).toBeVisible();
+
+  const mutations = await page.evaluate(() => (globalThis as unknown as {
+    __correctionJourney: { mutations: Array<{ command: string; args: unknown }> };
+  }).__correctionJourney.mutations.filter(({ command }) => command !== "read_accepted_transcript_correction"));
+  expect(mutations).toEqual([
+    { command: "start_transcript_correction", args: { outputPath: "C:\\Yap\\remote-jobs\\planning\\transcript.txt" } },
+    { command: "publish_transcript_correction", args: { requestId: "correction-1" } },
+  ]);
+});
