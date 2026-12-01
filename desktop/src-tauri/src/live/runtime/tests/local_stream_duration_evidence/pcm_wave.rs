@@ -64,8 +64,10 @@ impl Pcm16WaveReader {
         self.remaining_data_bytes -= requested_bytes as u64;
         self.decoded_digest.update(&pcm);
         let samples = pcm
-            .chunks_exact(2)
-            .map(|bytes| i16::from_le_bytes([bytes[0], bytes[1]]) as f32 / 32_768.0)
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|bytes| i16::from_le_bytes(*bytes) as f32 / 32_768.0)
             .collect();
         Ok(Some(samples))
     }

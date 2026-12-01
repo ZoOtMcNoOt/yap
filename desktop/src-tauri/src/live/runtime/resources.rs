@@ -49,17 +49,11 @@ impl LiveRuntimeResources {
     }
 
     pub(super) fn is_capturing(&self) -> bool {
-        if self.capture.is_some() {
+        #[cfg(test)]
+        if self.has_capture_for_test {
             return true;
         }
-        #[cfg(test)]
-        {
-            self.has_capture_for_test
-        }
-        #[cfg(not(test))]
-        {
-            false
-        }
+        self.capture.is_some()
     }
 
     pub(super) fn begin_capture_session(&mut self) -> Option<u64> {

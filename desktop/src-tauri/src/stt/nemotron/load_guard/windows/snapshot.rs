@@ -189,7 +189,7 @@ fn digest_matches(actual: &[u8], expected: &str) -> bool {
     actual.len() * 2 == expected.len()
         && actual
             .iter()
-            .zip(expected.as_bytes().chunks_exact(2))
+            .zip(expected.as_bytes().as_chunks::<2>().0)
             .all(|(byte, expected_pair)| {
                 let high = hex_value(expected_pair[0]);
                 let low = hex_value(expected_pair[1]);

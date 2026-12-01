@@ -143,8 +143,10 @@ fn webm_vorbis_preserves_the_first_audible_sample_and_the_declared_end() {
     assert_eq!(evidence.source_frame_count, 16_512);
     assert_eq!(evidence.source_channels, 1);
     let pcm: Vec<i16> = bytes[44..]
-        .chunks_exact(2)
-        .map(|pair| i16::from_le_bytes(pair.try_into().unwrap()))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| i16::from_le_bytes(*pair))
         .collect();
     assert_eq!(pcm.len(), 16_512);
     assert!(pcm[..256].iter().all(|&x| x == 0));
@@ -230,8 +232,10 @@ fn direct_recorder_exports_preserve_the_opus_clock_and_final_vorbis_window() {
     );
     // FFmpeg PCM includes the complete last window and the first 16 ms of silence.
     let pcm: Vec<i16> = wav[44..]
-        .chunks_exact(2)
-        .map(|pair| i16::from_le_bytes(pair.try_into().unwrap()))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| i16::from_le_bytes(*pair))
         .collect();
     assert_eq!(pcm.len(), 20_096);
     assert!(pcm[..256].iter().all(|&s| s == 0));

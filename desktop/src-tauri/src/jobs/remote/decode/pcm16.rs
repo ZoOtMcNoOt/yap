@@ -32,8 +32,10 @@ pub(super) fn normalize(
         samples.clear();
         samples.extend(
             bytes[..size]
-                .chunks_exact(2)
-                .map(|b| f32::from(i16::from_le_bytes([b[0], b[1]]))),
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|b| f32::from(i16::from_le_bytes(*b))),
         );
         output.push(&samples, active)?;
         remaining -= size as u64;
