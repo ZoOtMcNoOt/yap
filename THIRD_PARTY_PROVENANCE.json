@@ -134,7 +134,7 @@
         },
         {
           "path": "desktop/src-tauri/Cargo.lock",
-          "sha256": "b8e6de922c49515b261233a342f1843afed83b09069d02445cd918112074cfbb"
+          "sha256": "518c6bbf3179ed4d716bcf23424b741df2a40983c756111579cdc66b8259e172"
         }
       ]
     },
