@@ -41,6 +41,7 @@ async function writePlainTextItem(data: Promise<Blob>) {
 }
 
 export function useTranscriptFileActions() {
+  const pendingCopy = useRef<AbortController | null>(null);
   const exporting = useRef(false);
   const [exportBusy, setExportBusy] = useState(false);
   const [exportFailure, setExportFailure] = useState<{
@@ -162,9 +163,13 @@ export function useTranscriptFileActions() {
   async function copyTranscript(item: RecordingJobView) {
     if (!item.outputPath) return;
 
+    pendingCopy.current?.abort();
+    const copy = new AbortController();
+    pendingCopy.current = copy;
     const nullCharacter = new Error("Use Export to keep the null characters in this transcript.");
     try {
       const source = invoke<string>("read_text_file", { path: item.outputPath }).then((text) => {
+        copy.signal.throwIfAborted();
         if (text.includes("\0")) throw nullCharacter;
         return text;
       });
@@ -177,9 +182,11 @@ export function useTranscriptFileActions() {
         text = await source;
         await navigator.clipboard.writeText(text);
       }
-      toast.success(text.trim() ? "Transcript copied" : "Empty transcript copied");
+      if (!copy.signal.aborted) toast.success(text.trim() ? "Transcript copied" : "Empty transcript copied");
     } catch (error) {
-      toast.error(error === nullCharacter ? nullCharacter.message : "Copy failed");
+      if (!copy.signal.aborted) toast.error(error === nullCharacter ? nullCharacter.message : "Copy failed");
+    } finally {
+      if (pendingCopy.current === copy) pendingCopy.current = null;
     }
   }
 
