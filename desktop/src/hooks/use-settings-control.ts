@@ -66,14 +66,14 @@ export function useSettingsControl({
     loadComputeTargets: compute.loadComputeTargets,
     loadLiveLanguageRouting: liveLanguageRouting.load,
     loadPrimaryLanguage: primaryLanguage.load,
-    refreshLiveState: live.refreshLiveState,
+    refreshLiveView: live.refreshLiveView,
     refreshServerState,
   });
   refreshPortsRef.current = {
     loadComputeTargets: compute.loadComputeTargets,
     loadLiveLanguageRouting: liveLanguageRouting.load,
     loadPrimaryLanguage: primaryLanguage.load,
-    refreshLiveState: live.refreshLiveState,
+    refreshLiveView: live.refreshLiveView,
     refreshServerState,
   };
 
@@ -136,7 +136,7 @@ export function useSettingsControl({
         modelInstalled: setup.modelInstalled,
       });
       await Promise.all([
-        refreshPortsRef.current.refreshLiveState(),
+        refreshPortsRef.current.refreshLiveView(),
         refreshPortsRef.current.loadComputeTargets(),
       ]);
     } catch (error) {
@@ -328,7 +328,6 @@ export function useSettingsControl({
       startPending: live.liveStartPending,
       clearPasteShortcut: live.clearLivePasteShortcut,
       clearShortcut: live.clearLiveShortcut,
-      inputDevices: live.liveInputDevices,
       preflightInput: live.preflightLiveInput,
       resetHotkey: live.resetLiveHotkey,
       resetPasteHotkey: live.resetLivePasteHotkey,

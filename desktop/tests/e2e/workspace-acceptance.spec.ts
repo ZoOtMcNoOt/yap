@@ -492,8 +492,7 @@ test("dictation can restart without waiting for a microphone rescan", async ({ p
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const settings = page.getByRole("dialog", { name: "Settings" });
   const scans = async () => (await calls(page)).filter(({ command }) => command === "list_input_devices").length;
-  await expect.poll(scans).toBeGreaterThan(0);
-  const initialScans = await scans();
+  expect(await scans()).toBe(0);
   await page.evaluate(() => {
     const native = (globalThis as unknown as {
       __TAURI_INTERNALS__: { invoke(command: string, args?: unknown): Promise<unknown> };
@@ -526,9 +525,111 @@ test("dictation can restart without waiting for a microphone rescan", async ({ p
   await start.click();
   await stop.click();
   await expect(start).toBeEnabled();
-  expect(await scans()).toBe(initialScans);
+  expect(await scans()).toBe(0);
 
   await settings.getByRole("button", { name: "Check", exact: true }).click();
   await settings.getByRole("combobox", { name: "Microphone" }).click();
   await expect(page.getByRole("option", { name: "USB microphone" })).toBeVisible();
+});
+
+test("History skips microphone discovery and Settings can list inputs during a model check", async ({ page }) => {
+  await installWorkspaceAcceptanceBridge(page);
+  await page.goto("/");
+  await expect.poll(async () => (await calls(page)).some(({ command }) => command === "list_local_compute_targets")).toBe(true);
+  expect((await calls(page)).filter(({ command }) => command === "list_input_devices")).toHaveLength(0);
+
+  let scans = 0;
+  const choices: Array<string | undefined> = [];
+  await page.exposeFunction("chooseMicrophone", (id?: string) => { choices.push(id); });
+  let modelChecks = 0;
+  let finishFirstScan!: () => void;
+  let finishLastScan!: () => void;
+  await page.exposeFunction("holdModelCheck", () => { modelChecks++; return new Promise(() => {}); });
+  await page.exposeFunction("scanMicrophones", async () => {
+    scans++;
+    if (scans === 1) {
+      await new Promise<void>((resolve) => { finishFirstScan = resolve; });
+      return [{ id: "old", label: "Unplugged microphone", isDefault: false, selected: false }];
+    }
+    if (scans === 2) throw new Error("Audio service unavailable.");
+    if (scans === 4) {
+      await new Promise<void>((resolve) => { finishLastScan = resolve; });
+      return [
+        { id: "usb", label: "USB microphone", isDefault: false, selected: true },
+        { id: "desk", label: "Desk microphone", isDefault: true, selected: false },
+      ];
+    }
+    return [{ id: "usb", label: "USB microphone", isDefault: false, selected: false }];
+  });
+  await page.evaluate(() => {
+    const host = globalThis as unknown as {
+      __TAURI_INTERNALS__: { invoke(command: string, args?: unknown): Promise<unknown> };
+      holdModelCheck(): Promise<unknown>;
+      chooseMicrophone(id?: string): Promise<void>;
+      __recordingJourney: { emitNativeEvent(event: string, payload: unknown): void };
+      scanMicrophones(): Promise<unknown>;
+      firstScan?: Promise<unknown>;
+    };
+    const invoke = host.__TAURI_INTERNALS__.invoke;
+    void invoke("live_status").then((view) => host.__recordingJourney.emitNativeEvent("live-session", {
+      ...view as object, inputDeviceId: "saved", inputDeviceLabel: "Saved desk mic",
+    }));
+    host.__TAURI_INTERNALS__.invoke = (command, args) => {
+      if (command === "fallback_model_status") return host.holdModelCheck();
+      if (command === "list_input_devices") {
+        const pending = host.scanMicrophones();
+        host.firstScan ??= pending;
+        return pending;
+      }
+      if (command === "set_input_device") {
+        const { deviceId } = args as { deviceId?: string };
+        return host.chooseMicrophone(deviceId).then(() => invoke("live_status"))
+          .then((view) => ({ ...view as object, inputDeviceId: deviceId, inputDeviceLabel: deviceId === "usb" ? "USB microphone" : null }));
+      }
+      return invoke(command, args);
+    };
+  });
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  const picker = settings.getByRole("combobox", { name: "Microphone" });
+  await expect.poll(() => modelChecks).toBeGreaterThan(0);
+  expect(scans).toBe(0);
+
+  await expect(picker).toHaveText("Saved desk mic");
+  await picker.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Looking for microphones…")).toBeVisible();
+  await expect(page.getByRole("option", { name: "Saved desk mic" })).toBeFocused();
+  await expect.poll(() => scans).toBe(1);
+  await page.keyboard.press("Enter");
+  await expect(picker).toHaveText("Saved desk mic");
+  expect(choices).toEqual([]);
+  await picker.click();
+  await expect(page.getByText(/Couldn’t list microphones.*Audio service unavailable/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await picker.click();
+  await expect(page.getByRole("option", { name: "USB microphone" })).toBeVisible();
+  finishFirstScan();
+  await page.evaluate(async () => {
+    await (globalThis as unknown as { firstScan: Promise<unknown> }).firstScan;
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  });
+  await expect(page.getByRole("option", { name: "Unplugged microphone" })).toHaveCount(0);
+  await page.getByRole("option", { name: "USB microphone" }).click();
+  await expect(picker).toHaveText("USB microphone");
+  expect(scans).toBe(3);
+  expect(choices).toEqual(["usb"]);
+  await picker.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("option", { name: "USB microphone" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  const systemDefault = page.getByRole("option", { name: "System default" });
+  await expect(systemDefault).toBeFocused();
+  await expect.poll(() => scans).toBe(4);
+  finishLastScan();
+  await expect(page.getByRole("option", { name: "Desk microphone (default)" })).toBeVisible();
+  await expect(systemDefault).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(picker).toHaveText("System default");
+  expect(choices).toEqual(["usb", undefined]);
 });

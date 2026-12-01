@@ -127,7 +127,10 @@ impl LiveSessionView {
             paste_hotkey,
             overlay_focus_hotkey: crate::live::settings::OVERLAY_CONTROLS_HOTKEY.into(),
             input_device_id: settings.input_device_id.clone(),
-            input_device_label: settings.input_device_id.clone(),
+            input_device_label: settings
+                .input_device_id
+                .as_deref()
+                .map(|id| crate::live::devices::saved_device_label(id).to_owned()),
             level: Some(0.0),
             partial_text: None,
             final_text: None,

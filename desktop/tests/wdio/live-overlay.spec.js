@@ -67,6 +67,21 @@ describe("Yap live overlay window", () => {
   // Tauri does not expose a cross-platform skip-taskbar/Alt-Tab readback command here.
   // These probes cover the enforceable surface: exact visible size, unfocused/non-closable state,
   // close-request survival, and command denial from the overlay webview.
+  it("reading live status preserves a saved microphone that is unplugged", async () => {
+    const result = await browser.tauri.execute(async ({ core }) => {
+      const original = await core.invoke("live_status");
+      try {
+        const selected = await core.invoke("set_input_device", { deviceId: "yap-test-unplugged-microphone" });
+        const status = await core.invoke("live_status");
+        return { selected: selected.inputDeviceId, observed: status.inputDeviceId };
+      } finally {
+        await core.invoke("set_input_device", { deviceId: original.inputDeviceId });
+      }
+    });
+    expect(result.selected).toBe("yap-test-unplugged-microphone");
+    expect(result.observed).toBe(result.selected);
+  });
+
   it("opens as a compact system overlay and refuses direct close", async () => {
     await showIdleOverlay();
 

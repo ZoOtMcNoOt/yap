@@ -1,5 +1,6 @@
 import { Microphone as Mic } from "@phosphor-icons/react/Microphone";
-import { useId } from "react";
+import { isTauri } from "@tauri-apps/api/core";
+import { useEffect, useId, useState } from "react";
 
 import { ShortcutRecorder } from "@/components/settings/shortcut-recorder";
 import { PrimaryLanguageSetting } from "@/components/settings/primary-language-setting";
@@ -22,6 +23,7 @@ import {
   type LiveInputDeviceView,
   type LiveSessionView,
 } from "@/lib/live-session";
+import { listInputDevices } from "@/live";
 import type { PrimaryLanguageStatus } from "@/language-preference";
 import type { LiveLanguageRoutingControl } from "@/hooks/use-live-language-routing";
 
@@ -33,7 +35,6 @@ type LiveOverlayAction = {
 export function GeneralSettingsSection({
   liveActive,
   liveBusy,
-  liveInputDevices,
   liveLanguageRouting,
   liveOverlayAction,
   liveSettingsError,
@@ -56,7 +57,6 @@ export function GeneralSettingsSection({
 }: {
   liveActive: boolean;
   liveBusy: boolean;
-  liveInputDevices: LiveInputDeviceView[];
   liveLanguageRouting: LiveLanguageRoutingControl;
   liveOverlayAction: LiveOverlayAction;
   liveSettingsError: string;
@@ -79,6 +79,36 @@ export function GeneralSettingsSection({
 }) {
   const micLabelId = useId();
   const modeLabelId = useId();
+  const [microphoneMenuOpen, setMicrophoneMenuOpen] = useState(false);
+  const [microphones, setMicrophones] = useState<LiveInputDeviceView[]>();
+  const [discoveryMessage, setDiscoveryMessage] = useState("");
+
+  useEffect(() => {
+    if (!microphoneMenuOpen || !isTauri()) return;
+    let current = true;
+    void listInputDevices().then((devices) => {
+      if (!current) return;
+      setMicrophones(devices);
+      setDiscoveryMessage("");
+    }, (error: unknown) => {
+      if (current) setDiscoveryMessage(`Couldn’t list microphones. ${String(error)} Reopen the list to try again.`);
+    });
+    return () => { current = false; };
+  }, [microphoneMenuOpen]);
+
+  const selectedMicrophone = microphones?.find((device) => device.id === liveView.inputDeviceId);
+  const selectedLabel = liveView.inputDeviceLabel || selectedMicrophone?.label || "Saved microphone";
+
+  const savedMicrophoneUnavailable = Boolean(microphones && liveView.inputDeviceId && !selectedMicrophone);
+  const listMessage = discoveryMessage || (microphones?.length === 0 ? "No microphones found." : "");
+
+  function changeMicrophoneMenu(open: boolean) {
+    if (open && isTauri()) {
+      setMicrophones(undefined);
+      setDiscoveryMessage("Looking for microphones…");
+    }
+    setMicrophoneMenuOpen(open);
+  }
 
   return (
     <SettingsGroup>
@@ -118,16 +148,26 @@ export function GeneralSettingsSection({
         <Label className="sr-only" id={micLabelId}>Microphone</Label>
         <Select
           disabled={liveBusy || liveActive}
+          onOpenChange={changeMicrophoneMenu}
           onValueChange={(value) => onSetInputDevice(value === "default" ? undefined : value)}
           value={liveView.inputDeviceId ?? "default"}
         >
           <SelectTrigger aria-labelledby={micLabelId} className="w-full max-w-[340px]">
-            <SelectValue placeholder="System default" />
+            <SelectValue>{liveView.inputDeviceId ? selectedLabel : "System default"}</SelectValue>
           </SelectTrigger>
           <SelectContent>
             <SelectGroup>
+              {liveView.inputDeviceId && (
+                <SelectItem value={liveView.inputDeviceId}>
+                  {savedMicrophoneUnavailable ? "Saved microphone (unavailable)" : selectedMicrophone?.label || selectedLabel}
+                  {selectedMicrophone?.isDefault ? " (default)" : ""}
+                </SelectItem>
+              )}
               <SelectItem value="default">System default</SelectItem>
-              {liveInputDevices.map((device) => (
+              {listMessage && (
+                <p className="px-2 py-1 text-xs text-muted-foreground" role="status">{listMessage}</p>
+              )}
+              {microphones?.filter((device) => device.id !== liveView.inputDeviceId).map((device) => (
                 <SelectItem key={device.id} value={device.id}>
                   {device.label}{device.isDefault ? " (default)" : ""}
                 </SelectItem>

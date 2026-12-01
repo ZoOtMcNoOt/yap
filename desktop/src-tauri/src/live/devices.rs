@@ -64,7 +64,6 @@ struct DeviceInfo {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedInputDevice {
-    pub id: Option<String>,
     pub label: Option<String>,
     pub recovered: bool,
 }
@@ -110,7 +109,6 @@ fn resolve_input_device_from_infos(
         selected_id.is_some() && selected.as_ref().map(|device| device.id.as_str()) != selected_id;
 
     ResolvedInputDevice {
-        id: selected.as_ref().map(|device| device.id.clone()),
         label: selected.map(|device| device.label),
         recovered,
     }
@@ -181,7 +179,6 @@ pub(crate) fn resolve_capture_device(
         .map_err(|error| microphone_error(MicrophoneOperation::DefaultInputConfiguration, error))?;
     Ok(ResolvedCaptureDevice {
         selection: ResolvedInputDevice {
-            id: Some(selected.id),
             label: Some(selected.label),
             recovered,
         },
@@ -221,6 +218,13 @@ fn strict_input_devices(host: &cpal::Host) -> Result<Vec<(DeviceInfo, cpal::Devi
 
 fn device_id(index: usize, label: &str) -> String {
     format!("{index}:{label}")
+}
+
+pub(super) fn saved_device_label(id: &str) -> &str {
+    match id.split_once(':') {
+        Some((index, label)) if index.parse::<usize>().is_ok() && !label.is_empty() => label,
+        _ => id,
+    }
 }
 
 fn select_input_device(devices: &[DeviceInfo], selected_id: Option<&str>) -> Option<DeviceInfo> {
@@ -398,7 +402,7 @@ mod tests {
 
         let resolved = resolve_input_device_from_infos(&devices, Some("Gone"));
 
-        assert_eq!(resolved.id.as_deref(), Some("0:Built-in"));
+        assert_eq!(resolved.label.as_deref(), Some("Built-in"));
         assert!(resolved.recovered);
     }
 
@@ -419,7 +423,7 @@ mod tests {
 
         let resolved = resolve_input_device_from_infos(&devices, Some("1:USB mic"));
 
-        assert_eq!(resolved.id.as_deref(), Some("1:USB mic"));
+        assert_eq!(resolved.label.as_deref(), Some("USB mic"));
         assert!(!resolved.recovered);
     }
 }
