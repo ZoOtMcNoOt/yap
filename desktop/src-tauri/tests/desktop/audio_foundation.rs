@@ -169,8 +169,10 @@ fn fixture_tone_wav() -> Vec<u8> {
 
 fn fixture_tone_samples() -> Vec<f32> {
     fixture_tone_wav()[44..]
-        .chunks_exact(2)
-        .map(|sample| i16::from_le_bytes(sample.try_into().unwrap()) as f32 / i16::MAX as f32)
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|sample| i16::from_le_bytes(*sample) as f32 / i16::MAX as f32)
         .collect()
 }
 

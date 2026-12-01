@@ -225,11 +225,15 @@ fn decode_samples(
 ) -> Result<Vec<f32>, String> {
     match (audio_format, bits_per_sample) {
         (1, 16) => Ok(data
-            .chunks_exact(2)
-            .map(|chunk| i16::from_le_bytes(chunk.try_into().unwrap()) as f32 / i16::MAX as f32)
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|chunk| i16::from_le_bytes(*chunk) as f32 / i16::MAX as f32)
             .collect()),
         (1, 24) => Ok(data
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|chunk| {
                 let value = ((chunk[0] as i32) << 8)
                     | ((chunk[1] as i32) << 16)
@@ -238,12 +242,16 @@ fn decode_samples(
             })
             .collect()),
         (1, 32) => Ok(data
-            .chunks_exact(4)
-            .map(|chunk| i32::from_le_bytes(chunk.try_into().unwrap()) as f32 / i32::MAX as f32)
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|chunk| i32::from_le_bytes(*chunk) as f32 / i32::MAX as f32)
             .collect()),
         (3, 32) => Ok(data
-            .chunks_exact(4)
-            .map(|chunk| f32::from_le_bytes(chunk.try_into().unwrap()).clamp(-1.0, 1.0))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|chunk| f32::from_le_bytes(*chunk).clamp(-1.0, 1.0))
             .collect()),
         _ => Err(format!(
             "unsupported wav format={audio_format} bits={bits_per_sample}"
