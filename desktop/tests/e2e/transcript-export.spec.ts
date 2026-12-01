@@ -86,6 +86,28 @@ for (const [platform, modifier, key] of [
   });
 }
 
+test("Settings keeps the clipboard while a finished transcript is open behind it", async ({ page, context }) => {
+  await installExportBridge(page);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const reviewDialog = await review(page);
+  await reviewDialog.getByRole("button", { name: "Review corrections" }).click();
+  const copy = page.getByRole("button", { name: "Copy transcript for restored.mp3" });
+  await expect(copy).toBeVisible();
+  const shortcut = (await copy.getAttribute("aria-keyshortcuts"))!;
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+  await expect(settings).toBeVisible();
+  await page.evaluate(() => navigator.clipboard.writeText("Notes from another app"));
+  await page.keyboard.press(shortcut);
+  await page.keyboard.press("Escape");
+  await expect(settings).toBeHidden();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("Notes from another app");
+  await page.keyboard.press(shortcut);
+  await expect.poll(() => page.evaluate(async () =>
+    (await navigator.clipboard.readText()).replace(/\r\n/g, "\n"),
+  )).toBe(journeyTranscript);
+});
+
 test("exports the selected original through native ownership while the server is offline", async ({ page }) => {
   await installExportBridge(page);
   const dialog = await review(page);
