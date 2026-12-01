@@ -65,6 +65,7 @@ pub(crate) struct ArchivistIngestionSource {
 #[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PublishedRemoteTranscriptSummary {
+    pub recording_id: String,
     pub session_id: String,
     pub name: String,
     pub source_path: String,

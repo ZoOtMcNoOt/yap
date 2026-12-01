@@ -47,107 +47,104 @@ export function archivistStatusLine({
 
 export function useArchivistIngestion({
   available,
+  authorityRevision,
   recordingId,
 }: {
   available: boolean;
+  authorityRevision: string;
   recordingId?: string;
 }) {
-  const [view, setView] = useState<ArchivistIngestionJobView>();
+  const source = useMemo(() => ({ available, authorityRevision, recordingId }), [available, authorityRevision, recordingId]);
+  const [job, setJob] = useState<{
+    source: typeof source;
+    view?: ArchivistIngestionJobView;
+    error?: string;
+  }>();
   const [starting, setStarting] = useState(false);
-  const [error, setError] = useState("");
-  const activeRequestRef = useRef<string | undefined>(undefined);
-  const epochRef = useRef(0);
-  const startPendingRef = useRef(false);
-
-  const abandonActiveRequest = useCallback((showError: boolean) => {
-    const requestId = activeRequestRef.current;
-    activeRequestRef.current = undefined;
-    if (!requestId) return;
-    void cancelArchivistIngestion(requestId).catch((cause) => {
-      if (showError) setError(cause instanceof Error ? cause.message : String(cause));
-    });
-  }, []);
+  const activeRequest = useRef<string | undefined>(undefined);
+  const epoch = useRef(0);
+  const startPending = useRef(false);
+  const current = job?.source === source ? job : undefined;
+  const view = current?.view;
+  const error = current?.error;
+  const requestId = view && archivistIngestionIsActive(view.status) ? view.requestId : undefined;
 
   useEffect(() => () => {
-    epochRef.current += 1;
-    abandonActiveRequest(false);
-  }, [abandonActiveRequest]);
+    epoch.current += 1;
+    const owned = activeRequest.current;
+    activeRequest.current = undefined;
+    if (owned) void cancelArchivistIngestion(owned).catch(() => undefined);
+  }, [source]);
 
   useEffect(() => {
-    epochRef.current += 1;
-    abandonActiveRequest(false);
-    setView(undefined);
-    setStarting(false);
-    setError("");
-  }, [abandonActiveRequest, available, recordingId]);
-
-  const pollUntilTerminal = useCallback(async (requestId: string, epoch: number) => {
-    while (activeRequestRef.current === requestId) {
-      await pause(pollIntervalMs);
-      if (activeRequestRef.current !== requestId || epochRef.current !== epoch) return;
-      try {
-        const next = await archivistIngestionStatus(requestId);
-        if (epochRef.current !== epoch) return;
-        setView(next);
-        if (!archivistIngestionIsActive(next.status)) {
-          activeRequestRef.current = undefined;
-          if (next.status === "failed") {
-            setError("The organization server could not stage this transcript.");
+    if (!requestId || error) return;
+    let watching = true;
+    const ownsRequest = () => watching && activeRequest.current === requestId;
+    const poll = async () => {
+      while (ownsRequest()) {
+        await pause(pollIntervalMs);
+        if (!ownsRequest()) return;
+        try {
+          const next = await archivistIngestionStatus(requestId);
+          if (!ownsRequest()) return;
+          setJob({
+            source,
+            view: next,
+            error: next.status === "failed" ? "The organization server could not stage this transcript." : undefined,
+          });
+          if (!archivistIngestionIsActive(next.status)) {
+            activeRequest.current = undefined;
+            return;
+          }
+        } catch (cause) {
+          if (ownsRequest()) {
+            const message = cause instanceof Error ? cause.message : String(cause);
+            setJob(job => job?.source === source && job.view?.requestId === requestId
+              ? { ...job, error: message || "Could not read the staging status." }
+              : job);
           }
           return;
         }
-      } catch (cause) {
-        if (epochRef.current !== epoch) return;
-        activeRequestRef.current = undefined;
-        void cancelArchivistIngestion(requestId).catch(() => undefined);
-        setError(cause instanceof Error ? cause.message : String(cause));
-        return;
       }
-    }
-  }, []);
+    };
+    void poll();
+    return () => { watching = false; };
+  }, [error, requestId, source]);
 
   const stage = useCallback(async () => {
-    if (!available || !recordingId || startPendingRef.current || activeRequestRef.current) return;
-    startPendingRef.current = true;
-    const epoch = ++epochRef.current;
+    if (!source.available || !source.recordingId || startPending.current || activeRequest.current) return;
+    startPending.current = true;
+    const submitted = epoch.current;
     setStarting(true);
-    setView(undefined);
-    setError("");
+    setJob({ source });
     try {
-      const next = await startArchivistIngestion(recordingId);
-      if (epochRef.current !== epoch) {
-        if (archivistIngestionIsActive(next.status)) {
+      const next = await startArchivistIngestion(source.recordingId);
+      if (epoch.current !== submitted) {
+        if (archivistIngestionIsActive(next.status))
           void cancelArchivistIngestion(next.requestId).catch(() => undefined);
-        }
         return;
       }
-      setView(next);
-      if (archivistIngestionIsActive(next.status)) {
-        activeRequestRef.current = next.requestId;
-        void pollUntilTerminal(next.requestId, epoch);
-      }
+      if (archivistIngestionIsActive(next.status)) activeRequest.current = next.requestId;
+      setJob({ source, view: next });
     } catch (cause) {
-      if (epochRef.current === epoch) {
-        setError(cause instanceof Error ? cause.message : String(cause));
+      if (epoch.current === submitted) {
+        setJob({ source, error: cause instanceof Error ? cause.message : String(cause) });
       }
     } finally {
-      startPendingRef.current = false;
-      if (epochRef.current === epoch) setStarting(false);
+      startPending.current = false;
+      setStarting(false);
     }
-  }, [available, pollUntilTerminal, recordingId]);
+  }, [source]);
 
-  const active = starting || (view ? archivistIngestionIsActive(view.status) : false);
-  const statusLine = useMemo(
-    () => archivistStatusLine({ available, starting, view }),
-    [available, starting, view],
-  );
-
+  const staged = view?.status === "staged";
+  const submitting = Boolean(current && starting);
   return {
-    active,
-    canStage: available && Boolean(recordingId) && !active && view?.status !== "staged",
+    active: submitting || Boolean(requestId),
+    canStage: Boolean(available && recordingId && !starting && !requestId && !staged),
     error,
     stage,
-    statusLine,
-    view,
+    retryStatus: requestId && error ? () => setJob({ source, view }) : undefined,
+    staged,
+    statusLine: archivistStatusLine({ available, starting: submitting, view }),
   };
 }

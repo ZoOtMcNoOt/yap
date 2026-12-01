@@ -402,15 +402,16 @@ fn completed_remote_catalog_revalidates_the_immutable_result_before_history_proj
     let expected_result_sha256 = remote::read_published_remote_result_bundle(&output, &remote_jobs)
         .unwrap()
         .result_sha256;
+    let catalog = jobs.published_remote_transcript_catalog().unwrap();
+    assert_eq!(catalog.sessions.len(), 1);
+    assert_eq!(catalog.sessions[0].recording_id, "job-completed-catalog");
     let archivist_source = jobs
-        .archivist_ingestion_source("job-completed-catalog")
+        .archivist_ingestion_source(&catalog.sessions[0].recording_id)
         .unwrap();
     assert_eq!(archivist_source.server_job_id, server_job_id);
     assert_eq!(archivist_source.server_base_url, "http://127.0.0.1:18765");
     assert_eq!(archivist_source.result_sha256, expected_result_sha256);
 
-    let catalog = jobs.published_remote_transcript_catalog().unwrap();
-    assert_eq!(catalog.sessions.len(), 1);
     assert_eq!(
         catalog.sessions[0].output_path,
         output.display().to_string()

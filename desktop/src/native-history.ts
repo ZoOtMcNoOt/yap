@@ -10,6 +10,7 @@ import {
 import type { TranscriptResultSummary } from "@/lib/transcript-result-summary";
 
 export type SavedTranscriptSession = {
+  recordingId?: string;
   captureCommitPath?: string | null;
   createdAtMs: number;
   name: string;
@@ -256,6 +257,7 @@ export function projectSavedSession(session: SavedTranscriptSession): Transcript
     ),
     outputPath: session.outputPath,
     sessionId: session.sessionId,
+    ...(session.origin === "remote" && session.recordingId ? { recordingId: session.recordingId } : {}),
     sourcePath: session.sourcePath,
     warning: session.warning ?? undefined,
     recoveryState: session.recoveryState ?? undefined,

@@ -46,6 +46,7 @@ fn catalog_combines_native_sources_with_explicit_provenance() {
         }],
         PublishedRemoteTranscriptCatalog {
             sessions: vec![PublishedRemoteTranscriptSummary {
+                recording_id: "local-recording-1".into(),
                 session_id: "remote-1".into(),
                 name: "Remote".into(),
                 source_path: "source.wav".into(),
@@ -69,6 +70,8 @@ fn catalog_combines_native_sources_with_explicit_provenance() {
     assert_eq!(catalog.sessions[2].origin, HistoryOrigin::Remote);
     assert!(catalog.sessions[2].speaker_transcript_available);
     let encoded = serde_json::to_value(&catalog).unwrap();
+    assert_eq!(encoded["sessions"][2]["recordingId"], "local-recording-1");
+    assert!(encoded["sessions"][0].get("recordingId").is_none());
     assert_eq!(encoded["sessions"][2]["speakerTranscriptAvailable"], true);
     assert!(encoded["sessions"][2].get("speakerTurns").is_none());
     assert_eq!(
@@ -81,6 +84,7 @@ fn catalog_combines_native_sources_with_explicit_provenance() {
 fn catalog_is_bounded_to_the_newest_native_sessions() {
     let remote_sessions = (0..=MAX_HISTORY_SESSIONS)
         .map(|index| PublishedRemoteTranscriptSummary {
+            recording_id: format!("local-{index}"),
             session_id: format!("remote-{index}"),
             name: format!("Remote {index}"),
             source_path: format!("source-{index}.wav"),
@@ -115,6 +119,7 @@ fn catalog_is_bounded_to_the_newest_native_sessions() {
 fn catalog_applies_native_visibility_before_the_history_window() {
     let remote_sessions = (0..=MAX_HISTORY_SESSIONS)
         .map(|index| PublishedRemoteTranscriptSummary {
+            recording_id: format!("local-{index}"),
             session_id: format!("remote-{index}"),
             name: format!("Remote {index}"),
             source_path: format!("source-{index}.wav"),
@@ -162,6 +167,7 @@ fn native_visibility_requires_the_exact_current_catalog_identity() {
         Vec::new(),
         PublishedRemoteTranscriptCatalog {
             sessions: vec![PublishedRemoteTranscriptSummary {
+                recording_id: "local-recording-1".into(),
                 session_id: "remote-1".into(),
                 name: "Remote".into(),
                 source_path: "source.wav".into(),

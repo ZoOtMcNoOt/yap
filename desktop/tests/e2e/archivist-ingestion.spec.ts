@@ -1,67 +1,102 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
-test("Archivist action sends only the local recording identity and reports staged-not-active", async ({ page }) => {
-  await page.addInitScript(() => {
-    Object.defineProperty(globalThis, "isTauri", { value: true });
-    const calls: Array<{ args: unknown; command: string }> = [];
-    let callbackId = 0;
-    Object.assign(globalThis, {
-      __archivistCalls: calls,
-      __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
-      __TAURI_INTERNALS__: {
-        metadata: {
-          currentWebview: { label: "main" },
-          currentWindow: { label: "main" },
-        },
-        transformCallback: () => ++callbackId,
-        invoke: async (command: string, args?: unknown) => {
-          calls.push({ args, command });
-          if (command === "start_archivist_ingestion") {
-            return {
-              jobId: "server-job-private",
-              requestId: `archivist-ingestion-${"1".repeat(32)}`,
-              resultSha256: "a".repeat(64),
-              schemaVersion: 1,
-              status: "queued",
-            };
-          }
-          if (command === "archivist_ingestion_status") {
-            return {
-              captureSha256: "b".repeat(64),
-              conceptCount: 2,
-              generationSha256: "c".repeat(64),
-              jobId: "server-job-private",
-              permissionCount: 1,
-              requestId: `archivist-ingestion-${"1".repeat(32)}`,
-              resultSha256: "a".repeat(64),
-              schemaVersion: 1,
-              sourceAdmissionSha256: "d".repeat(64),
-              status: "staged",
-            };
-          }
-          return undefined;
-        },
-      },
-    });
-  });
-  await page.goto("/tests/fixtures/archivist-ingestion-owner.html");
+import { installRecordingJourneyBridge } from "./recording-journey-bridge";
 
-  await page.getByRole("button", { name: "Stage Reviewed meeting for knowledge review" }).click();
-  await expect(page.getByText("Staged for review. The knowledge generation was not activated."))
-    .toBeVisible();
-  await expect(page.getByRole("button", { name: "Stage Reviewed meeting for knowledge review" }))
-    .toHaveText("Staged");
+async function installStagingBridge(page: Page, holdRetry = false) {
+  await installRecordingJourneyBridge(page, "complete");
+  await page.addInitScript((holdRetry) => {
+    const host = globalThis as unknown as {
+      __TAURI_INTERNALS__: { invoke(command: string, args?: unknown): Promise<unknown> };
+      __archivistCalls: Array<{ command: string; args: unknown }>;
+      releaseStagingRead?: () => void;
+    };
+    const invoke = host.__TAURI_INTERNALS__.invoke;
+    const requestId = `archivist-ingestion-${"1".repeat(32)}`;
+    const queued = { schemaVersion: 1, requestId, jobId: "server-job-private", resultSha256: "a".repeat(64), status: "queued" };
+    const calls: typeof host.__archivistCalls = [];
+    host.__archivistCalls = calls;
+    let firstRead = true;
+    host.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      if (command === "server_connection_status" || command === "refresh_server_connection") {
+        const snapshot = await invoke(command, args) as { capabilities: Record<string, boolean> };
+        return { ...snapshot, capabilities: { ...snapshot.capabilities, archivistIngestions: true } };
+      }
+      if (command === "history_catalog") {
+        const catalog = await invoke(command, args) as { sessions: Array<{ name: string }> };
+        return { ...catalog, sessions: catalog.sessions.map(session => ({ ...session, sessionId: "s-imported", recordingId: "job-local" })) };
+      }
+      if (command.includes("archivist_ingestion")) calls.push({ command, args });
+      if (command === "start_archivist_ingestion") {
+        if ((args as { recordingId: string }).recordingId !== "job-local") throw new Error("The selected recording no longer exists.");
+        return queued;
+      }
+      if (command === "archivist_ingestion_status") {
+        if ((args as { requestId: string }).requestId !== requestId) throw new Error("Unknown staging request.");
+        if (firstRead) {
+          firstRead = false;
+          throw new Error("Could not read the staging status.");
+        }
+        if (holdRetry) await new Promise<void>(resolve => { host.releaseStagingRead = resolve; });
+        return {
+          ...queued, status: "staged", conceptCount: 2, permissionCount: 1,
+          captureSha256: "b".repeat(64), generationSha256: "c".repeat(64), sourceAdmissionSha256: "d".repeat(64),
+        };
+      }
+      if (command === "cancel_archivist_ingestion") return { ...queued, status: "cancelled" };
+      return invoke(command, args);
+    };
+  }, holdRetry);
+}
+
+test("a reviewed recording can recover its staging request after a lost status read", async ({ page }) => {
+  await installStagingBridge(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Review recording restored.mp3", exact: true }).click();
+  const stage = page.getByRole("button", { name: "Stage restored.mp3 for knowledge review" });
+  await stage.click();
+  await expect(page.getByRole("alert")).toHaveText("Could not read the staging status.");
+  await page.getByRole("button", { name: "Retry staging status" }).press("Enter");
+  const status = page.getByRole("status").filter({ hasText: "Staged for review. The knowledge generation was not activated." });
+  await expect(status).toBeVisible();
+  await expect(status).toBeFocused();
+  await expect(stage).toHaveText("Staged");
+  await expect(stage).toBeDisabled();
 
   const calls = await page.evaluate(() => (
-    globalThis as unknown as {
-      __archivistCalls: Array<{ args: Record<string, unknown>; command: string }>;
-    }
+    globalThis as unknown as { __archivistCalls: Array<{ command: string; args: unknown }> }
   ).__archivistCalls);
-  expect(calls.filter(({ command }) => command === "start_archivist_ingestion"))
-    .toEqual([{
-      args: { recordingId: "recording-local-1" },
-      command: "start_archivist_ingestion",
-    }]);
-  expect(JSON.stringify(calls)).not.toContain("server-job-private");
-  expect(JSON.stringify(calls)).not.toContain("aaaaaaaaaaaaaaaa");
+  const statusRead = { command: "archivist_ingestion_status", args: { requestId: `archivist-ingestion-${"1".repeat(32)}` } };
+  expect(calls).toEqual([
+    { command: "start_archivist_ingestion", args: { recordingId: "job-local" } },
+    statusRead, statusRead,
+  ]);
+});
+
+test("a late staging result cannot follow a recording into another organization connection", async ({ page }) => {
+  await installStagingBridge(page, true);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Transcribe", exact: true }).click();
+  const stage = page.getByRole("button", { name: "Stage restored.mp3 for knowledge review" });
+  await stage.click();
+  await page.getByRole("button", { name: "Retry staging status" }).click();
+  await page.waitForFunction(() => Boolean((window as unknown as { releaseStagingRead?: () => void }).releaseStagingRead));
+  await page.evaluate(async () => {
+    const host = window as unknown as {
+      __TAURI_INTERNALS__: { invoke(command: string): Promise<Record<string, unknown>> };
+      __recordingJourney: { emitNativeEvent(event: string, payload: unknown): void };
+    };
+    const snapshot = await host.__TAURI_INTERNALS__.invoke("server_connection_status");
+    host.__recordingJourney.emitNativeEvent("server-connection", { ...snapshot, authorityRevision: "998" });
+  });
+  await expect(stage).toBeEnabled();
+  await page.evaluate(async () => {
+    (window as unknown as { releaseStagingRead(): void }).releaseStagingRead();
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  });
+  await expect(stage).toHaveText("Stage for knowledge");
+  await expect(page.getByText("Staged for review.", { exact: false })).toHaveCount(0);
+  const cancelled = await page.evaluate(() => (window as unknown as {
+    __archivistCalls: Array<{ command: string; args: unknown }>;
+  }).__archivistCalls.filter(call => call.command === "cancel_archivist_ingestion"));
+  expect(cancelled).toEqual([{ command: "cancel_archivist_ingestion", args: { requestId: `archivist-ingestion-${"1".repeat(32)}` } }]);
 });

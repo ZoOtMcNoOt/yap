@@ -32,6 +32,8 @@ pub(crate) enum HistoryOrigin {
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct HistoryCatalogSession {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recording_id: Option<String>,
     capture_commit_path: Option<String>,
     created_at_ms: u64,
     name: String,

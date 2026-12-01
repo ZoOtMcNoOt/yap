@@ -137,8 +137,9 @@ export default function App() {
   const speakerFailure = speakerTranscript.status === "error" || speakerTranscript.status === "invalidated"
     ? { message: speakerTranscript.message, refresh: refreshSpeakerTranscript }
     : speakerExportFailure?.scope === speakerExportScope ? speakerExportFailure : undefined;
-  const archivistEligible = selectedItem?.route === "serverBatch"
-    && isRecordingFinished(selectedItem.status);
+  const stagingRecordingId = selectedItem?.route === "serverBatch" && isRecordingFinished(selectedItem.status)
+    ? queue.find(job => job.id === selectedItem.id)?.id ?? displayedHistoryEntry?.recordingId
+    : undefined;
   const recordingDrop = useRecordingDrop();
   const onNativeTranscriptSaved = useCallback((entry: TranscriptHistoryEntry) => {
     const audioOnly = isAudioOnlySavedRecording(entry);
@@ -177,10 +178,11 @@ export default function App() {
     onStatusChange: setStatus,
   });
   const localServer = useLocalServerOffer({ serverState: settings.serverState });
+  const stagingAvailable = settings.serverSnapshot.state === "ready" && settings.serverSnapshot.capabilities.archivistIngestions;
   const archivist = useArchivistIngestion({
-    available: settings.serverSnapshot.state === "ready"
-      && settings.serverSnapshot.capabilities.archivistIngestions,
-    recordingId: archivistEligible ? selectedItem?.id : undefined,
+    authorityRevision: settings.serverSnapshot.authorityRevision,
+    available: stagingAvailable,
+    recordingId: stagingRecordingId,
   });
   const languageCatalog = settings.language.status?.capabilityCatalog;
   const languageOptions = useMemo(
@@ -379,16 +381,7 @@ export default function App() {
         onExport={exportTranscript}
         elapsedSeconds={0}
         item={selectedItem}
-        knowledgeStaging={archivistEligible
-          ? {
-              active: archivist.active,
-              canStage: archivist.canStage,
-              error: archivist.error,
-              onStage: () => void archivist.stage(),
-              staged: archivist.view?.status === "staged",
-              statusLine: archivist.statusLine,
-            }
-          : undefined}
+        knowledgeStaging={stagingRecordingId ? archivist : undefined}
         onCopy={copyTranscript}
         onOpen={(path) => void openAppPath(path)}
         onOpenHelp={() => openWorkspace("help")}
@@ -501,6 +494,8 @@ export default function App() {
         previewText={previewText}
         revealPath={revealPath}
         reviewMorphOrigin={reviewMorphOrigin}
+        knowledgeStaging={stagingAvailable && stagingRecordingId && selectedHistoryEntry?.recordingId === stagingRecordingId
+          ? archivist : undefined}
         selectedHistoryItem={selectedHistoryItem}
         selectedHistoryEntry={selectedHistoryEntry}
         speakerTranscript={speakerTranscript}

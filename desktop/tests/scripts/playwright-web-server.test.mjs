@@ -34,7 +34,6 @@ describe("Playwright web server", () => {
     );
     expect(buildSource).toContain('outDir: "tests/results/playwright-app"');
     expect(buildSource).toContain('"import.meta.env.DEV": "true"');
-    expect(buildSource).toContain("fixtures/archivist-ingestion-owner.html");
     expect(buildSource).toContain("fixtures/transcript-correction-owner.html");
     expect(shippedSource).not.toContain("fixtures/");
     expect(shippedSource).not.toContain('"import.meta.env.DEV"');

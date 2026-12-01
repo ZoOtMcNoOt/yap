@@ -121,6 +121,7 @@ impl RecordingJobs {
                 let speaker_transcript_available =
                     published.bundle.result.requires_speaker_result();
                 Ok(PublishedRemoteTranscriptSummary {
+                    recording_id: record.job_id.clone(),
                     session_id: published.bundle.result.session_id,
                     name: record.display_name.clone(),
                     source_path: published.source_path,
