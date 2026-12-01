@@ -6,6 +6,7 @@ async function install(page: Page) {
   await installRecordingJourneyBridge(page, "complete");
   await page.addInitScript(() => {
     const host = globalThis as unknown as {
+      waitForSpeakerDetails?: () => Promise<void>;
       __TAURI_INTERNALS__: {
         invoke: (command: string, args?: unknown) => Promise<unknown>;
       };
@@ -41,6 +42,7 @@ async function install(page: Page) {
         };
       }
       if (command === "history_speaker_transcript") {
+        await host.waitForSpeakerDetails?.();
         const { identity } = args as { identity: { sessionId: string } };
         if (state.mode === "delayedRead" && identity.sessionId === "restored-1") {
           await new Promise<void>((resolve) => { state.finish = resolve; });
@@ -125,10 +127,17 @@ function exportButton(page: Page, name = "restored.mp3") {
   });
 }
 
-test("exports the exact saved timed speaker identity while preserving original text actions", async ({
+test("shows the original transcript while speaker details load, then exports the saved timings", async ({
   page,
 }) => {
+  const pending = Promise.withResolvers<void>();
+  await page.exposeFunction("waitForSpeakerDetails", () => pending.promise);
   const dialog = await start(page);
+  const original = dialog.getByRole("region", { name: "Transcript text", exact: true });
+  await expect(original).toHaveText(journeyTranscript);
+  await expect(original).toBeVisible();
+  await expect(exportButton(page)).toHaveCount(0);
+  pending.resolve();
   await expect(
     dialog.getByText("Café — 日本語", { exact: true }),
   ).toBeVisible();
