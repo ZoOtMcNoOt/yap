@@ -7,7 +7,7 @@ import { FileText } from "@phosphor-icons/react/FileText";
 import { Books } from "@phosphor-icons/react/Books";
 import { Question as HelpCircle } from "@phosphor-icons/react/Question";
 import { ArrowCounterClockwise as RotateCcw } from "@phosphor-icons/react/ArrowCounterClockwise";
-import { useEffect, useState, type ReactNode, type Ref } from "react";
+import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 
 import { RecordingPlayer } from "@/components/playback/recording-player";
 import { recordingActivityDescription, recordingActivityLabel } from "@/components/playback/recording-status";
@@ -136,6 +136,7 @@ export function TranscriptPanel({
   const speakerPage = speakerProjection?.mode === "attributed" ? speakerProjection : undefined;
   const transcriptText = projectTranscriptText(text);
   const isMac = navigator.platform.startsWith("Mac");
+  const copyButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     setSpeakerPageIndex(0);
@@ -144,18 +145,19 @@ export function TranscriptPanel({
   useEffect(() => {
     if (!isDone || !item?.outputPath) return;
 
-    const copyItem = item;
     function onKeyDown(event: globalThis.KeyboardEvent) {
       const copyModifier = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
       if (!event.defaultPrevented && copyModifier && event.shiftKey && !event.altKey && event.key.toLowerCase() === "c") {
+        const button = copyButtonRef.current;
+        if (!button || button.closest('[aria-hidden="true"], [inert]')) return;
         event.preventDefault();
-        void onCopy(copyItem);
+        button.click();
       }
     }
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isDone, isMac, item, onCopy]);
+  }, [isDone, isMac, item?.outputPath]);
 
   return (
     <Card
@@ -215,6 +217,7 @@ export function TranscriptPanel({
               role="group"
             >
               <Button
+                ref={copyButtonRef}
                 aria-keyshortcuts={isMac ? "Meta+Shift+C" : "Control+Shift+C"}
                 aria-label={`${hasSeparateSpeakerTranscript ? "Copy plain-text transcript" : "Copy transcript"} for ${item.name}`}
                 onClick={() => void onCopy(item)}
