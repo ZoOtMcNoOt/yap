@@ -380,22 +380,36 @@ test("a late timing read never appears on another revision", async ({ page }) =>
 });
 
 test("long timed revisions page through exact words without rendering the whole transcript as rows", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 480 });
   const text = Array.from({ length: 43 }, (_, i) => `word${i + 1}`).join(" ");
   await installSelectionBridge(page, text);
   await page.goto("/");
   await page.getByRole("button", { name: "Review recording planning.mp3", exact: true }).click();
   await page.getByRole("button", { name: "Review corrections", exact: true }).click();
-  await page.getByText("Word timings for revision 2", { exact: true }).click();
+  const show = page.getByRole("button", { name: "Word timings for revision 2", exact: true });
+  await show.focus();
+  await page.keyboard.press("Enter");
   const table = page.getByRole("table", { name: "Times from the original recording" });
+  const next = page.getByRole("button", { name: "Next words" });
+  const previous = page.getByRole("button", { name: "Previous words" });
+  const word21 = table.getByRole("cell", { name: "word21", exact: true });
   await expect(table.getByRole("row")).toHaveCount(21);
-  await page.getByRole("button", { name: "Next words" }).click();
-  await expect(table.getByRole("cell", { name: "word21", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Next words" }).click();
+  await expect(show).toBeFocused();
+  await next.focus();
+  await page.keyboard.press("Enter");
+  await expect(word21).toBeInViewport({ ratio: 1 });
+  await expect(table).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(previous).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(next).toBeFocused();
+  await page.keyboard.press("Enter");
   await expect(table.getByRole("row")).toHaveCount(4);
-  await expect(table.getByRole("cell", { name: "word43", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Next words" })).toBeDisabled();
-  await page.getByRole("button", { name: "Previous words" }).click();
-  await expect(table.getByRole("cell", { name: "word21", exact: true })).toBeVisible();
+  await expect(table.getByRole("cell", { name: "word43", exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(next).toBeDisabled();
+  await previous.click();
+  await expect(word21).toBeInViewport({ ratio: 1 });
+  await expect(table).toBeFocused();
 });
 
 test("timing export is explicit, bound to the displayed match and unavailable for unaligned revisions", async ({ page }) => {
