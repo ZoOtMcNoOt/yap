@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { readAcceptedWordTimings, type AcceptedWordTiming } from "@/accepted-word-timings";
 import { Button } from "@/components/ui/button";
 import { formatElapsed } from "@/lib/display-format";
@@ -25,7 +25,15 @@ export function AcceptedWordTimings({ path, revision, acceptedRevisionSha256, ex
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [page, setPage] = useState(0);
+  const tableRef = useRef<HTMLTableElement>(null);
   const start = page * pageSize;
+
+  useLayoutEffect(() => {
+    const table = tableRef.current;
+    table?.focus({ preventScroll: true });
+    table?.scrollIntoView({ block: "start" });
+  }, [page]);
+
   const read = async () => {
     const request = ++generation.current;
     setTiming(undefined);
@@ -84,7 +92,11 @@ export function AcceptedWordTimings({ path, revision, acceptedRevisionSha256, ex
           >
             Export word timings
           </Button>
-          <table className="mt-3 w-full text-left tabular-nums">
+          <table
+            ref={tableRef}
+            tabIndex={timing.words.length > pageSize ? -1 : undefined}
+            className="mt-3 w-full scroll-mt-3 text-left tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
             <caption className="pb-2 text-left text-muted-foreground">Times from the original recording</caption>
             <thead><tr><th scope="col">Word</th><th scope="col">Start</th><th scope="col">End</th></tr></thead>
             <tbody>{timing.words.slice(start, start + pageSize).map(word =>
