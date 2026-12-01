@@ -267,7 +267,7 @@ export function createPreviewTextLoader({
   maxCharsPerEntry?: number;
   maxTotalChars?: number;
 } = {}) {
-  const inFlight = new Map<string, Promise<string>>();
+  const inFlight = new Map<string, Promise<string | undefined>>();
   const failed = new Set<string>();
   let retainedPaths: ReadonlySet<string> | undefined;
   let settled: PreviewTextCache = {};
@@ -289,43 +289,38 @@ export function createPreviewTextLoader({
       if (!readText) return Promise.resolve("");
       if (failed.has(entry.outputPath)) return Promise.reject(new Error("Preview unavailable"));
 
-      const active = inFlight.get(entry.outputPath);
-      if (active) {
-        return active.then((text) => {
-          onLoaded(entry.outputPath, text);
-          return text;
-        });
+      const path = entry.outputPath;
+      let pending = inFlight.get(path);
+      if (!pending) {
+        pending = readText(entry)
+          .then((text) => {
+            if (inFlight.get(path) !== pending) return undefined;
+            const bounded = boundTextForCache(text, maxCharsPerEntry);
+            if (retainedPaths === undefined || retainedPaths.has(path)) {
+              settled = rememberText(settled, path, bounded, maxEntries, maxCharsPerEntry, maxTotalChars);
+            }
+            return bounded;
+          }, (error) => {
+            if (inFlight.get(path) === pending && (retainedPaths === undefined || retainedPaths.has(path))) {
+              failed.add(path);
+            }
+            throw error;
+          })
+          .finally(() => {
+            if (inFlight.get(path) === pending) inFlight.delete(path);
+          });
+        inFlight.set(path, pending);
       }
-
-      const pending = readText(entry)
-        .then((text) => {
-          const boundedText = boundTextForCache(text, maxCharsPerEntry);
-          if (retainedPaths === undefined || retainedPaths.has(entry.outputPath)) {
-            settled = rememberText(
-              settled,
-              entry.outputPath,
-              boundedText,
-              maxEntries,
-              maxCharsPerEntry,
-              maxTotalChars,
-            );
-          }
-          onLoaded(entry.outputPath, boundedText);
-          return boundedText;
-        }, (error) => {
-          if (retainedPaths === undefined || retainedPaths.has(entry.outputPath)) {
-            failed.add(entry.outputPath);
-          }
-          throw error;
-        })
-        .finally(() => {
-          inFlight.delete(entry.outputPath);
-        });
-      inFlight.set(entry.outputPath, pending);
-      return pending;
+      return pending.then((text) => {
+        if (text !== undefined) onLoaded(path, text);
+        return text ?? "";
+      });
     },
     prune(paths: ReadonlySet<string>) {
       retainedPaths = paths;
+      for (const path of inFlight.keys()) {
+        if (!paths.has(path)) inFlight.delete(path);
+      }
       settled = Object.fromEntries(
         Object.entries(settled).filter(([path]) => paths.has(path)),
       );

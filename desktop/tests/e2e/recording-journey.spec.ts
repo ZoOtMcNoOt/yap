@@ -123,34 +123,36 @@ test("History finds words beyond the native preview and retries an unreadable tr
   await expect(row).toContainText("🚲".repeat(599) + "c");
 });
 
-test("History opens a matching passage while another transcript is still being searched", async ({ page }) => {
-  const transcript = "Opening discussion. ".repeat(40) + "The team approved the final schedule.";
-  await installRecordingJourneyBridge(page, "complete", "interview.mp3", transcript);
-  await page.goto("/");
-  await expect(page.getByRole("button", { name: "Review recording restored.mp3" })).toBeVisible();
-  await page.evaluate(async () => {
-    const host = window as unknown as {
-      __TAURI_INTERNALS__: { invoke(command: string): Promise<unknown> };
-      __recordingJourney: { setState(status: string): void };
-    };
-    await host.__TAURI_INTERNALS__.invoke("recording_jobs_pick_imports");
-    host.__recordingJourney.setState("complete");
+for (const command of ["read_text_preview", "read_text_file"] as const) {
+  test(`History opens a matching passage while another ${command} is pending`, async ({ page }) => {
+    const transcript = "Opening discussion. ".repeat(40) + "The team approved the final schedule.";
+    await installRecordingJourneyBridge(page, "complete", "interview.mp3", transcript);
+    await page.goto("/");
+    await expect(page.getByRole("button", { name: "Review recording restored.mp3" })).toContainText("Opening discussion.");
+    await holdNextHistoryRead(page, command);
+    await page.evaluate(async () => {
+      const host = window as unknown as {
+        __TAURI_INTERNALS__: { invoke(command: string): Promise<unknown> };
+        __recordingJourney: { setState(status: string): void };
+      };
+      await host.__TAURI_INTERNALS__.invoke("recording_jobs_pick_imports");
+      host.__recordingJourney.setState("complete");
+    });
+    const rows = page.getByRole("button", { name: /^Review recording / });
+    await expect(rows).toHaveCount(2);
+    await page.getByRole("textbox", { name: "Search past transcripts" }).fill("final schedule");
+    await page.waitForFunction(() => "releaseHistoryRead" in window);
+
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toHaveAccessibleDescription(/approved the final schedule/);
+    await rows.click();
+    await expect(page.getByRole("dialog").locator("pre")).toHaveText(transcript);
+    await page.keyboard.press("Escape");
+
+    await releaseHistoryRead(page);
+    await expect(rows).toHaveCount(2);
   });
-  const rows = page.getByRole("button", { name: /^Review recording / });
-  await expect(rows).toHaveCount(2);
-  await holdNextHistoryRead(page, "read_text_file");
-  await page.getByRole("textbox", { name: "Search past transcripts" }).fill("final schedule");
-  await page.waitForFunction(() => "releaseHistoryRead" in window);
-
-  await expect(rows).toHaveCount(1);
-  await expect(rows).toHaveAccessibleDescription(/approved the final schedule/);
-  await rows.click();
-  await expect(page.getByRole("dialog").locator("pre")).toHaveText(transcript);
-  await page.keyboard.press("Escape");
-
-  await releaseHistoryRead(page);
-  await expect(rows).toHaveCount(2);
-});
+}
 
 test("a late full transcript read cannot restore a result for an earlier History query", async ({ page }) => {
   await installRecordingJourneyBridge(page, "complete", undefined, "prefix ".repeat(100) + "closing paragraph");
