@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   historySearchFailurePaths,
+  historySearchPassage,
   isHistoryBodySearchPending,
   normalizeHistorySearchText,
   type HistorySearchFailureState,
@@ -281,13 +282,24 @@ export function useHistorySearch({
     previewsPending: indexingBodies,
   });
 
+  const resultPreviews = useMemo(() => {
+    if (!searchBodies) return previewTextByPath;
+    const displayed = { ...previewTextByPath };
+    for (const { outputPath } of previewMatches) {
+      const preview = previewTextByPath[outputPath];
+      if (preview) displayed[outputPath] = historySearchPassage(preview, normalizedQuery) ?? preview;
+    }
+    for (const [path, passage] of full.matches) displayed[path] = passage;
+    return displayed;
+  }, [full.matches, normalizedQuery, previewMatches, previewTextByPath, searchBodies]);
+
   return {
     filteredEntries: full.matches.size
       ? searchableEntries.filter((entry) => previewMatchPaths.has(entry.outputPath) || full.matches.has(entry.outputPath))
       : previewMatches,
     indexingBodies: indexingBodies || full.pending,
     loadPreviewText,
-    previewTextByPath,
+    previewTextByPath: resultPreviews,
     retrySearchFailures,
     unavailablePreviewPaths: full.unavailable.size
       ? new Set([...unavailablePreviewPaths, ...full.unavailable])

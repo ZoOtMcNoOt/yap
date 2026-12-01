@@ -6,7 +6,7 @@ import {
 
 test("History finds canonically equivalent recording names and transcript text", async ({ page }) => {
   const filename = "Re\u0301union.webm";
-  const transcript = "We met at the café.";
+  const transcript = "The room was quiet. ".repeat(19) + "We met at the café.";
   await installRecordingJourneyBridge(page, undefined, filename, transcript);
   await page.goto("/");
   await page.getByRole("button", { name: "Transcribe a recording", exact: true }).click();
@@ -28,6 +28,8 @@ test("History finds canonically equivalent recording names and transcript text",
     await search.fill(match);
     await expect(recording).toBeVisible();
   }
+  await expect(recording).toContainText("We met at the café.");
+  await expect(recording).not.toContainText("The room was quiet. ".repeat(5));
   await recording.click();
   await expect(page.getByRole("dialog", { name: filename, exact: true }).locator("pre")).toHaveText(transcript);
 });
@@ -89,6 +91,8 @@ test("History finds words beyond the native preview and retries an unreadable tr
   await expect(row).toBeVisible();
   await expect(retry).toHaveCount(0);
 
+  await expect(row).toContainText("after the preview.");
+  await expect(row).toHaveAccessibleDescription(/after the preview\./);
   const successfulReads = await fullReads();
   await holdNextHistoryRead(page, "read_text_preview", "A different short transcript.");
   await page.evaluate(async () => {
@@ -109,8 +113,14 @@ test("History finds words beyond the native preview and retries an unreadable tr
   await expect(row).toHaveCount(0);
   await search.fill("CAFÉ");
   await expect(row).toBeVisible();
+  await expect(row).toContainText("after the preview.");
   await row.click();
-  await expect(page.getByRole("dialog", { name: "restored.mp3" }).locator("pre")).toHaveText(transcript);
+  const review = page.getByRole("dialog", { name: "restored.mp3" });
+  await expect(review.locator("pre")).toHaveText(transcript);
+  await page.keyboard.press("Escape");
+  await expect(review).toHaveCount(0);
+  await page.getByRole("button", { name: "Clear search" }).click();
+  await expect(row).toContainText("🚲".repeat(599) + "c");
 });
 
 test("a late full transcript read cannot restore a result for an earlier History query", async ({ page }) => {
