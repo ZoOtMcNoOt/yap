@@ -5,6 +5,7 @@ use super::authorization::{
     AuthenticatedDispatchError, AuthenticatedRequestDispatcher, AuthenticatedResponse,
     RequestAuthorizationError,
 };
+use super::valid_sha256;
 
 const MAXIMUM_RESPONSE_BYTES: usize = 64 * 1024;
 const MAXIMUM_REASON_CHARACTERS: usize = 64;
@@ -398,13 +399,6 @@ fn map_dispatch(error: AuthenticatedDispatchError) -> ArchivistClientError {
         }
         AuthenticatedDispatchError::Transport(_) => ArchivistClientError::Transport,
     }
-}
-
-fn valid_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
 }
 
 fn valid_product_request_id(value: &str) -> bool {

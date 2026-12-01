@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-mod stage_projection;
+use crate::server_connector::valid_sha256;
 
-use super::validation::valid_sha256;
+mod stage_projection;
 
 // 2 adds normalization.decodedFrom, which records that the admitted canonical
 // source was produced by converting the selected recording.

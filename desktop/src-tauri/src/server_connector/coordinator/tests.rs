@@ -1,7 +1,7 @@
 use super::*;
 
-fn citation() -> CoordinatorCitation {
-    CoordinatorCitation {
+fn citation() -> SourceCitation {
+    SourceCitation {
         concept_id: "reviewed/launch".into(),
         source_revision: "source-revision".into(),
         content_sha256: "a".repeat(64),

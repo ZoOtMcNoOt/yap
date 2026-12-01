@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "requestId": "auditor-report-11111111111111111111111111111111",
+  "status": "complete",
+  "report": {
+    "schemaVersion": 1,
+    "generationSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "sourceAdmissionSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "evidenceSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "findings": [
+      {
+        "kind": "potential-contradiction",
+        "summary": "These two current reviewed knowledge statements may conflict.",
+        "citations": [
+          {
+            "conceptId": "limits/helios-five",
+            "sourceRevision": "révision-1",
+            "contentSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "charStart": 7,
+            "charEnd": 28,
+            "text": "Hélios limite à cinq."
+          },
+          {
+            "conceptId": "limits/helios-ten",
+            "sourceRevision": "révision-1",
+            "contentSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "charStart": 3,
+            "charEnd": 23,
+            "text": "Hélios limite à dix."
+          }
+        ],
+        "findingSha256": "6e4d8c880ad350d6698a11c74dbeb64c414d3c28bee66f4d51da72bf9b0e159f",
+        "requiresReview": true
+      },
+      {
+        "kind": "potential-contradiction",
+        "summary": "These two current reviewed knowledge statements may conflict.",
+        "citations": [
+          {
+            "conceptId": "notes/one",
+            "sourceRevision": "révision-1",
+            "contentSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "charStart": 0,
+            "charEnd": 6,
+            "text": "承認は一回。"
+          },
+          {
+            "conceptId": "notes/two",
+            "sourceRevision": "révision-1",
+            "contentSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "charStart": 15,
+            "charEnd": 21,
+            "text": "承認は二回。"
+          }
+        ],
+        "findingSha256": "a98a7d18251dd6f2712f5db181fcb590483037aaf5930005f257ff3946adb49f",
+        "requiresReview": true
+      }
+    ],
+    "citationSha256": "654d84f8603a2a5a10608d80ae889a542aec4923881236e2b5671807b30c9c25",
+    "canonical": false,
+    "requiresReview": true,
+    "reportSha256": "134b4d8eb1be862331a2ac05b075080ae30350bcd5f0c58d131cfe458c448abf"
+  }
+}

@@ -1,4 +1,5 @@
 use super::authorization::{AuthenticatedDispatchError, AuthenticatedRequestDispatcher};
+use super::valid_sha256;
 use reqwest::{StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -55,7 +56,7 @@ impl RebuildRequest {
         }
     }
     fn valid(&self) -> bool {
-        self.target().is_none_or(hash)
+        self.target().is_none_or(valid_sha256)
             && match self {
                 Self::Publish {
                     expected_active_generation_sha256,
@@ -66,7 +67,7 @@ impl RebuildRequest {
                     ..
                 } => expected_active_generation_sha256
                     .as_deref()
-                    .is_none_or(hash),
+                    .is_none_or(valid_sha256),
                 _ => true,
             }
     }
@@ -87,11 +88,6 @@ pub(crate) struct RebuildResponse {
     kind: &'static str,
     value: Value,
 }
-fn hash(v: &str) -> bool {
-    v.len() == 64
-        && v.bytes()
-            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
-}
 fn text(v: &Value, max: usize) -> bool {
     v.as_str().is_some_and(|s| {
         !s.is_empty()
@@ -101,7 +97,7 @@ fn text(v: &Value, max: usize) -> bool {
     })
 }
 fn reference(v: &Value) -> bool {
-    v.is_null() || v.as_str().is_some_and(hash)
+    v.is_null() || v.as_str().is_some_and(valid_sha256)
 }
 fn count(v: &Value) -> bool {
     v.as_u64().is_some_and(|n| n <= 1_000_000)
@@ -179,7 +175,7 @@ fn decode(request: &RebuildRequest, body: &[u8]) -> Result<RebuildResponse, Rebu
     }
     let wire = Value::Object(m);
     if wire["schemaVersion"].as_u64() != Some(1)
-        || !wire["generationSha256"].as_str().is_some_and(hash)
+        || !wire["generationSha256"].as_str().is_some_and(valid_sha256)
         || request
             .target()
             .is_some_and(|t| wire["generationSha256"].as_str() != Some(t))
@@ -194,7 +190,9 @@ fn decode(request: &RebuildRequest, body: &[u8]) -> Result<RebuildResponse, Rebu
                 || !wire["embeddingModelId"].as_str().is_some_and(|s| {
                     !s.is_empty() && s.len() <= 128 && s.bytes().all(|c| c.is_ascii_graphic())
                 })
-                || !wire["embeddingModelRevision"].as_str().is_some_and(hash)
+                || !wire["embeddingModelRevision"]
+                    .as_str()
+                    .is_some_and(valid_sha256)
             {
                 return Err(invalid());
             }

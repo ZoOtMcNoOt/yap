@@ -2,11 +2,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use time::{format_description::well_known::Rfc3339, Duration, OffsetDateTime};
 
-use super::{
-    validation::{valid_path_segment, valid_sha256},
-    BatchClientError, PreprocessingEvidence,
-};
+use super::{validation::valid_path_segment, BatchClientError, PreprocessingEvidence};
 use crate::language::{RecordingLanguageDecision, RecordingLanguageMode};
+use crate::server_connector::valid_sha256;
 
 #[cfg(test)]
 mod test_fixture;

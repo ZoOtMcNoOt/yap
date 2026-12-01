@@ -11,6 +11,7 @@ use crate::language::{
     },
     valid_bcp47,
 };
+use crate::server_connector::valid_sha256;
 
 const YAP_SPEAKER_RECONCILIATION_COMPONENT_ID: &str = "yap/speaker-epoch-reconciliation";
 const MAX_SERVER_STAGE_ATTEMPTS: u64 = 64;
@@ -464,7 +465,7 @@ impl SpeakerResultRevision {
             || self.status != transcript.status
             || transcript.language.as_ref() != Some(&self.language)
             || transcript.speaker_result_sha256.as_deref() != self.content_sha256().as_deref()
-            || !super::validation::valid_sha256(&self.runtime_lock_sha256)
+            || !valid_sha256(&self.runtime_lock_sha256)
             || self.alignment.status != AlignmentStatus::Unavailable
             || self.alignment.reason != Some(AlignmentUnavailableReason::ProviderUnsupported)
             || self.alignment.component_revision != "joint-segment-timing-v1"
@@ -658,7 +659,7 @@ impl ServerLanguageSpanEvidence {
             && valid_model_revision(&self.model_revision)
             && self.model_id == model.model_id
             && self.model_revision == model.revision
-            && super::validation::valid_sha256(&self.utterance_plan_sha256)
+            && valid_sha256(&self.utterance_plan_sha256)
             && sequence_is_valid(self.boundary_authority, self.source_end_sample, &self.spans)
             && self.spans.iter().all(|span| {
                 span.component_revision.as_deref() == Some(self.model_revision.as_str())

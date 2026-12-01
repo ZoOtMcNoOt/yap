@@ -7,15 +7,13 @@ use super::authorization::{
     AuthenticatedDispatchError, AuthenticatedRequestDispatcher, AuthenticatedResponse,
     RequestAuthorizationError,
 };
-use super::hex_sha256;
+use super::source_citation::{citation_sha256, SourceCitation};
+use super::{hex_sha256, valid_sha256};
 
 const MAXIMUM_RESPONSE_BYTES: usize = 256 * 1024;
 const MAXIMUM_QUESTION_CHARACTERS: usize = 1_024;
 const MAXIMUM_RESULTS: usize = 5;
 const MAXIMUM_ANSWER_CHARACTERS: usize = 2_008;
-const MAXIMUM_CITATION_TEXT_CHARACTERS: usize = 2_000;
-const MAXIMUM_CONCEPT_CHARACTERS: usize = 512;
-const MAXIMUM_SOURCE_REVISION_CHARACTERS: usize = 512;
 const MAXIMUM_REASON_CHARACTERS: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -64,38 +62,10 @@ impl AnalystRequest {
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct AnalystCitation {
-    pub(crate) concept_id: String,
-    pub(crate) source_revision: String,
-    pub(crate) content_sha256: String,
-    pub(crate) char_start: u64,
-    pub(crate) char_end: u64,
-    pub(crate) text: String,
-}
-
-impl AnalystCitation {
-    fn is_valid(&self) -> bool {
-        !self.concept_id.is_empty()
-            && self.concept_id.trim() == self.concept_id
-            && self.concept_id.chars().count() <= MAXIMUM_CONCEPT_CHARACTERS
-            && !self.source_revision.is_empty()
-            && self.source_revision.trim() == self.source_revision
-            && self.source_revision.chars().count() <= MAXIMUM_SOURCE_REVISION_CHARACTERS
-            && valid_sha256(&self.content_sha256)
-            && self.char_end > self.char_start
-            && self.char_end <= i64::MAX as u64
-            && self.char_end - self.char_start == self.text.chars().count() as u64
-            && !self.text.is_empty()
-            && self.text.chars().count() <= MAXIMUM_CITATION_TEXT_CHARACTERS
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct AnalystAnswer {
     schema_version: u16,
     pub(crate) answer: String,
-    pub(crate) citations: Vec<AnalystCitation>,
+    pub(crate) citations: Vec<SourceCitation>,
     pub(crate) answer_sha256: String,
     pub(crate) citation_sha256: String,
     pub(crate) evidence_sha256: String,
@@ -118,15 +88,7 @@ impl AnalystAnswer {
         let identities = self
             .citations
             .iter()
-            .map(|citation| {
-                (
-                    citation.concept_id.as_str(),
-                    citation.source_revision.as_str(),
-                    citation.content_sha256.as_str(),
-                    citation.char_start,
-                    citation.char_end,
-                )
-            })
+            .map(SourceCitation::identity)
             .collect::<HashSet<_>>();
         let expected_answer = self
             .citations
@@ -467,33 +429,8 @@ fn map_dispatch(error: AuthenticatedDispatchError) -> AnalystClientError {
     }
 }
 
-fn citation_sha256(citations: &[AnalystCitation]) -> Option<String> {
-    let value = citations
-        .iter()
-        .map(|citation| {
-            serde_json::json!({
-                "charEnd": citation.char_end,
-                "charStart": citation.char_start,
-                "conceptId": citation.concept_id,
-                "contentSha256": citation.content_sha256,
-                "sourceRevision": citation.source_revision,
-                "text": citation.text,
-            })
-        })
-        .collect::<Vec<_>>();
-    let encoded = serde_json::to_vec(&value).ok()?;
-    Some(hex_sha256(&encoded))
-}
-
 fn text_sha256(value: &str) -> String {
     hex_sha256(value.as_bytes())
-}
-
-fn valid_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
 }
 
 fn valid_product_request_id(value: &str) -> bool {

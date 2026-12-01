@@ -18,6 +18,7 @@ use crate::server_connector::authorization::{
 use crate::server_connector::lid::{
     cancel_preflight, submit_preflight, LidPreflightError, LidPreflightRequest, LidPreflightResult,
 };
+use crate::server_connector::valid_sha256;
 
 const MAX_JOB_RESPONSE_BYTES: usize = 256 * 1024;
 const MAX_STAGE_RESPONSE_BYTES: usize = 32 * 1024;
@@ -242,7 +243,7 @@ impl BatchApiClient {
         if request.stage != stage
             || request.attempt == 0
             || request.projection_revision == 0
-            || !super::validation::valid_sha256(&request.capture_manifest_sha256)
+            || !valid_sha256(&request.capture_manifest_sha256)
         {
             return Err(BatchClientError::InvalidIdentifier);
         }
