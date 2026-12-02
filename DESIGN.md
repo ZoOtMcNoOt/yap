@@ -143,8 +143,10 @@ locked Tauri CLI; see [icon regeneration](desktop/src-tauri/icons/README.md).
 
 ## Typography
 
-Use the system sans-serif stack for the app shell and operational UI. Inter is
-used when installed; Yap does not fetch a font at runtime. A serif display treatment is
+Use the system sans-serif stack for the shell and transcript body. Inter is
+used when installed. Recording titles use the bundled Katagami Sans 1.9.1
+with system glyph fallbacks. Library times use locally available Berkeley Mono
+or the system monospace face. All typography works offline. A serif display treatment is
 allowed only for the large drop hero headline, where it gives the product a
 friendlier editorial moment without spreading into controls or dense surfaces.
 

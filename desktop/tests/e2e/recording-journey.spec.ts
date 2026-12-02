@@ -28,10 +28,55 @@ test("History finds canonically equivalent recording names and transcript text",
     await search.fill(match);
     await expect(recording).toBeVisible();
   }
+  await search.fill("The room was quiet. ".repeat(9).trim());
+  await expect(recording.locator("mark")).toContainText("The room was quiet. The room was quiet.");
+  await search.fill("CAFE\u0301");
   await expect(recording).toContainText("We met at the café.");
   await expect(recording).not.toContainText("The room was quiet. ".repeat(5));
   await recording.click();
   await expect(page.getByRole("dialog", { name: filename, exact: true }).locator("pre")).toHaveText(transcript);
+});
+
+test("keyboard review follows each matching passage and returns to the filtered recording", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 480 });
+  const paragraph = "Earlier discussion about the project.\n\n".repeat(32);
+  const transcript = "İstanbul. " + paragraph + "At the cafe\u0301.\n\n" + paragraph + "CAFÉ again.";
+  await installRecordingJourneyBridge(page, "complete", undefined, transcript);
+  await page.goto("/");
+  const search = page.getByRole("textbox", { name: "Search past transcripts" });
+  const row = page.getByRole("button", { name: "Review recording restored.mp3" });
+  await search.fill("Café");
+  await expect(row.locator("mark")).toHaveText("cafe\u0301");
+  await row.focus();
+  await page.keyboard.press("Enter");
+  const review = page.getByRole("dialog", { name: "restored.mp3" });
+  const reader = review.getByRole("region", { name: "Transcript text" });
+  const hit = reader.locator("mark");
+  expect(await reader.textContent()).toBe(transcript);
+  await expect(hit).toHaveText("cafe\u0301");
+  await expect(hit).toBeInViewport();
+  const next = review.getByRole("button", { name: "Next match" });
+  await next.focus();
+  await page.keyboard.press("Enter");
+  await expect(hit).toHaveText("CAFÉ");
+  await expect(hit).toBeInViewport();
+  await expect(next).toBeFocused();
+  const tools = review.getByRole("group", { name: "Transcript search matches" });
+  await expect(tools.getByRole("status")).toHaveText("Match 2 of 2");
+  await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
+  await expect(tools).toHaveCSS("backdrop-filter", "none");
+  await expect(hit).toHaveCSS("outline-style", "solid");
+  await review.getByRole("button", { name: "Previous match" }).click();
+  await expect(hit).toHaveText("cafe\u0301");
+  await page.keyboard.press("Escape");
+  await expect(row).toBeFocused();
+  await expect(search).toHaveValue("Café");
+
+  await search.fill("restored");
+  await row.click();
+  await expect(reader).toBeVisible();
+  await expect(reader.locator("mark")).toHaveCount(0);
+  await expect(review.getByRole("group", { name: "Transcript search matches" })).toHaveCount(0);
 });
 
 async function holdNextHistoryRead(page: Page, command: "read_text_file" | "read_text_preview", replacement?: string) {

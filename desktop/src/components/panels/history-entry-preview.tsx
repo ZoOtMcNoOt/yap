@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 
+import type { HistorySearchPassage } from "@/components/history/history-search";
 import { Button } from "@/components/ui/button";
 import { TranscriptResultSummaryLine } from "@/components/transcript-result-summary";
 import type { TranscriptHistoryEntry } from "@/history-model";
@@ -9,11 +10,13 @@ export function HistoryEntryPreview({
   onLoadPreviewText,
   previewText,
   onReview,
+  passage,
 }: {
   entry: TranscriptHistoryEntry;
   onLoadPreviewText?: (entry: TranscriptHistoryEntry) => Promise<string>;
   previewText?: string;
-  onReview?: (origin?: DOMRect) => void;
+  onReview?: () => void;
+  passage?: HistorySearchPassage;
 }) {
   const [loading, setLoading] = useState(false);
   const [visible, setVisible] = useState(false);
@@ -60,6 +63,8 @@ export function HistoryEntryPreview({
     };
   }, [entry, onLoadPreviewText, previewText, visible]);
 
+  const match = passage?.match;
+
   if (!onLoadPreviewText) {
     return (
       <span className="flex min-w-0 flex-col gap-1">
@@ -69,29 +74,36 @@ export function HistoryEntryPreview({
     );
   }
 
-  const label = previewText === undefined
+  const label = passage?.text ?? (previewText === undefined
     ? (loading ? "Loading transcript..." : entry.name)
-    : previewText.trim() || "Empty transcript.";
+    : previewText.trim() || "Empty transcript.");
 
   return (
     <Button
       ref={buttonRef}
       aria-describedby={label !== entry.name ? previewId : undefined}
       aria-label={`Review recording ${entry.name}`}
-      className="h-auto w-full min-w-0 justify-start rounded-sm p-0 text-left font-medium hover:bg-transparent hover:underline"
+      className="group h-auto w-full min-w-0 justify-start rounded-sm p-0 text-left font-medium hover:bg-transparent active:scale-100"
       onClick={(event) => {
         event.stopPropagation();
-        const row = event.currentTarget.closest("[data-history-entry-row]");
-        onReview?.(row?.getBoundingClientRect());
+        onReview?.();
       }}
       size="sm"
       type="button"
       variant="ghost"
     >
       <span className="flex min-w-0 flex-col gap-1">
-        <span className="block w-full truncate text-left font-medium">{entry.name}</span>
+        <span className="recording-title block w-full truncate text-left text-[15px] font-semibold group-hover:underline group-focus-visible:underline">{entry.name}</span>
         {label !== entry.name && (
-          <span id={previewId} className="line-clamp-4 wrap-anywhere whitespace-normal text-left font-normal text-muted-foreground">{label}</span>
+          <span id={previewId} className="line-clamp-2 wrap-anywhere whitespace-normal text-left font-normal text-muted-foreground">
+            {match ? (
+              <>
+                {label.slice(0, match.start)}
+                <mark className="passage-match">{label.slice(match.start, match.end)}</mark>
+                {label.slice(match.end)}
+              </>
+            ) : label}
+          </span>
         )}
         <TranscriptResultSummaryLine summary={entry.resultSummary} />
       </span>

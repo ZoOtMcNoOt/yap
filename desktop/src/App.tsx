@@ -106,7 +106,7 @@ export default function App() {
     displayedHistoryEntry,
     historyJob,
     historyReviewOpen,
-    reviewMorphOrigin,
+    reviewSearchQuery,
     selectHistoryEntry,
     selectQueueItem,
     selectedHistoryItem,
@@ -280,8 +280,8 @@ export default function App() {
     previewText,
   } = useTranscriptPreview(loadHistoryPreviewText);
 
-  function openHistoryEntry(entry: TranscriptHistoryEntry, origin?: DOMRect) {
-    selectHistoryEntry(entry, origin);
+  function openHistoryEntry(entry: TranscriptHistoryEntry, searchQuery?: string) {
+    selectHistoryEntry(entry, searchQuery);
     openWorkspace("home");
   }
 
@@ -486,7 +486,7 @@ export default function App() {
         previewHistoryEntry={previewHistoryEntry}
         previewText={previewText}
         revealPath={revealPath}
-        reviewMorphOrigin={reviewMorphOrigin}
+        reviewSearchQuery={reviewSearchQuery}
         knowledgeStaging={(stagingAvailable || archivist.active) && stagingRecordingId && selectedHistoryEntry?.recordingId === stagingRecordingId
           ? archivist : undefined}
         selectedHistoryItem={selectedHistoryItem}
