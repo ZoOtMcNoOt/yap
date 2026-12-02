@@ -215,6 +215,7 @@ function Test-HistoryFind([string]$Recording) {
   $button = [Windows.Automation.ControlType]::Button
   $value = [Windows.Automation.ValuePattern]::Pattern
   $search = Wait-Control "Search past transcripts" $edit
+  Wait-FindState "previous library search to clear" { $search.GetCurrentPattern($value).Current.Value -ceq "" }
   $search.GetCurrentPattern($value).SetValue("portrait")
   $rowName = "Review recording $Recording"
   Wait-FindState "the filtered portrait recording" {
@@ -266,6 +267,7 @@ function Test-HistoryFind([string]$Recording) {
       -not (Find-Control "Find in transcript" $edit)
   }
   Press-Button "Clear search"
+  Wait-FindState "all saved recordings to return" { Find-Control "Review recording meeting.wav" $button }
   Write-Host "Installed library filter 'portrait' seeded the reader. Ctrl+F found three matches for 'it', and Escape restored focus to the filtered recording."
 }
 
