@@ -861,3 +861,45 @@ test("Transcribe reloads recording languages when an offline server returns or i
   await expect(choose).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Select restored.mp3" })).toBeVisible();
 });
+
+test("a deferred recording shows its next eligible attempt until processing resumes", async ({ page }) => {
+  await installRecordingJourneyBridge(page, "queued_server");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Transcribe", exact: true }).click();
+  await page.getByRole("button", { name: "Choose files" }).click();
+  await page.getByRole("button", { name: "Select interview.mp3" }).click();
+  const date = "2032-10-12T18:24:37Z";
+  const localTime = await page.evaluate((iso) => {
+    const bridge = (window as unknown as { __recordingJourney: { deferProcessing(ms: number): void } }).__recordingJourney;
+    const instant = new Date(iso);
+    bridge.deferProcessing(instant.getTime());
+    return instant.toLocaleString(undefined, { dateStyle: "short", timeStyle: "medium" });
+  }, date);
+  const row = page.getByRole("listitem").filter({ has: page.getByRole("button", { name: "Select interview.mp3" }) });
+  await expect(row.getByText("Waiting to retry")).toBeVisible();
+  await expect(row.getByText(`Retry after ${localTime}`, { exact: false })).toBeVisible();
+  const message = page.getByRole("status").filter({ hasText: "The private server is busy." });
+  await expect(message).toContainText(`Next automatic attempt after ${localTime}.`);
+  await expect(page.getByRole("button", { name: "Retry transcription" })).toHaveCount(0);
+  await expect(row.getByRole("button", { name: "Cancel recording" })).toBeEnabled();
+
+  await page.getByRole("button", { name: "Select restored.mp3" }).click();
+  await expect(message).toHaveCount(0);
+  await expect(row.getByText("Waiting to retry")).toBeVisible();
+  await page.getByRole("button", { name: "Select interview.mp3" }).click();
+  await expect(message).toBeVisible();
+
+  await page.evaluate(() => {
+    (window as unknown as { __recordingJourney: { setState(status: string): void } }).__recordingJourney.setState("server_processing");
+  });
+  await expect(row.getByText("Waiting to retry")).toHaveCount(0);
+  await expect(message).toHaveCount(0);
+  await expect(page.getByText("Your organization server is transcribing this recording.", { exact: false })).toBeVisible();
+
+  await page.evaluate(() => {
+    (window as unknown as { __recordingJourney: { setState(status: string): void } }).__recordingJourney.setState("failed");
+  });
+  await expect(row.getByText("Error", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Retry transcription" })).toBeVisible();
+  await expect(message).toHaveCount(0);
+});

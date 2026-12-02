@@ -1,4 +1,15 @@
-import type { RecordingJobStatus } from "@/lib/recording-job";
+import type { RecordingJobStatus, RecordingJobView } from "@/lib/recording-job";
+
+const retryDateFormat = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "short",
+  timeStyle: "medium",
+});
+
+export function recordingRetryTime(item: RecordingJobView | undefined) {
+  if (item?.nextAttemptAtMs === undefined) return undefined;
+  const date = new Date(item.nextAttemptAtMs);
+  return Number.isFinite(date.getTime()) ? retryDateFormat.format(date) : undefined;
+}
 
 export function recordingActivityLabel(status: RecordingJobStatus) {
   switch (status) {

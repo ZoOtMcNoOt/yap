@@ -12,7 +12,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref 
 
 import { TranscriptReading } from "@/components/transcript-reading";
 import { RecordingPlayer } from "@/components/playback/recording-player";
-import { recordingActivityDescription, recordingActivityLabel } from "@/components/playback/recording-status";
+import { recordingActivityDescription, recordingActivityLabel, recordingRetryTime } from "@/components/playback/recording-status";
 import { TranscriptResultSummaryLine } from "@/components/transcript-result-summary";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -113,6 +113,7 @@ export function TranscriptPanel({
   textError?: string;
   variant?: "panel" | "modal";
 }) {
+  const retryTime = recordingRetryTime(item);
   const modal = variant === "modal";
   const TranscriptArea = modal ? "div" : ScrollArea;
   const output = item?.outputPath;
@@ -201,13 +202,15 @@ export function TranscriptPanel({
                   </span>
                 </>
               )
-              : isRunning
-                ? item ? recordingActivityLabel(item.status) : "Working"
-                : isError
-                  ? "Transcription failed"
-                  : item
-                    ? "Waiting in queue"
-                    : "Select a file or finish a transcription to preview text here."}
+              : retryTime
+                ? "Waiting to retry"
+                : isRunning
+                  ? item ? recordingActivityLabel(item.status) : "Working"
+                  : isError
+                    ? "Transcription failed"
+                    : item
+                      ? "Waiting in queue"
+                      : "Select a file or finish a transcription to preview text here."}
           </CardDescription>
           <TranscriptResultSummaryLine className="mt-2" summary={item?.resultSummary} />
           {knowledgeStaging ? (
@@ -442,6 +445,11 @@ export function TranscriptPanel({
                   <p className="text-sm text-muted-foreground">{transcriptText.text}</p>
                 </div>
               )
+            ) : retryTime && item ? (
+              <div className="grid gap-2" role="status">
+                {item.error && <p className="text-sm">{item.error}</p>}
+                <p className="text-sm text-muted-foreground">Next automatic attempt after {retryTime}.</p>
+              </div>
             ) : isError ? (
               <div className="flex flex-col gap-4">
                 <Alert ref={failureRef} tabIndex={-1} variant="destructive">

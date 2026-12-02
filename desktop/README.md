@@ -2,6 +2,8 @@
 
 Yap supports local dictation, recording queues on an organization server, and offline review of saved transcripts and corrections on Windows, macOS and Linux.
 
+When an organization-server recording is deferred, its queue row shows **Waiting to retry**. Select the recording to see the scheduler’s explanation and the earliest local date and time for another attempt. Yap reads this deadline from the individual recording job’s ledger. Organization connection checks have their own retry schedule. [Recording scheduler](src-tauri/src/jobs/drain/error.rs)
+
 ## Run the app
 
 Use Node 26 LTS, pnpm 12.25.1 and the repository’s Rust toolchain. Windows needs the MSVC C++ build tools and WebView2. macOS needs Xcode Command Line Tools. Linux needs the GTK 3, GTK Layer Shell, WebKitGTK 4.1, Ayatana AppIndicator, ALSA and librsvg development packages. For the managed Debian environment, follow the [cloud setup](../docs/runbooks/cloud-development.md#set-up).

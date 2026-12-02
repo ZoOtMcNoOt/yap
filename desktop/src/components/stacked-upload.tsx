@@ -16,6 +16,7 @@ import {
   AttachmentTitle,
   AttachmentTrigger,
 } from "@/components/ui/attachment";
+import { recordingRetryTime } from "@/components/playback/recording-status";
 import { Badge } from "@/components/ui/badge";
 import { LanguageReviewActions } from "@/components/language-review-actions";
 import { Empty, EmptyDescription, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
@@ -222,7 +223,10 @@ function UploadCard({
   onReveal: (path: string) => void;
   onSelect: (id: string) => void;
 }) {
-  const meta = statusMeta[item.status];
+  const retryTime = recordingRetryTime(item);
+  const meta = retryTime
+    ? { label: "Waiting to retry", icon: Clock3, variant: "secondary" as const }
+    : statusMeta[item.status];
   const Icon = meta.icon;
   const isActive = isRecordingActive(item.status);
   const action = recordingQueueAction(item.status);
@@ -235,7 +239,7 @@ function UploadCard({
       : item.status === "cancelled"
         ? "Cancelled"
       : null;
-  const description = [settledLabel, language].filter(Boolean).join(" · ");
+  const description = [settledLabel, retryTime && `Retry after ${retryTime}`, language].filter(Boolean).join(" · ");
 
   return (
     <li className="list-none">
@@ -246,7 +250,7 @@ function UploadCard({
           isSelected && "border-primary ring-2 ring-primary/15",
           offset > 0 && "shadow-sm",
         )}
-        state={attachmentState[item.status]}
+        state={retryTime ? "idle" : attachmentState[item.status]}
       >
         <AttachmentMedia>
           <FileAudio />
@@ -261,7 +265,7 @@ function UploadCard({
           {settledLabel ? null : (
             <Badge variant={meta.variant}>
               <Icon
-                className={cn(isActive && "animate-spin motion-reduce:animate-none")}
+                className={cn(isActive && !retryTime && "animate-spin motion-reduce:animate-none")}
                 data-icon="inline-start"
               />
               {meta.label}

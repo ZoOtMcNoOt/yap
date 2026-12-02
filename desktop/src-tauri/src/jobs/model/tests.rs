@@ -149,6 +149,26 @@ fn view_projection_uses_the_camel_case_typescript_contract() {
 }
 
 #[test]
+fn retry_time_is_visible_only_while_the_record_is_deferred() {
+    let mut record = fixture_record();
+    record.status = RecordingJobStatus::ServerProcessing;
+    record.next_attempt_at_ms = Some(30_100);
+    let project = |record: &RecordingJobRecord| {
+        serde_json::to_value(RecordingJobView::from_record(record)).unwrap()
+    };
+
+    assert_eq!(project(&record)["nextAttemptAtMs"], 30_100);
+    record.updated_at_ms = 30_101;
+    assert!(project(&record).get("nextAttemptAtMs").is_none());
+    record.updated_at_ms = 100;
+    record.cancellation_requested = true;
+    assert!(project(&record).get("nextAttemptAtMs").is_none());
+    record.cancellation_requested = false;
+    record.status = RecordingJobStatus::Complete;
+    assert!(project(&record).get("nextAttemptAtMs").is_none());
+}
+
+#[test]
 fn every_durable_status_projects_only_proven_pipeline_progress() {
     use PipelineStageStatus::{
         Done as D, NotStarted as N, Queued as Q, Running as R, Skipped as S,
