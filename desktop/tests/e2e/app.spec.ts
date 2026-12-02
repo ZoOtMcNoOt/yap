@@ -42,7 +42,8 @@ test("opening Settings from Help replaces Help and returns to the workspace on E
   await expect(sidebar.getByRole("button", { name: "Home" })).toHaveAttribute("aria-current", "page");
 });
 
-test("first run saves a language and shows readiness without claiming verified dictation", async ({ page }) => {
+test("first run saves a language and shows readiness with a POSIX display locale", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, "language", { value: "C" }));
   await installQueuedServerBridge(page, "not_set", { primaryLanguageUnconfirmed: true });
   await page.goto("/");
 
@@ -51,6 +52,8 @@ test("first run saves a language and shows readiness without claiming verified d
   await expect(page.getByTestId("first-run-language")).toContainText("English");
   await takeover.getByRole("button", { name: "Confirm language", exact: true }).click();
   await expect(takeover.getByRole("heading", { name: "Choose how to transcribe" })).toBeFocused();
+  const languageName = await page.evaluate(() => new Intl.DisplayNames(undefined, { type: "language" }).of("en-US"));
+  await expect(takeover).toContainText(`${languageName} (en-US) is your primary language.`);
   await expect(takeover.getByRole("button", { name: "Set up microphone" })).toBeVisible();
   await expect(takeover).toContainText("The local model is installed.");
   await takeover.getByRole("button", { name: "Browse recording library", exact: true }).click();

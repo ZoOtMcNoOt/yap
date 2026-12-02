@@ -120,6 +120,15 @@ try wait("installed Yap application to launch") {
 }
 switch action {
 case "press": try press(value)
+case "openReceipt":
+    let checksumVisible = { find("Copy checksum", roles: [kAXButtonRole]) != nil }
+    try wait(value) {
+        if checksumVisible() { return true }
+        guard let button = find(value, roles: [kAXButtonRole, kAXDisclosureTriangleRole], pressable: true) else { return false }
+        if attribute(button, kAXExpandedAttribute) as? Bool == true { return true }
+        return AXUIElementPerformAction(button, kAXPressAction as CFString) == .success
+    }
+    try wait("open receipt with checksum control", checksumVisible)
 case "waitGone": try wait("dismissal of \(value)") { find(value, roles: [kAXButtonRole]) == nil }
 case "text": try wait(value) { find(value, roles: [kAXStaticTextRole]) != nil }
 case "cancel": try press("Cancel")

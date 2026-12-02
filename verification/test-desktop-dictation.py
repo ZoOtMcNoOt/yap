@@ -60,10 +60,11 @@ def stage_model(directory):
         # The desktop verifier checks every file against the Rust catalog before inference.
         source = f"https://huggingface.co/csukuangfj2/{RELEASE}/resolve/{MODEL_REVISION}"
         command = ["curl", "--fail-early", "--parallel", "-fsSL", "--connect-timeout", "15",
-                   "--retry", "2", "--retry-max-time", "60", "--max-time", "150"]
+                   "--retry", "2", "--speed-limit", "1024", "--speed-time", "30"]
         for name in MODEL_FILES:
             command.extend(["-o", str(model / name), f"{source}/{name}"])
-        subprocess.run(command, check=True)
+        # Bound all four transfers and their retries within the 15-minute dictation job.
+        subprocess.run(command, check=True, timeout=8 * 60)
         print("Downloaded all four files from the pinned desktop model revision.", flush=True)
         return
 

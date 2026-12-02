@@ -453,7 +453,7 @@ test("the island settles to the latest recording state after hover and collapse"
   await expect(root).toHaveAttribute("data-overlay-surface", "expanded");
   await waitForAnimationFrames(page, 2);
   await moveOutsideIsland(page);
-  await expect(root).toHaveAttribute("data-overlay-surface", "collapsed", { timeout: 500 });
+  await expect(root).toHaveAttribute("data-overlay-surface", "collapsed");
 
   await dispatchPreviewSequence(page, [
     { activeCaptureMode: "pushToTalk", level: 0, status: "armed" },

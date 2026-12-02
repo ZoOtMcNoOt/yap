@@ -33,6 +33,32 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+          # Only the two stock package builders need history for the PR's three-dot path diff.
+          fetch-depth: ${{ github.event_name == 'pull_request' && (github.job == 'mac-stock' || github.job == 'windows') && '0' || '1' }}
+          filter: ${{ github.event_name == 'pull_request' && (github.job == 'mac-stock' || github.job == 'windows') && 'blob:none' || '' }}
+      - &review-scope
+        name: Check whether this PR needs installed connection review
+        if: github.event_name == 'pull_request' && (github.job == 'mac-stock' || github.job == 'windows')
+        id: review-scope
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          if git diff --quiet --no-ext-diff --no-renames "$BASE_SHA...$HEAD_SHA" -- \
+              .github/workflows/installed-review.yml .github/workflows/desktop-packages.yml \
+              desktop/src/components/knowledge desktop/src-tauri/src/knowledge_connections \
+              desktop/src-tauri/src/knowledge_connections.rs desktop/src-tauri/src/server_connector/knowledge_connections.rs \
+              desktop/tests/scripts/smoke-nsis.ps1 verification/fixtures/connection-review.json \
+              ':(glob)verification/*review-controls.*' verification/test-installed-review.py verification/test-macos-dmg.sh; then
+            echo "required=false" >> "$GITHUB_OUTPUT"
+          else
+            diff_status=$?
+            test "$diff_status" = 1
+            echo "required=true" >> "$GITHUB_OUTPUT"
+          fi
       - if: matrix.suite != 'native-tests'
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
@@ -137,6 +163,35 @@ jobs:
               check_launch --recover both
               check_profile verify
             '
+      - &review-installer
+        name: Identify the stock installer for connection review
+        if: steps.review-scope.outputs.required == 'true'
+        id: installer
+        shell: bash
+        run: |
+          set -eu
+          shopt -s nullglob
+          case "$RUNNER_OS" in
+            macOS) files=(desktop/src-tauri/target/debug/bundle/dmg/*.dmg) ;;
+            Windows) files=(desktop/src-tauri/target/debug/bundle/nsis/*-setup.exe) ;;
+            *) exit 1 ;;
+          esac
+          test "${#files[@]}" = 1
+          test -f "${files[0]}"
+          digest=$(openssl dgst -sha256 -r "${files[0]}")
+          echo "file=${files[0]}" >> "$GITHUB_OUTPUT"
+          echo "sha256=${digest%% *}" >> "$GITHUB_OUTPUT"
+      - &upload-installer
+        name: Share the stock installer with this run's review
+        if: steps.review-scope.outputs.required == 'true'
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: connection-review-${{ runner.os }}-${{ github.event.pull_request.head.sha }}-${{ github.run_attempt }}
+          path: ${{ steps.installer.outputs.file }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
       - name: Install and launch the macOS app after ejecting its disk image
         if: matrix.suite == 'mac-package'
         run: bash verification/test-macos-dmg.sh desktop/src-tauri/target/debug/bundle/dmg/*.dmg
@@ -144,13 +199,28 @@ jobs:
         if: matrix.suite == 'mac-dictation'
         run: bash verification/test-macos-dmg.sh desktop/src-tauri/target/debug/bundle/dmg/*.dmg --dictation-only
 
+  mac-stock:
+    name: macOS / ${{ matrix.suite }}
+    runs-on: macos-15
+    strategy:
+      matrix:
+        suite: [mac-package]
+        sherpa_platform: [macos-aarch64]
+    timeout-minutes: 60
+    outputs: &review-outputs
+      required: ${{ steps.review-scope.outputs.required }}
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      sha256: ${{ steps.installer.outputs.sha256 }}
+    env: *build-env
+    steps: *smoke-steps
+
   mac:
     name: macOS / ${{ matrix.suite }}
     runs-on: macos-15
     strategy:
       fail-fast: false
       matrix:
-        suite: [mac-package, mac-dictation, native-tests]
+        suite: [mac-dictation, native-tests]
         sherpa_platform: [macos-aarch64]
     timeout-minutes: 60
     env: *build-env
@@ -158,11 +228,13 @@ jobs:
 
   windows:
     name: Windows / windows-package
+    outputs: *review-outputs
     runs-on: windows-2025
     timeout-minutes: 60
     env: *build-env
     steps:
       - *checkout
+      - *review-scope
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           version: 12.25.1
@@ -198,6 +270,8 @@ jobs:
           pnpm tauri build --debug --ci --bundles nsis --config $config -- --locked
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Get-ChildItem src-tauri/target/debug/bundle/nsis/*.exe | Select-Object Name,Length
+      - *review-installer
+      - *upload-installer
       - name: Inspect available Windows audio endpoints
         run: |
           $devices = @(Get-CimInstance Win32_PnPEntity -Filter "PNPClass = 'AudioEndpoint'" -ErrorAction Stop | Where-Object Present)
@@ -205,6 +279,61 @@ jobs:
       - name: Reinstall the stock Windows package and reopen saved History offline
         working-directory: desktop
         run: ./tests/scripts/smoke-nsis.ps1 -BundleDirectory ./src-tauri/target/debug/bundle/nsis -CheckOfflineHistory
+
+  review-macos:
+    name: review (macos-15, dmg, macos-aarch64, python3)
+    needs: mac-stock
+    if: ${{ github.event_name == 'pull_request' && !cancelled() && needs.mac-stock.outputs.required != 'false' }}
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      INSTALLER_ID: ${{ needs.mac-stock.outputs.artifact-id }}
+      INSTALLER_SHA256: ${{ needs.mac-stock.outputs.sha256 }}
+    steps:
+      - *checkout
+      - &bind-review
+        name: Require the producing job's installer and matching checkout
+        shell: bash
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          [[ "$INSTALLER_ID" =~ ^[0-9]+$ && "$INSTALLER_SHA256" =~ ^[0-9a-f]{64}$ ]]
+      - &download-installer
+        name: Download the immutable installer from this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ env.INSTALLER_ID }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/connection-review
+          digest-mismatch: error
+      - name: Exercise the installed macOS app
+        shell: bash
+        run: |
+          set -euo pipefail
+          files=("$RUNNER_TEMP"/connection-review/*.dmg)
+          test "${#files[@]}" = 1
+          actual=$(shasum -a 256 "${files[0]}")
+          test "${actual%% *}" = "$INSTALLER_SHA256"
+          bash verification/test-macos-dmg.sh "${files[0]}" --connection-review
+
+  review-windows:
+    name: review (windows-2025, nsis, windows-x86_64, python)
+    needs: windows
+    if: ${{ github.event_name == 'pull_request' && !cancelled() && needs.windows.outputs.required != 'false' }}
+    runs-on: windows-2025
+    timeout-minutes: 15
+    env:
+      INSTALLER_ID: ${{ needs.windows.outputs.artifact-id }}
+      INSTALLER_SHA256: ${{ needs.windows.outputs.sha256 }}
+    steps:
+      - *checkout
+      - *bind-review
+      - *download-installer
+      - name: Exercise the installed Windows app
+        working-directory: desktop
+        run: ./tests/scripts/smoke-nsis.ps1 -BundleDirectory "$env:RUNNER_TEMP/connection-review" -ExpectedInstallerSha256 $env:INSTALLER_SHA256 -CheckConnectionReview
 
   windows-native:
     name: Windows / native-tests
@@ -221,14 +350,15 @@ jobs:
 
   mac-result:
     name: package (macos-15, macos-aarch64)
-    needs: mac
+    needs: [mac-stock, mac]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     steps:
       - name: Require macOS package, dictation and native tests
         env:
+          STOCK_RESULT: ${{ needs.mac-stock.result }}
           SMOKE_RESULT: ${{ needs.mac.result }}
-        run: test "$SMOKE_RESULT" = success
+        run: test "$STOCK_RESULT" = success && test "$SMOKE_RESULT" = success
 
   windows-result:
     name: windows-package

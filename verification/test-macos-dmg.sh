@@ -3,8 +3,8 @@
 set -euo pipefail
 
 mode=${2:---recovery}
-if [[ $# -lt 1 || $# -gt 2 || ! -f $1 || $1 != *.dmg || ($mode != --recovery && $mode != --dictation-only) ]]; then
-  echo "Expected a built Yap disk image and optional --dictation-only." >&2
+if [[ $# -lt 1 || $# -gt 2 || ! -f $1 || $1 != *.dmg || ($mode != --recovery && $mode != --dictation-only && $mode != --connection-review) ]]; then
+  echo "Expected a built Yap disk image and optional --dictation-only or --connection-review." >&2
   exit 1
 fi
 
@@ -54,6 +54,10 @@ if [[ $mode == --recovery ]]; then
   launch --recover both
   python3 "$checks/package-profile.py" verify "$profile"
   swift "$checks/test-macos-reopen.swift" "$applications/Yap.app" "$test_home/hidden-launch"
+elif [[ $mode == --connection-review ]]; then
+  app="$applications/Yap.app"
+  binary=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")
+  python3 "$checks/test-installed-review.py" "$app/Contents/MacOS/$binary"
 else
   controls="$RUNNER_TEMP/dictation-controls"
   profiler="$checks/../desktop/src-tauri/target/debug/examples/nemotron_profile"
