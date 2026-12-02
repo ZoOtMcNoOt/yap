@@ -1,10 +1,14 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { installQueuedServerBridge, languageCalls, serverCalls } from "./app-server-bridge";
 
-async function expectNoImplicitSetup(page: import("@playwright/test").Page) {
-  const calls = await page.evaluate(() => (globalThis as unknown as {
+function nativeCalls(page: Page) {
+  return page.evaluate(() => (globalThis as unknown as {
     __queuedServerBoundaryTest: { calls: string[] };
   }).__queuedServerBoundaryTest.calls);
+}
+
+async function expectNoImplicitSetup(page: Page) {
+  const calls = await nativeCalls(page);
   for (const command of ["fallback_model_install", "start_live_session", "start_live_overlay_session", "preflight_input_device", "recording_jobs_pick_imports", "sign_in_to_server"]) {
     expect(calls).not.toContain(command);
   }
@@ -65,17 +69,62 @@ test("failed confirmation stays on the chosen language and can be retried", asyn
   expect(await languageCalls(page)).toHaveLength(2);
 });
 
-test("setup check failure is recoverable without trapping local navigation", async ({ page }) => {
+async function holdLanguageCheck(page: Page) {
+  await page.evaluate(() => (globalThis as unknown as {
+    __queuedServerBoundaryTest: { holdLanguageCheck(): void };
+  }).__queuedServerBoundaryTest.holdLanguageCheck());
+}
+
+async function finishLanguageCheck(page: Page, fails: boolean) {
+  await page.evaluate(fails => (globalThis as unknown as {
+    __queuedServerBoundaryTest: { finishLanguageCheck(fails: boolean): void };
+  }).__queuedServerBoundaryTest.finishLanguageCheck(fails), fails);
+}
+
+test("a failed language check retries in place and focuses the recovered choice", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 480 });
   await installQueuedServerBridge(page, "not_set", { primaryLanguageUnconfirmed: true, primaryLanguageCheckFails: true });
   await page.goto("/");
-  const welcome = page.getByTestId("first-run-welcome");
+  const welcome = page.getByRole("dialog", { name: "Welcome to Yap" });
+  const retry = welcome.getByRole("button", { name: "Retry setup check" });
   await expect(welcome.getByRole("alert")).toContainText("Language settings could not be read.");
-  await page.evaluate(() => (globalThis as unknown as {
-    __queuedServerBoundaryTest: { setLanguageCheckFails: (fails: boolean) => void };
-  }).__queuedServerBoundaryTest.setLanguageCheckFails(false));
-  await welcome.getByRole("button", { name: "Retry setup check" }).click();
+  await page.keyboard.press("Tab");
+  await expect(retry).toBeFocused();
+  const before = (await nativeCalls(page)).length;
+  await holdLanguageCheck(page);
+  await page.keyboard.press("Enter");
+  await expect(welcome.getByRole("status")).toHaveText("Checking available languages…");
+  await expect(retry).toBeDisabled();
+  await expect(retry).toBeFocused();
+  await page.keyboard.press("Enter");
+  await finishLanguageCheck(page, true);
+  await expect(welcome.getByRole("alert")).toContainText("Language settings could not be read.");
+  await expect(retry).toBeFocused();
+  expect((await nativeCalls(page)).slice(before)).toEqual(["primary_language_status", "local_dictation_languages"]);
+
+  await finishLanguageCheck(page, false);
+  await page.keyboard.press("Enter");
+  await expect(welcome.getByRole("combobox", { name: "Primary language" })).toBeFocused();
   await expect(welcome.getByRole("button", { name: "Confirm language" })).toBeEnabled();
-  await expect(welcome.getByRole("alert")).toHaveCount(0);
+  expect(await languageCalls(page)).toEqual([]);
+});
+
+test("a pending language check respects Skip focus and dismissal", async ({ page }) => {
+  await installQueuedServerBridge(page, "offline", { primaryLanguageUnconfirmed: true, primaryLanguageCheckFails: true });
+  await page.goto("/");
+  const welcome = page.getByRole("dialog", { name: "Welcome to Yap" });
+  await expect(welcome.getByRole("alert")).toBeVisible();
+  await holdLanguageCheck(page);
+  await welcome.getByRole("button", { name: "Retry setup check" }).press("Enter");
+  await page.keyboard.press("Tab");
+  const skip = welcome.getByRole("button", { name: "Skip for now" });
+  await expect(skip).toBeFocused();
+  await finishLanguageCheck(page, false);
+  await expect(welcome.getByRole("combobox")).toBeEnabled();
+  await expect(skip).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Recording library" })).toBeFocused();
+  expect(await languageCalls(page)).toEqual([]);
 });
 
 test("unsupported locale suggestion requires an explicit supported choice", async ({ page }) => {
@@ -141,6 +190,51 @@ test("compact first run opens the missing model settings without starting an ins
   await expect(page.getByRole("heading", { name: "Recording library", exact: true })).toBeFocused();
   await expectNoImplicitSetup(page);
 });
+
+for (const width of [360, 640]) {
+  test(`an offline recording import can inspect its saved address without connecting at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 480 });
+    const url = "https://recordings.example.test";
+    await installQueuedServerBridge(page, "offline", {
+      primaryLanguageUnconfirmed: true, configuredServerUrl: url, localModelStatus: "missing",
+    });
+    await page.goto("/");
+    const welcome = page.getByRole("dialog");
+    await welcome.getByRole("button", { name: "Confirm language" }).press("Enter");
+    await welcome.getByRole("button", { name: "View recording queue" }).press("Enter");
+    await expect(page.getByRole("heading", { name: "Recording server unavailable" })).toBeFocused();
+    await page.keyboard.press("Tab");
+    const retry = page.getByRole("button", { name: "Retry connection" });
+    await expect(retry).toBeFocused();
+    const connectionCalls = async () => (await nativeCalls(page)).filter(
+      command => command === "refresh_server_connection" || command === "probe_local_server",
+    );
+    const beforeInspection = await connectionCalls();
+
+    await page.keyboard.press("Tab");
+    const check = page.getByRole("button", { name: "Check server settings" });
+    await expect(check).toBeFocused();
+    await expect(check).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Enter");
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    const organization = settings.getByRole("button", { name: "Organization server" });
+    await expect(organization).toHaveAttribute("aria-expanded", "true");
+    await expect(organization).toBeFocused();
+    await expect(settings.getByRole("textbox", { name: "Server URL" })).toHaveValue(url);
+    expect(await connectionCalls()).toEqual(beforeInspection);
+
+    await page.keyboard.press("Escape");
+    await expect(settings).toHaveCount(0);
+    await expect(check).toBeFocused();
+    await expect(page.getByRole("button", { name: "Select offline-interview.wav" })).toBeVisible();
+    expect(await connectionCalls()).toEqual(beforeInspection);
+    await page.keyboard.press("Shift+Tab");
+    await expect(retry).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect.poll(connectionCalls).toEqual([...beforeInspection, "refresh_server_connection"]);
+    await expectNoImplicitSetup(page);
+  });
+}
 
 test("installed model routes directly to microphone controls without requesting capture", async ({ page }) => {
   await installQueuedServerBridge(page, "not_set", { primaryLanguageUnconfirmed: true });
