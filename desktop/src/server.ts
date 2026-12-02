@@ -23,6 +23,7 @@ export type ServerIdentityStatus = {
   providerEnabled: boolean;
   signedIn: boolean;
   savedSignInGeneration: number | null;
+  accountChanged: boolean;
 };
 
 export type ServerCapabilities = {

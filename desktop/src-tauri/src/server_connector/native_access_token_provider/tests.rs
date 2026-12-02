@@ -1239,23 +1239,31 @@ fn recovered_provider_status_keeps_a_closed_session_ready_for_explicit_sign_in()
 }
 
 #[test]
-fn status_account_change_invalidates_stale_cached_access() {
+fn changed_broker_account_leaves_only_scoped_local_forgetting_for_the_old_approval() {
     let provider = Arc::new(FakeNativeAccessTokenProvider::valid());
-    let settings = Arc::new(StandardMutex::new(server_settings(Some(entra_settings(1)))));
+    let registration = server_settings(Some(entra_settings(1)));
+    let settings = Arc::new(StandardMutex::new(registration.clone()));
     let manager = manager(provider.clone(), settings);
-    assert!(tauri::async_runtime::block_on(manager.access(None))
-        .unwrap()
-        .is_some());
-
-    provider.set_status(FakeSession::SignedIn("different-account.tenant".into()));
-    assert_eq!(
-        tauri::async_runtime::block_on(manager.status()).unwrap_err(),
-        "Microsoft Entra account changed during the active session."
-    );
-    assert!(tauri::async_runtime::block_on(manager.state.lock())
-        .cached_token
-        .is_none());
-    assert!(!manager.session_is_open());
+    tauri::async_runtime::block_on(async {
+        assert!(manager.access(None).await.unwrap().is_some());
+        provider.set_status(FakeSession::SignedIn("different-account.tenant".into()));
+        let status = manager
+            .status_with_connector_reconciliation(|| Ok(()))
+            .await
+            .unwrap();
+        assert!(status.account_changed && !status.signed_in);
+        assert!(manager.access(None).await.is_err());
+        let forgotten = manager
+            .forget_saved_sign_in(SavedSignInSelection {
+                settings: registration,
+                generation: status.saved_sign_in_generation.unwrap(),
+            })
+            .await
+            .unwrap();
+        assert!(!forgotten.account_changed && forgotten.saved_sign_in_generation.is_none());
+        assert_eq!(provider.sign_out_calls.load(Ordering::SeqCst), 0);
+        assert!(manager.access(None).await.is_err());
+    });
 }
 
 #[test]
@@ -1426,7 +1434,10 @@ fn persisted_sign_in_restricts_the_request_origin_and_the_returning_broker_accou
         );
         assert!(!fresh.session_is_open());
         provider.set_status(FakeSession::SignedIn("other-account.tenant".into()));
-        assert!(launch().status().await.is_err());
+        let restarted = launch();
+        let status = restarted.status().await.unwrap();
+        assert!(status.account_changed && !status.signed_in);
+        assert!(!restarted.session_is_open());
     });
     std::fs::remove_dir_all(profile).unwrap();
 }

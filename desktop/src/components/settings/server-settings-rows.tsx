@@ -78,6 +78,7 @@ export function ServerSettingsRows({
           : !server.identity ? "Checking sign-in status…"
           : !server.identity.configured ? "Not configured"
           : providerDisabled ? "Provider unavailable"
+          : server.identity.accountChanged ? "Work account changed"
           : server.identity.signedIn ? "Signed in" : "Sign-in required"}
       >
         <div className="grid w-full max-w-[520px] gap-2">
