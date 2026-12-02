@@ -19,10 +19,9 @@ export type LiveInputDeviceView = {
   matchesPreference?: boolean;
 };
 
-export type LiveDelivery = {
-  status: "copied" | "copyFromHome" | "unavailable";
-  message: string;
-};
+export type LiveDelivery =
+  | { status: "copyFromHome"; message: string; noticeId: string }
+  | { status: "copied" | "unavailable"; message: string };
 
 export function liveFeedbackMessage(error?: string | null, delivery?: LiveDelivery | null): string {
   return [error, delivery?.message].filter(Boolean).join(" ");

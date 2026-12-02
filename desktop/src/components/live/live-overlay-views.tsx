@@ -23,7 +23,7 @@ import {
   useOverlayTimeline,
 } from "@/components/live/live-waveform";
 import { Button } from "@/components/ui/button";
-import { liveFeedbackMessage, type LiveDelivery } from "@/lib/live-session";
+import { liveFeedbackMessage } from "@/lib/live-session";
 import { cn } from "@/lib/utils";
 
 // Geometry and status presentation derive from FreeFlow's RecordingOverlay.swift
@@ -38,7 +38,7 @@ const trailingAccessoryWidth = 32;
 
 export function LiveOverlayContent({
   model,
-  onOpenScratch,
+  onOpenHome,
   onOpenTransform,
   onRetry,
   onStart,
@@ -47,7 +47,7 @@ export function LiveOverlayContent({
   surface,
 }: {
   model: OverlayModel;
-  onOpenScratch: () => Promise<void>;
+  onOpenHome: (noticeId?: string) => Promise<void>;
   onOpenTransform?: () => void;
   onRetry?: () => void;
   onStart?: () => void;
@@ -67,14 +67,14 @@ export function LiveOverlayContent({
         <CollapsedOverlayView />
       ) : surface === "expanded" ? (
         <ExpandedOverlayView
-          onOpenScratch={onOpenScratch}
+          onOpenScratch={() => onOpenHome()}
           onOpenTransform={onOpenTransform}
           onStart={onStart}
         />
       ) : surface === "success" ? (
         <SuccessOverlayView />
       ) : surface === "feedback" ? (
-        <FeedbackOverlayView model={model} onOpenHome={onOpenScratch} onRetry={onRetry} />
+        <FeedbackOverlayView model={model} onOpenHome={onOpenHome} onRetry={onRetry} />
       ) : (
         <RecordingOverlayView
           model={model}
@@ -516,7 +516,7 @@ function FeedbackOverlayView({
   onRetry,
 }: {
   model: OverlayModel;
-  onOpenHome: () => Promise<void>;
+  onOpenHome: (noticeId: string) => Promise<void>;
   onRetry?: () => void;
 }) {
   const { errorMessage, delivery, retryCapture } = model;
@@ -535,7 +535,7 @@ function FeedbackOverlayView({
         )}
       </div>
       {delivery?.status === "copyFromHome" && (
-        <OpenSavedHome delivery={delivery} onOpen={onOpenHome} />
+        <OpenSavedHome key={delivery.noticeId} onOpen={() => onOpenHome(delivery.noticeId)} />
       )}
       {retryCapture && (
         <NeutralIconButton label="Retry dictation" onClick={onRetry}>
@@ -546,18 +546,17 @@ function FeedbackOverlayView({
   );
 }
 
-function OpenSavedHome({ delivery, onOpen }: { delivery: LiveDelivery; onOpen: () => Promise<void> }) {
-  const [attempt, setAttempt] = useState<{ delivery: LiveDelivery; failed: boolean } | null>(null);
-  const failed = attempt?.delivery === delivery && attempt.failed;
+function OpenSavedHome({ onOpen }: { onOpen: () => Promise<void> }) {
+  const [state, setState] = useState<"ready" | "pending" | "failed">("ready");
+  const failed = state === "failed";
   async function open() {
-    if (attempt?.delivery === delivery && !attempt.failed) return;
-    const pending = { delivery, failed: false };
-    setAttempt(pending);
+    if (state === "pending") return;
+    setState("pending");
     try {
       await onOpen();
-      setAttempt(current => current === pending ? null : current);
+      setState("ready");
     } catch {
-      setAttempt(current => current === pending ? { delivery, failed: true } : current);
+      setState("failed");
     }
   }
 

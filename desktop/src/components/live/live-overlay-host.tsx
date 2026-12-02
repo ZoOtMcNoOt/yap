@@ -81,7 +81,7 @@ export function LiveOverlayHost() {
 
   return (
     <LiveOverlay
-      onOpenScratch={() => showMainWorkspace("home")}
+      onOpenHome={noticeId => showMainWorkspace("home", noticeId)}
       onOpenTransform={() => void showMainWorkspace("correct")}
       onRetry={() => void startToggleSession(previewMode, setView)}
       onStart={() => {

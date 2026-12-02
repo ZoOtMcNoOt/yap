@@ -126,8 +126,8 @@ export function deleteSavedLiveSession(
   });
 }
 
-export function showMainWorkspace(workspace: WorkspaceView): Promise<void> {
-  return invoke<void>("show_main_workspace", { workspace });
+export function showMainWorkspace(workspace: WorkspaceView, noticeId?: string): Promise<void> {
+  return invoke<void>("show_main_workspace", noticeId === undefined ? { workspace } : { workspace, noticeId });
 }
 
 export async function listenLiveSession(onUpdate: (view: LiveSessionView) => void): Promise<UnlistenFn> {

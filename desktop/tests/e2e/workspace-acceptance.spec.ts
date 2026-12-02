@@ -561,7 +561,7 @@ test("Settings shows both the capture problem and the saved transcript recovery"
     };
     const idle = await host.__TAURI_INTERNALS__.invoke("live_status");
     host.__recordingJourney.emitNativeEvent("live-session", {
-      ...idle, status: "idle", error, delivery: { status: "copyFromHome", message },
+      ...idle, status: "idle", error, delivery: { status: "copyFromHome", noticeId: "saved-1", message },
     });
   }, { error, message });
   await expect(settings.getByText(`${error} ${message}`, { exact: true })).toBeVisible();

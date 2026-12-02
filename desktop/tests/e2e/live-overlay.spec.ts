@@ -112,7 +112,7 @@ test("saved dictation opens Home by keyboard and clipboard delivery needs no ret
   await page.setViewportSize({ width: 480, height: 140 });
   await installInvokeCapture(page);
   const root = page.getByRole("toolbar", { name: "Yap dictation controls" });
-  const copyFromHome = { status: "copyFromHome", message: "Transcript saved. Copy it from Home." };
+  const copyFromHome = { status: "copyFromHome", noticeId: "saved-1", message: "Transcript saved. Copy it from Home." };
   const copied = { status: "copied", message: "Transcript copied. Press Ctrl+V to paste." };
   await setLiveView(page, { status: "saving" });
   await setLiveView(page, { status: "idle", hasFinalText: true, delivery: copyFromHome });
@@ -133,7 +133,7 @@ test("saved dictation opens Home by keyboard and clipboard delivery needs no ret
   await page.keyboard.press("Tab");
   await expect(home).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect.poll(() => capturedWorkspace(page)).toBe("home");
+  await expect.poll(() => capturedWorkspace(page)).toEqual({ workspace: "home", noticeId: copyFromHome.noticeId });
   await setLiveView(page, { delivery: copied });
   await expect(root.getByRole("status")).toHaveText(copied.message);
   await expect(root.getByRole("alert")).toHaveCount(0);
@@ -142,9 +142,9 @@ test("saved dictation opens Home by keyboard and clipboard delivery needs no ret
 });
 
 type HomeRecoveryBridge = {
-  attempts: string[];
+  attempts: Array<{ workspace?: string; noticeId?: string }>;
   rejectPending: () => void;
-  update: (status: "idle" | "listening", message: string) => void;
+  update: (status: "idle" | "listening", noticeId: string) => Promise<void>;
 };
 
 test("Open Home recovers from a native rejection without losing the saved notice or keyboard focus", async ({ page }) => {
@@ -157,13 +157,16 @@ test("Open Home recovers from a native rejection without losing the saved notice
     let sessionHandler = 0;
     const callbacks = new Map<number, () => void>();
     let status: "idle" | "listening" = "idle";
+    let noticeId = "saved-1";
     const fixture: HomeRecoveryBridge = {
       attempts: [],
       rejectPending() { throw new Error("No pending Home request"); },
-      update(next, nextMessage) {
+      async update(next, nextNoticeId) {
         status = next;
-        message = nextMessage;
+        noticeId = nextNoticeId;
         callbacks.get(sessionHandler)?.();
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
       },
     };
     Object.assign(window, {
@@ -175,17 +178,17 @@ test("Open Home recovers from a native rejection without losing the saved notice
           callbacks.set(++nextId, callback);
           return nextId;
         },
-        async invoke(command: string, args?: { event?: string; handler?: number; workspace?: string }) {
+        async invoke(command: string, args?: { event?: string; handler?: number; workspace?: string; noticeId?: string }) {
           if (command === "plugin:event|listen") {
             if (args?.event === "live-overlay-session") sessionHandler = args.handler!;
             return ++nextId;
           }
           if (command === "live_overlay_status") return {
             captureMode: "toggle", visibility: "enabled", hasFinalText: status === "idle", status,
-            delivery: status === "idle" ? { status: "copyFromHome", message } : null,
+            delivery: status === "idle" ? { status: "copyFromHome", message, noticeId } : null,
           };
           if (command === "show_main_workspace") {
-            fixture.attempts.push(String(args?.workspace));
+            fixture.attempts.push({ workspace: args?.workspace, noticeId: args?.noticeId });
             if ([1, 4].includes(fixture.attempts.length)) throw new Error("private native diagnostic");
             if (fixture.attempts.length === 3) await new Promise<void>((_resolve, reject) => {
               fixture.rejectPending = () => reject(new Error("private late diagnostic"));
@@ -201,6 +204,11 @@ test("Open Home recovers from a native rejection without losing the saved notice
   await expect(root.getByRole("status")).toHaveText(message);
   const attempts = () => page.evaluate(() =>
     (window as Window & { homeRecovery: HomeRecoveryBridge }).homeRecovery.attempts);
+  const update = (status: "idle" | "listening", noticeId: string) => page.evaluate(
+    ({ status, noticeId }) => (window as Window & { homeRecovery: HomeRecoveryBridge }).homeRecovery.update(status, noticeId),
+    { status, noticeId },
+  );
+  const firstHome = { workspace: "home", noticeId: "saved-1" };
   expect(await attempts()).toEqual([]);
   await page.keyboard.press("Tab");
   await expect(open).toBeFocused();
@@ -208,19 +216,23 @@ test("Open Home recovers from a native rejection without losing the saved notice
   const retry = root.getByRole("button", { name: "Try again to open Home" });
   await expect(root.getByRole("alert")).toHaveText("Couldn’t open Home. Try again.");
   await expect(root.getByRole("status")).toHaveText(message);
+  await update("idle", "saved-1");
+  await expect(root.getByRole("alert")).toHaveText("Couldn’t open Home. Try again.");
   await expect(retry).toBeFocused();
   await expectControlsInside(root, [retry]);
   await page.keyboard.press("Enter");
   await expect(open).toBeFocused();
   await expect(root.getByRole("alert")).toHaveCount(0);
-  await expect.poll(attempts).toEqual(["home", "home"]);
+  await expect.poll(attempts).toEqual([firstHome, firstHome]);
 
   await page.keyboard.press("Enter");
-  await expect.poll(attempts).toEqual(["home", "home", "home"]);
-  const replacement = "Another transcript is saved in Home.";
-  await page.evaluate(replacement =>
-    (window as Window & { homeRecovery: HomeRecoveryBridge }).homeRecovery.update("idle", replacement), replacement);
-  await expect(root.getByRole("status")).toHaveText(replacement);
+  await expect.poll(attempts).toEqual([firstHome, firstHome, firstHome]);
+  await update("idle", "saved-1");
+  await page.keyboard.press("Enter");
+  expect(await attempts()).toEqual([firstHome, firstHome, firstHome]);
+
+  // A different recording can produce exactly the same visible message.
+  await update("idle", "saved-2");
   await page.evaluate(async () => {
     (window as Window & { homeRecovery: HomeRecoveryBridge }).homeRecovery.rejectPending();
     await new Promise(requestAnimationFrame);
@@ -229,11 +241,10 @@ test("Open Home recovers from a native rejection without losing the saved notice
   await expect(root.getByRole("alert")).toHaveCount(0);
   await open.click();
   await expect(retry).toBeVisible();
-  await page.evaluate(() =>
-    (window as Window & { homeRecovery: HomeRecoveryBridge }).homeRecovery.update("listening", ""));
+  expect((await attempts()).at(-1)).toEqual({ workspace: "home", noticeId: "saved-2" });
+  await update("listening", "");
   await expect(root.getByRole("status")).toHaveText("Listening.");
-  await page.evaluate(message =>
-    (window as Window & { homeRecovery: HomeRecoveryBridge }).homeRecovery.update("idle", message), message);
+  await update("idle", "saved-3");
   await expect(open).toBeVisible();
   await expect(root.getByRole("status")).toHaveText(message);
   await expect(root.getByRole("alert")).toHaveCount(0);
@@ -252,7 +263,7 @@ test("a delivery failure stays distinct from a capture error and a saved recover
 
   const error = "The microphone disconnected.";
   const saved = "Transcript saved. Copy it from Home.";
-  await setLiveView(page, { error, delivery: { status: "copyFromHome", message: saved } });
+  await setLiveView(page, { error, delivery: { status: "copyFromHome", noticeId: "saved-1", message: saved } });
   await expect(root.getByRole("alert")).toHaveText(`${error} ${saved}`);
   await expect(root.getByRole("alert")).toHaveAttribute("aria-live", "assertive");
   await expect(root.locator("p")).toHaveText([error, saved]);
@@ -374,7 +385,7 @@ test("focused workspace controls preserve native Enter and Space activation", as
 
     await page.keyboard.press(action.key);
 
-    await expect.poll(() => capturedWorkspace(page)).toBe(action.workspace);
+    await expect.poll(() => capturedWorkspace(page)).toEqual({ workspace: action.workspace });
   }
 });
 
@@ -677,12 +688,12 @@ async function installInvokeCapture(page: Page) {
       __TAURI_INTERNALS__?: {
         invoke?: (command: string, args?: Record<string, unknown>) => Promise<unknown>;
       };
-      __yapCapturedWorkspace?: string;
+      __yapCapturedWorkspace?: Record<string, unknown>;
     };
     testWindow.__TAURI_INTERNALS__ ??= {};
     testWindow.__TAURI_INTERNALS__.invoke = async (command, args) => {
       if (command === "show_main_workspace") {
-        testWindow.__yapCapturedWorkspace = String(args?.workspace ?? "");
+        testWindow.__yapCapturedWorkspace = args;
       }
       return null;
     };
@@ -691,7 +702,7 @@ async function installInvokeCapture(page: Page) {
 
 async function capturedWorkspace(page: Page) {
   return page.evaluate(() =>
-    (window as typeof window & { __yapCapturedWorkspace?: string }).__yapCapturedWorkspace);
+    (window as typeof window & { __yapCapturedWorkspace?: Record<string, unknown> }).__yapCapturedWorkspace);
 }
 
 async function expectExactFrame(locator: Locator, frame: Frame) {
