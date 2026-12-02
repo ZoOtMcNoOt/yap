@@ -1,6 +1,7 @@
 """Exercise the native desktop recognizer with the licensed LibriSpeech recording."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import hashlib
 import json
@@ -139,14 +140,22 @@ def main():
         audio_ms = samples * 1000 // wav.getframerate()
         params = wav.getparams()
 
-    command = ["cargo", "run", "--locked", "--example", "nemotron_profile", "--"]
+    cargo_target = ["--locked", "--example", "nemotron_profile"]
+    command = ["cargo", "run", *cargo_target, "--"]
     with TemporaryDirectory(prefix="yap-dictation-") as tmp:
         stage = args.keep_verified_model.resolve() if args.keep_verified_model else Path(tmp)
         models = args.installed_models.resolve() if args.installed_models else stage / "models"
         env = {**os.environ, "YAP_APP_DATA_DIR": tmp, "YAP_MODELS_DIR": str(models)}
         cwd = ROOT / "desktop/src-tauri"
         if args.installed_models is None:
-            stage_model(stage)
+            if os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted":
+                # The compiler only needs the locked sources. Inference needs the verified model.
+                with ThreadPoolExecutor(max_workers=1) as executor:
+                    download = executor.submit(stage_model, stage)
+                    subprocess.run(["cargo", "build", *cargo_target], cwd=cwd, env=env, check=True)
+                    download.result()
+            else:
+                stage_model(stage)
             subprocess.run([*command, "--verify-model"], cwd=cwd, env=env, check=True)
         silence = Path(tmp) / "silence.wav"
         with wave.open(str(silence), "wb") as wav:
