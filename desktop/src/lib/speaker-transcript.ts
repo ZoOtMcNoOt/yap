@@ -90,6 +90,7 @@ export type SpeakerTranscriptDetailState =
   | {
       identity: { origin: "remote"; sessionId: string; outputPath: string };
       canChoosePlaybackFile?: boolean;
+      playbackFileFormat?: "flac" | "wav";
       sourceResultSha256: string;
       status: "ready";
       turns: SpeakerTranscriptTurn[];

@@ -225,22 +225,14 @@ struct ImportedCaptureManifest<'a> {
     chunks: &'a [CaptureChunkReference],
 }
 
-/// The stored manifest is needed to discover the length of an original with metadata.
-/// The caller reconstructs the committed manifest with this length before accepting it.
-pub(in crate::jobs) fn stored_capture_source_bytes(
+fn stored_capture_source(
     result_directory: &Path,
     request: &CreateRecordingJobRequest,
-) -> Option<u64> {
+) -> Option<ImportedOwnedSourceIdentity> {
     #[derive(Deserialize)]
     struct StoredManifest {
-        source: StoredSource,
+        source: ImportedOwnedSourceIdentity,
     }
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct StoredSource {
-        byte_length: u64,
-    }
-
     let reference = &request.capture_manifest;
     let limit = usize::try_from(reference.byte_length).ok()?;
     if limit > MAX_CAPTURE_MANIFEST_BYTES {
@@ -255,9 +247,39 @@ pub(in crate::jobs) fn stored_capture_source_bytes(
     Some(
         serde_json::from_slice::<StoredManifest>(&bytes)
             .ok()?
-            .source
-            .byte_length,
+            .source,
     )
+}
+
+/// The stored length includes any WAV metadata preceding the original samples.
+pub(in crate::jobs) fn stored_capture_source_bytes(
+    result_directory: &Path,
+    request: &CreateRecordingJobRequest,
+) -> Option<u64> {
+    Some(stored_capture_source(result_directory, request)?.byte_length)
+}
+
+/// Only the private capture committed by the published result may authorize a raw FLAC.
+pub(super) fn captured_original_flac(
+    result_dir: &Path,
+    request: &CreateRecordingJobRequest,
+) -> Option<super::decode::OriginalFlac> {
+    let source = stored_capture_source(result_dir, request)?;
+    let normalization = request.preprocessing_evidence.as_ref()?.normalization();
+    let samples = normalization.source_sample_count();
+    let raw = source.original_flac?;
+    if raw.byte_length == 0
+        || raw.byte_length > super::decode::MAX_OUTPUT_SAMPLES * 2
+        || !(1..=super::decode::MAX_OUTPUT_SAMPLES).contains(&samples)
+        || !super::artifact_io::valid_sha256(&raw.sha256)
+        || !normalization.has_identity_decoded_timeline()
+        || source.display_name != request.display_name
+        || source.sha256 != normalization.stage_input_sha256()
+        || source.byte_length != samples.checked_mul(2)?.checked_add(44)?
+    {
+        return None;
+    }
+    Some(raw)
 }
 
 /// Rebuild the exact capture document committed to by the published result.
@@ -285,6 +307,7 @@ pub(in crate::jobs) fn matches_playable_capture_manifest(
         schema_version: CAPTURE_MANIFEST_SCHEMA_VERSION,
         session_id: request.metadata.session_id.as_str(),
         source: ImportedSourceIdentity {
+            original_flac: None,
             display_name: &request.display_name,
             sha256: normalization.stage_input_sha256().into(),
             byte_length: source_bytes,
@@ -302,6 +325,8 @@ pub(in crate::jobs) fn matches_playable_capture_manifest(
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ImportedSourceIdentity<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    original_flac: Option<&'a super::decode::OriginalFlac>,
     display_name: &'a str,
     sha256: String,
     byte_length: u64,
@@ -324,6 +349,8 @@ struct ImportedClientPreflightManifest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ImportedOwnedSourceIdentity {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    original_flac: Option<super::decode::OriginalFlac>,
     display_name: String,
     sha256: String,
     byte_length: u64,
@@ -607,6 +634,9 @@ fn prepare_imported_client_preflight_impl(
 
     let source_pcm_sha256 = format_sha256(source_pcm_digest.finalize().as_slice());
     let output_pcm_sha256 = format_sha256(output_pcm_digest.finalize().as_slice());
+    let original_flac = decoded_from
+        .as_ref()
+        .and_then(|decoded| decoded.original_flac.clone());
     let normalization = match decoded_from {
         Some(decoded) => ImportedNormalizationEvidence::decoded_to_canonical_pcm16(
             source_sha256.clone(),
@@ -661,6 +691,7 @@ fn prepare_imported_client_preflight_impl(
         owner_namespace: owner_namespace.as_str().into(),
         metadata,
         source: ImportedOwnedSourceIdentity {
+            original_flac,
             display_name: display_name.into(),
             sha256: source_sha256,
             byte_length: wav.source_bytes,
@@ -794,6 +825,7 @@ pub(in crate::jobs) fn finalize_imported_client_preflight(
         schema_version: CAPTURE_MANIFEST_SCHEMA_VERSION,
         session_id: manifest.metadata.session_id.as_str(),
         source: ImportedSourceIdentity {
+            original_flac: manifest.source.original_flac.as_ref(),
             display_name: &manifest.source.display_name,
             sha256: manifest.source.sha256.clone(),
             byte_length: manifest.source.byte_length,
