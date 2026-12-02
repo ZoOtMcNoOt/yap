@@ -103,7 +103,8 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           version: 12.25.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - &desktop-node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
           package-manager-cache: false
@@ -230,10 +231,11 @@ jobs:
   rust-runtime:
     runs-on: windows-latest
     timeout-minutes: 30
-    env:
+    env: &runtime-env
       # These disposable test builds never publish binaries or reuse compiler outputs.
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
       YAP_CHECKED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
     defaults:
       run:
@@ -243,23 +245,15 @@ jobs:
       - *checkout-head
       - *windows-pwsh
       - *windows-initial-proof
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - &desktop-python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
-        with:
-          version: "0.13.11"
-          enable-cache: true
-          cache-dependency-glob: server/uv.lock
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
-      - name: Populate exact server dependencies for connector runtimes
-        working-directory: server
-        run: uv sync --locked --exact --python (Get-Command python.exe).Source --no-python-downloads
+      - *desktop-node
       - &desktop-rust
-        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        name: Activate the desktop crate toolchain
+        working-directory: desktop/src-tauri
+        run: rustup show active-toolchain
       - &cargo-downloads
         name: Restore Cargo dependency downloads
         id: cargo-cache
@@ -282,16 +276,6 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or -not ($result -match 'test result: ok. 1 passed; 0 failed; 0 ignored;')) {
             throw "Windows transcript clipboard check did not pass."
           }
-      - name: Run exact server connector integration
-        working-directory: ${{ github.workspace }}
-        env:
-          YAP_RUNNER_ENVIRONMENT: ${{ runner.environment }}
-        run: node ./verification/run-hosted-windows-runtime-check.mjs server-connector
-      - name: Run exact authenticated connector integration
-        working-directory: ${{ github.workspace }}
-        env:
-          YAP_RUNNER_ENVIRONMENT: ${{ runner.environment }}
-        run: node ./verification/run-hosted-windows-runtime-check.mjs authenticated-server-connector
       - name: Verify exact Windows dependency boundary
         working-directory: ${{ github.workspace }}
         run: ./verification/test-windows-rust-dependency-boundary.ps1
@@ -313,6 +297,47 @@ jobs:
             ~/.cargo/git/db
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
+  rust-connectors:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - profile: server-connector
+            target: --test server_connector
+          - profile: authenticated-server-connector
+            target: --lib
+    env: *runtime-env
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: desktop/src-tauri
+    steps:
+      - *checkout-head
+      - *windows-pwsh
+      - *windows-initial-proof
+      - *desktop-python
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          version: "0.13.11"
+          enable-cache: true
+          cache-dependency-glob: server/uv.lock
+      - *desktop-node
+      - *desktop-rust
+      - *cargo-downloads
+      - name: Populate exact server dependencies for connector runtimes
+        working-directory: server
+        run: uv sync --locked --exact --python (Get-Command python.exe).Source --no-python-downloads
+      - name: Build the connector test before starting its server
+        run: cargo test --locked --no-run ${{ matrix.target }}
+      - name: Run the contained connector integration
+        working-directory: ${{ github.workspace }}
+        env:
+          YAP_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: node ./verification/run-hosted-windows-runtime-check.mjs ${{ matrix.profile }}
+      - *windows-final-proof
+
   rust-lint:
     runs-on: windows-latest
     timeout-minutes: 15
@@ -331,16 +356,17 @@ jobs:
       - *windows-final-proof
 
   rust:
-    needs: [rust-lint, rust-runtime]
+    needs: [rust-lint, rust-runtime, rust-connectors]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Require both Windows Rust checks to pass
+      - name: Require all Windows Rust checks to pass
         env:
+          CONNECTOR_RESULT: ${{ needs.rust-connectors.result }}
           LINT_RESULT: ${{ needs.rust-lint.result }}
           RUNTIME_RESULT: ${{ needs.rust-runtime.result }}
-        run: '[[ "$LINT_RESULT" == success && "$RUNTIME_RESULT" == success ]]'
+        run: '[[ "$LINT_RESULT" == success && "$RUNTIME_RESULT" == success && "$CONNECTOR_RESULT" == success ]]'
 
   native-wdio:
     name: Native WDIO smoke (required, no hardware)
@@ -351,7 +377,7 @@ jobs:
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
       RUST_TARGET: x86_64-pc-windows-msvc
-      RUST_TOOLCHAIN: stable
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
       YAP_CHECKED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
     defaults:
       run:
@@ -364,10 +390,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           version: 12.25.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
+      - *desktop-node
       - name: Bind pnpm dependency store
         shell: pwsh
         run: |
@@ -379,10 +402,7 @@ jobs:
         with:
           path: ~\AppData\Local\pnpm\store\v11
           key: pnpm-store-v11-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/pnpm-lock.yaml') }}
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-          targets: ${{ env.RUST_TARGET }}
+      - *desktop-rust
       - *cargo-downloads
       - run: pnpm install --frozen-lockfile
       - name: Build the WDIO-enabled app once
@@ -614,10 +634,7 @@ jobs:
             -GitCommandName git `
             -ExpectedPowerShellExecutable '/opt/microsoft/powershell/7/pwsh' `
             -OutputFile $env:GITHUB_OUTPUT
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
+      - *desktop-node
       - name: Prove Linux executable-bit drift fails closed
         working-directory: desktop
         run: >-
