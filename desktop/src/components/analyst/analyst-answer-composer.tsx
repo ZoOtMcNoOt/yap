@@ -67,7 +67,7 @@ export function AnalystAnswerComposer({ available, authorityRevision }: { availa
                 Ask Analyst
               </Button>
             )}
-            {!analyst.active && analyst.view ? (
+            {!analyst.active && (analyst.view || analyst.error) ? (
               <Button onClick={() => void analyst.retry()} type="button" variant="secondary">
                 <Repeat data-icon="inline-start" />
                 Retry
