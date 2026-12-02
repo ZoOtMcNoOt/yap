@@ -29,6 +29,7 @@ export async function installKnowledgeJourneyBridge(
       const releaseCancellations = new Map<string, () => void>();
       const delayedSubmissions = new Set<string>();
       const releaseSubmissions = new Map<string, () => void>();
+      const failedStatuses = new Set<string>();
       const delayedStatuses = new Set<string>();
       const releaseStatuses = new Map<string, () => void>();
       let sequence = 0;
@@ -203,6 +204,9 @@ export async function installKnowledgeJourneyBridge(
           releaseSubmission(task: string) {
             releaseSubmissions.get(task)?.();
           },
+          failNextStatus(task: string) {
+            failedStatuses.add(task);
+          },
           delayNextStatus(task: string) {
             delayedStatuses.add(task);
           },
@@ -355,6 +359,7 @@ export async function installKnowledgeJourneyBridge(
             );
             releaseStatuses.delete(task);
           }
+          if (failedStatuses.delete(task)) throw new Error("The server could not return the request status.");
           return polled;
         }
         return baseInvoke(command, args);

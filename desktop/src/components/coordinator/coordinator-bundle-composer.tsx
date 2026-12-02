@@ -69,7 +69,7 @@ export function CoordinatorBundleComposer({ available, authorityRevision }: { av
                 Build proposal bundle
               </Button>
             )}
-            {!coordinator.active && coordinator.view ? (
+            {!coordinator.active && (coordinator.view || coordinator.error) ? (
               <Button onClick={() => void coordinator.retry()} type="button" variant="secondary">
                 <Repeat data-icon="inline-start" />
                 Retry
