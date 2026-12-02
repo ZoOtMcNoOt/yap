@@ -19,7 +19,39 @@ permissions:
   contents: read
 
 jobs:
+  package-inputs:
+    name: Check desktop package inputs
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    outputs:
+      unchanged: ${{ steps.compare.outputs.unchanged }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: compare
+        name: Compare package inputs on the PR head and base
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # The default checkout brings in both parents of the proposed merge.
+          # Only unbundled product documentation and evidence can skip native work.
+          unchanged=false
+          if git diff --quiet --no-renames --no-ext-diff --ignore-submodules=none "$BASE_SHA" "$HEAD_SHA" -- . \
+            ':(exclude,literal)docs/CURRENT-STATUS.md' \
+            ':(exclude,literal)docs/plans/active/2026-10-02-yap-project-hill-climb.md' \
+            ':(exclude,glob)docs/evidence/**/*.md' \
+            ':(exclude,glob)docs/evidence/offline-dictation/*.csv'; then
+            unchanged=true
+            echo "Only unbundled product documentation or evidence differs. Skipping desktop package checks."
+          fi
+          echo "unchanged=$unchanged" >> "$GITHUB_OUTPUT"
+
   linux:
+    needs: package-inputs
+    if: &run-package ${{ !cancelled() && needs.package-inputs.outputs.unchanged != 'true' }}
     name: ${{ matrix.check_name }}
     runs-on: ubuntu-24.04
     strategy:
@@ -223,6 +255,8 @@ jobs:
         run: bash verification/test-macos-dmg.sh desktop/src-tauri/target/debug/bundle/dmg/*.dmg --dictation-only
 
   mac-stock:
+    needs: package-inputs
+    if: *run-package
     name: Build stock installer (${{ matrix.sherpa_platform }})
     runs-on: macos-15
     strategy:
@@ -240,6 +274,8 @@ jobs:
     steps: *smoke-steps
 
   mac:
+    needs: package-inputs
+    if: *run-package
     name: macOS / ${{ matrix.suite }}
     runs-on: macos-15
     strategy:
@@ -252,6 +288,8 @@ jobs:
     steps: *smoke-steps
 
   windows:
+    needs: package-inputs
+    if: *run-package
     name: Build stock installer (windows-x86_64)
     outputs: *review-outputs
     runs-on: windows-2025
@@ -313,8 +351,8 @@ jobs:
   # The named stock checks need another macOS or Windows runner only for a shared installer.
   stock-macos:
     name: macOS / mac-package
-    needs: mac-stock
-    if: ${{ !cancelled() }}
+    needs: [package-inputs, mac-stock]
+    if: *run-package
     runs-on: &stock-macos-runner ${{ needs.mac-stock.result == 'success' && needs.mac-stock.outputs.required == 'true' && 'macos-15' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     env: &mac-package-result
@@ -381,8 +419,8 @@ jobs:
 
   stock-windows:
     name: Windows / windows-package
-    needs: windows
-    if: ${{ !cancelled() }}
+    needs: [package-inputs, windows]
+    if: *run-package
     runs-on: &stock-windows-runner ${{ needs.windows.result == 'success' && needs.windows.outputs.required == 'true' && 'windows-2025' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     env: &windows-package-result
@@ -408,8 +446,8 @@ jobs:
 
   review-macos:
     name: review (macos-15, dmg, macos-aarch64, python3)
-    needs: mac-stock
-    if: ${{ github.event_name == 'pull_request' && !cancelled() && needs.mac-stock.outputs.required != 'false' }}
+    needs: [package-inputs, mac-stock]
+    if: ${{ github.event_name == 'pull_request' && !cancelled() && needs.package-inputs.outputs.unchanged != 'true' && needs.mac-stock.outputs.required != 'false' }}
     runs-on: *stock-macos-runner
     timeout-minutes: 15
     env: *mac-package-result
@@ -424,8 +462,8 @@ jobs:
 
   review-windows:
     name: review (windows-2025, nsis, windows-x86_64, python)
-    needs: windows
-    if: ${{ github.event_name == 'pull_request' && !cancelled() && needs.windows.outputs.required != 'false' }}
+    needs: [package-inputs, windows]
+    if: ${{ github.event_name == 'pull_request' && !cancelled() && needs.package-inputs.outputs.unchanged != 'true' && needs.windows.outputs.required != 'false' }}
     runs-on: *stock-windows-runner
     timeout-minutes: 15
     env: *windows-package-result
@@ -439,6 +477,8 @@ jobs:
         run: ./tests/scripts/smoke-nsis.ps1 -BundleDirectory "$env:RUNNER_TEMP/connection-review" -ExpectedInstallerSha256 $env:INSTALLER_SHA256 -CheckConnectionReview
 
   windows-native:
+    needs: package-inputs
+    if: *run-package
     name: Windows / native-tests
     runs-on: windows-2025
     timeout-minutes: 60
@@ -453,8 +493,8 @@ jobs:
 
   mac-result:
     name: package (macos-15, macos-aarch64)
-    needs: [stock-macos, mac]
-    if: ${{ always() }}
+    needs: [package-inputs, stock-macos, mac]
+    if: &require-package-results ${{ always() && needs.package-inputs.outputs.unchanged != 'true' }}
     runs-on: ubuntu-24.04
     steps:
       - name: Require macOS package, dictation and native tests
@@ -465,8 +505,8 @@ jobs:
 
   windows-result:
     name: windows-package
-    needs: [stock-windows, windows-native]
-    if: ${{ always() }}
+    needs: [package-inputs, stock-windows, windows-native]
+    if: *require-package-results
     runs-on: ubuntu-24.04
     steps:
       - name: Require Windows package and native tests
