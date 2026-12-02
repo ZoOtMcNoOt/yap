@@ -251,7 +251,8 @@ func selectOpenFile(_ file: URL, completion: String, ready: () throws -> Bool) t
             if CFEqual(focused, pathField) { return false }
             let element = focused as! AXUIElement
             if CFEqual(element, panel) || containingPanel(element).map({ CFEqual($0, panel) }) == true {
-                guard let open = find(panel, role: kAXButtonRole, label: "Open", enabledOnly: true) else { return false }
+                guard let open = find(panel, role: kAXButtonRole, label: "Open", enabledOnly: true),
+                      NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return false }
                 try press(open, "Open \(file.lastPathComponent)")
                 pressedOpen = true
                 return true
