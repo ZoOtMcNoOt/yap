@@ -30,6 +30,7 @@ type RecordingPlayerProps = {
   onOpen: (path: string) => void;
   onReveal: (path: string) => void;
   onReadyAudio?: (element: HTMLAudioElement | null) => void;
+  onManualSeek?: () => void;
   variant?: "panel" | "modal";
 };
 
@@ -58,7 +59,7 @@ export function RecordingPlayer({
 }
 
 function RecordingTransport({
-  item, onOpen, onReveal, onReadyAudio, onInteract, onFocusChange, recordingPath, variant = "panel",
+  item, onOpen, onReveal, onReadyAudio, onManualSeek, onInteract, onFocusChange, recordingPath, variant = "panel",
 }: RecordingPlayerProps & { onInteract: () => void; onFocusChange: (focused: boolean) => void; recordingPath?: string }) {
   const displayedSecondRef = useRef(0);
   const dragPointerIdRef = useRef<number | undefined>(undefined);
@@ -123,6 +124,7 @@ function RecordingTransport({
     if (!duration || !Number.isFinite(duration)) return;
 
     onInteract();
+    onManualSeek?.();
     const nextSeconds = Math.max(0, Math.min(duration, ratio * duration));
     if (audio) audio.currentTime = nextSeconds;
     setProgressSeconds(nextSeconds);

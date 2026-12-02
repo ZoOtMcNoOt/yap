@@ -71,12 +71,18 @@ export function useSpeakerTurnSeek(
     return Boolean(active && ready(active.audio, active.timeline.verifiedPlaybackPath) && withinTimeline(startMs, active));
   }
 
-  async function seek(startMs: number, onUnavailable: () => void) {
+  function cancelPendingSeek() {
+    request.current++;
+    setNotice("");
+  }
+
+  async function seek(startMs: number, button: HTMLButtonElement) {
     if (!active || !canSeek(startMs)) return;
     const attempt = ++request.current;
     const path = active.timeline.verifiedPlaybackPath;
     const confirmed = await verify(active.source, path, path);
-    if (request.current !== attempt) return;
+    if (request.current !== attempt || !button.isConnected
+      || button.closest("[hidden], [inert], [aria-hidden='true']")) return;
     if (confirmed?.durationSamples === active.timeline.durationSamples && canSeek(startMs)) {
       try {
         active.audio.currentTime = startMs / 1000;
@@ -86,10 +92,10 @@ export function useSpeakerTurnSeek(
         // An unloaded media element can lose its seekable range between the check and assignment.
       }
     }
-    onUnavailable();
+    if (document.activeElement === button) button.closest("section")?.focus({ preventScroll: true });
     setBinding(undefined);
     setNotice("This recording position is no longer available.");
   }
 
-  return { verifiedPlaybackPath: active?.timeline.verifiedPlaybackPath, canSeek, seek, notice };
+  return { verifiedPlaybackPath: active?.timeline.verifiedPlaybackPath, canSeek, seek, cancelPendingSeek, notice };
 }

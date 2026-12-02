@@ -359,6 +359,7 @@ export function TranscriptPanel({
             key={JSON.stringify([item.id, item.outputPath, item.playbackPath])}
             item={item}
             onReadyAudio={setReadyAudio}
+            onManualSeek={turnSeek.cancelPendingSeek}
             verifiedPlaybackPath={turnSeek.verifiedPlaybackPath}
             onOpen={onOpen}
             onReveal={onReveal}
@@ -406,12 +407,7 @@ export function TranscriptPanel({
                               <button
                                 aria-label={`Seek to ${speakerTranscriptSpeakerLabel(turn.speakerId)} at ${speakerTurnStartLabel(turn.startMs)}`}
                                 className="inline-flex min-h-6 cursor-pointer items-center rounded-sm text-primary underline decoration-current/60 underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                                onClick={event => {
-                                  const button = event.currentTarget;
-                                  void turnSeek.seek(turn.startMs, () => {
-                                    if (document.activeElement === button) button.closest("section")?.focus({ preventScroll: true });
-                                  });
-                                }}
+                                onClick={event => void turnSeek.seek(turn.startMs, event.currentTarget)}
                                 type="button"
                               >{speakerTurnStartLabel(turn.startMs)}</button>
                             ) : formatElapsed(Math.floor(turn.startMs / 1000))}

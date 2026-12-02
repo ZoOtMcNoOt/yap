@@ -576,3 +576,58 @@ test("changing recordings discards a pending seek and a rejected grant stays on 
   expect(await next.locator("audio").evaluate(el => el.currentTime)).toBe(0);
   expect(await prior!.evaluate(el => el.currentTime)).toBe(0);
 });
+
+test("a newer manual seek takes precedence over a pending timestamp", async ({ page }) => {
+  await install(page);
+  await installSpeakerPlayback(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Review recording restored.wav" }).click();
+  const dialog = page.getByRole("dialog", { name: "restored.wav" });
+  const audio = dialog.locator("audio");
+  const seek = dialog.getByRole("button", { name: "Seek to Unknown speaker at 0:00.8" });
+  await expect(seek).toBeVisible();
+  await page.evaluate(() => { window.speakerPlaybackFixture.check = "hold"; });
+  await seek.press("Enter");
+  await expect.poll(() => page.evaluate(() => Boolean(window.speakerPlaybackFixture.release))).toBe(true);
+  await dialog.getByRole("slider").press("End");
+  await expect.poll(() => audio.evaluate(el => el.currentTime)).toBeGreaterThan(3.9);
+  await releaseDelayedSeek(page);
+  expect(await audio.evaluate(el => el.currentTime)).toBeGreaterThan(3.9);
+  await expect(dialog.getByRole("slider")).toBeFocused();
+});
+
+test("switching to plain-text matches cancels a pending seek but moving focus alone permits it", async ({ page }) => {
+  await install(page);
+  await installSpeakerPlayback(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Review recording restored.wav" }).click();
+  const dialog = page.getByRole("dialog", { name: "restored.wav" });
+  const audio = dialog.locator("audio");
+  const find = dialog.getByRole("searchbox", { name: "Find in transcript" });
+  const seek = dialog.getByRole("button", { name: "Seek to Unknown speaker at 0:00.8" });
+  await expect(seek).toBeVisible();
+  await page.evaluate(() => { window.speakerPlaybackFixture.check = "hold"; });
+  await seek.press("Enter");
+  await expect.poll(() => page.evaluate(() => Boolean(window.speakerPlaybackFixture.release))).toBe(true);
+  await find.fill("reviewed interview");
+  await expect(seek).toHaveCount(0);
+  await releaseDelayedSeek(page);
+  expect(await audio.evaluate(el => el.currentTime)).toBe(0);
+
+  await dialog.getByRole("button", { name: "Speaker turns" }).click();
+  await page.evaluate(() => { window.speakerPlaybackFixture.check = "hold"; });
+  await seek.press("Enter");
+  await expect.poll(() => page.evaluate(() => Boolean(window.speakerPlaybackFixture.release))).toBe(true);
+  await find.focus();
+  await releaseDelayedSeek(page);
+  await expect.poll(() => audio.evaluate(el => el.currentTime)).toBeCloseTo(0.8, 3);
+  await expect(find).toBeFocused();
+});
+
+async function releaseDelayedSeek(page: Page) {
+  await page.evaluate(async () => {
+    window.speakerPlaybackFixture.check = "allow";
+    window.speakerPlaybackFixture.release?.();
+    await new Promise(requestAnimationFrame);
+  });
+}
