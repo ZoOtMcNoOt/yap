@@ -107,6 +107,9 @@ pub(crate) fn focus_controls(app: &tauri::AppHandle) -> Result<(), String> {
         return Err("Live overlay controls are hidden.".into());
     }
     show_session_surface(app, &view)?;
+    #[cfg(target_os = "linux")]
+    return with_gtk_overlay(&window, focus_gtk_controls);
+    #[cfg(not(target_os = "linux"))]
     window
         .set_focus()
         .map_err(|error| format!("Failed to focus live overlay controls: {error}"))
@@ -634,26 +637,54 @@ fn make_system_window(window: &tauri::WebviewWindow) -> Result<(), String> {
 }
 
 #[cfg(target_os = "linux")]
+fn focus_gtk_controls(
+    window: &tauri::WebviewWindow,
+    gtk: &gtk::ApplicationWindow,
+) -> tauri::Result<()> {
+    use gtk::prelude::*;
+
+    let x11 = gtk
+        .window()
+        .and_then(|surface| surface.downcast::<gdkx11::X11Window>().ok());
+    if let Some(x11) = x11.filter(|_| gtk.is_mapped()) {
+        // Global shortcuts carry no GTK event time. Presenting with zero can
+        // reuse an old Settings click and the window manager rejects activation.
+        // GDK's server-time round trip requires property-change notifications.
+        let surface: &gtk::gdk::Window = x11.upcast_ref();
+        surface.set_events(surface.events() | gtk::gdk::EventMask::PROPERTY_CHANGE_MASK);
+        gtk.present_with_time(gdkx11::functions::x11_get_server_time(&x11));
+        return Ok(());
+    }
+    window.set_focus()
+}
+
+#[cfg(target_os = "linux")]
 fn show_overlay(window: &tauri::WebviewWindow) -> Result<(), String> {
     use gtk::prelude::GtkWindowExt;
 
-    // GTK must apply the passive-map hint before showing a hidden recording
-    // pill. The dedicated focus shortcut still calls set_focus explicitly.
+    with_gtk_overlay(window, |overlay, gtk| {
+        gtk.set_focus_on_map(false);
+        overlay.show()
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn with_gtk_overlay(
+    window: &tauri::WebviewWindow,
+    action: fn(&tauri::WebviewWindow, &gtk::ApplicationWindow) -> tauri::Result<()>,
+) -> Result<(), String> {
     let overlay = window.clone();
     let (sender, receiver) = std::sync::mpsc::channel();
     window
         .run_on_main_thread(move || {
-            let result = overlay.gtk_window().and_then(|gtk| {
-                gtk.set_focus_on_map(false);
-                overlay.show()
-            });
+            let result = overlay.gtk_window().and_then(|gtk| action(&overlay, &gtk));
             let _ = sender.send(result);
         })
         .map_err(|err| format!("Failed to schedule the live overlay on GTK: {err}"))?;
     receiver
         .recv()
-        .map_err(|err| format!("GTK closed before showing the live overlay: {err}"))?
-        .map_err(|err| format!("Failed to show live overlay on GTK: {err}"))
+        .map_err(|err| format!("GTK closed before updating the live overlay: {err}"))?
+        .map_err(|err| format!("Failed to update live overlay on GTK: {err}"))
 }
 
 #[cfg(not(target_os = "linux"))]

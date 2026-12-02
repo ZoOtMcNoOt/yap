@@ -35,7 +35,7 @@
         },
         {
           "path": "desktop/src-tauri/src/live/overlay_window.rs",
-          "sha256": "aadc7296cc1b0df48d5985763d757c506166b60d76ab2a1ac96a95ed129ed64d",
+          "sha256": "97f4151451a72c43a87d999effad1ec5b2ccd755f0b140491f2f45eacf9b7016",
           "derivedFrom": "Sources/RecordingOverlay.swift"
         },
         {
@@ -130,11 +130,11 @@
       "files": [
         {
           "path": "desktop/src-tauri/Cargo.toml",
-          "sha256": "ca4eb4af74efdee027b027b100475588e5f53301818025235bcd160fb8b165b1"
+          "sha256": "c9b6ed50d36b1c4a7af6332071100ac17dca168c3675fb2fabcaf837ea1f7743"
         },
         {
           "path": "desktop/src-tauri/Cargo.lock",
-          "sha256": "76be605f8524cbb216ab4aee46b38e173c6ce0b388ef6e0a4e069458897d4ab9"
+          "sha256": "b48405c031fa42bfa250e951c744b05adb07f35dc1998c3752cf919ea400ebc5"
         }
       ]
     },
