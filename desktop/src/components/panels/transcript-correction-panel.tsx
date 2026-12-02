@@ -1,8 +1,9 @@
+import { FileText } from "@phosphor-icons/react/FileText";
 import { Copy } from "@phosphor-icons/react/Copy";
 import { DownloadSimple } from "@phosphor-icons/react/DownloadSimple";
 import { FloppyDisk as Save } from "@phosphor-icons/react/FloppyDisk";
 import { Sparkle as Sparkles } from "@phosphor-icons/react/Sparkle";
-import { useEffect, useId, useRef } from "react";
+import { type Ref, useEffect, useId, useRef } from "react";
 
 import { AcceptedWordTimings } from "@/components/transcript-correction/accepted-word-timings";
 import { TranscriptCorrectionPreview } from "@/components/transcript-correction/transcript-correction-preview";
@@ -30,22 +31,26 @@ import type {
 
 export function TranscriptCorrectionPanel({
   available,
+  headingRef,
   exportBusy,
   exportFailure,
   onExportAccepted,
   item,
   onOpenHelp,
   onOpenHistory,
+  onReadOriginal,
   onOpenSettings,
   originalText,
 }: {
   available: boolean;
+  headingRef?: Ref<HTMLDivElement>;
   exportBusy: boolean;
   exportFailure?: AcceptedCorrectionExportFailure;
   onExportAccepted: AcceptedCorrectionExportAction;
   item?: RecordingJobView;
   onOpenHelp?: () => void;
   onOpenHistory?: () => void;
+  onReadOriginal?: () => void;
   onOpenSettings?: () => void;
   originalText?: string;
 }) {
@@ -87,7 +92,13 @@ export function TranscriptCorrectionPanel({
           <Sparkles data-icon="inline-start" />
           Transcript correction
         </Badge>
-        <CardTitle aria-level={2} className="mt-3 text-2xl" role="heading">
+        <CardTitle
+          aria-level={2}
+          className="mt-3 w-fit max-w-full rounded-sm text-2xl outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          ref={headingRef}
+          role="heading"
+          tabIndex={-1}
+        >
           {correction.ready ? "Review transcript corrections" : sourceHeading}
         </CardTitle>
         <CardDescription className="break-words">
@@ -98,6 +109,12 @@ export function TranscriptCorrectionPanel({
       </CardHeader>
       <CardContent className="grid gap-4 p-4 sm:p-5">
         <div className="flex flex-wrap gap-2">
+          {correction.ready && onReadOriginal && (
+            <Button onClick={onReadOriginal} type="button" variant="outline">
+              <FileText data-icon="inline-start" />
+              Read original transcript
+            </Button>
+          )}
           {onOpenHistory ? (
             <Button onClick={onOpenHistory} type="button" variant="outline">
               Choose a transcript

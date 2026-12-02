@@ -470,3 +470,94 @@ test("timing reads and exports stay bound to the displayed file until correction
   );
   expect(requests.at(-1)?.args).toMatchObject({ selection: { acceptedRevisionSha256: replacement } });
 });
+
+test("reading the original from an older accepted revision restores its Find passage and keyboard focus", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 480 });
+  await installSelectionBridge(page);
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "Search past transcripts" }).fill("planning");
+  await page.getByRole("button", { name: "Review recording planning.mp3" }).press("Enter");
+  const dialog = page.getByRole("dialog", { name: "planning.mp3" });
+  const find = dialog.getByRole("searchbox", { name: "Find in transcript" });
+  await find.fill("a");
+  await find.press("Enter");
+  await expect(dialog.getByRole("status").filter({ hasText: "Match 2 of 3" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Review corrections" }).press("Enter");
+  await expect(page.getByRole("heading", { name: "Review transcript corrections" })).toBeFocused();
+  await selector(page).focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.locator("pre").nth(1)).toHaveText(correctedPlanningText);
+  const readOriginal = page.getByRole("button", { name: "Read original transcript" });
+  for (const occurrence of [2, 3]) {
+    await readOriginal.press("Enter");
+    await expect(dialog.getByRole("region", { name: "Transcript text" })).toHaveText(originalPlanningText);
+    await expect(find).toHaveValue("a");
+    await expect(dialog.getByRole("status").filter({ hasText: `Match ${occurrence} of 3` })).toBeVisible();
+    await expect(dialog.locator("mark")).toBeInViewport();
+    await expect(dialog.getByRole("button", { name: "Review corrections" })).toHaveCount(0);
+    if (occurrence === 2) {
+      await dialog.getByRole("button", { name: "Next match" }).press("Enter");
+      await page.keyboard.press("Escape");
+    } else await dialog.getByRole("button", { name: "Close", exact: true }).press("Enter");
+    await expect(readOriginal).toBeFocused();
+    await expect(selector(page)).toHaveValue("1");
+    await expect(page.locator("pre").nth(1)).toHaveText(correctedPlanningText);
+  }
+});
+
+test("changing authority closes the original and clears the previous correction visit", async ({ page }) => {
+  await installSelectionBridge(page);
+  await page.goto("/");
+  await openPlanning(page);
+  const read = page.getByRole("button", { name: "Read original transcript" });
+  const dialog = page.getByRole("dialog", { name: "planning.mp3" });
+  await selector(page).selectOption("1");
+  await read.press("Enter");
+  await dialog.getByRole("searchbox", { name: "Find in transcript" }).fill("launch");
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await read.press("Enter");
+  await expect(dialog.locator("mark")).toHaveText("launch");
+  await page.evaluate(async () => {
+    const host = window as unknown as {
+      __TAURI_INTERNALS__: { invoke: (name: string) => Promise<object> };
+      __recordingJourney: { emitNativeEvent: (event: string, payload: unknown) => void };
+    };
+    const before = await host.__TAURI_INTERNALS__.invoke("server_connection_status");
+    host.__recordingJourney.emitNativeEvent("server-connection", { ...before, authorityRevision: "new-authority" });
+  });
+  await expect(dialog).toHaveCount(0);
+  await expect(selector(page)).toHaveValue("2");
+  await read.press("Enter");
+  await expect(dialog.getByRole("searchbox", { name: "Find in transcript" })).toHaveValue("");
+  await expect(dialog.locator("mark")).toHaveCount(0);
+  await expect(dialog.getByRole("region", { name: "Transcript text" })).toHaveText(originalPlanningText);
+});
+
+test("removing the reviewed original from History closes the reader without opening another recording", async ({ page }) => {
+  await installSelectionBridge(page);
+  await page.addInitScript(() => {
+    const host = window as unknown as {
+      __TAURI_INTERNALS__: { invoke: (cmd: string, args?: unknown) => Promise<unknown> };
+      __recordingJourney: { emitNativeEvent: (event: string, payload: unknown) => void };
+    };
+    const base = host.__TAURI_INTERNALS__.invoke;
+    let removed = false;
+    host.__TAURI_INTERNALS__.invoke = async (cmd, args) => {
+      const result = await base(cmd, args);
+      if (!removed || cmd !== "history_catalog") return result;
+      const catalog = result as { sessions: { sessionId: string }[] };
+      return { ...catalog, sessions: catalog.sessions.filter(entry => entry.sessionId !== "planning") };
+    };
+    Object.assign(window, { removeReviewedOriginal: () => {
+      removed = true;
+      host.__recordingJourney.emitNativeEvent("recording-jobs-changed", null);
+    } });
+  });
+  await page.goto("/");
+  await openPlanning(page);
+  await page.getByRole("button", { name: "Read original transcript" }).press("Enter");
+  await expect(page.getByRole("dialog", { name: "planning.mp3" })).toBeVisible();
+  await page.evaluate(() => (window as unknown as { removeReviewedOriginal: () => void }).removeReviewedOriginal());
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Review transcript corrections" })).toBeVisible();
+});

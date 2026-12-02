@@ -31,6 +31,7 @@ type AppOverlaysProps = {
   helpOpen: boolean;
   historyJob: (entry: TranscriptHistoryEntry) => RecordingJobView;
   historyReviewOpen: boolean;
+  onReviewCorrections?: () => void;
   languageOptions: FixedBatchLanguageOption[];
   onDetailsOpenChange: (open: boolean) => void;
   onHelpOpenChange: (open: boolean) => void;
@@ -42,6 +43,7 @@ type AppOverlaysProps = {
   previewText?: string;
   revealPath: (path: string) => unknown;
   reviewSearchQuery?: string;
+  findVisit?: ComponentProps<typeof TranscriptReviewDialog>["findVisit"];
   knowledgeStaging?: ComponentProps<typeof TranscriptReviewDialog>["knowledgeStaging"];
   selectedHistoryItem?: RecordingJobView;
   selectedHistoryEntry?: TranscriptHistoryEntry;
@@ -67,6 +69,7 @@ export function AppOverlays({
   helpOpen,
   historyJob,
   historyReviewOpen,
+  onReviewCorrections,
   languageOptions,
   onDetailsOpenChange,
   onHelpOpenChange,
@@ -78,6 +81,7 @@ export function AppOverlays({
   previewText,
   revealPath,
   reviewSearchQuery,
+  findVisit,
   knowledgeStaging,
   selectedHistoryItem,
   selectedHistoryEntry,
@@ -153,11 +157,9 @@ export function AppOverlays({
             />
           ) : undefined}
         searchQuery={reviewSearchQuery}
+        findVisit={findVisit}
         onCopy={copyTranscript}
-        onCorrect={() => {
-          closeHistoryReview();
-          openWorkspace("correct");
-        }}
+        onCorrect={onReviewCorrections}
         onOpen={(path) => void openAppPath(path)}
         onOpenChange={(open) => {
           if (!open) closeHistoryReview();

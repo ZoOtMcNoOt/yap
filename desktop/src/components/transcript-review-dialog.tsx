@@ -21,6 +21,7 @@ export function TranscriptReviewDialog({
   knowledgeStaging,
   languageLabelReview,
   searchQuery,
+  findVisit,
   onCopy,
   onCorrect,
   onExport,
@@ -45,6 +46,7 @@ export function TranscriptReviewDialog({
   knowledgeStaging?: ComponentProps<typeof TranscriptPanel>["knowledgeStaging"];
   languageLabelReview?: ReactNode;
   searchQuery?: string;
+  findVisit?: ComponentProps<typeof TranscriptPanel>["findVisit"];
   onCopy: (item: RecordingJobView) => void;
   onCorrect?: () => void;
   onExport?: (item: RecordingJobView) => void;
@@ -97,6 +99,7 @@ export function TranscriptReviewDialog({
             onReveal={onReveal}
             running={running}
             searchQuery={searchQuery}
+            findVisit={findVisit}
             speakerTranscript={speakerTranscript}
             text={text}
             textError={textError}

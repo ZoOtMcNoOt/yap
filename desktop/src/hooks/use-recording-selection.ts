@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
+import { historyCatalogEntryKey } from "@/history-catalog";
 import type { TranscriptHistoryEntry } from "@/history-model";
 import { useRegisteredPlayback } from "@/hooks/use-registered-playback";
 import { isRecordingFinished, type RecordingJobView } from "@/lib/recording-job";
@@ -22,16 +23,20 @@ function withHistoryPlaybackAdmission(
 export function useRecordingSelection({
   history,
   queue,
-  reviewAvailable,
+  reviewWorkspace,
+  authorityRevision,
 }: {
   history: TranscriptHistoryEntry[];
   queue: RecordingJobView[];
-  reviewAvailable: boolean;
+  reviewWorkspace?: "home" | "correct";
+  authorityRevision: string;
 }) {
   const [selectedId, setSelectedId] = useState<string>();
   const [selectedHistoryOutput, setSelectedHistoryOutput] = useState<string>();
-  const [historyReview, setHistoryReview] = useState<{ searchQuery?: string }>();
-  const historyReviewOpen = Boolean(historyReview);
+  const [historyReview, setHistoryReview] = useState<
+    { workspace: "home"; searchQuery?: string }
+    | { workspace: "correct"; key: string; authorityRevision: string }
+  >();
 
   const historyJob = useCallback(
     (entry: TranscriptHistoryEntry) => historyEntryToRecordingJob(entry),
@@ -41,32 +46,27 @@ export function useRecordingSelection({
   const selectedHistoryItemWithoutPlayback = selectedHistoryEntry
     ? historyJob(selectedHistoryEntry)
     : undefined;
-  const { historyPlaybackAdmissions } = useRegisteredPlayback(
-    queue,
-    history,
-    historyReviewOpen && reviewAvailable ? selectedHistoryEntry : undefined,
-  );
-  const selectedHistoryItem = useMemo(
-    () => withHistoryPlaybackAdmission(
-      selectedHistoryItemWithoutPlayback,
-      selectedHistoryEntry,
-      historyPlaybackAdmissions,
-    ),
-    [
-      historyPlaybackAdmissions,
-      selectedHistoryEntry,
-      selectedHistoryItemWithoutPlayback,
-    ],
-  );
-  const selectedItem =
-    queue.find((item) => item.id === selectedId) ??
-    selectedHistoryItem ??
-    [...queue].reverse().find((item) => isRecordingFinished(item.status)) ??
-    (history[0] ? historyJob(history[0]) : undefined) ??
-    queue[0];
+  const selectedItem = queue.find((item) => item.id === selectedId)
+    ?? selectedHistoryItemWithoutPlayback
+    ?? [...queue].reverse().find((item) => isRecordingFinished(item.status))
+    ?? (history[0] ? historyJob(history[0]) : undefined)
+    ?? queue[0];
   const displayedHistoryEntry = selectedItem?.outputPath
     ? history.find((entry) => entry.outputPath === selectedItem.outputPath)
     : undefined;
+  const reviewEntry = historyReview?.workspace === "correct" ? displayedHistoryEntry : selectedHistoryEntry;
+  const sourceChanged = historyReview?.workspace === "correct" && (
+    !reviewEntry || historyReview.key !== historyCatalogEntryKey(reviewEntry) || historyReview.authorityRevision !== authorityRevision
+  );
+  const historyReviewOpen = Boolean(historyReview && reviewEntry && !sourceChanged && historyReview.workspace === reviewWorkspace);
+  const { historyPlaybackAdmissions } = useRegisteredPlayback(queue, history, historyReviewOpen ? reviewEntry : undefined);
+  const reviewItem = reviewEntry
+    ? withHistoryPlaybackAdmission(historyJob(reviewEntry), reviewEntry, historyPlaybackAdmissions)
+    : undefined;
+
+  useEffect(() => {
+    if (sourceChanged) setHistoryReview(undefined);
+  }, [sourceChanged]);
 
   useEffect(() => {
     if (selectedHistoryOutput) return;
@@ -112,8 +112,14 @@ export function useRecordingSelection({
   const selectHistoryEntry = useCallback((entry: TranscriptHistoryEntry, searchQuery?: string) => {
     setSelectedId(undefined);
     setSelectedHistoryOutput(entry.outputPath);
-    setHistoryReview({ searchQuery });
+    setHistoryReview({ workspace: "home", searchQuery });
   }, []);
+
+  function readOriginalFromCorrection() {
+    if (displayedHistoryEntry) {
+      setHistoryReview({ workspace: "correct", key: historyCatalogEntryKey(displayedHistoryEntry), authorityRevision });
+    }
+  }
 
   return {
     clearHistorySelectionIf,
@@ -121,14 +127,17 @@ export function useRecordingSelection({
     displayedHistoryEntry,
     historyJob,
     historyReviewOpen,
-    reviewSearchQuery: historyReview?.searchQuery,
+    reviewSearchQuery: historyReview?.workspace === "home" ? historyReview.searchQuery : undefined,
+    readOriginalFromCorrection,
+    reviewItem,
+    reviewEntry,
     selectHistoryEntry,
     selectQueueItem,
     selectQueueItemOnly,
-    selectedHistoryEntry,
-    selectedHistoryItem,
     selectedHistoryOutput,
     selectedId,
-    selectedItem,
+    selectedItem: selectedItem === selectedHistoryItemWithoutPlayback
+      ? withHistoryPlaybackAdmission(selectedItem, selectedHistoryEntry, historyPlaybackAdmissions)
+      : selectedItem,
   };
 }
