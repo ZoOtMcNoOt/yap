@@ -45,25 +45,34 @@ pub struct LiveInputDeviceView {
     pub matches_preference: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LiveTranscriptDelivery {
     status: &'static str,
     pub(crate) message: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) notice_id: Option<String>,
 }
 
 impl LiveTranscriptDelivery {
     pub(crate) const COPIED: Self = Self {
         status: "copied",
         message: "Transcript copied. Press Ctrl+V to paste.",
-    };
-    pub(crate) const COPY_FROM_HOME: Self = Self {
-        status: "copyFromHome",
-        message: "Transcript saved. Copy it from Home.",
+        notice_id: None,
     };
     pub(crate) const UNAVAILABLE: Self = Self {
         status: "unavailable",
         message: "Couldn't copy this transcript.",
+        notice_id: None,
     };
+
+    pub(crate) fn copy_from_home(notice_id: u64) -> Self {
+        Self {
+            status: "copyFromHome",
+            message: "Transcript saved. Copy it from Home.",
+            notice_id: Some(notice_id.to_string()),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -116,7 +125,7 @@ impl From<&LiveSessionView> for LiveOverlayView {
                 .as_deref()
                 .is_some_and(|text| !text.trim().is_empty()),
             error: view.error.clone(),
-            delivery: view.delivery,
+            delivery: view.delivery.clone(),
         }
     }
 }

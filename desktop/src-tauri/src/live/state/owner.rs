@@ -60,9 +60,24 @@ impl LiveSessionState {
         self.memory.remember_completed_transcript(text)
     }
 
-    pub(crate) fn remember_home_path(&self, remembered: &Arc<RememberedTranscript>, path: &Path) {
+    pub(crate) fn remember_home_path(
+        &self,
+        remembered: &Arc<RememberedTranscript>,
+        path: &Path,
+    ) -> bool {
         self.memory
-            .set_home_path_if_current(remembered, Some(path.to_owned()));
+            .set_home_path_if_current(remembered, Some(path.to_owned()))
+    }
+
+    pub(crate) fn acknowledge_home_delivery(&self, notice_id: &str) -> Option<LiveSessionView> {
+        let mut view = self.view.lock().expect("live state poisoned");
+        if view.status != LiveSessionStatus::Idle
+            || view.delivery.as_ref()?.notice_id.as_deref() != Some(notice_id)
+        {
+            return None;
+        }
+        view.delivery = None;
+        Some(view.clone())
     }
 
     pub(crate) fn finish_paste_retry(

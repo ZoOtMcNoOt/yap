@@ -128,10 +128,14 @@ pub(super) fn finalize_live_runtime_with_mode(
         .ok()
         .and_then(Option::as_ref)
         .and_then(live::recordings::SavedLiveSession::committed_transcript_path);
-    if let (Some(remembered), Some(path)) = (remembered.as_ref(), home_path) {
-        live.remember_home_path(remembered, path);
-    }
-    apply_injection_result(live, effects.injection, home_path.is_some());
+    let home_notice_id = remembered
+        .as_ref()
+        .zip(home_path)
+        .and_then(|(remembered, path)| {
+            live.remember_home_path(remembered, path)
+                .then_some(remembered.notice_id)
+        });
+    apply_injection_result(live, effects.injection, home_notice_id);
     if let Some(message) = completion_error {
         live.update(|view| {
             view.transcription_degraded = true;

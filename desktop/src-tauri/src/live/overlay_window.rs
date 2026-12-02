@@ -177,6 +177,7 @@ fn message_chars(view: &crate::live::state::LiveSessionView) -> usize {
     let error = view.error.as_deref().unwrap_or_default().chars().count();
     let delivery = view
         .delivery
+        .as_ref()
         .map_or(0, |delivery| delivery.message.chars().count());
     error + delivery + usize::from(error > 0 && delivery > 0)
 }

@@ -35,7 +35,7 @@
         },
         {
           "path": "desktop/src-tauri/src/live/overlay_window.rs",
-          "sha256": "43f54128b7f2275c2c85bbe592b5347b8d4a0373aa76071b666ceaacb02721b8",
+          "sha256": "be92822b82e4b34eccc7abcafc3e19cdb7421fe4bdee686b3d433a544146e526",
           "derivedFrom": "Sources/RecordingOverlay.swift"
         },
         {
@@ -45,12 +45,12 @@
         },
         {
           "path": "desktop/src/components/live/live-overlay-views.tsx",
-          "sha256": "5b1bab58bb7f685aecfeea93961a7cda6775250aa19a1aa447519843b733e986",
+          "sha256": "e44eedfbf5a0b3bdc84f7115047c0d906e819384b309f7354f9585255d455624",
           "derivedFrom": "Sources/RecordingOverlay.swift"
         },
         {
           "path": "desktop/src/components/live/live-overlay.tsx",
-          "sha256": "005732544cc0e7eae4eb9e60da5a3ffa8817191621438ab89c077c9914d0202d",
+          "sha256": "89aa5bf9b76d899a493ace7b671c40987bb2a98f34b733f4569f40543baf158d",
           "derivedFrom": "Sources/RecordingOverlay.swift"
         },
         {

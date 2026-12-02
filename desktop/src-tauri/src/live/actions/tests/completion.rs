@@ -35,15 +35,31 @@ fn paste_retry_requires_the_same_readable_saved_transcript() {
     };
     let remember_saved = || {
         let remembered = state.remember_completed_transcript(text).unwrap();
-        state.remember_home_path(&remembered, &path);
+        assert!(state.remember_home_path(&remembered, &path));
+        remembered.notice_id
     };
-    remember_saved();
+    let first = remember_saved();
     assert_eq!(
         retry_last_transcript(&state, &dir, failed_copy)
             .unwrap()
             .delivery,
-        Some(LiveTranscriptDelivery::COPY_FROM_HOME)
+        Some(LiveTranscriptDelivery::copy_from_home(first))
     );
+    let second = remember_saved();
+    assert_ne!(first, second);
+    retry_last_transcript(&state, &dir, failed_copy).unwrap();
+    assert!(state
+        .acknowledge_home_delivery(&first.to_string())
+        .is_none());
+    let current = state.snapshot().delivery.unwrap();
+    assert_eq!(current, LiveTranscriptDelivery::copy_from_home(second));
+    let other_error = "The microphone disconnected.";
+    state.update(|view| view.error = Some(other_error.to_owned()));
+    let acknowledged = state
+        .acknowledge_home_delivery(&second.to_string())
+        .unwrap();
+    assert!(acknowledged.delivery.is_none());
+    assert_eq!(acknowledged.error.as_deref(), Some(other_error));
     std::fs::write(&path, "Changed words.\n").unwrap();
     assert_eq!(
         retry_last_transcript(&state, &dir, failed_copy)
@@ -130,11 +146,11 @@ fn paste_retry_requires_the_same_readable_saved_transcript() {
 #[test]
 fn saved_final_text_can_be_copied_from_home_after_clipboard_failure() {
     let state = LiveSessionState::new(LiveSettings::default());
-    let saved = apply_injection_result(&state, Err("clipboard unavailable".into()), true);
+    let saved = apply_injection_result(&state, Err("clipboard unavailable".into()), Some(7));
     let overlay = LiveOverlayView::from(&saved);
     assert_eq!(
         overlay.delivery,
-        Some(LiveTranscriptDelivery::COPY_FROM_HOME)
+        Some(LiveTranscriptDelivery::copy_from_home(7))
     );
     assert!(overlay.error.is_none());
 
@@ -149,17 +165,17 @@ fn a_clipboard_retry_preserves_a_separate_save_failure() {
     let state = LiveSessionState::new(LiveSettings::default());
     let save_error = "Couldn't save this recording to Home.";
     state.update(|view| view.error = Some(save_error.into()));
-    let failed = apply_injection_result(&state, Err("clipboard busy".into()), false);
+    let failed = apply_injection_result(&state, Err("clipboard busy".into()), None);
     assert_eq!(failed.delivery, Some(LiveTranscriptDelivery::UNAVAILABLE));
     assert_eq!(failed.error.as_deref(), Some(save_error));
     let copied = apply_injection_result(
         &state,
         Ok(Some(InjectionOutcome::CopiedOnly("focus changed".into()))),
-        false,
+        None,
     );
     assert_eq!(copied.delivery, Some(LiveTranscriptDelivery::COPIED));
     assert_eq!(copied.error.as_deref(), Some(save_error));
-    let delivered = apply_injection_result(&state, Ok(Some(InjectionOutcome::Injected)), false);
+    let delivered = apply_injection_result(&state, Ok(Some(InjectionOutcome::Injected)), None);
     assert!(delivered.delivery.is_none());
     assert_eq!(delivered.error.as_deref(), Some(save_error));
 }

@@ -84,7 +84,9 @@ pub(super) fn retry_last_transcript(
                 .and_then(crate::file_actions::transcripts::read_open_transcript)
                 .is_ok_and(|text| text.strip_suffix('\n') == Some(remembered.text.as_ref()))
         });
-    update_injection_feedback(result.map(Some), keep_home, |delivery| {
+    let home_notice_id =
+        (keep_home && remembered.home_path.is_some()).then_some(remembered.notice_id);
+    update_injection_feedback(result.map(Some), home_notice_id, |delivery| {
         live.finish_paste_retry(&remembered, keep_home, delivery)
     })
 }
@@ -92,9 +94,9 @@ pub(super) fn retry_last_transcript(
 pub(super) fn apply_injection_result(
     live: &live::LiveSessionState,
     result: Result<Option<live::injection::InjectionOutcome>, String>,
-    copyable_from_home: bool,
+    home_notice_id: Option<u64>,
 ) -> live::state::LiveSessionView {
-    update_injection_feedback(result, copyable_from_home, |delivery| {
+    update_injection_feedback(result, home_notice_id, |delivery| {
         Some(live.update(|view| view.delivery = delivery))
     })
     .unwrap_or_else(|| live.snapshot())
@@ -102,7 +104,7 @@ pub(super) fn apply_injection_result(
 
 fn update_injection_feedback(
     result: Result<Option<live::injection::InjectionOutcome>, String>,
-    copyable_from_home: bool,
+    home_notice_id: Option<u64>,
     update: impl FnOnce(Option<LiveTranscriptDelivery>) -> Option<live::state::LiveSessionView>,
 ) -> Option<live::state::LiveSessionView> {
     let delivery = match result {
@@ -116,11 +118,10 @@ fn update_injection_feedback(
         }
         Err(error) => {
             crate::diagnostics::log(&format!("live transcript injection failed: {error}"));
-            Some(if copyable_from_home {
-                LiveTranscriptDelivery::COPY_FROM_HOME
-            } else {
-                LiveTranscriptDelivery::UNAVAILABLE
-            })
+            Some(home_notice_id.map_or(
+                LiveTranscriptDelivery::UNAVAILABLE,
+                LiveTranscriptDelivery::copy_from_home,
+            ))
         }
     };
     update(delivery)

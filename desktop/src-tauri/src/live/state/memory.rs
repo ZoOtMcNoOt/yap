@@ -7,6 +7,7 @@ use std::{
 pub(crate) struct RememberedTranscript {
     pub(crate) text: Arc<str>,
     pub(crate) home_path: Option<PathBuf>,
+    pub(crate) notice_id: u64,
 }
 
 #[derive(Default)]
@@ -66,14 +67,18 @@ impl SessionMemory {
         if text.is_empty() {
             return None;
         }
+        let mut slot = self
+            .last_completed_transcript
+            .lock()
+            .expect("live completed transcript state poisoned");
         let remembered = Arc::new(RememberedTranscript {
             text: Arc::from(text),
             home_path: None,
+            notice_id: slot
+                .as_ref()
+                .map_or(0, |last| last.notice_id.wrapping_add(1)),
         });
-        *self
-            .last_completed_transcript
-            .lock()
-            .expect("live completed transcript state poisoned") = Some(remembered.clone());
+        *slot = Some(remembered.clone());
         Some(remembered)
     }
 
@@ -108,6 +113,7 @@ impl SessionMemory {
             *previous = Arc::new(RememberedTranscript {
                 text: previous.text.clone(),
                 home_path: None,
+                notice_id: previous.notice_id,
             });
         }
     }
