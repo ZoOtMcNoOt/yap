@@ -133,9 +133,14 @@ fn media_worker(
     }
 }
 
-fn handle_connection(mut stream: TcpStream, owner: &MediaOwnerInner, authority: &str) {
-    let _ = stream.set_read_timeout(Some(SOCKET_TIMEOUT));
-    let _ = stream.set_write_timeout(Some(SOCKET_TIMEOUT));
+pub(super) fn handle_connection(mut stream: TcpStream, owner: &MediaOwnerInner, authority: &str) {
+    // Winsock inherits the listener's nonblocking mode on accepted sockets.
+    if stream.set_nonblocking(false).is_err()
+        || stream.set_read_timeout(Some(SOCKET_TIMEOUT)).is_err()
+        || stream.set_write_timeout(Some(SOCKET_TIMEOUT)).is_err()
+    {
+        return;
+    }
     let request = match read_request(&mut stream, authority) {
         Ok(request) => request,
         Err(status) => {
