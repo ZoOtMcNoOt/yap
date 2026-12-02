@@ -133,7 +133,7 @@ export function projectFallbackLifecycle(
   switch (fallbackModel.status) {
     case "missing":
       return {
-        detail: "Local fallback is not installed. Local dictation does not require a server or account.",
+        detail: "Local dictation does not require a server or account.",
         primaryAction: createAction("install", installDisabled),
         secondaryActions: secondaryActions("missing"),
         value: "Not installed",
@@ -147,7 +147,6 @@ export function projectFallbackLifecycle(
       };
     case "verifying":
       return {
-        detail: "Verifying files.",
         secondaryActions: secondaryActions("verifying"),
         value: "Verifying files",
       };

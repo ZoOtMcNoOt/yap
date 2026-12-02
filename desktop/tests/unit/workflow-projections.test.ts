@@ -164,7 +164,7 @@ describe("client workflow projections", () => {
 
   it("projects the full fallback lifecycle action matrix", () => {
     expect(projectFallbackLifecycle({ ...baseFallbackModel, status: "missing" }, { commandPending: false, liveStatus: "idle" })).toMatchObject({
-      detail: "Local fallback is not installed. Local dictation does not require a server or account.",
+      detail: "Local dictation does not require a server or account.",
       value: "Not installed",
       primaryAction: { id: "install", disabled: false, label: "Install" },
       secondaryActions: [{ id: "open-folder", disabled: false, label: "Open folder" }],
@@ -187,7 +187,6 @@ describe("client workflow projections", () => {
       { commandPending: false, liveStatus: "idle" },
     );
     expect(verifying).toMatchObject({
-      detail: "Verifying files.",
       value: "Verifying files",
       secondaryActions: [{ id: "open-folder", disabled: false, label: "Open folder" }],
     });

@@ -10,6 +10,7 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
   identityProblem?: "unavailable" | "delayed" | "noProvider";
   retainFirstSignOut?: boolean;
   modelLifecycle?: true | "damaged";
+  holdRepair?: boolean;
 } = {}) {
   await installRecordingJourneyBridge(page, "complete");
   await page.addInitScript((options) => {
@@ -35,6 +36,8 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
       id: "nemotron-3.5-asr-streaming-0.6b-1120ms-int8", label: "Nemotron", modelsDir: "C:\\Yap\\models",
       status: modelStatus, progressPercent: modelStatus === "downloading" ? 20 : null,
     });
+    let releaseRepair: (() => void) | undefined;
+    const repairGate = options.holdRepair ? new Promise<void>(resolve => { releaseRepair = resolve; }) : null;
     let finishCancelledRepair: (() => void) | undefined;
     let installs = 0;
     let releaseHistory: (() => void) | undefined;
@@ -66,6 +69,7 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
         (globalThis as unknown as { __recordingJourney: { emitNativeEvent: (event: string, payload: unknown) => void } }).__recordingJourney.emitNativeEvent("recording-jobs-changed", null);
       }),
       releaseHistory: () => releaseHistory?.(),
+      releaseRepair: () => releaseRepair?.(),
       setHistoryFails: (fails: boolean) => { historyFails = fails; },
       restoreIdentity: () => { identityProblem = undefined; releaseIdentity?.(); },
       allowSettingsLoad: () => { settingsLoadFails = false; },
@@ -85,6 +89,7 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
         if (command === "fallback_model_install") {
           installs++;
           if (options.modelLifecycle === "damaged" && installs === 1) {
+            if (repairGate) await repairGate;
             throw { code: "MODEL_MISSING", message: "Could not save to /private/model-cache." };
           }
           modelStatus = installs === 3 ? "ready" : "downloading";

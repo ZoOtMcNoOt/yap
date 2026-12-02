@@ -516,24 +516,56 @@ test("a damaged local model keeps repair guidance with the retry and leaves save
   await expect(error).toHaveText(/Couldn’t download or save the model files/);
   await expect(repair).toHaveAccessibleDescription(await error.innerText());
   await expect(page.locator("body")).not.toContainText(/private\/model-cache|\[object Object\]/);
+  await expect(repair).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(error).toHaveCount(0);
+  await model.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(repair).toBeEnabled();
+  await expect(error).toHaveCount(0);
+
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Review recording restored.mp3" }).click();
   await expect(page.getByRole("dialog", { name: "restored.mp3" }).locator("pre")).toHaveText(journeyTranscript);
   await page.keyboard.press("Escape");
   await settings.click();
-  await expect(error).toBeVisible();
-
-  await repair.click();
-  await expect(error).toHaveCount(0);
-  await model.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(repair).toBeEnabled();
-  await expect(error).toHaveCount(0);
   await repair.click();
   await expect(model.getByText("Ready", { exact: true })).toBeVisible();
   await expect(model.getByRole("button", { name: "Verify", exact: true })).toBeEnabled();
   await expect(error).toHaveCount(0);
   expect((await calls(page)).filter(call => call.command === "fallback_model_install")).toHaveLength(3);
 });
+
+for (const leave of ["tab to another setting", "close and reopen Settings"] as const) {
+  test(`a late repair failure keeps keyboard focus when users ${leave}`, async ({ page }) => {
+    await installWorkspaceAcceptanceBridge(page, { modelLifecycle: "damaged", holdRepair: true });
+    await page.goto("/");
+    const settings = page.getByRole("button", { name: "Settings", exact: true });
+    await settings.click();
+    const model = page.getByRole("group", { name: "On-device dictation" });
+    const repair = model.getByRole("button", { name: "Repair", exact: true });
+    await repair.focus();
+    await page.keyboard.press("Enter");
+    await expect(repair).toBeDisabled();
+    await expect(model).toBeFocused();
+
+    if (leave === "close and reopen Settings") {
+      await page.keyboard.press("Escape");
+      await expect(settings).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(model).toBeVisible();
+    } else {
+      await page.keyboard.press("Tab");
+      await expect(model.getByRole("button", { name: "Open folder" })).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(page.getByRole("button", { name: "Organization server" })).toBeFocused();
+    }
+    const focusBeforeFailure = await page.evaluateHandle(() => document.activeElement);
+    await page.evaluate(() => (globalThis as unknown as { __workspaceAcceptance: { releaseRepair: () => void } }).__workspaceAcceptance.releaseRepair());
+    await expect(model.getByRole("alert")).toBeVisible();
+    await expect(repair).toBeEnabled();
+    expect(await focusBeforeFailure.evaluate(element => element === document.activeElement)).toBe(true);
+  });
+}
 
 test("Settings can stop capture while local model startup is pending", async ({ page }) => {
   await installWorkspaceAcceptanceBridge(page);

@@ -245,6 +245,7 @@ export function SettingsSheet({
                     liveActive={liveActive}
                     localComputeTargets={localComputeTargets}
                     onFallbackAction={runFallbackAction}
+                    open={open}
                     onSetLocalComputeTarget={onSetLocalComputeTarget}
                     server={server}
                     serverDisclosure={settingsTarget === "server" ? serverDisclosure : undefined}
