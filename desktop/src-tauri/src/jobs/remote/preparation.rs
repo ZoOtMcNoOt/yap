@@ -225,6 +225,41 @@ struct ImportedCaptureManifest<'a> {
     chunks: &'a [CaptureChunkReference],
 }
 
+/// The stored manifest is needed to discover the length of an original with metadata.
+/// The caller reconstructs the committed manifest with this length before accepting it.
+pub(in crate::jobs) fn stored_capture_source_bytes(
+    result_directory: &Path,
+    request: &CreateRecordingJobRequest,
+) -> Option<u64> {
+    #[derive(Deserialize)]
+    struct StoredManifest {
+        source: StoredSource,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct StoredSource {
+        byte_length: u64,
+    }
+
+    let reference = &request.capture_manifest;
+    let limit = usize::try_from(reference.byte_length).ok()?;
+    if limit > MAX_CAPTURE_MANIFEST_BYTES {
+        return None;
+    }
+    let path = result_directory.parent()?.join("capture-manifest.json");
+    let bytes =
+        super::result::read_bounded_regular_artifact(&path, limit, "capture manifest").ok()?;
+    if bytes.len() != limit || sha256_bytes(&bytes) != reference.sha256 {
+        return None;
+    }
+    Some(
+        serde_json::from_slice::<StoredManifest>(&bytes)
+            .ok()?
+            .source
+            .byte_length,
+    )
+}
+
 /// Rebuild the exact capture document committed to by the published result.
 pub(in crate::jobs) fn matches_playable_capture_manifest(
     request: &CreateRecordingJobRequest,
@@ -234,10 +269,16 @@ pub(in crate::jobs) fn matches_playable_capture_manifest(
         return false;
     };
     let normalization = preprocessing.normalization();
-    // Restrict player time to plain PCM. Ancillary RIFF chunks can describe
-    // loops or playlists, which the importer's single data timeline ignores.
-    let plain_wav_bytes = 44 + normalization.source_sample_count() * 2;
-    if !normalization.is_original_wav() || source_bytes != plain_wav_bytes {
+    let Some(header_length) = normalization
+        .source_sample_count()
+        .checked_mul(2)
+        .and_then(|pcm_bytes| source_bytes.checked_sub(pcm_bytes))
+    else {
+        return false;
+    };
+    if !normalization.is_original_wav()
+        || !(44..=crate::media_protocol::MAX_SPEAKER_WAV_HEADER_BYTES).contains(&header_length)
+    {
         return false;
     }
     let manifest = ImportedCaptureManifest {

@@ -68,15 +68,34 @@ impl From<crate::media_protocol::ChosenWavError> for SpeakerPlaybackChoice {
 }
 
 impl SourceBoundPublishedResult {
-    fn selectable_wav(&self) -> Option<OriginalWav> {
+    fn selectable_wav(&self) -> Result<OriginalWav, crate::media_protocol::ChosenWavError> {
+        use crate::media_protocol::ChosenWavError;
         let normalization = self
             .request
             .preprocessing_evidence
-            .as_ref()?
+            .as_ref()
+            .ok_or(ChosenWavError::Unavailable)?
             .normalization();
+        if !normalization.is_original_wav() {
+            return Err(ChosenWavError::Unavailable);
+        }
         let samples = normalization.source_sample_count();
-        let length = samples.checked_mul(2)?.checked_add(44)?;
-        remote::matches_playable_capture_manifest(&self.request, length).then(|| OriginalWav {
+        let plain_length = samples
+            .checked_mul(2)
+            .and_then(|bytes| bytes.checked_add(44))
+            .ok_or(ChosenWavError::Unavailable)?;
+        let length = if remote::matches_playable_capture_manifest(&self.request, plain_length) {
+            plain_length
+        } else {
+            let length =
+                remote::stored_capture_source_bytes(&self.bundle.result_directory, &self.request)
+                    .ok_or(ChosenWavError::Retryable)?;
+            if !remote::matches_playable_capture_manifest(&self.request, length) {
+                return Err(ChosenWavError::Unavailable);
+            }
+            length
+        };
+        Ok(OriginalWav {
             duration_samples: samples,
             byte_length: length,
             sha256: normalization.stage_input_sha256().to_owned(),
@@ -233,7 +252,7 @@ impl RecordingJobs {
             })
             .collect();
         Ok(Some(SpeakerTranscriptDetail {
-            can_choose_playback_file: published.selectable_wav().is_some(),
+            can_choose_playback_file: published.selectable_wav().is_ok(),
             transcript: PublishedSpeakerTranscript {
                 session_id: published.bundle.result.session_id,
                 source_result_sha256: published.bundle.result_sha256,
@@ -306,8 +325,8 @@ impl RecordingJobs {
                 .map_err(|_| ChosenWavError::Retryable)?
                 .map(|(published, _)| published)
                 .filter(|published| published.bundle.result_sha256 == binding.result_sha256)
-                .and_then(|published| published.selectable_wav())
-                .ok_or(ChosenWavError::Unavailable)
+                .ok_or(ChosenWavError::Unavailable)?
+                .selectable_wav()
         };
         let original = match current() {
             Ok(original) => original,
@@ -332,6 +351,7 @@ impl RecordingJobs {
             &selected,
             binding.clone(),
             original.byte_length,
+            original.duration_samples,
             &original.sha256,
             still_current,
         ) {
@@ -373,17 +393,16 @@ impl RecordingJobs {
             output_path: output_path.to_owned(),
             result_sha256: result_sha256.to_owned(),
         };
-        let verified_playback_path = if media.chosen_wav_is_current(
-            playback_path,
-            &binding,
-            normalization.stage_input_sha256(),
-        ) && published.selectable_wav().is_some()
+        let verified_playback_path = if media
+            .current_chosen_wav_length(playback_path, &binding, normalization.stage_input_sha256())
+            .is_some_and(|length| remote::matches_playable_capture_manifest(request, length))
         {
             playback_path.to_owned()
         } else if let Some(verified) = media.verify_wav_timeline(
             playback_path,
             &published.source_path,
             normalization.stage_input_sha256(),
+            normalization.source_sample_count(),
             |length| remote::matches_playable_capture_manifest(request, length),
             || {
                 self.load_speaker_source(session_id, output_path)

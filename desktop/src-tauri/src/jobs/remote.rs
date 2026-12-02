@@ -25,8 +25,8 @@ pub(super) use preparation::prepare_imported_pcm_wav;
 pub(super) use preparation::{
     finalize_imported_client_preflight, load_imported_client_preflight,
     matches_playable_capture_manifest, prepare_imported_client_preflight_with_cancellation,
-    prepare_imported_pcm_wav_with_cancellation, ImportedClientPreflightPreparation,
-    ImportedLidPreparation, ImportedPcmWavPreparation,
+    prepare_imported_pcm_wav_with_cancellation, stored_capture_source_bytes,
+    ImportedClientPreflightPreparation, ImportedLidPreparation, ImportedPcmWavPreparation,
 };
 pub(super) use result::{
     discover_published_remote_result_bundle, publish_remote_result,

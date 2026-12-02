@@ -3,6 +3,8 @@ mod http;
 mod server;
 mod source;
 mod verified;
+mod wav_timeline;
+pub(crate) use wav_timeline::MAX_HEADER_BYTES as MAX_SPEAKER_WAV_HEADER_BYTES;
 
 use std::{
     path::Path,
@@ -152,6 +154,7 @@ impl MediaOwner {
         path: &Path,
         binding: SpeakerPlaybackBinding,
         expected_length: u64,
+        duration_samples: u64,
         expected_sha256: &str,
         recheck_result: impl FnOnce() -> Result<(), ChosenWavError>,
     ) -> Result<String, ChosenWavError> {
@@ -174,6 +177,9 @@ impl MediaOwner {
         }
         let proof = proof.ok_or(ChosenWavError::Mismatch)?;
         recheck_result()?;
+        if proof.duration_samples != Some(duration_samples) {
+            return Err(ChosenWavError::Unavailable);
+        }
         let authority = self
             .ensure_server()
             .map_err(|_| ChosenWavError::Retryable)?;
@@ -187,35 +193,23 @@ impl MediaOwner {
         Ok(format!("http://{authority}/verified-media/{token}"))
     }
 
-    pub(crate) fn chosen_wav_is_current(
+    pub(crate) fn current_chosen_wav_length(
         &self,
         url: &str,
         binding: &SpeakerPlaybackBinding,
         source_sha256: &str,
-    ) -> bool {
-        let authority = self
-            .server
-            .lock()
-            .ok()
-            .and_then(|server| server.as_ref().map(|s| s.authority().to_owned()));
-        let Some(authority) = authority else {
-            return false;
-        };
-        let Some(token) = token_from_url(url, &authority) else {
-            return false;
-        };
+    ) -> Option<u64> {
+        let authority = self.server.lock().ok()?.as_ref()?.authority().to_owned();
+        let token = token_from_url(url, &authority)?;
         if url != format!("http://{authority}/verified-media/{token}") {
-            return false;
+            return None;
         }
-        self.inner.admission(&token).is_some_and(|entry| {
-            entry.speaker_binding.as_ref() == Some(binding)
-                && entry
-                    .verified
-                    .get()
-                    .is_some_and(|proof| proof.matches(source_sha256))
-                && entry.source_is_unchanged()
-                && self.inner.is_current(&token, &entry)
-        })
+        let entry = self.inner.admission(&token)?;
+        (entry.speaker_binding.as_ref() == Some(binding)
+            && entry.verified.get()?.matches(source_sha256)
+            && entry.source_is_unchanged()
+            && self.inner.is_current(&token, &entry))
+        .then_some(entry.byte_length())
     }
 
     pub(crate) fn verify_wav_timeline(
@@ -223,6 +217,7 @@ impl MediaOwner {
         url: &str,
         source_path: &Path,
         source_sha256: &str,
+        duration_samples: u64,
         matches_manifest: impl FnOnce(u64) -> bool,
         recheck_result: impl FnOnce() -> bool,
     ) -> Option<String> {
@@ -246,12 +241,18 @@ impl MediaOwner {
                 current,
             )
             .ok()??;
-            if !recheck_result() || !current() || !entry.source_is_unchanged() {
+            if proof.duration_samples != Some(duration_samples)
+                || !recheck_result()
+                || !current()
+                || !entry.source_is_unchanged()
+            {
                 return None;
             }
             let _ = entry.verified.set(proof);
         }
-        if !entry.verified.get()?.matches(source_sha256)
+        let proof = entry.verified.get()?;
+        if proof.duration_samples != Some(duration_samples)
+            || !proof.matches(source_sha256)
             || !entry.source_is_unchanged()
             || !current()
         {
