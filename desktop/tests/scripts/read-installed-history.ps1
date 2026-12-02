@@ -418,14 +418,18 @@ function Test-HistoryFind([string]$Recording) {
   }
   Press-FocusedEnter (Wait-Control $rowName $button)
   $dialog = Get-RecordingReader $Recording
-  $find = Wait-Control "Find in transcript" $edit $dialog
 
   Wait-ReaderMatch $dialog "portrait" "1 of 1"
   $close = Wait-Control "Close" $button $dialog
   $close.SetFocus()
   Wait-FindState "keyboard focus on the review's Close button" { $close.Current.HasKeyboardFocus }
+  if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus before Ctrl+F." }
   [Windows.Forms.SendKeys]::SendWait("^f")
-  Wait-FindState "Ctrl+F focus in the reader" { $find.Current.HasKeyboardFocus }
+  Wait-FindState "Ctrl+F focus in the reader" {
+    $find = Find-Control "Find in transcript" $edit $dialog
+    $find -and $find.Current.IsEnabled -and -not $find.Current.IsOffscreen -and $find.Current.HasKeyboardFocus
+  }
+  if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus before typing the reader query." }
   [Windows.Forms.SendKeys]::SendWait("it")
   Wait-ReaderMatch $dialog "it" "1 of 3"
   [Windows.Forms.SendKeys]::SendWait("{ENTER}")
