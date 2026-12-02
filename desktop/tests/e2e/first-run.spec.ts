@@ -242,3 +242,30 @@ test("a connected server without recording jobs offers settings and honors local
   await expect(page.getByRole("group", { name: "Primary language" })).toBeFocused();
   await expectNoImplicitSetup(page);
 });
+
+test("the empty library explains a connected server without recording transcription", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 480 });
+  const url = "https://recordings.example.test";
+  await installQueuedServerBridge(page, "ready", {
+    batchJobs: false, configuredServerUrl: url, primaryLanguageUnconfirmed: true,
+  });
+  await page.goto("/");
+  const welcome = page.getByRole("dialog");
+  await welcome.getByRole("button", { name: "Confirm language" }).click();
+  await welcome.getByRole("button", { name: "Browse recording library" }).click();
+  await expect(page.getByRole("heading", { name: "No recordings yet" })).toBeVisible();
+  await page.getByRole("button", { name: "Transcribe a recording" }).press("Enter");
+  await expect(page.getByRole("heading", { name: "Recording transcription unavailable" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Choose files|Reload languages/ })).toHaveCount(0);
+
+  const review = page.getByRole("button", { name: "Review server settings" });
+  const before = (await nativeCalls(page)).length;
+  await review.press("Enter");
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await expect(settings.getByRole("button", { name: "Organization server", exact: true })).toBeFocused();
+  await expect(settings.getByRole("textbox", { name: "Server URL" })).toHaveValue(url);
+  await page.keyboard.press("Escape");
+  await expect(review).toBeFocused();
+  expect((await nativeCalls(page)).slice(before)).not.toContain("refresh_server_connection");
+  await expectNoImplicitSetup(page);
+});

@@ -92,7 +92,9 @@ export function serverCanRouteImportedRecording(
   snapshot: ServerConnectionSnapshot | null | undefined,
 ) {
   return (
-    snapshot?.state === "ready" && snapshot.capabilities?.batchJobs === true
+    snapshot?.state === "ready" &&
+    snapshot.capabilities?.batchJobs === true &&
+    snapshot.capabilities.jobStatus === true
   );
 }
 

@@ -70,7 +70,7 @@ export async function installQueuedServerBridge(
         apiVersion: null as string | null,
         capabilities: {
           batchJobs,
-          jobStatus: false,
+          jobStatus: batchJobs,
           liveStreaming: false,
           transcriptCorrection: false,
           archivistIngestions: false,
