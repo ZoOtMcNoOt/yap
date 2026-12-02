@@ -57,8 +57,10 @@ class UtterancePlanTests(unittest.TestCase):
             vad_status="complete",
             vad_evidence_sha256=_VAD_SHA256,
             vad_intervals=(
-                (0, 28 * second),
-                (29 * second, 58 * second),
+                (0, 25 * second),
+                (26 * second, 28 * second),
+                (29 * second, 30 * second),
+                (31 * second, 58 * second),
                 (59 * second, 70 * second),
             ),
         )
@@ -67,8 +69,10 @@ class UtterancePlanTests(unittest.TestCase):
             [window.boundary_reason for window in plan.utterances],
             ["vadSilence", "vadSilence", "endOfInput"],
         )
-        self.assertEqual(plan.utterances[0].end_sample_exclusive, 28 * second + second // 2)
-        self.assertEqual(plan.utterances[-1].end_sample_exclusive, 70 * second)
+        self.assertEqual(
+            [window.end_sample_exclusive for window in plan.utterances],
+            [28 * second + second // 2, 58 * second + second // 2, 70 * second],
+        )
         self.assertTrue(
             all(
                 previous.end_sample_exclusive == current.start_sample
