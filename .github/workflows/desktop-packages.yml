@@ -200,7 +200,7 @@ jobs:
         run: bash verification/test-macos-dmg.sh desktop/src-tauri/target/debug/bundle/dmg/*.dmg --dictation-only
 
   mac-stock:
-    name: macOS / mac-package
+    name: macOS / ${{ matrix.suite }}
     runs-on: macos-15
     strategy:
       matrix:
