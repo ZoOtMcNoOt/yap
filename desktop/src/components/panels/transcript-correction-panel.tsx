@@ -50,7 +50,7 @@ export function TranscriptCorrectionPanel({
   item?: RecordingJobView;
   onOpenHelp?: () => void;
   onOpenHistory?: () => void;
-  onReadOriginal?: () => void;
+  onReadOriginal?: (opener: HTMLButtonElement) => void;
   onOpenSettings?: () => void;
   originalText?: string;
 }) {
@@ -110,7 +110,7 @@ export function TranscriptCorrectionPanel({
       <CardContent className="grid gap-4 p-4 sm:p-5">
         <div className="flex flex-wrap gap-2">
           {correction.ready && onReadOriginal && (
-            <Button onClick={onReadOriginal} type="button" variant="outline">
+            <Button onClick={event => onReadOriginal(event.currentTarget)} type="button" variant="outline">
               <FileText data-icon="inline-start" />
               Read original transcript
             </Button>

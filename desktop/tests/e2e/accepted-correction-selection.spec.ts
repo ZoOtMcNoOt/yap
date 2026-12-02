@@ -519,6 +519,31 @@ test("reading the original from an older accepted revision restores its Find pas
   }
 });
 
+test("the original reader returns to its invoking button even when activation leaves the selector focused", async ({ page }) => {
+  await installSelectionBridge(page);
+  await page.goto("/");
+  await openPlanning(page);
+  const revision = selector(page);
+  await revision.focus();
+  await revision.press("ArrowDown");
+  await expect(revision).toHaveValue("1");
+  const read = page.getByRole("button", { name: "Read original transcript" });
+  await read.evaluate(button => {
+    // Some pointer and accessibility activations click without assigning keyboard focus.
+    button.addEventListener("mousedown", event => event.preventDefault(), { once: true });
+    button.addEventListener("click", () => {
+      button.dataset.focusAtClick = document.activeElement?.tagName;
+    }, { once: true });
+  });
+  await read.click();
+  const dialog = page.getByRole("dialog", { name: "planning.mp3" });
+  await expect(dialog.getByRole("region", { name: "Transcript text" })).toHaveText(originalPlanningText);
+  await page.keyboard.press("Escape");
+  await expect(read).toHaveAttribute("data-focus-at-click", "SELECT");
+  await expect(read).toBeFocused();
+  await expect(revision).toHaveValue("1");
+});
+
 async function switchAuthority(page: Page) {
   await page.evaluate(async () => {
     const host = window as unknown as {

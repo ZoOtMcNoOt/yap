@@ -133,6 +133,7 @@ export default function App() {
     selectHistoryEntry,
     selectQueueItem,
     readOriginalFromCorrection,
+    originalReaderOpener,
     reviewItem,
     reviewEntry,
     selectedHistoryOutput,
@@ -368,7 +369,7 @@ export default function App() {
 
       {showCorrection ? (
         <TranscriptCorrectionPanel
-          key={settings.serverSnapshot.authorityRevision}
+          key={JSON.stringify([authority, correctionEntryKey])}
           headingRef={attachCorrectionHeading}
           exportBusy={exportBusy}
           exportFailure={acceptedExportFailure}
@@ -519,6 +520,7 @@ export default function App() {
         helpOpen={helpOpen}
         historyJob={historyJob}
         historyReviewOpen={historyReviewOpen}
+        originalReaderOpener={originalReaderOpener}
         findVisit={{ current: activeFindPlace, initial: sameCorrection ? correctionPassage.current?.place : undefined }}
         onReviewCorrections={showHistory && historyReviewOpen ? () => {
           rememberCorrectionPassage();

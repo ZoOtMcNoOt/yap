@@ -35,7 +35,7 @@ export function useRecordingSelection({
   const [selectedHistoryOutput, setSelectedHistoryOutput] = useState<string>();
   const [historyReview, setHistoryReview] = useState<
     { key: string; authorityRevision: string } & (
-      { workspace: "home"; searchQuery?: string } | { workspace: "correct" }
+      { workspace: "home"; searchQuery?: string } | { workspace: "correct"; opener: HTMLButtonElement }
     )
   >();
 
@@ -116,9 +116,9 @@ export function useRecordingSelection({
     setHistoryReview({ workspace: "home", key: historyCatalogEntryKey(entry), authorityRevision, searchQuery });
   }, [authorityRevision]);
 
-  function readOriginalFromCorrection() {
+  function readOriginalFromCorrection(opener: HTMLButtonElement) {
     if (displayedHistoryEntry) {
-      setHistoryReview({ workspace: "correct", key: historyCatalogEntryKey(displayedHistoryEntry), authorityRevision });
+      setHistoryReview({ workspace: "correct", opener, key: historyCatalogEntryKey(displayedHistoryEntry), authorityRevision });
     }
   }
 
@@ -130,6 +130,7 @@ export function useRecordingSelection({
     historyReviewOpen,
     reviewSearchQuery: historyReview?.workspace === "home" ? historyReview.searchQuery : undefined,
     readOriginalFromCorrection,
+    originalReaderOpener: historyReview?.workspace === "correct" ? historyReview.opener : undefined,
     reviewItem,
     reviewEntry,
     selectHistoryEntry,
