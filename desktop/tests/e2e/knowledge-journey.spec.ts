@@ -383,6 +383,7 @@ test("search completes across task switches and exposes exact citations behind s
 test("cancellation, failure, absent evidence, and retry retain the search without exposing hidden matches", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
   await installKnowledgeJourneyBridge(page);
   await page.goto("/");
   await page.getByRole("button", { name: "Knowledge", exact: true }).click();
@@ -400,31 +401,52 @@ test("cancellation, failure, absent evidence, and retry retain the search withou
   await expect(
     page.getByText("Knowledge query cancelled.", { exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await page.getByRole("button", { name: "Retry search", exact: true }).click();
   await setTaskStatus(page, "librarian_query", "failed");
   await expect(page.getByRole("alert")).toContainText(
     "The server could not complete this permission-safe query.",
   );
-  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await input.fill("read the revised budget");
+  const details = page.locator("summary").filter({ hasText: "Previous search" });
+  await details.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("details[open] p").filter({ hasText: "launch approval" })).toBeVisible();
+  await page.keyboard.press("Tab");
+  const replay = page.getByRole("button", { name: "Run previous search again" });
+  await expect(replay).toBeFocused();
+  await page.keyboard.press("Enter");
   await setTaskStatus(page, "librarian_query", "evidence-unavailable");
   await expect(
     page.getByText("No permission-safe evidence is available for that query.", {
       exact: true,
     }),
   ).toBeVisible();
-  await expect(input).toHaveValue("launch approval");
+  await expect(input).toHaveValue("read the revised budget");
+  await expect(replay).toBeFocused();
   await expect(
     page.getByRole("region", { name: "Permission-safe knowledge evidence" }),
   ).toHaveCount(0);
-  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await page.evaluate(() => (globalThis as unknown as {
+    __knowledgeJourney: { failNextStatus: (task: string) => void };
+  }).__knowledgeJourney.failNextStatus("librarian_query"));
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("alert")).toContainText("The server could not return the request status.");
+  await expect(input).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Cancel", exact: true })).toHaveCount(0);
+  await input.focus();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Search knowledge" })).toBeFocused();
+  await page.keyboard.press("Enter");
   await setTaskStatus(page, "librarian_query", "complete");
   await expect(page.locator("blockquote:visible")).toHaveText(
     launchEvidenceText,
   );
+  await expect(details).toHaveCount(0);
   const mutations = await knowledgeMutations(page);
   expect(
-    mutations.filter(({ command }) => command === "start_librarian_query"),
-  ).toHaveLength(4);
+    mutations.filter(({ command }) => command === "start_librarian_query")
+      .map(({ args }) => (args as { searchText: string }).searchText),
+  ).toEqual(["launch approval", "launch approval", "launch approval", "launch approval", "read the revised budget"]);
   expect(mutations).toContainEqual({
     command: "start_librarian_query",
     args: {
@@ -774,12 +796,14 @@ for (const task of [
     field: "What reviewed information are you looking for?",
     button: "Search knowledge",
     command: "librarian_query",
+    afterCancel: "Retry search",
   },
   {
     tab: "Ask a question",
     field: "What do you want to know?",
     button: "Ask Analyst",
     command: "analyst_answer",
+    afterCancel: "Retry",
   },
   {
     tab: "Review proposals",
@@ -807,7 +831,7 @@ for (const task of [
     await page.getByRole("button", { name: task.button, exact: true }).click();
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(
-      page.getByRole("button", { name: task.command === "analyst_answer" ? "Retry" : task.button, exact: true }),
+      page.getByRole("button", { name: task.afterCancel ?? task.button, exact: true }),
     ).toBeEnabled();
     await expect(
       page.getByRole("textbox", { name: task.field, exact: true }),
