@@ -16,10 +16,10 @@ func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
     return value
 }
 
-func find(_ root: AXUIElement, role: String, label: String, enabledOnly: Bool = false) -> AXUIElement? {
+func find(_ root: AXUIElement, role: String? = nil, label: String, enabledOnly: Bool = false) -> AXUIElement? {
     var pending = [root]
     while let element = pending.popLast() {
-        if attribute(element, kAXRoleAttribute) as? String == role,
+        if role == nil || attribute(element, kAXRoleAttribute) as? String == role,
            !enabledOnly || attribute(element, kAXEnabledAttribute) as? Bool == true {
             for name in [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute] {
                 if let text = attribute(element, name) as? String,
@@ -137,10 +137,10 @@ func waitForReaderMatch(_ query: String, position: String) throws {
     }
 }
 
-func verifyCopiedTranscript(_ recording: String, reference: String) throws {
+func verifyCopiedTranscript(_ recording: String, reference: String, activate: (String) throws -> Void = clickButton) throws {
     let pasteboard = NSPasteboard.general
     let before = pasteboard.changeCount
-    try clickButton("Copy transcript for \(recording)")
+    try activate("Copy transcript for \(recording)")
     try waitFor("the complete saved transcript on the pasteboard") {
         guard pasteboard.changeCount != before, let copied = pasteboard.string(forType: .string) else {
             return false
@@ -533,15 +533,29 @@ default:
                     .appendingPathComponent("result-00000000000000000001/transcript.txt")
                 try focusButton(read)
                 try key(36)
-                try waitFor("original reader for \(name)") {
-                    readerField() != nil && find(app, role: kAXButtonRole, label: "Copy transcript for \(name)") != nil
-                }
-                try verifyCopiedTranscript(name, reference: String(contentsOf: original, encoding: .utf8))
-                try key(53)
-                try waitFor("Escape to restore focus to Read original transcript at saved revision 1") {
+                // The correction workspace also has a Find field. Only the modal exposes this region.
+                func reviewContent() -> AXUIElement? { find(app, label: "Recording review content") }
+                func openerFocused() -> Bool {
                     guard let opener = find(app, role: kAXButtonRole, label: read, enabledOnly: true) else { return false }
-                    return readerField() == nil && attribute(opener, kAXFocusedAttribute) as? Bool == true &&
-                        find(app, role: kAXStaticTextRole, label: "Saved accepted revision 1") != nil
+                    return attribute(opener, kAXFocusedAttribute) as? Bool == true
+                }
+                func earlierRevisionVisible() -> Bool {
+                    find(app, role: kAXStaticTextRole, label: "Saved accepted revision 1") != nil
+                }
+                func returnState() -> String {
+                    "modal=\(reviewContent() != nil), openerFocused=\(openerFocused()), revision1=\(earlierRevisionVisible()), \(readerDiagnostics())"
+                }
+                try waitFor("original reader for \(name) (\(returnState()))") {
+                    guard let content = reviewContent() else { return false }
+                    return find(content, role: kAXTextFieldRole, label: "Find in transcript") != nil
+                }
+                try verifyCopiedTranscript(name, reference: String(contentsOf: original, encoding: .utf8)) { copy in
+                    try focusButton(copy)
+                    try key(36)
+                }
+                try key(53)
+                try waitFor("Escape to restore focus to Read original transcript at saved revision 1 (\(returnState()))") {
+                    reviewContent() == nil && openerFocused() && earlierRevisionVisible()
                 }
                 print("Reopened the original recording transcript from saved revision 1, copied its exact UTF-8, and returned by Escape to the same revision and focused reader button.")
             }
