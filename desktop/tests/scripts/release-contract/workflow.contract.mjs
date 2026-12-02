@@ -639,10 +639,10 @@ test("CI runs the exact checksum-verified RustSec audit script", async () => {
     /\bcargo(?:\.exe)?\s+install\b[^\r\n]*\bcargo-audit\b/i,
     "the repository audit script must not compile cargo-audit from source",
   );
-  assert.match(source, /\$Version = '0\.22\.2'/);
+  assert.match(source, /\$Version = '0\.23\.0'/);
   assert.match(
     source,
-    /\$ExpectedSha256 = '0a7316540862c13d954f648917ceacca593747baed6eec180fafa590be2710ab'/,
+    /\$ExpectedSha256 = 'aafeb61206730029601a72e669a12231f8674427e6248d02f6cb382cb36d56b4'/,
   );
   assert.match(source, /Get-FileHash -LiteralPath \$Archive -Algorithm SHA256/);
   assert.match(source, /audit --target-os windows --target-arch x86_64/);

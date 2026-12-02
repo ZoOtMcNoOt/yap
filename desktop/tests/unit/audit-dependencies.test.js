@@ -32,12 +32,12 @@ describe("dependency audit retry policy", () => {
 
     expect(workspace.auditConfig).toBeUndefined();
     expect(workspace.overrides).toMatchObject({
-      "@puppeteer/browsers": "3.2.0",
-      "brace-expansion@1": "1.1.21",
-      "brace-expansion@2": "2.1.7",
-      postcss: "8.5.23",
+      "@puppeteer/browsers": "3.3.0",
+      "brace-expansion@1": "1.1.22",
+      "brace-expansion@2": "2.1.8",
+      postcss: "8.5.34",
       "undici@6": "6.29.1",
-      "undici@7": "7.30.1",
+      "undici@7": "7.30.2",
     });
   });
 

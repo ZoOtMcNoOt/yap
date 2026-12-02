@@ -120,7 +120,7 @@ test("authenticated WebSocket dependencies stay exact, minimal, and notice-bound
   const { inventory } = await verifiedArtifacts();
   const expected = new Map([
     ["async-tungstenite", ["0.32.1", "MIT"]],
-    ["data-encoding", ["2.11.0", "MIT"]],
+    ["data-encoding", ["2.11.1", "MIT"]],
     ["reqwest-websocket", ["0.6.0", "MIT"]],
     ["sha1", ["0.10.7", "MIT OR Apache-2.0"]],
     ["tungstenite", ["0.28.0", "MIT OR Apache-2.0"]],

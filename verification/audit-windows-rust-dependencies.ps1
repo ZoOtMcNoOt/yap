@@ -9,8 +9,8 @@ $Repository = Split-Path -Parent $PSScriptRoot
 if ($LASTEXITCODE -ne 0) {
     throw 'The GLib source backport or its exact dependency selection is unverified.'
 }
-$Version = '0.22.2'
-$ExpectedSha256 = '0a7316540862c13d954f648917ceacca593747baed6eec180fafa590be2710ab'
+$Version = '0.23.0'
+$ExpectedSha256 = 'aafeb61206730029601a72e669a12231f8674427e6248d02f6cb382cb36d56b4'
 $ArchiveName = "cargo-audit-x86_64-pc-windows-msvc-v$Version.zip"
 $Url = "https://github.com/RustSec/rustsec/releases/download/cargo-audit/v$Version/$ArchiveName"
 $TempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')

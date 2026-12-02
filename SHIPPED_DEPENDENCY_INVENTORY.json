@@ -1403,7 +1403,7 @@
       },
       {
         "name": "aho-corasick",
-        "version": "1.1.4",
+        "version": "1.1.5",
         "licenseExpression": "Unlicense OR MIT",
         "licenseTerms": [
           "MIT",
@@ -1457,7 +1457,7 @@
       },
       {
         "name": "anyhow",
-        "version": "1.0.103",
+        "version": "1.0.105",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -1519,7 +1519,7 @@
       },
       {
         "name": "aws-lc-rs",
-        "version": "1.18.1",
+        "version": "1.19.0",
         "licenseExpression": "ISC AND (Apache-2.0 OR ISC)",
         "licenseTerms": [
           "Apache-2.0",
@@ -1536,7 +1536,7 @@
       },
       {
         "name": "aws-lc-sys",
-        "version": "0.45.0",
+        "version": "0.47.0",
         "licenseExpression": "ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)",
         "licenseTerms": [
           "Apache-2.0",
@@ -1551,27 +1551,6 @@
           {
             "sourceFile": "LICENSE",
             "sha256": "728536b4160e051f86d7c9c388f704866b3d512cd7df97ac3516c65279523c4e"
-          }
-        ]
-      },
-      {
-        "name": "base64",
-        "version": "0.22.1",
-        "licenseExpression": "MIT OR Apache-2.0",
-        "licenseTerms": [
-          "Apache-2.0",
-          "MIT"
-        ],
-        "reviewDisposition": "mapped-to-shipped-license-family",
-        "noticeDisposition": "exact-installed-notice-files",
-        "noticeDocuments": [
-          {
-            "sourceFile": "LICENSE-APACHE",
-            "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
-          },
-          {
-            "sourceFile": "LICENSE-MIT",
-            "sha256": "0dd882e53de11566d50f8e8e2d5a651bcf3fabee4987d70f306233cf39094ba7"
           }
         ]
       },
@@ -1640,28 +1619,7 @@
       },
       {
         "name": "bitflags",
-        "version": "1.3.2",
-        "licenseExpression": "MIT/Apache-2.0",
-        "licenseTerms": [
-          "Apache-2.0",
-          "MIT"
-        ],
-        "reviewDisposition": "mapped-to-shipped-license-family",
-        "noticeDisposition": "exact-installed-notice-files",
-        "noticeDocuments": [
-          {
-            "sourceFile": "LICENSE-APACHE",
-            "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
-          },
-          {
-            "sourceFile": "LICENSE-MIT",
-            "sha256": "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb"
-          }
-        ]
-      },
-      {
-        "name": "bitflags",
-        "version": "2.13.0",
+        "version": "2.13.2",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -1724,7 +1682,7 @@
       },
       {
         "name": "brotli",
-        "version": "9.0.0",
+        "version": "9.1.3",
         "licenseExpression": "BSD-3-Clause AND MIT",
         "licenseTerms": [
           "BSD-3-Clause",
@@ -1745,7 +1703,7 @@
       },
       {
         "name": "brotli-decompressor",
-        "version": "6.0.1",
+        "version": "6.4.1",
         "licenseExpression": "BSD-3-Clause/MIT",
         "licenseTerms": [
           "BSD-3-Clause",
@@ -1762,7 +1720,7 @@
       },
       {
         "name": "bytemuck",
-        "version": "1.25.0",
+        "version": "1.25.2",
         "licenseExpression": "Zlib OR Apache-2.0 OR MIT",
         "licenseTerms": [
           "Apache-2.0",
@@ -1788,7 +1746,7 @@
       },
       {
         "name": "byteorder",
-        "version": "1.5.0",
+        "version": "1.5.1",
         "licenseExpression": "Unlicense OR MIT",
         "licenseTerms": [
           "MIT",
@@ -1809,7 +1767,7 @@
       },
       {
         "name": "bytes",
-        "version": "1.12.0",
+        "version": "1.12.2",
         "licenseExpression": "MIT",
         "licenseTerms": [
           "MIT"
@@ -1825,7 +1783,7 @@
       },
       {
         "name": "camino",
-        "version": "1.2.4",
+        "version": "1.2.6",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -1899,7 +1857,7 @@
       },
       {
         "name": "cfg-if",
-        "version": "1.0.4",
+        "version": "1.0.5",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -1919,8 +1877,29 @@
         ]
       },
       {
+        "name": "cmov",
+        "version": "0.5.4",
+        "licenseExpression": "Apache-2.0 OR MIT",
+        "licenseTerms": [
+          "Apache-2.0",
+          "MIT"
+        ],
+        "reviewDisposition": "mapped-to-shipped-license-family",
+        "noticeDisposition": "exact-installed-notice-files",
+        "noticeDocuments": [
+          {
+            "sourceFile": "LICENSE-APACHE",
+            "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+          },
+          {
+            "sourceFile": "LICENSE-MIT",
+            "sha256": "70c9d40f1f9545c3f133b8a67206e89da850f6468eed072281bb3701514114a9"
+          }
+        ]
+      },
+      {
         "name": "const-oid",
-        "version": "0.10.2",
+        "version": "0.10.3",
         "licenseExpression": "Apache-2.0 OR MIT",
         "licenseTerms": [
           "Apache-2.0",
@@ -1999,7 +1978,7 @@
       },
       {
         "name": "cpufeatures",
-        "version": "0.3.0",
+        "version": "0.3.1",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -2014,13 +1993,13 @@
           },
           {
             "sourceFile": "LICENSE-MIT",
-            "sha256": "ae9baa7beea910273c2f384c2a6b721fb7bd02bda3436074a1072e4ee689f985"
+            "sha256": "73b9dc2e79c7308998dd30296e073aefaefb944a68fb89aa412c23c0edcabcaa"
           }
         ]
       },
       {
         "name": "crc32fast",
-        "version": "1.5.0",
+        "version": "1.5.6",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -2041,7 +2020,7 @@
       },
       {
         "name": "crossbeam-channel",
-        "version": "0.5.15",
+        "version": "0.5.17",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -2066,7 +2045,7 @@
       },
       {
         "name": "crossbeam-utils",
-        "version": "0.8.21",
+        "version": "0.8.23",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -2161,7 +2140,7 @@
       },
       {
         "name": "ctor",
-        "version": "1.0.13",
+        "version": "1.0.14",
         "licenseExpression": "Apache-2.0 OR MIT",
         "licenseTerms": [
           "Apache-2.0",
@@ -2181,8 +2160,29 @@
         ]
       },
       {
+        "name": "ctutils",
+        "version": "0.4.8",
+        "licenseExpression": "Apache-2.0 OR MIT",
+        "licenseTerms": [
+          "Apache-2.0",
+          "MIT"
+        ],
+        "reviewDisposition": "mapped-to-shipped-license-family",
+        "noticeDisposition": "exact-installed-notice-files",
+        "noticeDocuments": [
+          {
+            "sourceFile": "LICENSE-APACHE",
+            "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+          },
+          {
+            "sourceFile": "LICENSE-MIT",
+            "sha256": "91585c36e4fb9ab4ca0d3dfac5d66d3c0c62cc51f640a0e1196542daf2267eae"
+          }
+        ]
+      },
+      {
         "name": "darling",
-        "version": "0.23.0",
+        "version": "0.24.1",
         "licenseExpression": "MIT",
         "licenseTerms": [
           "MIT"
@@ -2198,7 +2198,7 @@
       },
       {
         "name": "darling_core",
-        "version": "0.23.0",
+        "version": "0.24.1",
         "licenseExpression": "MIT",
         "licenseTerms": [
           "MIT"
@@ -2214,7 +2214,7 @@
       },
       {
         "name": "darling_macro",
-        "version": "0.23.0",
+        "version": "0.24.1",
         "licenseExpression": "MIT",
         "licenseTerms": [
           "MIT"
@@ -2248,7 +2248,7 @@
       },
       {
         "name": "data-encoding",
-        "version": "2.11.0",
+        "version": "2.11.1",
         "licenseExpression": "MIT",
         "licenseTerms": [
           "MIT"
@@ -2264,7 +2264,7 @@
       },
       {
         "name": "deranged",
-        "version": "0.5.8",
+        "version": "0.5.9",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -2401,7 +2401,7 @@
       },
       {
         "name": "displaydoc",
-        "version": "0.2.6",
+        "version": "0.2.7",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -2535,7 +2535,7 @@
       },
       {
         "name": "equivalent",
-        "version": "1.0.2",
+        "version": "1.0.3",
         "licenseExpression": "Apache-2.0 OR MIT",
         "licenseTerms": [
           "Apache-2.0",
@@ -2556,7 +2556,7 @@
       },
       {
         "name": "erased-serde",
-        "version": "0.4.10",
+        "version": "0.4.11",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -2619,7 +2619,7 @@
       },
       {
         "name": "fastrand",
-        "version": "2.4.1",
+        "version": "2.5.0",
         "licenseExpression": "Apache-2.0 OR MIT",
         "licenseTerms": [
           "Apache-2.0",
@@ -2661,7 +2661,7 @@
       },
       {
         "name": "flate2",
-        "version": "1.1.9",
+        "version": "1.1.11",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -2740,7 +2740,7 @@
       },
       {
         "name": "futures-channel",
-        "version": "0.3.32",
+        "version": "0.3.34",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -2924,7 +2924,7 @@
       },
       {
         "name": "glob",
-        "version": "0.3.3",
+        "version": "0.3.4",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -2991,7 +2991,7 @@
       },
       {
         "name": "hashbrown",
-        "version": "0.17.1",
+        "version": "0.17.2",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -3070,7 +3070,7 @@
       },
       {
         "name": "http",
-        "version": "1.4.2",
+        "version": "1.6.0",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -3091,7 +3091,7 @@
       },
       {
         "name": "http-body",
-        "version": "1.0.1",
+        "version": "1.1.0",
         "licenseExpression": "MIT",
         "licenseTerms": [
           "MIT"
@@ -3101,13 +3101,13 @@
         "noticeDocuments": [
           {
             "sourceFile": "LICENSE",
-            "sha256": "cddabf8adc6ccd6c3e68f5d71eac9fae3094116623cf23a46af0a5fd6b8ee813"
+            "sha256": "248378d0a3383c173fb925f17141b88e71580b3ba17ddc6ac3d2a344683232ab"
           }
         ]
       },
       {
         "name": "http-body-util",
-        "version": "0.1.3",
+        "version": "0.1.5",
         "licenseExpression": "MIT",
         "licenseTerms": [
           "MIT"
@@ -3117,7 +3117,7 @@
         "noticeDocuments": [
           {
             "sourceFile": "LICENSE",
-            "sha256": "b843fb7430efdf9732c834b6814beda44fccf3f0ddf7c9e030b39da17f6b159c"
+            "sha256": "248378d0a3383c173fb925f17141b88e71580b3ba17ddc6ac3d2a344683232ab"
           }
         ]
       },
@@ -3144,7 +3144,7 @@
       },
       {
         "name": "hybrid-array",
-        "version": "0.4.13",
+        "version": "0.4.15",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -3165,7 +3165,7 @@
       },
       {
         "name": "hyper",
-        "version": "1.10.1",
+        "version": "1.13.0",
         "licenseExpression": "MIT",
         "licenseTerms": [
           "MIT"
@@ -3181,7 +3181,7 @@
       },
       {
         "name": "hyper-rustls",
-        "version": "0.27.9",
+        "version": "0.27.10",
         "licenseExpression": "Apache-2.0 OR ISC OR MIT",
         "licenseTerms": [
           "Apache-2.0",
@@ -3207,7 +3207,7 @@
       },
       {
         "name": "hyper-util",
-        "version": "0.1.20",
+        "version": "0.1.21",
         "licenseExpression": "MIT",
         "licenseTerms": [
           "MIT"
@@ -3223,7 +3223,7 @@
       },
       {
         "name": "ico",
-        "version": "0.5.0",
+        "version": "0.6.0",
         "licenseExpression": "MIT",
         "licenseTerms": [
           "MIT"
@@ -3431,7 +3431,7 @@
       },
       {
         "name": "indexmap",
-        "version": "2.14.0",
+        "version": "2.14.2",
         "licenseExpression": "Apache-2.0 OR MIT",
         "licenseTerms": [
           "Apache-2.0",
@@ -3468,7 +3468,7 @@
       },
       {
         "name": "ipnet",
-        "version": "2.12.0",
+        "version": "2.12.3",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -3489,7 +3489,7 @@
       },
       {
         "name": "itoa",
-        "version": "1.0.18",
+        "version": "1.0.19",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -3594,7 +3594,7 @@
       },
       {
         "name": "lazy_static",
-        "version": "1.5.0",
+        "version": "1.5.1",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -3609,7 +3609,7 @@
           },
           {
             "sourceFile": "LICENSE-MIT",
-            "sha256": "0621878e61f0d0fda054bcbe02df75192c28bde1ecc8289cbd86aeba2dd72720"
+            "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
           }
         ]
       },
@@ -3652,7 +3652,7 @@
       },
       {
         "name": "litemap",
-        "version": "0.8.2",
+        "version": "0.8.3",
         "licenseExpression": "Unicode-3.0",
         "licenseTerms": [
           "Unicode-3.0"
@@ -3689,7 +3689,7 @@
       },
       {
         "name": "log",
-        "version": "0.4.33",
+        "version": "0.4.35",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -3731,7 +3731,7 @@
       },
       {
         "name": "memchr",
-        "version": "2.8.2",
+        "version": "2.8.3",
         "licenseExpression": "Unlicense OR MIT",
         "licenseTerms": [
           "MIT",
@@ -3752,7 +3752,7 @@
       },
       {
         "name": "mime",
-        "version": "0.3.17",
+        "version": "0.3.18",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -3802,8 +3802,38 @@
         ]
       },
       {
+        "name": "miniz_oxide",
+        "version": "0.9.1",
+        "licenseExpression": "MIT OR Zlib OR Apache-2.0",
+        "licenseTerms": [
+          "Apache-2.0",
+          "MIT",
+          "Zlib"
+        ],
+        "reviewDisposition": "mapped-to-shipped-license-family",
+        "noticeDisposition": "exact-installed-notice-files",
+        "noticeDocuments": [
+          {
+            "sourceFile": "LICENSE",
+            "sha256": "4108245a1f2df9d4e94df8abed5b4ba0759bb2f9b40a6b939f1be141077ae50b"
+          },
+          {
+            "sourceFile": "LICENSE-APACHE.md",
+            "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"
+          },
+          {
+            "sourceFile": "LICENSE-MIT.md",
+            "sha256": "799e9ca9d179295ef372f25d3769cdda7d25bb2668add6a6a1e22d1e4c678b8d"
+          },
+          {
+            "sourceFile": "LICENSE-ZLIB.md",
+            "sha256": "0a54e647fe54104658b5e563c04c6f9edf251710e47bce692e0bd990a4ddaa39"
+          }
+        ]
+      },
+      {
         "name": "mio",
-        "version": "1.2.1",
+        "version": "1.2.5",
         "licenseExpression": "MIT",
         "licenseTerms": [
           "MIT"
@@ -3902,7 +3932,7 @@
       },
       {
         "name": "num-integer",
-        "version": "0.1.46",
+        "version": "0.1.47",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -3965,7 +3995,7 @@
       },
       {
         "name": "open",
-        "version": "5.3.6",
+        "version": "5.4.5",
         "licenseExpression": "MIT",
         "licenseTerms": [
           "MIT"
@@ -3997,7 +4027,7 @@
       },
       {
         "name": "opusic-sys",
-        "version": "0.7.7",
+        "version": "0.7.9",
         "licenseExpression": "BSD-3-Clause",
         "licenseTerms": [
           "BSD-3-Clause"
@@ -4182,7 +4212,7 @@
       },
       {
         "name": "pin-project-lite",
-        "version": "0.2.17",
+        "version": "0.2.18",
         "licenseExpression": "Apache-2.0 OR MIT",
         "licenseTerms": [
           "Apache-2.0",
@@ -4203,7 +4233,7 @@
       },
       {
         "name": "plist",
-        "version": "1.10.0",
+        "version": "1.10.5",
         "licenseExpression": "MIT",
         "licenseTerms": [
           "MIT"
@@ -4214,27 +4244,6 @@
           {
             "sourceFile": "LICENCE",
             "sha256": "5b0ae40d1a35f7ae6591a28e44771240e6a88cb03a66c9189a45b9681639b466"
-          }
-        ]
-      },
-      {
-        "name": "png",
-        "version": "0.17.16",
-        "licenseExpression": "MIT OR Apache-2.0",
-        "licenseTerms": [
-          "Apache-2.0",
-          "MIT"
-        ],
-        "reviewDisposition": "mapped-to-shipped-license-family",
-        "noticeDisposition": "exact-installed-notice-files",
-        "noticeDocuments": [
-          {
-            "sourceFile": "LICENSE-APACHE",
-            "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
-          },
-          {
-            "sourceFile": "LICENSE-MIT",
-            "sha256": "eaf40297c75da471f7cda1f3458e8d91b4b2ec866e609527a13acfa93b638652"
           }
         ]
       },
@@ -4261,7 +4270,7 @@
       },
       {
         "name": "potential_utf",
-        "version": "0.1.5",
+        "version": "0.1.6",
         "licenseExpression": "Unicode-3.0",
         "licenseTerms": [
           "Unicode-3.0"
@@ -4277,7 +4286,7 @@
       },
       {
         "name": "powerfmt",
-        "version": "0.2.0",
+        "version": "0.2.1",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -4356,7 +4365,7 @@
       },
       {
         "name": "proc-macro2",
-        "version": "1.0.106",
+        "version": "1.0.107",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -4377,7 +4386,7 @@
       },
       {
         "name": "quick-xml",
-        "version": "0.41.0",
+        "version": "0.42.0",
         "licenseExpression": "MIT",
         "licenseTerms": [
           "MIT"
@@ -4387,13 +4396,13 @@
         "noticeDocuments": [
           {
             "sourceFile": "LICENSE-MIT.md",
-            "sha256": "5b2c207dcf571267ebe0bbdd5bf321f561ddc22ff597e7b363e96f4539507a29"
+            "sha256": "f0cf9b1c62bbe3bd3a69f5f79c7158f513f612b4940a0a812d1db39d605318bc"
           }
         ]
       },
       {
         "name": "quote",
-        "version": "1.0.46",
+        "version": "1.0.47",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -4414,7 +4423,7 @@
       },
       {
         "name": "rand",
-        "version": "0.9.4",
+        "version": "0.9.5",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -4531,7 +4540,7 @@
       },
       {
         "name": "regex",
-        "version": "1.12.4",
+        "version": "1.13.2",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -4552,7 +4561,7 @@
       },
       {
         "name": "regex-automata",
-        "version": "0.4.14",
+        "version": "0.4.19",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -4594,7 +4603,7 @@
       },
       {
         "name": "regex-syntax",
-        "version": "0.8.11",
+        "version": "0.8.12",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -4752,7 +4761,7 @@
       },
       {
         "name": "rustls-pki-types",
-        "version": "1.15.0",
+        "version": "1.16.0",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -4773,7 +4782,7 @@
       },
       {
         "name": "rustls-platform-verifier",
-        "version": "0.7.0",
+        "version": "0.7.1",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -5048,7 +5057,7 @@
       },
       {
         "name": "serde_repr",
-        "version": "0.1.20",
+        "version": "0.1.21",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -5069,7 +5078,7 @@
       },
       {
         "name": "serde_spanned",
-        "version": "1.1.1",
+        "version": "1.1.3",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -5080,7 +5089,7 @@
         "noticeDocuments": [
           {
             "sourceFile": "LICENSE-APACHE",
-            "sha256": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08"
+            "sha256": "249fdb6694467dd615b259f7ddde07be3f8ae5a72cecebb0e24f6629af4215fe"
           },
           {
             "sourceFile": "LICENSE-MIT",
@@ -5090,7 +5099,7 @@
       },
       {
         "name": "serde_with",
-        "version": "3.21.0",
+        "version": "3.25.0",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -5111,7 +5120,7 @@
       },
       {
         "name": "serde_with_macros",
-        "version": "3.21.0",
+        "version": "3.25.0",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -5216,27 +5225,6 @@
       },
       {
         "name": "sha2",
-        "version": "0.10.9",
-        "licenseExpression": "MIT OR Apache-2.0",
-        "licenseTerms": [
-          "Apache-2.0",
-          "MIT"
-        ],
-        "reviewDisposition": "mapped-to-shipped-license-family",
-        "noticeDisposition": "exact-installed-notice-files",
-        "noticeDocuments": [
-          {
-            "sourceFile": "LICENSE-APACHE",
-            "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
-          },
-          {
-            "sourceFile": "LICENSE-MIT",
-            "sha256": "b4eb00df6e2a4d22518fcaa6a2b4646f249b3a3c9814509b22bd2091f1392ff1"
-          }
-        ]
-      },
-      {
-        "name": "sha2",
         "version": "0.11.3",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
@@ -5290,7 +5278,7 @@
       },
       {
         "name": "simd-adler32",
-        "version": "0.3.9",
+        "version": "0.3.10",
         "licenseExpression": "MIT",
         "licenseTerms": [
           "MIT"
@@ -5306,8 +5294,8 @@
       },
       {
         "name": "siphasher",
-        "version": "1.0.3",
-        "licenseExpression": "MIT/Apache-2.0",
+        "version": "1.0.4",
+        "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
           "MIT"
@@ -5318,6 +5306,14 @@
           {
             "sourceFile": "COPYING",
             "sha256": "c962ee4d1d05ddc138b202b2540219ebc57893fcf97b364852094a9a94ce1365"
+          },
+          {
+            "sourceFile": "LICENSE-APACHE",
+            "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+          },
+          {
+            "sourceFile": "LICENSE-MIT",
+            "sha256": "f9c4c77baa3828004ee54b8a4f2db2e88ed44a6237a493965bf551fac0fcb62d"
           }
         ]
       },
@@ -5339,7 +5335,7 @@
       },
       {
         "name": "smallvec",
-        "version": "1.15.2",
+        "version": "1.16.6",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -5360,7 +5356,7 @@
       },
       {
         "name": "socket2",
-        "version": "0.6.4",
+        "version": "0.6.5",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -5678,7 +5674,7 @@
       },
       {
         "name": "syn",
-        "version": "2.0.118",
+        "version": "2.0.119",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -5699,7 +5695,7 @@
       },
       {
         "name": "syn",
-        "version": "3.0.3",
+        "version": "3.0.10",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -5731,22 +5727,6 @@
           {
             "sourceFile": "LICENSE",
             "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"
-          }
-        ]
-      },
-      {
-        "name": "synstructure",
-        "version": "0.13.2",
-        "licenseExpression": "MIT",
-        "licenseTerms": [
-          "MIT"
-        ],
-        "reviewDisposition": "mapped-to-shipped-license-family",
-        "noticeDisposition": "exact-installed-notice-files",
-        "noticeDocuments": [
-          {
-            "sourceFile": "LICENSE",
-            "sha256": "219920e865eee70b7dcfc948a86b099e7f4fe2de01bcca2ca9a20c0a033f2b59"
           }
         ]
       },
@@ -5789,7 +5769,7 @@
       },
       {
         "name": "tao",
-        "version": "0.37.1",
+        "version": "0.37.3",
         "licenseExpression": "Apache-2.0",
         "licenseTerms": [
           "Apache-2.0"
@@ -5809,7 +5789,7 @@
       },
       {
         "name": "tauri",
-        "version": "2.12.2",
+        "version": "2.12.7",
         "licenseExpression": "Apache-2.0 OR MIT",
         "licenseTerms": [
           "Apache-2.0",
@@ -5830,7 +5810,7 @@
       },
       {
         "name": "tauri-codegen",
-        "version": "2.7.1",
+        "version": "2.7.6",
         "licenseExpression": "Apache-2.0 OR MIT",
         "licenseTerms": [
           "Apache-2.0",
@@ -5851,7 +5831,7 @@
       },
       {
         "name": "tauri-macros",
-        "version": "2.7.1",
+        "version": "2.7.6",
         "licenseExpression": "Apache-2.0 OR MIT",
         "licenseTerms": [
           "Apache-2.0",
@@ -5972,7 +5952,7 @@
       },
       {
         "name": "tauri-runtime",
-        "version": "2.12.1",
+        "version": "2.12.4",
         "licenseExpression": "Apache-2.0 OR MIT",
         "licenseTerms": [
           "Apache-2.0",
@@ -5993,7 +5973,7 @@
       },
       {
         "name": "tauri-runtime-wry",
-        "version": "2.12.1",
+        "version": "2.12.5",
         "licenseExpression": "Apache-2.0 OR MIT",
         "licenseTerms": [
           "Apache-2.0",
@@ -6014,7 +5994,7 @@
       },
       {
         "name": "tauri-utils",
-        "version": "2.10.1",
+        "version": "2.10.4",
         "licenseExpression": "Apache-2.0 OR MIT",
         "licenseTerms": [
           "Apache-2.0",
@@ -6035,7 +6015,7 @@
       },
       {
         "name": "tendril",
-        "version": "0.5.0",
+        "version": "0.5.1",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -6056,7 +6036,7 @@
       },
       {
         "name": "thiserror",
-        "version": "2.0.18",
+        "version": "2.0.21",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -6077,7 +6057,7 @@
       },
       {
         "name": "thiserror-impl",
-        "version": "2.0.18",
+        "version": "2.0.21",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -6193,7 +6173,7 @@
       },
       {
         "name": "tokio-macros",
-        "version": "2.7.0",
+        "version": "2.7.2",
         "licenseExpression": "MIT",
         "licenseTerms": [
           "MIT"
@@ -6209,7 +6189,7 @@
       },
       {
         "name": "tokio-rustls",
-        "version": "0.26.4",
+        "version": "0.26.6",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -6230,7 +6210,7 @@
       },
       {
         "name": "tokio-util",
-        "version": "0.7.18",
+        "version": "0.7.20",
         "licenseExpression": "MIT",
         "licenseTerms": [
           "MIT"
@@ -6246,7 +6226,7 @@
       },
       {
         "name": "toml",
-        "version": "1.1.2+spec-1.1.0",
+        "version": "1.2.3+spec-1.1.0",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -6257,7 +6237,7 @@
         "noticeDocuments": [
           {
             "sourceFile": "LICENSE-APACHE",
-            "sha256": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08"
+            "sha256": "249fdb6694467dd615b259f7ddde07be3f8ae5a72cecebb0e24f6629af4215fe"
           },
           {
             "sourceFile": "LICENSE-MIT",
@@ -6267,7 +6247,7 @@
       },
       {
         "name": "toml_datetime",
-        "version": "1.1.1+spec-1.1.0",
+        "version": "1.1.3+spec-1.1.0",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -6278,7 +6258,7 @@
         "noticeDocuments": [
           {
             "sourceFile": "LICENSE-APACHE",
-            "sha256": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08"
+            "sha256": "249fdb6694467dd615b259f7ddde07be3f8ae5a72cecebb0e24f6629af4215fe"
           },
           {
             "sourceFile": "LICENSE-MIT",
@@ -6288,7 +6268,7 @@
       },
       {
         "name": "toml_parser",
-        "version": "1.1.2+spec-1.1.0",
+        "version": "1.1.7+spec-1.1.0",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -6299,7 +6279,7 @@
         "noticeDocuments": [
           {
             "sourceFile": "LICENSE-APACHE",
-            "sha256": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08"
+            "sha256": "249fdb6694467dd615b259f7ddde07be3f8ae5a72cecebb0e24f6629af4215fe"
           },
           {
             "sourceFile": "LICENSE-MIT",
@@ -6309,7 +6289,7 @@
       },
       {
         "name": "toml_writer",
-        "version": "1.1.1+spec-1.1.0",
+        "version": "1.2.0+spec-1.1.0",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -6320,7 +6300,7 @@
         "noticeDocuments": [
           {
             "sourceFile": "LICENSE-APACHE",
-            "sha256": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08"
+            "sha256": "249fdb6694467dd615b259f7ddde07be3f8ae5a72cecebb0e24f6629af4215fe"
           },
           {
             "sourceFile": "LICENSE-MIT",
@@ -6571,7 +6551,7 @@
       },
       {
         "name": "unicode-ident",
-        "version": "1.0.24",
+        "version": "1.0.27",
         "licenseExpression": "(MIT OR Apache-2.0) AND Unicode-3.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -6696,7 +6676,7 @@
       },
       {
         "name": "utf8_iter",
-        "version": "1.0.4",
+        "version": "1.1.0",
         "licenseExpression": "Apache-2.0 OR MIT",
         "licenseTerms": [
           "Apache-2.0",
@@ -6720,8 +6700,33 @@
         ]
       },
       {
+        "name": "utf_types",
+        "version": "1.0.0",
+        "licenseExpression": "Apache-2.0 OR MIT",
+        "licenseTerms": [
+          "Apache-2.0",
+          "MIT"
+        ],
+        "reviewDisposition": "mapped-to-shipped-license-family",
+        "noticeDisposition": "exact-installed-notice-files",
+        "noticeDocuments": [
+          {
+            "sourceFile": "COPYRIGHT",
+            "sha256": "3210be7332b5bdf48eb24a945258b9f38616a2cceb0dfc06e3c3c7e9740475a0"
+          },
+          {
+            "sourceFile": "LICENSE-APACHE",
+            "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+          },
+          {
+            "sourceFile": "LICENSE-MIT",
+            "sha256": "3fa4ca83dcc9237839b1bdeb2e6d16bdfb5ec0c5ce42b24694d8bbf0dcbef72c"
+          }
+        ]
+      },
+      {
         "name": "uuid",
-        "version": "1.23.4",
+        "version": "1.29.3",
         "licenseExpression": "Apache-2.0 OR MIT",
         "licenseTerms": [
           "Apache-2.0",
@@ -6742,7 +6747,7 @@
       },
       {
         "name": "walkdir",
-        "version": "2.5.0",
+        "version": "2.5.1",
         "licenseExpression": "Unlicense/MIT",
         "licenseTerms": [
           "MIT",
@@ -6763,7 +6768,7 @@
       },
       {
         "name": "want",
-        "version": "0.3.1",
+        "version": "0.3.2",
         "licenseExpression": "MIT",
         "licenseTerms": [
           "MIT"
@@ -6800,7 +6805,7 @@
       },
       {
         "name": "web_atoms",
-        "version": "0.2.5",
+        "version": "0.2.6",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -7086,6 +7091,27 @@
       },
       {
         "name": "windows-link",
+        "version": "0.101.0",
+        "licenseExpression": "MIT OR Apache-2.0",
+        "licenseTerms": [
+          "Apache-2.0",
+          "MIT"
+        ],
+        "reviewDisposition": "mapped-to-shipped-license-family",
+        "noticeDisposition": "exact-installed-notice-files",
+        "noticeDocuments": [
+          {
+            "sourceFile": "license-apache-2.0",
+            "sha256": "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+          },
+          {
+            "sourceFile": "license-mit",
+            "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+          }
+        ]
+      },
+      {
+        "name": "windows-link",
         "version": "0.2.1",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
@@ -7192,6 +7218,27 @@
       {
         "name": "windows-strings",
         "version": "0.5.1",
+        "licenseExpression": "MIT OR Apache-2.0",
+        "licenseTerms": [
+          "Apache-2.0",
+          "MIT"
+        ],
+        "reviewDisposition": "mapped-to-shipped-license-family",
+        "noticeDisposition": "exact-installed-notice-files",
+        "noticeDocuments": [
+          {
+            "sourceFile": "license-apache-2.0",
+            "sha256": "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+          },
+          {
+            "sourceFile": "license-mit",
+            "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+          }
+        ]
+      },
+      {
+        "name": "windows-sys",
+        "version": "0.101.0",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
@@ -7338,7 +7385,7 @@
       },
       {
         "name": "winnow",
-        "version": "1.0.3",
+        "version": "1.0.5",
         "licenseExpression": "MIT",
         "licenseTerms": [
           "MIT"
@@ -7370,7 +7417,7 @@
       },
       {
         "name": "wry",
-        "version": "0.57.0",
+        "version": "0.57.4",
         "licenseExpression": "Apache-2.0 OR MIT",
         "licenseTerms": [
           "Apache-2.0",
@@ -7427,7 +7474,7 @@
       },
       {
         "name": "zerocopy",
-        "version": "0.8.52",
+        "version": "0.8.66",
         "licenseExpression": "BSD-2-Clause OR Apache-2.0 OR MIT",
         "licenseTerms": [
           "Apache-2.0",
@@ -7469,7 +7516,7 @@
       },
       {
         "name": "zerofrom-derive",
-        "version": "0.1.7",
+        "version": "0.1.8",
         "licenseExpression": "Unicode-3.0",
         "licenseTerms": [
           "Unicode-3.0"
@@ -7501,6 +7548,27 @@
           {
             "sourceFile": "LICENSE-MIT",
             "sha256": "8c7516d4b27b1e495be5e38b612298b63de48d05f49cdac94f70f3cd70f8864b"
+          }
+        ]
+      },
+      {
+        "name": "zeroize_derive",
+        "version": "1.5.0",
+        "licenseExpression": "Apache-2.0 OR MIT",
+        "licenseTerms": [
+          "Apache-2.0",
+          "MIT"
+        ],
+        "reviewDisposition": "mapped-to-shipped-license-family",
+        "noticeDisposition": "exact-installed-notice-files",
+        "noticeDocuments": [
+          {
+            "sourceFile": "LICENSE-APACHE",
+            "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+          },
+          {
+            "sourceFile": "LICENSE-MIT",
+            "sha256": "b8c6939380a400f53e11923d50fcc4dd2fa1ba8339fd9d04cda38a0251b6c9b0"
           }
         ]
       },
@@ -7570,7 +7638,7 @@
       },
       {
         "name": "zmij",
-        "version": "1.0.21",
+        "version": "1.0.23",
         "licenseExpression": "MIT",
         "licenseTerms": [
           "MIT"
