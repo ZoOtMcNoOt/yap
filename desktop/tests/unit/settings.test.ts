@@ -234,7 +234,7 @@ describe("settings model lifecycle bindings", () => {
     await serverSettings();
     await saveServerSettings(settings);
     await serverIdentityStatus();
-    await signInToServer();
+    await signInToServer(settings);
     await signOutOfServer();
     await testServerConnection();
     await serverAsrCapabilities();
@@ -243,7 +243,7 @@ describe("settings model lifecycle bindings", () => {
       ["server_settings"],
       ["set_server_settings", { settings }],
       ["server_identity_status"],
-      ["sign_in_to_server"],
+      ["sign_in_to_server", { settings }],
       ["sign_out_of_server"],
       ["refresh_server_connection"],
       ["server_asr_capabilities"],

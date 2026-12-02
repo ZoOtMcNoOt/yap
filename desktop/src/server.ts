@@ -162,8 +162,8 @@ export function serverIdentityStatus(): Promise<ServerIdentityStatus> {
   return invoke<ServerIdentityStatus>("server_identity_status");
 }
 
-export function signInToServer(): Promise<ServerIdentityStatus> {
-  return invoke<ServerIdentityStatus>("sign_in_to_server");
+export function signInToServer(settings: ServerSettings): Promise<ServerIdentityStatus> {
+  return invoke<ServerIdentityStatus>("sign_in_to_server", { settings });
 }
 
 export function signOutOfServer(): Promise<ServerIdentityStatus> {

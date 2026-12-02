@@ -85,7 +85,7 @@ jobs:
         working-directory: desktop/src-tauri
         run: |
           set -o pipefail
-          for suite in jobs::remote::decode::tests::pcm16:: audio::capture::tests:: live::recordings::tests::recovery:: stt::nemotron::tests::loading:: live::recordings::tests::transcripts:: live::state::tests::lifecycle:: knowledge_connections::review_export::tests:: transcript_correction::revision::restore::tests:: transcript_correction::timing::tests::; do
+          for suite in jobs::remote::decode::tests::pcm16:: audio::capture::tests:: live::recordings::tests::recovery:: stt::nemotron::tests::loading:: live::recordings::tests::transcripts:: live::state::tests::lifecycle:: knowledge_connections::review_export::tests:: transcript_correction::revision::restore::tests:: transcript_correction::timing::tests:: server_connector::native_access_token_provider::tests:: server_connector::desktop::identity::tests::; do
             cargo test --locked --lib "$suite" -- --test-threads=1 | tee "$RUNNER_TEMP/native-desktop-tests.log"
             grep -Eq 'test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/native-desktop-tests.log"
           done

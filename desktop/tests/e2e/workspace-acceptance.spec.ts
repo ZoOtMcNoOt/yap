@@ -305,7 +305,13 @@ test("account controls recover after an unavailable status read and reflect each
   await settings.getByLabel("Yap API access scope").fill("api://33333333-3333-3333-3333-333333333333/access_as_user");
   const signIn = settings.getByRole("button", { name: "Sign in", exact: true });
   const signOut = settings.getByRole("button", { name: "Sign out", exact: true });
+  await settings.getByLabel("Server URL").fill("");
+  await expect(signIn).toBeDisabled();
+  await settings.getByLabel("Server URL").fill("https://identity.example");
   await signIn.click();
+  expect((await calls(page)).find((entry) => entry.command === "sign_in_to_server")?.args).toMatchObject({
+    settings: { baseUrl: "https://identity.example", authentication: { apiScope: "api://33333333-3333-3333-3333-333333333333/access_as_user" } },
+  });
   await expect(settings.getByText("Signed in", { exact: true })).toBeVisible();
   await expect(settings.getByRole("alert")).toHaveCount(0);
   await signOut.click();

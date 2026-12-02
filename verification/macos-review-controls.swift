@@ -120,6 +120,7 @@ try wait("installed Yap application to launch") {
 }
 switch action {
 case "press": try press(value)
+case "dismissSettings": try key(53)
 case "waitGone": try wait("dismissal of \(value)") { find(value, roles: [kAXButtonRole]) == nil }
 case "text": try wait(value) { find(value, roles: [kAXStaticTextRole]) != nil }
 case "cancel": try press("Cancel")

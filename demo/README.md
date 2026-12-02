@@ -141,9 +141,10 @@ YAP_DEMO_TOKEN_PROVIDER=alice          # or bob
 YAP_DEMO_IDENTITY_PROVIDER_URL=http://127.0.0.1:18790   # optional
 ```
 
-Run the client with one of those set and it authenticates as that identity.
-Switch the variable to `bob` and the same client is a different user, against
-the same server, with different ownership — which is the thing worth demoing.
+Run the client with the demo identity selected. Open Settings → System →
+Organization server, save the loopback destination and demo Entra registration,
+and choose **Sign in**. To exercise Bob’s ownership, sign out, relaunch with
+`YAP_DEMO_TOKEN_PROVIDER=bob`, and sign in again against the same server.
 
 The adapter is compiled out of release builds. It is behind
 `debug_assertions`, not an environment check, because a variable can be set on

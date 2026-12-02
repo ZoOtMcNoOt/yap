@@ -119,21 +119,51 @@ pub fn save(settings: &ServerSettings) -> Result<ServerSettings, ConfigError> {
     save_to_path(settings, &settings_path(), allow_insecure_private_server())
 }
 
-pub(super) fn load_sign_out_preference(path: &Path) -> bool {
-    match read_persisted_bytes(path) {
-        Ok(None) => false,
-        Ok(Some(bytes)) => serde_json::from_slice::<bool>(&bytes).unwrap_or(true),
-        Err(_) => true,
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct SignInTarget {
+    pub(super) origin: Option<String>,
+    pub(super) registration: MicrosoftEntraSettings,
+}
+
+impl SignInTarget {
+    pub(super) fn from_settings(settings: &ServerSettings) -> Option<Self> {
+        Some(Self {
+            origin: settings.base_url.clone(),
+            registration: settings.authentication.clone()?,
+        })
     }
 }
 
-pub(super) fn save_sign_out_preference(path: &Path, signed_out: bool) -> Result<(), ConfigError> {
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct SignInReceipt {
+    pub(super) target: SignInTarget,
+    pub(super) account_binding: String,
+}
+
+pub(super) fn load_sign_in_receipt(path: &Path) -> std::io::Result<Option<SignInReceipt>> {
+    let Some(bytes) = read_persisted_bytes(path)? else {
+        return Ok(None);
+    };
+    // Older true/false preferences carry no evidence of the approved origin or account.
+    Ok(serde_json::from_slice::<SignInReceipt>(&bytes)
+        .ok()
+        .filter(|receipt| {
+            receipt.target.origin.is_some() && super::valid_sha256(&receipt.account_binding)
+        }))
+}
+
+pub(super) fn save_sign_in_receipt(
+    path: &Path,
+    receipt: Option<&SignInReceipt>,
+) -> Result<(), ConfigError> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(ConfigError::SaveIo)?;
     }
     let _lock = acquire_settings_lock(path)?;
-    let contents: &[u8] = if signed_out { b"true" } else { b"false" };
-    write_atomically_locked_with_hooks(path, contents, |_, _| Ok(()), |_| Ok(()))
+    let contents = serde_json::to_vec(&receipt)?;
+    write_atomically_locked_with_hooks(path, &contents, |_, _| Ok(()), |_| Ok(()))
 }
 
 pub(super) fn origin_is_approved(origin: &str) -> Result<bool, ConfigError> {

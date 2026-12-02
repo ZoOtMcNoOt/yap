@@ -82,6 +82,7 @@ switch ($Action) {
     }
     "waitGone" { $null = Wait-For "dismissal of $Value" { -not (Element $workspace $Value ([Windows.Automation.ControlType]::Button)) } }
     "text" { $null = Wait-For $Value { Element $workspace $Value } }
+    "dismissSettings" { Focus-Window $handle; [Windows.Forms.SendKeys]::SendWait("{ESC}") }
     "cancel" { $dialog = Picker; Focus-Window $dialog; [Windows.Forms.SendKeys]::SendWait("{ESC}") }
     { $_ -in "save", "replace" } {
         $dialog = Picker
