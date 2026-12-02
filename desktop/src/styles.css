@@ -20,6 +20,7 @@
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
+  --color-selection: var(--selection);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
@@ -55,6 +56,7 @@
     --popover: #ffffff;
     --popover-foreground: var(--foreground);
     --primary: #5143a0;
+    --selection: var(--primary);
     --primary-foreground: #ffffff;
     --secondary: #e8ebf1;
     --secondary-foreground: var(--foreground);
@@ -97,6 +99,8 @@
       --card: #20252f;
       --popover: #292f3b;
       --primary: #c2b3ff;
+      /* WebKit dims opaque selection fills. Explicit alpha preserves the text contrast. */
+      --selection: color-mix(in srgb, var(--primary) 98%, transparent);
       --primary-foreground: #211737;
       --secondary: #303644;
       --muted: #242a35;
@@ -114,7 +118,7 @@
 
     ::selection {
       color: var(--primary-foreground);
-      background: var(--primary);
+      background: var(--selection);
     }
   }
 
