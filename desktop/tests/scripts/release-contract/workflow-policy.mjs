@@ -101,7 +101,7 @@ export const expectedCacheFamilies = Object.freeze({
     "server-orchestrator": Object.freeze(["serverOrchestratorCargo"]),
   }),
   ".github/workflows/installed-review.yml": Object.freeze({}),
-  ".github/workflows/desktop-packages.yml": Object.freeze({}),
+  ".github/workflows/desktop-packages.yml": Object.freeze({ windows: Object.freeze(["pnpm"]) }),
   ".github/workflows/model-dependency-audit.yml": Object.freeze({}),
   ".github/workflows/nsis-smoke.yml": Object.freeze({
     "nsis-bundle-smoke": Object.freeze(["cargo", "pnpm"]),

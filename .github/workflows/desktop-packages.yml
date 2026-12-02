@@ -28,7 +28,8 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_INCREMENTAL: "0"
     steps: &smoke-steps
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
@@ -52,21 +53,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev libasound2-dev librsvg2-dev
       - name: Verify native speech runtime archive
-        if: runner.os != 'Windows'
         env:
           SHERPA_PLATFORM: ${{ matrix.sherpa_platform }}
         run: |
           python3 verification/stage-desktop-speech-runtime.py "$SHERPA_PLATFORM" "$RUNNER_TEMP"
           echo "SHERPA_ONNX_ARCHIVE_DIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
-      - name: Stage verified Windows speech runtime
-        if: runner.os == 'Windows'
-        run: |
-          python verification/stage-desktop-speech-runtime.py ${{ matrix.sherpa_platform }} "$env:RUNNER_TEMP"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          "SHERPA_ONNX_ARCHIVE_DIR=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
-          "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld.exe" >> $env:GITHUB_ENV
       - name: Build native desktop package
-        if: runner.os != 'Windows' && matrix.suite != 'native-tests'
+        if: matrix.suite != 'native-tests'
         working-directory: desktop/src-tauri
         run: |
           rustup show active-toolchain
@@ -88,7 +81,7 @@ jobs:
             pnpm --dir .. tauri build --debug --ci -- --locked
           fi
       - name: Verify native dictation, recording imports, review exports and correction recovery
-        if: runner.os == 'Linux' || (runner.os == 'macOS' && matrix.suite == 'native-tests')
+        if: runner.os == 'Linux' || matrix.suite == 'native-tests'
         working-directory: desktop/src-tauri
         run: |
           set -o pipefail
@@ -97,13 +90,13 @@ jobs:
             grep -Eq 'test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/native-desktop-tests.log"
           done
       - name: Transcribe the licensed recording with the pinned desktop recognizer
-        if: runner.os == 'Linux' || (runner.os == 'macOS' && matrix.suite == 'native-tests')
+        if: runner.os == 'Linux' || matrix.suite == 'native-tests'
         run: python3 verification/test-desktop-dictation.py
       - name: Run the linked ONNX dependency regression
         if: runner.os == 'Linux' || matrix.suite == 'native-tests'
         working-directory: desktop/src-tauri
         shell: bash
-        run: |
+        run: &linked-onnx |
           set -o pipefail
           test_name=stt::ambernet_language_detector::tests::shipped_runtime_classifies_successive_feature_tensors
           cargo test --locked --lib "$test_name" -- --exact | tee "$RUNNER_TEMP/onnx-test.log"
@@ -151,27 +144,6 @@ jobs:
         if: matrix.suite == 'mac-dictation'
         run: bash verification/test-macos-dmg.sh desktop/src-tauri/target/debug/bundle/dmg/*.dmg --dictation-only
 
-      - name: Build Windows NSIS debug package
-        if: matrix.suite == 'windows-package'
-        working-directory: desktop
-        run: |
-          pnpm install --frozen-lockfile
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $config = Join-Path $env:RUNNER_TEMP smoke-compression.json
-          '{"bundle":{"windows":{"nsis":{"compression":"zlib"}}}}' | Set-Content $config
-          pnpm tauri build --debug --ci --bundles nsis --config $config -- --locked
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Get-ChildItem src-tauri/target/debug/bundle/nsis/*.exe | Select-Object Name,Length
-      - name: Inspect available Windows audio endpoints
-        if: matrix.suite == 'windows-package'
-        run: |
-          $devices = @(Get-CimInstance Win32_PnPEntity -Filter "PNPClass = 'AudioEndpoint'" -ErrorAction Stop | Where-Object Present)
-          if ($devices.Count) { $devices | Format-Table Status, FriendlyName } else { Write-Host "No present Windows audio endpoints." }
-      - name: Reinstall the stock Windows package and reopen saved History offline
-        if: matrix.suite == 'windows-package'
-        working-directory: desktop
-        run: ./tests/scripts/smoke-nsis.ps1 -BundleDirectory ./src-tauri/target/debug/bundle/nsis -CheckOfflineHistory
-
   mac:
     name: macOS / ${{ matrix.suite }}
     runs-on: macos-15
@@ -185,16 +157,67 @@ jobs:
     steps: *smoke-steps
 
   windows:
-    name: Windows / ${{ matrix.suite }}
+    name: Windows / windows-package
     runs-on: windows-2025
-    strategy:
-      fail-fast: false
-      matrix:
-        suite: [windows-package, native-tests]
-        sherpa_platform: [windows-x86_64]
     timeout-minutes: 60
     env: *build-env
-    steps: *smoke-steps
+    steps:
+      - *checkout
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        with:
+          version: 12.25.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Bind pnpm dependency store
+        shell: pwsh
+        run: |
+          & "$env:GITHUB_WORKSPACE\desktop\tests\scripts\bind-pnpm-cache-store.ps1"
+
+      - name: Restore pnpm dependency store
+        id: pnpm-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~\AppData\Local\pnpm\store\v11
+          key: pnpm-store-v11-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/pnpm-lock.yaml') }}
+      - run: pnpm install --frozen-lockfile
+        working-directory: desktop
+      - &windows-runtime
+        name: Stage verified Windows speech runtime
+        run: |
+          python verification/stage-desktop-speech-runtime.py windows-x86_64 "$env:RUNNER_TEMP"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "SHERPA_ONNX_ARCHIVE_DIR=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld.exe" >> $env:GITHUB_ENV
+      - name: Build Windows NSIS debug package
+        working-directory: desktop
+        run: |
+          $config = Join-Path $env:RUNNER_TEMP smoke-compression.json
+          '{"bundle":{"windows":{"nsis":{"compression":"zlib"}}}}' | Set-Content $config
+          pnpm tauri build --debug --ci --bundles nsis --config $config -- --locked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-ChildItem src-tauri/target/debug/bundle/nsis/*.exe | Select-Object Name,Length
+      - name: Inspect available Windows audio endpoints
+        run: |
+          $devices = @(Get-CimInstance Win32_PnPEntity -Filter "PNPClass = 'AudioEndpoint'" -ErrorAction Stop | Where-Object Present)
+          if ($devices.Count) { $devices | Format-Table Status, FriendlyName } else { Write-Host "No present Windows audio endpoints." }
+      - name: Reinstall the stock Windows package and reopen saved History offline
+        working-directory: desktop
+        run: ./tests/scripts/smoke-nsis.ps1 -BundleDirectory ./src-tauri/target/debug/bundle/nsis -CheckOfflineHistory
+
+  windows-native:
+    name: Windows / native-tests
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env: *build-env
+    steps:
+      - *checkout
+      - *windows-runtime
+      - name: Run the linked ONNX dependency regression
+        working-directory: desktop/src-tauri
+        shell: bash
+        run: *linked-onnx
 
   mac-result:
     name: package (macos-15, macos-aarch64)
@@ -209,11 +232,12 @@ jobs:
 
   windows-result:
     name: windows-package
-    needs: windows
+    needs: [windows, windows-native]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     steps:
       - name: Require Windows package and native tests
         env:
-          SMOKE_RESULT: ${{ needs.windows.result }}
-        run: test "$SMOKE_RESULT" = success
+          INSTALLER: ${{ needs.windows.result }}
+          NATIVE: ${{ needs.windows-native.result }}
+        run: test "$INSTALLER" = success && test "$NATIVE" = success
