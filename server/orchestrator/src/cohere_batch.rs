@@ -44,9 +44,9 @@ pub(crate) fn reported_version() -> &'static str {
         .expect("checked serving version")
 }
 
-pub(crate) fn readiness_key(service: ProviderService) -> Result<Option<String>, OrchestratorError> {
+pub(crate) fn validate_environment(service: ProviderService) -> Result<(), OrchestratorError> {
     if service != ProviderService::CohereBatch {
-        return Ok(None);
+        return Ok(());
     }
     let key = std::env::var("YAP_COHERE_VLLM_API_KEY").unwrap_or_default();
     if key.is_empty() || key.len() > 512 || !key.bytes().all(|c| c.is_ascii_graphic()) {
@@ -54,5 +54,5 @@ pub(crate) fn readiness_key(service: ProviderService) -> Result<Option<String>, 
             "Cohere requires a valid private readiness credential",
         ));
     }
-    Ok(Some(key))
+    Ok(())
 }

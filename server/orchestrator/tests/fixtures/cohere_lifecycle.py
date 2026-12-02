@@ -3,11 +3,12 @@
 
 from contextlib import closing
 import hashlib
+import http.client
+import runpy
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 from pathlib import Path
-import signal
 import socket
 import subprocess
 import sys
@@ -25,7 +26,7 @@ def wait(predicate):
     raise AssertionError("timed out waiting for the batch fixture")
 
 
-def serve(lock_path, digest):
+def serve(lock_path, digest, expected_model, expected_version):
     raw = Path(lock_path).read_bytes()
     assert hashlib.sha256(raw).hexdigest() == digest
     lock = json.loads(raw)
@@ -34,12 +35,16 @@ def serve(lock_path, digest):
 
     class Peer(BaseHTTPRequestHandler):
         def do_GET(self):
-            key = os.environ["YAP_COHERE_VLLM_API_KEY"]
-            assert (self.headers.get("Authorization") == f"Bearer {key}") == (
-                self.path == "/v1/models"
+            private = self.server is internal
+            expected_key = (
+                "Bearer " + os.environ["YAP_COHERE_VLLM_API_KEY"]
+                if private and self.path == "/v1/models"
+                else None
             )
+            assert self.headers.get("Authorization") == expected_key
+            assert private or self.path == "/health"
             with (root / "requests").open("a", encoding="ascii") as log:
-                print(self.path, file=log)
+                print("container" if private else "host", self.path, file=log)
             settings = json.loads((root / "model.json").read_bytes())
             response = {
                 "/health": {},
@@ -57,14 +62,29 @@ def serve(lock_path, digest):
             pass
 
     assert lock["pool"]["id"] == "cohere-batch"
-    with HTTPServer(
-        ("127.0.0.1", int(os.environ["YAP_COHERE_VLLM_PORT"])), Peer
-    ) as http:
-        worker = Thread(target=http.serve_forever, daemon=True)
-        worker.start()
+    with (
+        HTTPServer(
+            ("127.0.0.1", int(os.environ["YAP_COHERE_VLLM_PORT"])), Peer
+        ) as public,
+        HTTPServer(("127.0.0.1", 0), Peer) as internal,
+    ):
+        for endpoint in (public, internal):
+            Thread(target=endpoint.serve_forever, daemon=True).start()
         wait(lambda: (root / "announce").is_file())
-        os.write(1, b"1")
-        worker.join()
+        # Simulate the container namespace on a distinct ephemeral socket; run the stock checker.
+        connect = http.client.HTTPConnection
+
+        def private_connection(host, port, timeout):
+            assert (host, port) == ("127.0.0.1", 8000)
+            return connect("127.0.0.1", internal.server_port, timeout=timeout)
+
+        http.client.HTTPConnection = private_connection
+        os.environ["VLLM_API_KEY"] = os.environ["YAP_COHERE_VLLM_API_KEY"]
+        probe = (
+            Path(__file__).resolve().parents[4]
+            / "infra/yap-server-node/probe-cohere-vllm.py"
+        )
+        runpy.run_path(str(probe))["main"](expected_model, expected_version)
 
 
 def qualify(binary, serving_lock):
@@ -154,7 +174,9 @@ def qualify(binary, serving_lock):
                     == hashlib.sha256(source).hexdigest()
                 )
                 first_pid = int((root / "pid").read_text())
-                os.kill(first_pid, signal.SIGTERM)
+                stage("lost-model", expected_version)
+                wait(lambda: state()["state"] == "restart-backoff")
+                stage(expected_model, expected_version)
                 wait(
                     lambda: (
                         state()["state"] == "ready"
@@ -171,6 +193,11 @@ def qualify(binary, serving_lock):
                 assert state()["state"] == "stopped" and state()["restartCount"] == 1
                 assert key.encode() not in output + errors + state_path.read_bytes()
                 assert not Path(f"/proc/{second_pid}").exists()
+                assert set(requests.read_text().splitlines()) == {
+                    "host /health",
+                    "container /version",
+                    "container /v1/models",
+                }
                 with closing(socket.socket()) as sock:
                     assert sock.connect_ex(("127.0.0.1", port)) != 0
             finally:

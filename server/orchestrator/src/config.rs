@@ -231,6 +231,8 @@ where
             OsString::from("--verified-serving-lock"),
             candidate_lock_path.into_os_string(),
             OsString::from(identity.candidate_lock_sha256()),
+            OsString::from(identity.expected_model()),
+            OsString::from(crate::cohere_batch::reported_version()),
         ];
         (identity, args)
     } else {

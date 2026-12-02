@@ -63,6 +63,8 @@ class CohereVllmServerContractTests(unittest.TestCase):
                         "--verified-serving-lock",
                         str(lock_path),
                         sha,
+                        manifest["pool"]["model"]["id"],
+                        manifest["runtime"]["reportedServingVersion"],
                     ],
                     env=env,
                     capture_output=True,

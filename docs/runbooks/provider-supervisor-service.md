@@ -240,20 +240,24 @@ existing `YAP_COHERE_VLLM_PORT` setting (default 18000).
 ```
 
 Every child generation verifies the serving-lock digest and staged artifact
-sizes and hashes before it inspects Docker. Once the checked launcher has
-started the owned container and observed its private listener, Rust checks
-`/health`, the locked `/version` and the single locked model on the
-authenticated `/v1/models` route. Both profile digest fields in the private
-snapshot identify the serving lock. Send TERM to the supervisor to stop.
-The existing batch worker still owns request reconciliation, authorization
-and transcription admission. Enabling any deployment or qualifying actual
-private GPU weights and throughput requires the deployment owner’s target.
+sizes and hashes before it inspects Docker. Rust checks the host proxy’s public
+`/health`. The launcher starts one read-only checker inside its verified
+container by immutable ID. The checker validates the locked `/version` and
+authenticates `/v1/models` against that container’s own loopback. It returns a
+one-byte status on the generation’s private pipe. The host HTTP requests and
+lifecycle snapshot carry no bearer. Both digest fields in the snapshot
+identify the serving lock.
 
-The Linux CLI fixture used the exact checked serving lock and a disposable
-authenticated provider. Missing or changed lock bytes prevented the first
-launcher from starting. In a separate stock-launcher rehearsal the test build
-pinned a synthetic manifest and hashed its staged bytes. Losing the private
-proxy brought the second generation to Ready in 4.05 seconds in that run.
-TERM retired the fixture container, listener and recovery files. This covers
-software lifecycle behavior. The deployment-node gate still requires the
-approved model, runtime image, GPU and a real batch request.
+Send TERM to the supervisor to stop. Rust first signals the batch launcher so
+it can retire its container, private proxy and readiness client. The existing
+bounded process-group fallback handles a launcher that fails to exit. The
+batch worker still owns request reconciliation and transcription admission.
+
+The Linux CLI fixture used the exact checked serving lock and the production
+readiness checker with separate local sockets for the exposed health check and
+the private model service. Missing or changed lock bytes prevented the first
+launcher from starting. In a separate stock-launcher rehearsal a test build
+pinned and hashed a small synthetic model. Losing the proxy and then losing
+the expected model each yielded a new Ready generation. TERM retired the
+fixture container, listener and recovery files. Deployment-node qualification
+still requires the approved model, runtime image, GPU and a real batch request.

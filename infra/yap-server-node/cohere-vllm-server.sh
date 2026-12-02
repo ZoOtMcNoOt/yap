@@ -65,16 +65,13 @@ if [[ ! "$YAP_RUNTIME_OWNER_TOKEN" =~ ^[0-9a-f]{64}$ ]]; then
   exit 2
 fi
 if [ "$#" -gt 0 ]; then
-  if [ "$#" -ne 3 ] || [ "$1" != "--verified-serving-lock" ]; then
+  if [ "$#" -ne 5 ] || [ "$1" != "--verified-serving-lock" ]; then
     echo "Invalid supervised Cohere launcher arguments" >&2
     exit 2
   fi
-  # Only the owned listener reports on the supervisor pipe. Keep launcher logs on stderr.
-  exec {supervisor_listener_fd}>&1 >&2
-  yap_private_proxy_listening() {
-    printf '1' >&"$supervisor_listener_fd"
-    exec {supervisor_listener_fd}>&-
-  }
+  # Only the read-only checker in the owned container may answer the supervisor.
+  exec {supervisor_request_fd}<&0 {supervisor_response_fd}>&1 >&2
+  _yap_wait_readiness=("$supervisor_request_fd" "$supervisor_response_fd" "$4" "$5")
   PYTHONPATH="$script_dir/../../server/src" python3.12 -B -P -S -m yap_server.pools.model_assets \
     --lock "$2" --expected-lock-sha256 "$3" --model-dir "$YAP_COHERE_MODEL_DIR" --verify-only
 fi
