@@ -201,11 +201,17 @@ function Read-TranscriptRegion($Region) {
   return ($leaves | ForEach-Object { $_.Current.Name }) -join " "
 }
 
-function Wait-FindState([string]$Description, [scriptblock]$Observe) {
+function Wait-FindState([string]$Description, [scriptblock]$Observe, [switch]$PassThru) {
   $timer = [Diagnostics.Stopwatch]::StartNew()
   do {
     if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus while checking $Description." }
-    try { if (& $Observe) { return } } catch [Windows.Automation.ElementNotAvailableException] {}
+    try {
+      $observation = & $Observe
+      if ($observation) {
+        if ($PassThru) { return $observation }
+        return
+      }
+    } catch [Windows.Automation.ElementNotAvailableException] {}
     Start-Sleep -Milliseconds 100
   } while ($timer.Elapsed.TotalSeconds -lt 10)
   throw "The installed reader did not reach $Description."
@@ -251,12 +257,16 @@ function Test-ReaderCopy($Dialog, [string]$Recording, [string]$SourceText) {
 }
 
 function Get-RecordingReader([string]$Recording) {
-  $dialog = Wait-Control "Copy transcript for $Recording" ([Windows.Automation.ControlType]::Button)
-  while ($dialog -and $dialog.Current.Name -cne $Recording) {
-    $dialog = [Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($dialog)
+  $byName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Recording)
+  Wait-FindState "the visible '$Recording' reader with its own Copy and Find controls" -PassThru {
+    foreach ($dialog in $workspace.FindAll([Windows.Automation.TreeScope]::Descendants, $byName)) {
+      if (-not $dialog.Current.IsEnabled -or $dialog.Current.IsOffscreen) { continue }
+      $copy = Find-Control "Copy transcript for $Recording" ([Windows.Automation.ControlType]::Button) $dialog
+      $find = Find-Control "Find in transcript" ([Windows.Automation.ControlType]::Edit) $dialog
+      if ($copy -and $copy.Current.IsEnabled -and -not $copy.Current.IsOffscreen -and
+          $find -and $find.Current.IsEnabled -and -not $find.Current.IsOffscreen) { return $dialog }
+    }
   }
-  if (-not $dialog) { throw "Could not locate the reader for '$Recording'." }
-  return $dialog
 }
 
 function Wait-ReaderMatch($Dialog, [string]$Query, [string]$Count) {
