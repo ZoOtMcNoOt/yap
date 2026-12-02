@@ -5,6 +5,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      model_repair:
+        description: Qualify online Repair in the installed Debian app
+        type: boolean
+        default: false
 
 concurrency:
   group: desktop-packages-${{ github.event.pull_request.number || github.run_id }}
@@ -33,16 +38,17 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-          # The two stock package builders compare the exact PR or main push revisions.
-          fetch-depth: ${{ github.event_name != 'workflow_dispatch' && (github.job == 'mac-stock' || github.job == 'windows') && '0' || '1' }}
-          filter: ${{ github.event_name != 'workflow_dispatch' && (github.job == 'mac-stock' || github.job == 'windows') && 'blob:none' || '' }}
+          # The stock package builders compare the exact PR or main push revisions.
+          fetch-depth: ${{ github.event_name != 'workflow_dispatch' && (github.job == 'linux' || github.job == 'mac-stock' || github.job == 'windows') && '0' || '1' }}
+          filter: ${{ github.event_name != 'workflow_dispatch' && (github.job == 'linux' || github.job == 'mac-stock' || github.job == 'windows') && 'blob:none' || '' }}
       - &review-scope
-        name: Select installed connection and first-run checks
-        if: github.job == 'mac-stock' || github.job == 'windows'
+        name: Select installed package checks
+        if: github.job == 'linux' || github.job == 'mac-stock' || github.job == 'windows'
         id: review-scope
         shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          MODEL_REPAIR_REQUESTED: ${{ inputs.model_repair || false }}
           BEFORE_SHA: ${{ github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: bash verification/installed-package-scope.sh
@@ -104,7 +110,14 @@ jobs:
           done
       - name: Transcribe the licensed recording with the pinned desktop recognizer
         if: runner.os == 'Linux' || matrix.suite == 'native-tests'
-        run: python3 verification/test-desktop-dictation.py
+        env:
+          CHECK_MODEL_REPAIR: ${{ steps.review-scope.outputs.model_repair }}
+        run: |
+          if [[ "$CHECK_MODEL_REPAIR" == true ]]; then
+            python3 verification/test-desktop-dictation.py --keep-verified-model "$RUNNER_TEMP/installed-repair"
+          else
+            python3 verification/test-desktop-dictation.py
+          fi
       - name: Run the linked ONNX dependency regression
         if: runner.os == 'Linux' || matrix.suite == 'native-tests'
         working-directory: desktop/src-tauri
@@ -115,6 +128,8 @@ jobs:
           cargo test --locked --lib "$test_name" -- --exact | tee "$RUNNER_TEMP/onnx-test.log"
           grep -Fqx "test $test_name ... ok" "$RUNNER_TEMP/onnx-test.log"
       - name: Check installed Debian package
+        env:
+          CHECK_MODEL_REPAIR: ${{ steps.review-scope.outputs.model_repair }}
         if: runner.os == 'Linux'
         run: |
           container=$(docker run -d --init --network bridge \
@@ -131,7 +146,8 @@ jobs:
               test "$(ls /sys/class/net)" = lo
               echo "Only the loopback interface is present for the desktop lifecycle check."
               useradd --create-home yap-smoke
-              test_home=$(runuser -u yap-smoke -- mktemp -d)
+              test_home=/home/yap-smoke/package-test
+              runuser -u yap-smoke -- mkdir -m 700 "$test_home"
               profile="$test_home/.local/share/com.mcnatg1.yap"
               check_launch() {
                 runuser -u yap-smoke -- dbus-run-session -- xvfb-run -a \
@@ -150,6 +166,23 @@ jobs:
               check_launch --recover both
               check_profile verify
             '
+          if [[ "$CHECK_MODEL_REPAIR" == true ]]; then
+            repair_profile_home=/home/yap-smoke/package-test
+            profile="$repair_profile_home/.local/share/com.mcnatg1.yap"
+            docker cp "$RUNNER_TEMP/installed-repair/models" "$container:$profile/"
+            docker exec "$container" chown -R yap-smoke:yap-smoke "$profile/models"
+            model_check() {
+              docker exec "$container" runuser -u yap-smoke -- env HOME="$repair_profile_home" XDG_DATA_HOME="$repair_profile_home/.local/share" \
+                XDG_CONFIG_HOME="$repair_profile_home/.config" NO_AT_BRIDGE=0 GTK_MODULES=gail:atk-bridge \
+                timeout --kill-after=5 120 dbus-run-session -- xvfb-run -a python3 verification/test-installed-model-repair.py "$1"
+            }
+            model_check damage
+            docker network connect bridge "$container"
+            model_check repair
+            docker network disconnect bridge "$container"
+            model_check relaunch
+            docker exec "$container" runuser -u yap-smoke -- python3 verification/package-profile.py verify "$profile"
+          fi
       - &review-installer
         name: Identify the stock installer for connection review
         if: steps.review-scope.outputs.required == 'true'
