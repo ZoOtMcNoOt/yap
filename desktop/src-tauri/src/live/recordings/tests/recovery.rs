@@ -580,11 +580,22 @@ fn copy_of_a_committed_wav_is_exact_and_never_overwrites_or_exports_changed_audi
     assert!(!changed.exists());
     std::fs::write(&path, &original).unwrap();
     let sidecar = dir.join(&capture.manifest.capture_sidecar_file);
+    let original_sidecar = std::fs::read(&sidecar).unwrap();
     assert!(export_saved_wav(&dir, &session, &app_data, || {
         std::fs::write(&sidecar, b"{}").unwrap();
         Ok(Some(changed.clone()))
     })
     .is_err());
     assert!(!changed.exists());
+    std::fs::remove_file(&sidecar).unwrap();
+    std::fs::create_dir(&sidecar).unwrap();
+    assert!(export_saved_wav(&dir, &session, &app_data, || panic!(
+        "invalid capture offered"
+    ))
+    .is_err());
+    std::fs::remove_dir(&sidecar).unwrap();
+    std::fs::write(sidecar, original_sidecar).unwrap();
+    save(&changed).unwrap();
+    assert_eq!(std::fs::read(&changed).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }

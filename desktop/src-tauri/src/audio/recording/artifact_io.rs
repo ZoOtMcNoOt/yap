@@ -190,12 +190,7 @@ pub(super) fn read_open_file(file: &mut File) -> Result<String, String> {
 }
 
 #[cfg(unix)]
-pub(super) fn open_no_follow(path: &Path) -> std::io::Result<File> {
-    OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW)
-        .open(path)
-}
+pub(super) use crate::bounded_file::open_no_follow;
 
 #[cfg(unix)]
 fn open_no_follow_update(path: &Path) -> std::io::Result<File> {
