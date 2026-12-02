@@ -263,11 +263,13 @@ test("Open Home recovers from a native rejection without losing the saved notice
   expect(unhandled).toEqual([]);
 });
 
-test("a delivery failure stays distinct from a capture error and a saved recovery", async ({ page }) => {
-  await openOverlayPreview(page);
+test("a delivery failure stays distinct from a capture error and a saved recovery with idle controls hidden", async ({ page }) => {
+  await openOverlayPreview(page, "&visibility=hidden&status=listening&activeCaptureMode=toggle");
   await page.setViewportSize({ width: 480, height: 140 });
   const root = page.getByRole("toolbar", { name: "Yap dictation controls" });
   const message = "Could not copy the transcript.";
+  await root.getByRole("button", { name: "Finish recording" }).click();
+  await expect(root.getByRole("status")).toHaveText("Transcribing.");
   await setLiveView(page, { status: "idle", delivery: { status: "unavailable", message } });
   await expect(root.getByRole("alert")).toHaveText(message);
   await expect(root.locator("p")).toHaveText(message);
@@ -284,13 +286,9 @@ test("a delivery failure stays distinct from a capture error and a saved recover
   await setLiveView(page, { status: "blocked", error, delivery: null });
   await expect(root.getByRole("button", { name: "Open Home" })).toHaveCount(0);
   await expect(root.getByRole("button", { name: "Retry dictation" })).toBeVisible();
-});
 
-test("hidden idle preference renders no island", async ({ page }) => {
-  await openOverlayPreview(page, "&visibility=hidden&status=idle");
-
-  await expect(page.getByTestId("live-overlay-root")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Start dictating" })).toHaveCount(0);
+  await setLiveView(page, { status: "idle", error: null });
+  await expect(root).toHaveCount(0);
 });
 
 test("showing a previously expanded hidden island always returns collapsed", async ({ page }) => {
