@@ -1,14 +1,15 @@
 # Ten-minute recording import on installed Debian
 
-Three imports through **Transcribe → Choose files → Confirm language** each created one job and delivered all 9,600,000 original PCM16 samples to the worker in 20 uploads. Each saved result survived restarting the app. With the service stopped, **Home → Copy transcript** put the expected text on the system clipboard. [Earlier short-format installer checks](https://github.com/ZoOtMcNoOt/yap/actions/runs/46457175734/job/141983221683)
+Four imports through **Transcribe → Choose files → Confirm language** each created one job and delivered all 9,600,000 original PCM16 samples to the worker in 20 uploads. Three trials also verified **Home → Copy transcript** after a restart with the service stopped. In the pilot, the immediate clipboard read failed after the app saved the correct result. The subsequent trials waited for the system clipboard. [Earlier short-format installer checks](https://github.com/ZoOtMcNoOt/yap/actions/runs/46457175734/job/141983221683)
 
-| Fresh profile | Language confirmation to saved job | Native RSS before confirmation | Native peak RSS at completion |
+| Fresh profile | Language confirmation to saved job | Native peak RSS before confirmation | Native peak RSS at completion |
 | --- | ---: | ---: | ---: |
+| Pilot | 2.74 s | 215.8 MiB | 220.0 MiB |
 | 1 | 2.65 s | 213.9 MiB | 218.1 MiB |
 | 2 | 3.04 s | 215.8 MiB | 220.0 MiB |
 | 3 | 3.14 s | 212.4 MiB | 216.8 MiB |
 
-Time starts at the accessibility action on **Confirm language** and ends when a read-only poll of the native SQLite ledger first sees `complete` (50 ms polling interval). It includes local preparation, loopback upload, deterministic service response and saving. The native process’s Linux `VmHWM` increased by 4.2–4.4 MiB from its pre-confirmation high-water mark. WebKit subprocesses and the server have separate address spaces and are excluded. The median was 3.04 s in this warmed environment.
+Time starts at the accessibility action on **Confirm language** and ends when a read-only poll of the native SQLite ledger first sees `complete` (50 ms polling interval). It includes local preparation, loopback upload, deterministic service response and saving. The native process’s Linux `VmHWM` increased by 4.2–4.4 MiB from its pre-confirmation high-water mark. WebKit subprocesses and the server have separate address spaces and are excluded. Across all four completed imports the median was 2.89 s. Within the three trials that also verified the post-restart clipboard it was 3.04 s. These measurements used a warmed environment.
 
 ## Reproduction
 
