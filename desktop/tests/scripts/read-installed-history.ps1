@@ -8,6 +8,7 @@ Add-Type -AssemblyName UIAutomationTypes
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -ReferencedAssemblies ([Windows.Automation.AutomationElement].Assembly.Location), ([Windows.Automation.InvokePatternIdentifiers].Assembly.Location) -TypeDefinition @"
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Automation;
@@ -16,7 +17,21 @@ public static class HistoryDesktop {
   [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr window);
   [DllImport("user32.dll")] public static extern bool IsWindow(System.IntPtr window);
-  [DllImport("user32.dll")] public static extern System.IntPtr GetLastActivePopup(System.IntPtr owner);
+  private delegate bool EnumWindowCallback(IntPtr window, IntPtr parameter);
+  [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowCallback callback, IntPtr parameter);
+  [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+  [DllImport("user32.dll")] private static extern bool IsWindowEnabled(IntPtr window);
+  [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr window, uint command);
+  public static IntPtr[] VisibleOwnedWindows(IntPtr owner) {
+    const uint GW_OWNER = 4;
+    var windows = new List<IntPtr>();
+    EnumWindows((window, unused) => {
+      if (GetWindow(window, GW_OWNER) == owner && IsWindowVisible(window) && IsWindowEnabled(window))
+        windows.Add(window);
+      return true;
+    }, IntPtr.Zero);
+    return windows.ToArray();
+  }
 }
 
 // WebView2 can report the scoped button activation even when the clipboard never changes.
@@ -77,8 +92,8 @@ function Wait-Control([string]$Label, [Windows.Automation.ControlType]$Type, $Ro
   }
   throw "The installed workspace did not expose '$Label'."
 }
-function Press-Button([string]$Label, [switch]$Expand) {
-  $button = Wait-Control $Label ([Windows.Automation.ControlType]::Button)
+function Press-Button([string]$Label, [switch]$Expand, $Root = $workspace) {
+  $button = Wait-Control $Label ([Windows.Automation.ControlType]::Button) $Root
   if ($Expand) {
     $disclosure = $null
     if ($button.TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$disclosure)) {
@@ -112,22 +127,33 @@ function Press-FocusedEnter($Button) {
   Focus-HistoryControl $Button
   [Windows.Forms.SendKeys]::SendWait("{ENTER}")
 }
-function Open-HistoryDialog([string]$Label, [string]$ExpectedTitle, [switch]$Keyboard) {
-  if ($Keyboard) { Press-FocusedEnter (Wait-Control $Label ([Windows.Automation.ControlType]::Button)) }
-  else { Press-Button $Label }
+function Open-HistoryDialog([string]$Label, [string]$ExpectedTitle, [switch]$Keyboard, $Root = $workspace) {
+  $owner = [IntPtr]$WindowHandle
+  $processId = $workspace.Current.ProcessId
+  if ($Keyboard) { Press-FocusedEnter (Wait-Control $Label ([Windows.Automation.ControlType]::Button) $Root) }
+  else { Press-Button $Label -Root $Root }
   $deadline = [Diagnostics.Stopwatch]::StartNew()
+  $sawOwned = $false
+  $sawExpected = $false
   while ($deadline.Elapsed.TotalSeconds -lt 15) {
-    $handle = [HistoryDesktop]::GetLastActivePopup([IntPtr]$WindowHandle)
-    if ($handle -ne [IntPtr]::Zero -and $handle -ne [IntPtr]$WindowHandle) {
-      $picker = [Windows.Automation.AutomationElement]::FromHandle($handle)
-      if ($ExpectedTitle.Equals($picker.Current.Name, [StringComparison]::Ordinal) -and $picker.Current.ProcessId -eq $workspace.Current.ProcessId) {
-        if ([HistoryDesktop]::GetForegroundWindow() -eq $handle) { return $handle }
-        $null = [HistoryDesktop]::SetForegroundWindow($handle)
+    foreach ($handle in [HistoryDesktop]::VisibleOwnedWindows($owner)) {
+      $sawOwned = $true
+      try {
+        $picker = [Windows.Automation.AutomationElement]::FromHandle($handle)
+        if ($picker.Current.ProcessId -ne $processId -or -not $ExpectedTitle.Equals($picker.Current.Name, [StringComparison]::Ordinal)) { continue }
+      } catch [Windows.Automation.ElementNotAvailableException] { continue }
+      catch [ArgumentException] {
+        if ([HistoryDesktop]::IsWindow($handle)) { throw }
+        continue
       }
+      $sawExpected = $true
+      $foreground = [HistoryDesktop]::GetForegroundWindow()
+      if ($foreground -eq $handle) { return $handle }
+      if ($foreground -eq $owner) { $null = [HistoryDesktop]::SetForegroundWindow($handle) }
     }
     Start-Sleep -Milliseconds 100
   }
-  throw "The installed workspace did not open its native file dialog."
+  throw "The installed workspace did not foreground '$ExpectedTitle' after '$Label' (visible owned window=$sawOwned, expected title and process=$sawExpected)."
 }
 
 function Invoke-ClipboardOperation([IntPtr]$Owner, [Diagnostics.Stopwatch]$Timer, [scriptblock]$Operation) {
@@ -416,7 +442,8 @@ function Test-TimedOriginal([string]$FixtureDirectory, [switch]$Flac) {
   }
   if (-not $dialog) { throw "The original recording chooser was outside the $name review." }
 
-  $picker = Open-HistoryDialog $choose $choose -Keyboard
+  Write-Host "Checking the initial original-file choice for $name."
+  $picker = Open-HistoryDialog $choose $choose -Keyboard -Root $dialog
   if ($Flac) {
     Set-PickerFilename $picker (Join-Path $ProfileDirectory "retagged/markers.flac")
     Complete-HistoryDialog $picker "Open"
@@ -437,7 +464,8 @@ function Test-TimedOriginal([string]$FixtureDirectory, [switch]$Flac) {
     return $true
   }
 
-  $picker = Open-HistoryDialog $choose $choose -Keyboard
+  Write-Host "Checking the matching original-file choice for $name."
+  $picker = Open-HistoryDialog $choose $choose -Keyboard -Root $dialog
   Set-PickerFilename $picker $source
   Complete-HistoryDialog $picker "Open"
   $playLabel = "Play recording $($dialog.Current.Name)"
