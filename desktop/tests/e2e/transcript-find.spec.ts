@@ -48,3 +48,18 @@ test("find a new phrase inside a recording without changing the library search",
   await review.getByRole("button", { name: "Close", exact: true }).click();
   await expect(librarySearch).toHaveValue("decisions");
 });
+
+test("Mac readers use Command-F and leave Control-F available for text navigation", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, "platform", { value: "MacIntel" }));
+  await installRecordingJourneyBridge(page, "complete");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Review recording restored.mp3" }).click();
+  const review = page.getByRole("dialog", { name: "restored.mp3" });
+  const search = review.getByRole("searchbox", { name: "Find in transcript" });
+  await expect(search).toBeVisible();
+  await review.getByRole("button", { name: "Close", exact: true }).focus();
+  await page.keyboard.press("Control+f");
+  await expect(search).not.toBeFocused();
+  await page.keyboard.press("Meta+f");
+  await expect(search).toBeFocused();
+});

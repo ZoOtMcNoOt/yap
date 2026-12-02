@@ -15,8 +15,9 @@ function MatchArrow({ down = false }: { down?: boolean }) {
   );
 }
 
-export function TranscriptReading({ children, searchQuery, singleSpeaker, text }: {
+export function TranscriptReading({ children, isMac, searchQuery, singleSpeaker, text }: {
   children?: ReactNode;
+  isMac: boolean;
   searchQuery?: string;
   singleSpeaker: boolean;
   text: string;
@@ -42,15 +43,16 @@ export function TranscriptReading({ children, searchQuery, singleSpeaker, text }
     const scope = input?.closest<HTMLElement>('[role="dialog"]') ?? input?.closest<HTMLElement>('[data-slot="card"]');
     if (!input || !scope) return;
     const focusFind = (event: KeyboardEvent) => {
+      const modifier = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
       if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey
-        || event.ctrlKey === event.metaKey || event.key.toLowerCase() !== "f") return;
+        || !modifier || event.key.toLowerCase() !== "f") return;
       event.preventDefault();
       input.focus();
       input.select();
     };
     scope.addEventListener("keydown", focusFind);
     return () => scope.removeEventListener("keydown", focusFind);
-  }, []);
+  }, [isMac]);
 
   useLayoutEffect(() => {
     if (!match) return;
@@ -80,7 +82,7 @@ export function TranscriptReading({ children, searchQuery, singleSpeaker, text }
         <label className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 focus-within:ring-2 focus-within:ring-ring">
           <MagnifyingGlass aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
           <input
-            aria-keyshortcuts="Control+F Meta+F"
+            aria-keyshortcuts={isMac ? "Meta+F" : "Control+F"}
             aria-label="Find in transcript"
             autoComplete="off"
             className="h-8 w-32 min-w-12 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
@@ -143,7 +145,7 @@ export function TranscriptReading({ children, searchQuery, singleSpeaker, text }
           )}
         </div>
       {showTurns ? (
-        <div className={match ? "scroll-mt-14 [&_section]:scroll-mt-14" : undefined} ref={turns}>{children}</div>
+        <div className="scroll-mt-14 [&_section]:scroll-mt-14" ref={turns}>{children}</div>
       ) : (
         <pre
           aria-label="Transcript text"

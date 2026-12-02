@@ -378,7 +378,7 @@ export function TranscriptPanel({
               </div>
             ) : isDone ? (
               transcriptText.state === "ready" ? (
-                <TranscriptReading key={item?.outputPath} searchQuery={searchQuery} singleSpeaker={speakerProjection?.mode === "plain"} text={transcriptText.text}>
+                <TranscriptReading key={item?.outputPath} isMac={isMac} searchQuery={searchQuery} singleSpeaker={speakerProjection?.mode === "plain"} text={transcriptText.text}>
                   {speakerPage && (
                     <div className="space-y-5" data-testid="speaker-attributed-transcript">
                       {speakerPage.turns.map((turn, index) => (
