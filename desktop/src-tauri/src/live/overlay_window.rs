@@ -202,16 +202,12 @@ pub(crate) fn ensure_surface_for(
         position(app, &window, width)?;
         apply_visible_region(&window, width, height)?;
         IDLE_COLLAPSED_ACTIVE.store(surface == "collapsed", Ordering::Release);
-        // On macOS showing a visible NSWindow makes it key. Refreshing the pill
-        // must leave keyboard focus in the workspace or the user's current app.
-        #[cfg(target_os = "macos")]
+        // Refreshing a visible pill does not need to map or activate it again.
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if window.is_visible().unwrap_or(false) {
             return Ok(());
         }
-        window
-            .show()
-            .map_err(|err| format!("Failed to show live overlay: {err}"))?;
-        return Ok(());
+        return show_overlay(&window);
     }
 
     let (x, y) = position_for_width(app, width);
@@ -233,7 +229,9 @@ pub(crate) fn ensure_surface_for(
     .focused(false)
     .focusable(true);
     #[cfg(target_os = "linux")]
-    let builder = builder.inner_size_constraints(linux_surface_constraints(width, height));
+    let builder = builder
+        .inner_size_constraints(linux_surface_constraints(width, height))
+        .visible(false);
     let window = builder
         .build()
         .map_err(|err| format!("Failed to create live overlay: {err}"))?;
@@ -244,6 +242,8 @@ pub(crate) fn ensure_surface_for(
     apply_visible_region(&window, width, height)?;
     IDLE_COLLAPSED_ACTIVE.store(surface == "collapsed", Ordering::Release);
     position(app, &window, width)?;
+    #[cfg(target_os = "linux")]
+    show_overlay(&window)?;
     Ok(())
 }
 
@@ -631,6 +631,36 @@ fn make_system_window(window: &tauri::WebviewWindow) -> Result<(), String> {
         .map_err(|err| format!("Failed to refresh live overlay window style: {err}"))?;
     }
     Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn show_overlay(window: &tauri::WebviewWindow) -> Result<(), String> {
+    use gtk::prelude::GtkWindowExt;
+
+    // GTK must apply the passive-map hint before showing a hidden recording
+    // pill. The dedicated focus shortcut still calls set_focus explicitly.
+    let overlay = window.clone();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    window
+        .run_on_main_thread(move || {
+            let result = overlay.gtk_window().and_then(|gtk| {
+                gtk.set_focus_on_map(false);
+                overlay.show()
+            });
+            let _ = sender.send(result);
+        })
+        .map_err(|err| format!("Failed to schedule the live overlay on GTK: {err}"))?;
+    receiver
+        .recv()
+        .map_err(|err| format!("GTK closed before showing the live overlay: {err}"))?
+        .map_err(|err| format!("Failed to show live overlay on GTK: {err}"))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn show_overlay(window: &tauri::WebviewWindow) -> Result<(), String> {
+    window
+        .show()
+        .map_err(|err| format!("Failed to show live overlay: {err}"))
 }
 
 #[cfg(not(target_os = "windows"))]
