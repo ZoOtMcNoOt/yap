@@ -5,7 +5,7 @@ import {
   isHistoryBodySearchPending,
   projectHistorySearchDisplay,
 } from "@/components/history/history-search";
-import { visibleTranscriptChange } from "@/components/transcript-correction/transcript-correction-preview";
+import { visibleTranscriptChanges } from "@/components/transcript-correction/transcript-correction-preview";
 import { archivistIngestionIsActive } from "@/archivist";
 import { transcriptCorrectionIsActive } from "@/transcript-correction";
 
@@ -66,13 +66,31 @@ describe("product surface contracts", () => {
     expect(archivistIngestionIsActive("failed")).toBe(false);
   });
 
-  it("marks the exact changed region while preserving shared source text", () => {
-    expect(visibleTranscriptChange("Dose is twenty mg.", "Dose is 20 mg.")).toEqual({
-      before: "Dose is ",
-      original: "twenty",
-      corrected: "20",
-      after: " mg.",
-    });
+  it("preserves exact text and leaves the passage between corrections unmarked", () => {
+    const shared = "\r\nCafe\u0301 👩🏽‍💻 東京 stays exactly as written.\n\n";
+    const original = `Dose is twenty mg.${shared}Meet Monday.`;
+    const accepted = `Dose is 20 mg.${shared}Meet Friday.`;
+    const changes = visibleTranscriptChanges(original, accepted)!;
+    expect(changes.filter(part => !part.added).map(part => part.value).join("")).toBe(original);
+    expect(changes.filter(part => !part.removed).map(part => part.value).join("")).toBe(accepted);
+    expect(changes.filter(part => part.added).map(part => part.value)).toEqual(["20", "Friday"]);
+    expect(changes.filter(part => part.removed).map(part => part.value)).toEqual(["twenty", "Monday"]);
+  });
+
+  it("keeps whole graphemes intact when marking small spelling changes", () => {
+    const changes = visibleTranscriptChanges("Cafe\u0301 👩🏽‍💻", "Café 👨🏽‍💻")!;
+    expect(changes.filter(part => part.removed).map(part => part.value)).toEqual(["e\u0301", "👩🏽‍💻"]);
+    expect(changes.filter(part => part.added).map(part => part.value)).toEqual(["é", "👨🏽‍💻"]);
+  });
+
+  it("can localize one small edit inside a large transcript with exact Unicode context", () => {
+    const context = "Cafe\u0301 東京 🧑🏽‍🎨\r\n".repeat(4000);
+    const original = `${context}Frday${context}`;
+    const corrected = `${context}Friday${context}`;
+    const changes = visibleTranscriptChanges(original, corrected)!;
+    expect(changes.filter(part => part.added).map(part => part.value)).toEqual(["i"]);
+    expect(changes.filter(part => !part.added).map(part => part.value).join("")).toBe(original);
+    expect(changes.filter(part => !part.removed).map(part => part.value).join("")).toBe(corrected);
   });
 
   it("allows only the loopback media owner and removes the asset protocol", () => {

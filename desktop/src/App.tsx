@@ -34,6 +34,8 @@ import { isAudioOnlySavedRecording, isRecoverableTranscriptHistoryEntry } from "
 import { isRecordingFinished } from "@/lib/recording-job";
 import { workspaceCopy } from "@/lib/workspace";
 import { fireAndReport } from "@/lib/fire-and-report";
+import { historyCatalogEntryKey } from "@/history-catalog";
+import type { TranscriptFindPlace } from "@/components/transcript-reading";
 import { cn } from "@/lib/utils";
 import {
   fixedBatchLanguageOptions,
@@ -50,6 +52,15 @@ export default function App() {
   const workspaceHeadingRef = useRef<HTMLHeadingElement>(null);
   const importHeadingRef = useRef<HTMLHeadingElement>(null);
   const focusImportsOnMount = useRef(false);
+  const activeFindPlace = useRef<TranscriptFindPlace>(undefined);
+  const correctionPassage = useRef<{ entryKey: string; authority: string; place: TranscriptFindPlace }>(undefined);
+  const focusCorrectionsOnMount = useRef(false);
+  const attachCorrectionHeading = useCallback((heading: HTMLDivElement | null) => {
+    if (heading && focusCorrectionsOnMount.current) {
+      focusCorrectionsOnMount.current = false;
+      heading.focus();
+    }
+  }, []);
   const attachImportHeading = useCallback((heading: HTMLHeadingElement | null) => {
     importHeadingRef.current = heading;
     if (heading && focusImportsOnMount.current) {
@@ -109,6 +120,9 @@ export default function App() {
   } = useWorkspaceNavigation({
     onOpenDetails: () => void settingsRefreshRef.current(),
   });
+  const settings = useSettingsControl({
+    onStatusChange: setStatus,
+  });
   const {
     clearHistorySelectionIf,
     closeHistoryReview,
@@ -118,13 +132,16 @@ export default function App() {
     reviewSearchQuery,
     selectHistoryEntry,
     selectQueueItem,
-    selectedHistoryItem,
-    selectedHistoryEntry,
+    readOriginalFromCorrection,
+    originalReaderOpener,
+    reviewItem,
+    reviewEntry,
     selectedHistoryOutput,
     selectedId,
     selectedItem,
   } = useRecordingSelection({
-    history, queue, reviewAvailable: workspaceView === "home" && !detailsOpen && !helpOpen,
+    history, queue, authorityRevision: settings.serverSnapshot.authorityRevision,
+    reviewWorkspace: !detailsOpen && !helpOpen && (workspaceView === "home" || workspaceView === "correct") ? workspaceView : undefined,
   });
   const { detail: speakerTranscript, refresh: refreshSpeakerTranscript, invalidate: invalidateSpeakerTranscript } = useHistorySpeakerTranscript(displayedHistoryEntry);
   const speakerExportIdentity = displayedHistoryEntry?.origin === "remote" && displayedHistoryEntry.sessionId && speakerTranscript.status === "ready"
@@ -179,9 +196,6 @@ export default function App() {
     replaceRecoveredHistoryEntry,
     rememberHiddenHistoryEntry,
     selectHistoryEntry,
-  });
-  const settings = useSettingsControl({
-    onStatusChange: setStatus,
   });
   const localServer = useLocalServerOffer({ serverState: settings.serverState });
   const stagingAvailable = settings.serverState === "ready" && settings.serverSnapshot.capabilities.archivistIngestions;
@@ -246,6 +260,14 @@ export default function App() {
   const showHistory = workspaceView === "home";
   const showTranscript = workspaceView === "transcribe" || workspaceView === "correct";
   const showCorrection = workspaceView === "correct";
+  const correctionEntryKey = displayedHistoryEntry && historyCatalogEntryKey(displayedHistoryEntry);
+  const authority = settings.serverSnapshot.authorityRevision;
+  const sameCorrection = showCorrection && correctionPassage.current?.entryKey === correctionEntryKey
+    && correctionPassage.current?.authority === authority;
+  useEffect(() => {
+    if (!sameCorrection) correctionPassage.current = undefined;
+  }, [sameCorrection]);
+
   const showKnowledge = workspaceView === "knowledge";
 
   useEffect(() => {
@@ -289,6 +311,11 @@ export default function App() {
     previewHistoryEntry,
     previewText,
   } = useTranscriptPreview(loadHistoryPreviewText);
+
+  function rememberCorrectionPassage() {
+    const place = activeFindPlace.current;
+    correctionPassage.current = correctionEntryKey && place ? { entryKey: correctionEntryKey, authority, place } : undefined;
+  }
 
   function openHistoryEntry(entry: TranscriptHistoryEntry, searchQuery?: string) {
     selectHistoryEntry(entry, searchQuery);
@@ -342,6 +369,8 @@ export default function App() {
 
       {showCorrection ? (
         <TranscriptCorrectionPanel
+          key={JSON.stringify([authority, correctionEntryKey])}
+          headingRef={attachCorrectionHeading}
           exportBusy={exportBusy}
           exportFailure={acceptedExportFailure}
           onExportAccepted={exportAcceptedCorrection}
@@ -350,6 +379,7 @@ export default function App() {
           item={selectedItem}
           onOpenHelp={() => openWorkspace("help")}
           onOpenHistory={() => openWorkspace("home")}
+          onReadOriginal={displayedHistoryEntry ? readOriginalFromCorrection : undefined}
           onOpenSettings={() => openWorkspace("details", "server")}
           originalText={selectedItem?.outputPath ? transcriptText[selectedItem.outputPath] : undefined}
         />
@@ -476,7 +506,10 @@ export default function App() {
       <AppOverlays
         onExportTimed={onExportTimed}
         speakerFailure={speakerFailure}
-        closeHistoryReview={closeHistoryReview}
+        closeHistoryReview={() => {
+          if (showCorrection && historyReviewOpen) rememberCorrectionPassage();
+          closeHistoryReview();
+        }}
         closeTranscriptPreview={closeTranscriptPreview}
         copyTranscript={copyTranscript}
         exportTranscript={exportTranscript}
@@ -486,7 +519,15 @@ export default function App() {
         settingsTarget={settingsTarget}
         helpOpen={helpOpen}
         historyJob={historyJob}
-        historyReviewOpen={workspaceView === "home" && historyReviewOpen && Boolean(selectedHistoryItem) && !detailsOpen && !helpOpen}
+        historyReviewOpen={historyReviewOpen}
+        originalReaderOpener={originalReaderOpener}
+        findVisit={{ current: activeFindPlace, initial: sameCorrection ? correctionPassage.current?.place : undefined }}
+        onReviewCorrections={showHistory && historyReviewOpen ? () => {
+          rememberCorrectionPassage();
+          focusCorrectionsOnMount.current = true;
+          closeHistoryReview();
+          openWorkspace("correct");
+        } : undefined}
         languageOptions={languageOptions}
         onDetailsOpenChange={onDetailsOpenChange}
         onHelpOpenChange={onHelpOpenChange}
@@ -498,10 +539,10 @@ export default function App() {
         previewText={previewText}
         revealPath={revealPath}
         reviewSearchQuery={reviewSearchQuery}
-        knowledgeStaging={(stagingAvailable || archivist.active) && stagingRecordingId && selectedHistoryEntry?.recordingId === stagingRecordingId
+        knowledgeStaging={(stagingAvailable || archivist.active) && stagingRecordingId && reviewEntry?.recordingId === stagingRecordingId
           ? archivist : undefined}
-        selectedHistoryItem={selectedHistoryItem}
-        selectedHistoryEntry={selectedHistoryEntry}
+        selectedHistoryItem={reviewItem}
+        selectedHistoryEntry={reviewEntry}
         speakerTranscript={speakerTranscript}
         settings={settings}
         status={status}

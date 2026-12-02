@@ -10,7 +10,7 @@ import { Question as HelpCircle } from "@phosphor-icons/react/Question";
 import { ArrowCounterClockwise as RotateCcw } from "@phosphor-icons/react/ArrowCounterClockwise";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 
-import { TranscriptReading } from "@/components/transcript-reading";
+import { TranscriptReading, type TranscriptFindVisit } from "@/components/transcript-reading";
 import { RecordingPlayer } from "@/components/playback/recording-player";
 import { useOriginalRecordingPicker } from "@/components/playback/use-original-recording-picker";
 import { useSpeakerTurnSeek } from "@/components/playback/use-speaker-turn-seek";
@@ -95,6 +95,7 @@ export function TranscriptPanel({
   onReveal,
   running,
   searchQuery,
+  findVisit,
   speakerTranscript,
   text,
   textError,
@@ -121,6 +122,7 @@ export function TranscriptPanel({
   onReveal: (path: string) => void;
   running: boolean;
   searchQuery?: string;
+  findVisit?: TranscriptFindVisit;
   speakerTranscript?: SpeakerTranscriptDetailState;
   text?: string;
   textError?: string;
@@ -430,7 +432,7 @@ export function TranscriptPanel({
               </div>
             ) : isDone ? (
               transcriptText.state === "ready" ? (
-                <TranscriptReading key={item?.outputPath} isMac={isMac} searchQuery={searchQuery} singleSpeaker={speakerProjection?.mode === "plain"} text={transcriptText.text}>
+                <TranscriptReading key={item?.outputPath} isMac={isMac} findVisit={findVisit} searchQuery={searchQuery} singleSpeaker={speakerProjection?.mode === "plain"} text={transcriptText.text}>
                   {speakerPage && (
                     <div className="space-y-5" data-testid="speaker-attributed-transcript">
                       <span className="sr-only" role="status">{turnSeek.notice}</span>
