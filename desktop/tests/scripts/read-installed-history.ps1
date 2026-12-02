@@ -211,6 +211,45 @@ function Wait-FindState([string]$Description, [scriptblock]$Observe) {
   throw "The installed reader did not reach $Description."
 }
 
+function Test-ReaderCopy($Dialog, [string]$Recording, [string]$SourceText) {
+  $copy = Wait-Control "Copy transcript for $Recording" ([Windows.Automation.ControlType]::Button) $Dialog
+  $expected = $SourceText.Replace("`r`n", "`n")
+  $marker = "Before copying " + [Guid]::NewGuid()
+  [Windows.Forms.Clipboard]::SetText($marker)
+  if (-not $marker.Equals([Windows.Forms.Clipboard]::GetText(), [StringComparison]::Ordinal)) { throw "Could not initialize the disposable clipboard." }
+  $before = [HistoryDesktop]::GetClipboardSequenceNumber()
+  Press-FocusedEnter $copy
+
+  $timer = [Diagnostics.Stopwatch]::StartNew()
+  $copied = $marker
+  do {
+    if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus while copying '$Recording'." }
+    $failure = Find-Control "Copy failed" ([Windows.Automation.ControlType]::Text)
+    if ($failure -and -not $failure.Current.IsOffscreen) { throw "The installed reader reported Copy failed for '$Recording'." }
+    $receipt = Find-Control "Transcript copied" ([Windows.Automation.ControlType]::Text)
+    $confirmed = $receipt -and -not $receipt.Current.IsOffscreen
+    $changed = [HistoryDesktop]::GetClipboardSequenceNumber() -ne $before
+    $expired = $timer.Elapsed.TotalSeconds -ge 10
+    # Let WebView2 finish writing before opening the clipboard. Request the final
+    # data even without a sequence change, since Windows can delay rendering it.
+    if ($confirmed -or $changed -or $expired) {
+      try {
+        $copied = [Windows.Forms.Clipboard]::GetText([Windows.Forms.TextDataFormat]::UnicodeText)
+        if (-not $marker.Equals($copied, [StringComparison]::Ordinal) -and
+            $expected.Equals($copied.Replace("`r`n", "`n"), [StringComparison]::Ordinal)) { return }
+      } catch [System.Runtime.InteropServices.ExternalException] {
+        # CLIPBRD_E_CANT_OPEN means another process still has the clipboard open.
+        if ($_.Exception.HResult -ne -2147221040 -or $expired) { throw }
+      }
+    }
+    if ($expired) {
+      $retainedMarker = $marker.Equals($copied, [StringComparison]::Ordinal)
+      throw "Copy from '$Recording' timed out (confirmed=$confirmed, sequence changed=$changed, marker retained=$retainedMarker, button focused=$($copy.Current.HasKeyboardFocus), copied length=$($copied.Length), expected length=$($expected.Length))."
+    }
+    Start-Sleep -Milliseconds 100
+  } while ($true)
+}
+
 function Get-RecordingReader([string]$Recording) {
   $dialog = Wait-Control "Copy transcript for $Recording" ([Windows.Automation.ControlType]::Button)
   while ($dialog -and $dialog.Current.Name -cne $Recording) {
@@ -312,14 +351,7 @@ function Test-CorrectionReaderReturn([string]$Reference) {
   Press-FocusedEnter (Wait-Control "Read original transcript" $button)
   $dialog = Get-RecordingReader $original
   Wait-ReaderMatch $dialog "o" "2 of 2"
-  $copy = Wait-Control "Copy transcript for $original" $button $dialog
-  $expected = [IO.File]::ReadAllText($Reference).Replace("`r`n", "`n")
-  $before = [HistoryDesktop]::GetClipboardSequenceNumber()
-  Press-FocusedEnter $copy
-  Wait-FindState "Copy to return the exact original text" {
-    $copied = [Windows.Forms.Clipboard]::GetText([Windows.Forms.TextDataFormat]::UnicodeText)
-    [HistoryDesktop]::GetClipboardSequenceNumber() -ne $before -and $expected.Equals($copied.Replace("`r`n", "`n"), [StringComparison]::Ordinal)
-  }
+  Test-ReaderCopy $dialog $original ([IO.File]::ReadAllText($Reference))
   [Windows.Forms.SendKeys]::SendWait("{ESC}")
   Wait-FindState "Escape to restore Read original transcript and accepted revision 1" {
     $opener = Find-Control "Read original transcript" $button
@@ -422,27 +454,7 @@ if (-not $matched) {
   throw "History verification timed out. Open action=$foundAction, visible transcript region=$foundRegion, text length=$observedLength, expected length=$($expected.Length)."
 }
 
-$copy = Wait-Control "Copy transcript for $recording" ([Windows.Automation.ControlType]::Button) $container
-$marker = "Before copying " + [Guid]::NewGuid()
-[Windows.Forms.Clipboard]::SetText($marker)
-if (-not $marker.Equals([Windows.Forms.Clipboard]::GetText(), [StringComparison]::Ordinal)) { throw "Could not initialize the disposable clipboard." }
-$expectedCopy = $reference.Replace("`r`n", "`n")
-$before = [HistoryDesktop]::GetClipboardSequenceNumber()
-Press-FocusedEnter $copy
-$copyDeadline = [Diagnostics.Stopwatch]::StartNew()
-do {
-  # Request the data so an owner using delayed rendering can supply its text.
-  $copied = [Windows.Forms.Clipboard]::GetText([Windows.Forms.TextDataFormat]::UnicodeText)
-  $retainedMarker = $marker.Equals($copied, [StringComparison]::Ordinal)
-  if (-not $retainedMarker -and $expectedCopy.Equals($copied.Replace("`r`n", "`n"), [StringComparison]::Ordinal)) { break }
-  $failure = Find-Control "Copy failed" ([Windows.Automation.ControlType]::Text)
-  if ($failure -and -not $failure.Current.IsOffscreen) { throw "The installed review reported Copy failed." }
-  if ($copyDeadline.Elapsed.TotalSeconds -ge 10) {
-    $changed = [HistoryDesktop]::GetClipboardSequenceNumber() -ne $before
-    throw "Copy from installed History timed out (clipboard changed=$changed, marker retained=$retainedMarker, copied length=$($copied.Length), expected length=$($reference.Length))."
-  }
-  Start-Sleep -Milliseconds 100
-} while ($true)
+Test-ReaderCopy $container $recording $reference
 Write-Host "Installed Windows History displayed and copied the complete saved transcript."
 Test-HistoryExport "Export original transcript for $recording" "Export original transcript" "transcript-export.txt" ([IO.File]::ReadAllBytes($ReferenceFile))
 if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The recording review lost focus before closing." }
