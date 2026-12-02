@@ -5,7 +5,7 @@ on:
     branches: [main]
   pull_request:
   schedule:
-    - cron: '23 5 * * 2'
+    - cron: '32 1 * * 2'
   workflow_dispatch:
 
 permissions:
@@ -46,14 +46,14 @@ jobs:
 
   analyze:
     name: Analyze (${{ matrix.language }})
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.language == 'swift' && 'macos-latest' || 'ubuntu-latest' }}
     permissions: &scan-permissions
       contents: read
       security-events: write
     strategy:
       fail-fast: false
       matrix:
-        language: [actions, csharp, javascript-typescript, python]
+        language: [actions, csharp, javascript-typescript, python, swift]
     env:
       SCAN_LANGUAGE: ${{ matrix.language }}
     steps: &scan-steps
@@ -63,7 +63,14 @@ jobs:
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           languages: ${{ env.SCAN_LANGUAGE }}
-          build-mode: none
+          build-mode: ${{ env.SCAN_LANGUAGE == 'swift' && 'manual' || 'none' }}
+      - name: Compile the macOS verification tools
+        if: env.SCAN_LANGUAGE == 'swift'
+        shell: bash
+        run: |
+          for source in verification/*.swift; do
+            swiftc "$source" -o "$RUNNER_TEMP/$(basename "$source" .swift)"
+          done
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           category: /language:${{ env.SCAN_LANGUAGE }}
