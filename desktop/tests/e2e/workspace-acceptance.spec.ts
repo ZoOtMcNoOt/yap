@@ -500,26 +500,6 @@ test("local model install failure/retry/cancel and ready projection stay indepen
   expect((await calls(page)).some((entry) => entry.command === "sign_in_to_server")).toBe(false);
 });
 
-test("Settings shows both the capture problem and the saved transcript recovery", async ({ page }) => {
-  await installWorkspaceAcceptanceBridge(page);
-  await page.goto("/");
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  const settings = page.getByRole("dialog", { name: "Settings" });
-  const error = "The microphone disconnected.";
-  const message = "Transcript saved. Copy it from Home.";
-  await page.evaluate(async ({ error, message }) => {
-    const host = globalThis as unknown as {
-      __TAURI_INTERNALS__: { invoke(command: string): Promise<object> };
-      __recordingJourney: { emitNativeEvent(name: string, payload: unknown): void };
-    };
-    const idle = await host.__TAURI_INTERNALS__.invoke("live_status");
-    host.__recordingJourney.emitNativeEvent("live-session", {
-      ...idle, status: "idle", error, delivery: { status: "copyFromHome", message },
-    });
-  }, { error, message });
-  await expect(settings.getByText(`${error} ${message}`, { exact: true })).toBeVisible();
-});
-
 test("Settings can stop capture while local model startup is pending", async ({ page }) => {
   await installWorkspaceAcceptanceBridge(page);
   await page.addInitScript(() => {
@@ -565,6 +545,26 @@ test("Settings can stop capture while local model startup is pending", async ({ 
     return host.stopCount;
   })).toBe(1);
   await expect(start).toBeEnabled();
+});
+
+test("Settings shows both the capture problem and the saved transcript recovery", async ({ page }) => {
+  await installWorkspaceAcceptanceBridge(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  const error = "The microphone disconnected.";
+  const message = "Transcript saved. Copy it from Home.";
+  await page.evaluate(async ({ error, message }) => {
+    const host = globalThis as unknown as {
+      __TAURI_INTERNALS__: { invoke(command: string): Promise<object> };
+      __recordingJourney: { emitNativeEvent(name: string, payload: unknown): void };
+    };
+    const idle = await host.__TAURI_INTERNALS__.invoke("live_status");
+    host.__recordingJourney.emitNativeEvent("live-session", {
+      ...idle, status: "idle", error, delivery: { status: "copyFromHome", message },
+    });
+  }, { error, message });
+  await expect(settings.getByText(`${error} ${message}`, { exact: true })).toBeVisible();
 });
 
 test("dictation can restart without waiting for a microphone rescan", async ({ page }) => {
