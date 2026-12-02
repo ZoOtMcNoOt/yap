@@ -1,7 +1,7 @@
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File, OpenOptions},
-    io::{Read, Seek, SeekFrom, Write},
+    io::Write,
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -93,47 +93,10 @@ pub(super) fn write_new_synced(path: &Path, bytes: &[u8]) -> Result<(), String> 
         .map_err(|error| format!("failed to sync prepared job artifact: {error}"))
 }
 
-pub(super) fn sha256_reader(
-    file: &mut File,
-    expected_bytes: u64,
-    ensure_active: &mut impl FnMut() -> Result<(), String>,
-) -> Result<String, String> {
-    file.seek(SeekFrom::Start(0))
-        .map_err(|error| format!("failed to seek imported recording: {error}"))?;
-    let mut digest = Sha256::new();
-    let mut buffer = [0_u8; 64 * 1024];
-    let mut remaining = expected_bytes;
-    while remaining > 0 {
-        ensure_active()?;
-        let requested = usize::try_from(remaining.min(buffer.len() as u64))
-            .map_err(|_| "imported recording hash length is out of range")?;
-        let read = file
-            .read(&mut buffer[..requested])
-            .map_err(|error| format!("failed to hash imported recording: {error}"))?;
-        if read == 0 {
-            return Err("imported recording changed while it was being hashed".into());
-        }
-        digest.update(&buffer[..read]);
-        remaining -= read as u64;
-    }
-    ensure_active()?;
-    let mut trailing = [0_u8; 1];
-    if file
-        .read(&mut trailing)
-        .map_err(|error| format!("failed to verify imported recording length: {error}"))?
-        != 0
-    {
-        return Err("imported recording changed while it was being hashed".into());
-    }
-    Ok(format_digest(digest.finalize().as_slice()))
-}
+pub(super) use crate::bounded_file::{format_digest, sha256_reader};
 
 pub(super) fn sha256_bytes(bytes: &[u8]) -> String {
     format_digest(Sha256::digest(bytes).as_slice())
-}
-
-fn format_digest(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 pub(super) fn validate_identifier(value: &str, maximum: usize, label: &str) -> Result<(), String> {

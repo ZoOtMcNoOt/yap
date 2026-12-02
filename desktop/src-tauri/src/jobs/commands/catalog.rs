@@ -50,10 +50,21 @@ fn summarize_result(
 }
 
 #[derive(PartialEq, Eq)]
-struct OriginalWav {
+struct OriginalPlayback {
+    flac: Option<remote::OriginalFlac>,
     duration_samples: u64,
     byte_length: u64,
     sha256: String,
+}
+
+impl OriginalPlayback {
+    fn extension(&self) -> &'static str {
+        if self.flac.is_some() {
+            "flac"
+        } else {
+            "wav"
+        }
+    }
 }
 
 impl From<crate::media_protocol::ChosenWavError> for SpeakerPlaybackChoice {
@@ -68,7 +79,9 @@ impl From<crate::media_protocol::ChosenWavError> for SpeakerPlaybackChoice {
 }
 
 impl SourceBoundPublishedResult {
-    fn selectable_wav(&self) -> Result<OriginalWav, crate::media_protocol::ChosenWavError> {
+    fn selectable_playback(
+        &self,
+    ) -> Result<OriginalPlayback, crate::media_protocol::ChosenWavError> {
         use crate::media_protocol::ChosenWavError;
         let normalization = self
             .request
@@ -76,10 +89,17 @@ impl SourceBoundPublishedResult {
             .as_ref()
             .ok_or(ChosenWavError::Unavailable)?
             .normalization();
-        if !normalization.is_original_wav() {
-            return Err(ChosenWavError::Unavailable);
-        }
         let samples = normalization.source_sample_count();
+        if !normalization.is_original_wav() {
+            let flac = remote::available_flac(&self.bundle.result_directory, &self.request)
+                .ok_or(ChosenWavError::Unavailable)?;
+            return Ok(OriginalPlayback {
+                byte_length: flac.byte_length,
+                flac: Some(flac),
+                duration_samples: samples,
+                sha256: normalization.stage_input_sha256().to_owned(),
+            });
+        }
         let plain_length = samples
             .checked_mul(2)
             .and_then(|bytes| bytes.checked_add(44))
@@ -95,7 +115,8 @@ impl SourceBoundPublishedResult {
             }
             length
         };
-        Ok(OriginalWav {
+        Ok(OriginalPlayback {
+            flac: None,
             duration_samples: samples,
             byte_length: length,
             sha256: normalization.stage_input_sha256().to_owned(),
@@ -251,8 +272,13 @@ impl RecordingJobs {
                 }
             })
             .collect();
+        let format = published
+            .selectable_playback()
+            .ok()
+            .map(|original| original.extension());
         Ok(Some(SpeakerTranscriptDetail {
-            can_choose_playback_file: published.selectable_wav().is_ok(),
+            can_choose_playback_file: format.is_some(),
+            playback_file_format: format,
             transcript: PublishedSpeakerTranscript {
                 session_id: published.bundle.result.session_id,
                 source_result_sha256: published.bundle.result_sha256,
@@ -309,7 +335,7 @@ impl RecordingJobs {
     pub(crate) fn choose_speaker_playback(
         &self,
         binding: crate::media_protocol::SpeakerPlaybackBinding,
-        pick: impl FnOnce() -> Result<Option<std::path::PathBuf>, ()>,
+        pick: impl FnOnce(&'static str) -> Result<Option<std::path::PathBuf>, ()>,
         media: &crate::media_protocol::MediaOwner,
     ) -> SpeakerPlaybackChoice {
         use crate::media_protocol::ChosenWavError;
@@ -319,13 +345,13 @@ impl RecordingJobs {
                 .map(|(published, _)| published)
                 .filter(|published| published.bundle.result_sha256 == binding.result_sha256)
                 .ok_or(ChosenWavError::Unavailable)?
-                .selectable_wav()
+                .selectable_playback()
         };
         let original = match current() {
             Ok(original) => original,
             Err(error) => return error.into(),
         };
-        let selected = match pick() {
+        let selected = match pick(original.extension()) {
             Ok(Some(path)) => path,
             Ok(None) => return SpeakerPlaybackChoice::Cancelled,
             Err(()) => return SpeakerPlaybackChoice::Retryable,
@@ -340,14 +366,44 @@ impl RecordingJobs {
         if let Err(error) = still_current() {
             return error.into();
         }
-        match media.admit_chosen_wav(
-            &selected,
-            binding.clone(),
-            original.byte_length,
-            original.duration_samples,
-            &original.sha256,
-            still_current,
-        ) {
+        let admitted = if let Some(flac) = original.flac.as_ref() {
+            media.admit_chosen_flac(
+                &selected,
+                binding.clone(),
+                crate::media_protocol::FlacPlaybackEvidence {
+                    original_byte_length: flac.byte_length,
+                    original_sha256: &flac.sha256,
+                    duration_samples: original.duration_samples,
+                    wav_sha256: &original.sha256,
+                },
+                |file| {
+                    let (published, _) = self
+                        .load_speaker_source(&binding.session_id, &binding.output_path)
+                        .map_err(|_| ChosenWavError::Retryable)?
+                        .ok_or(ChosenWavError::Unavailable)?;
+                    if published.bundle.result_sha256 != binding.result_sha256 {
+                        return Err(ChosenWavError::Unavailable);
+                    }
+                    remote::write_flac_playback(
+                        file,
+                        &published.bundle.result_directory,
+                        &published.request,
+                        original.duration_samples,
+                    )
+                },
+                still_current,
+            )
+        } else {
+            media.admit_chosen_wav(
+                &selected,
+                binding.clone(),
+                original.byte_length,
+                original.duration_samples,
+                &original.sha256,
+                still_current,
+            )
+        };
+        match admitted {
             Ok(verified_playback_path) => SpeakerPlaybackChoice::Ready {
                 timeline: SpeakerPlaybackTimeline {
                     source_result_sha256: binding.result_sha256,
@@ -378,9 +434,6 @@ impl RecordingJobs {
             return Ok(None);
         };
         let normalization = preprocessing.normalization();
-        if !normalization.is_original_wav() {
-            return Ok(None);
-        }
         let binding = crate::media_protocol::SpeakerPlaybackBinding {
             session_id: session_id.to_owned(),
             output_path: output_path.to_owned(),
@@ -388,9 +441,22 @@ impl RecordingJobs {
         };
         let verified_playback_path = if media
             .current_chosen_wav_length(playback_path, &binding, normalization.stage_input_sha256())
-            .is_some_and(|length| remote::matches_playable_capture_manifest(request, length))
-        {
+            .is_some_and(|length| {
+                if normalization.is_original_wav() {
+                    remote::matches_playable_capture_manifest(request, length)
+                } else {
+                    normalization
+                        .source_sample_count()
+                        .checked_mul(2)
+                        .and_then(|n| n.checked_add(44))
+                        == Some(length)
+                        && remote::available_flac(&published.bundle.result_directory, request)
+                            .is_some()
+                }
+            }) {
             playback_path.to_owned()
+        } else if !normalization.is_original_wav() {
+            return Ok(None);
         } else if let Some(verified) = media.verify_wav_timeline(
             playback_path,
             &published.source_path,

@@ -121,12 +121,11 @@ pub(crate) use publication_io::{publish_no_replace, remove_owned_staging};
 
 mod journal_io;
 
-pub(crate) use journal_io::parse_journal_for_session;
 #[cfg(test)]
 use journal_io::{parse_journal_append_log, read_journal_snapshot};
+pub(crate) use journal_io::{parse_journal_for_session, write_wav_header};
 use journal_io::{
     read_journal_append_log, serialize_journal_record, write_journal_record, write_json_file_open,
-    write_wav_header,
 };
 
 mod integrity;

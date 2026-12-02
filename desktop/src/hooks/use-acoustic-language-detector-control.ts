@@ -26,7 +26,12 @@ const acousticLanguageDetectorPort = {
 };
 
 const acousticLanguageDetectorCopy = {
-  installFailure: "Language detector import failed",
+  installFailure(error: unknown) {
+    const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+    if (code === "MODEL_INSTALL_CANCELLED") return null;
+    if (code === "MODEL_CORRUPT") return "Model file failed verification. Choose the verified AmberNet ONNX file.";
+    return "Language detector import failed. Try choosing the local ONNX file again.";
+  },
   installed: "Offline language detector imported",
   noun: "Language detector",
   removeFailure: "Language detector removal failed",

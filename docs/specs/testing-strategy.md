@@ -28,6 +28,8 @@ The integrated gate admits one run of its ordered checks on one frozen revision.
 
 A PR that changes only allowlisted frontend or Markdown files normally skips Rust CodeQL. For an integrated-gate candidate, apply the existing `rust` label to the PR **before pushing the commit that will be qualified**. Its first workflow run then performs the Rust analysis even for a documentation-only reconciliation. Adding the label after a run starts takes effect on the next commit. Main, weekly and manually dispatched scans always cover Rust.
 
+Across 15 sampled pull requests on the standard runners, full Rust analysis finished last on 12. The 14 full scans took 10m28s to 19m38s. The measurements separate extraction, queries and GitHub’s acknowledgement. [Job timings and scope](../evidence/ci-performance/2026-12-02-pr-critical-path.md)
+
 ### Maintainability checkpoint boundary
 
 The meeting checkpoint uses a licensed public fixture to exercise Tiron, anonymous-speaker History, cancellation and teardown. Its 18 checks bind one revision, manifest and attempt. Model quality, capacity and locale promotion need their own evidence. The runbook and merged repair retain the procedures and outcome. [Meeting checkpoint](../runbooks/meeting-transcription-maintainability-checkpoint.md) · [PR #143](https://github.com/ZoOtMcNoOt/yap/pull/143)
