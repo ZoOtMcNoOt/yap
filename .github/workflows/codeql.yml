@@ -60,6 +60,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Prepare Apple SDK modules
+        if: env.SCAN_LANGUAGE == 'swift'
+        shell: bash
+        run: |
+          # Only SDK imports are built before tracing. Compile every repository source below.
+          cat > "$RUNNER_TEMP/AppleSDK.swift" <<'SWIFT'
+          import AppKit
+          import ApplicationServices
+          import CoreGraphics
+          import Foundation
+          SWIFT
+          swiftc -module-cache-path "$RUNNER_TEMP/swift-module-cache" \
+            "$RUNNER_TEMP/AppleSDK.swift" -o "$RUNNER_TEMP/AppleSDK"
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           languages: ${{ env.SCAN_LANGUAGE }}
@@ -69,7 +82,8 @@ jobs:
         shell: bash
         run: |
           for source in verification/*.swift; do
-            swiftc "$source" -o "$RUNNER_TEMP/$(basename "$source" .swift)"
+            swiftc -module-cache-path "$RUNNER_TEMP/swift-module-cache" \
+              "$source" -o "$RUNNER_TEMP/$(basename "$source" .swift)"
           done
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
