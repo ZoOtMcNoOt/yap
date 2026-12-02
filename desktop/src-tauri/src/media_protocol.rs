@@ -215,22 +215,27 @@ impl MediaOwner {
         if source.byte_length() != raw_bytes {
             return Err(ChosenWavError::Mismatch);
         }
-        // The raw FLAC is never served. Only its exact original can authorize the saved PCM.
-        let matched = verified::VerifiedWav::inspect(&source.file, raw_bytes, raw_sha256, || {
-            source.is_unchanged()
-        })
-        .map_err(|_| ChosenWavError::Retryable)?
-        .is_some();
-        if !source.is_unchanged() {
-            return Err(ChosenWavError::Retryable);
-        }
-        if !matched {
-            return Err(ChosenWavError::Mismatch);
-        }
         let reservation = self
             .inner
             .reserve_flac_playback()
             .ok_or(ChosenWavError::Retryable)?;
+        let mut input = source
+            .file
+            .try_clone()
+            .map_err(|_| ChosenWavError::Retryable)?;
+        let digest = crate::bounded_file::sha256_reader(&mut input, raw_bytes, &mut || {
+            source
+                .is_unchanged()
+                .then_some(())
+                .ok_or_else(|| "Original recording changed".to_owned())
+        })
+        .map_err(|_| ChosenWavError::Retryable)?;
+        if !source.is_unchanged() {
+            return Err(ChosenWavError::Retryable);
+        }
+        if digest != raw_sha256 {
+            return Err(ChosenWavError::Mismatch);
+        }
         let length = samples
             .checked_mul(2)
             .and_then(|n| n.checked_add(44))
