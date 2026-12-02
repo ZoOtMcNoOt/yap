@@ -125,17 +125,26 @@ for the shared-system refresh and the remaining native/Wispr research boundaries
 
 ## Colors
 
-The palette uses cool neutral surfaces and purple actions. Mint belongs to voice
-activity; glass belongs to compact floating controls. Reading surfaces stay opaque.
+The desktop follows the system color preference. Reading and source-detail
+surfaces are opaque. Purple identifies actions, selected passages and keyboard
+focus. Mint identifies voice activity. The floating Find toolbar and dictation
+island can use glass. Reduced transparency gives both an opaque surface, and
+reduced motion stops their transitions.
 
-- **Ink (`#20242C`):** Primary text, transcript text, and important labels.
-- **Canvas (`#EEF0F4`):** App background. It should feel soft without turning
-  into a decorative landing page.
-- **Surface (`#FCFCFE`):** Primary panels, cards, transcript editor, and sheets.
-- **Primary Purple (`#5143A0`):** Main actions, selected tasks, and focus.
-- **Accent Lavender (`#E9E5F7`):** Review affordances and occasional emphasis;
-  never compete with the primary action.
-- **Warning and Danger:** Reserved for setup, auth, or failed transcription.
+| Role | Light | Dark |
+| --- | --- | --- |
+| Workspace canvas | `#EEF0F4` | `#141820` |
+| Transcript and source card | `#FCFCFE` | `#20252F` |
+| Popup and notification | `#FFFFFF` | `#292F3B` |
+| Text and secondary text | `#20242C` / `#626977` | `#E9EAF1` / `#ADB6C6` |
+| Primary action fill and text | `#5143A0` / `#FFFFFF` | `#C2B3FF` / `#211737` |
+| Find match fill and text | `#E9E5F7` / `#443687` | `#3C3455` / `#E5DBFF` |
+| Keyboard focus | `#5143A0` | `#E5DBFF` |
+| Failure text and destructive fill | `#B91C1C` | `#FFACAE` |
+
+Rendered transcript text measured 15.18:1 in light and 12.80:1 in dark. The
+Find match text measured 8.01:1 and 8.77:1. Filled destructive actions use
+white text in light and deep red `#2C1017` in dark. [Appearance comparison](docs/evidence/design-refresh/2026-12-02/product-flows.md#system-appearance-for-reading)
 
 The new Yap mark has two voice contours that settle into lines of type. The
 violet launcher tile uses white and mint. The macOS menu bar uses the same
