@@ -324,6 +324,9 @@ test("account controls recover after an unavailable status read and reflect each
   expect((await calls(page)).map((entry) => entry.command).filter((command) =>
     ["set_server_settings", "sign_in_to_server", "sign_out_of_server"].includes(command)
   )).toEqual(["set_server_settings", "sign_in_to_server", "sign_out_of_server", "sign_out_of_server"]);
+  await settings.getByRole("button", { name: "Close settings", exact: true }).click();
+  await expect(settings).toBeHidden();
+  await expect(page.getByRole("button", { name: "Settings", exact: true })).toBeFocused();
 });
 
 test("server settings load/save/check failures have explicit retries and retain the typed URL", async ({ page }) => {
