@@ -1,12 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useLayoutEffect, useReducer, useRef, useState } from "react";
 
-import { isRuntimePlaybackPath } from "@/lib/playback-admission";
-import { speakerTurnStartLabel, type SpeakerTranscriptDetailState } from "@/lib/speaker-transcript";
+import { isRuntimePlaybackPath, isVerifiedSpeakerPlaybackPath } from "@/lib/playback-admission";
+import { speakerTurnStartLabel, type SpeakerPlaybackTimeline, type SpeakerTranscriptDetailState } from "@/lib/speaker-transcript";
 
 type SpeakerSource = Extract<SpeakerTranscriptDetailState, { status: "ready" }>;
-type Timeline = { sourceResultSha256: string; durationSamples: number; verifiedPlaybackPath: string };
-type Binding = { audio: HTMLAudioElement; source: SpeakerSource; admission: string; timeline: Timeline };
+type Binding = { audio: HTMLAudioElement; source: SpeakerSource; admission: string; timeline: SpeakerPlaybackTimeline };
 
 function ready(audio: HTMLAudioElement, path: string) {
   return audio.isConnected && audio.currentSrc === path && !audio.error
@@ -25,7 +24,7 @@ function withinTimeline(startMs: number, { audio, timeline }: Binding) {
 }
 
 async function verify(source: SpeakerSource, playbackPath: string, verifiedPath: string) {
-  const timeline = await invoke<Timeline | null>("history_speaker_playback_timeline", {
+  const timeline = await invoke<SpeakerPlaybackTimeline | null>("history_speaker_playback_timeline", {
     identity: source.identity, playbackPath, sourceResultSha256: source.sourceResultSha256,
   }).catch(() => null);
   if (timeline?.verifiedPlaybackPath === verifiedPath && timeline.sourceResultSha256 === source.sourceResultSha256
@@ -34,6 +33,7 @@ async function verify(source: SpeakerSource, playbackPath: string, verifiedPath:
 
 export function useSpeakerTurnSeek(
   audio: HTMLAudioElement | null, source: SpeakerSource | undefined, admission: string | undefined, page: number,
+  picked?: SpeakerPlaybackTimeline, onPickedUnavailable?: (path: string) => void,
 ) {
   const [binding, setBinding] = useState<Binding>();
   const [notice, setNotice] = useState("");
@@ -47,15 +47,23 @@ export function useSpeakerTurnSeek(
 
   useLayoutEffect(() => {
     setBinding(undefined);
-    if (!audio || !source || !admission || !isRuntimePlaybackPath(admission)) return;
-    // The native grant must identify the protected route on this same loopback lease.
-    const verifiedUrl = new URL(admission);
-    verifiedUrl.pathname = verifiedUrl.pathname.replace("/media/", "/verified-media/");
+    if (!audio || !source || !admission) return;
     const path = audio.currentSrc;
-    if ((path !== admission && path !== verifiedUrl.href) || !ready(audio, path)) return;
+    let verifiedPath: string;
+    if (picked && picked.verifiedPlaybackPath === admission && isVerifiedSpeakerPlaybackPath(admission)) {
+      verifiedPath = admission;
+    } else if (isRuntimePlaybackPath(admission)) {
+      const verifiedUrl = new URL(admission);
+      verifiedUrl.pathname = verifiedUrl.pathname.replace("/media/", "/verified-media/");
+      verifiedPath = verifiedUrl.href;
+    } else return;
+    if ((path !== admission && path !== verifiedPath) || !ready(audio, path)) return;
     let current = true;
-    void verify(source, path, verifiedUrl.href).then(timeline => {
-      if (current && timeline && ready(audio, path)) setBinding({ audio, source, admission, timeline });
+    void verify(source, path, verifiedPath).then(timeline => {
+      if (!current || !ready(audio, path)) return;
+      if (timeline && (!picked || timeline.durationSamples === picked.durationSamples)) {
+        setBinding({ audio, source, admission, timeline });
+      } else if (picked) onPickedUnavailable?.(admission);
     });
     audio.addEventListener("progress", refreshRanges);
     audio.addEventListener("canplay", refreshRanges);
@@ -64,7 +72,7 @@ export function useSpeakerTurnSeek(
       audio.removeEventListener("progress", refreshRanges);
       audio.removeEventListener("canplay", refreshRanges);
     };
-  }, [admission, audio, source]);
+  }, [admission, audio, source, picked, onPickedUnavailable]);
 
   const active = binding?.audio === audio && binding?.source === source && binding?.admission === admission ? binding : undefined;
   function canSeek(startMs: number) {
@@ -95,6 +103,7 @@ export function useSpeakerTurnSeek(
     if (document.activeElement === button) button.closest("section")?.focus({ preventScroll: true });
     setBinding(undefined);
     setNotice("This recording position is no longer available.");
+    if (picked) onPickedUnavailable?.(path);
   }
 
   return { verifiedPlaybackPath: active?.timeline.verifiedPlaybackPath, canSeek, seek, cancelPendingSeek, notice };

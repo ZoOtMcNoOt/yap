@@ -25,6 +25,7 @@ export type NativeHistoryIdentity = {
 };
 
 export type PublishedSpeakerTranscript = {
+  canChoosePlaybackFile?: boolean;
   sessionId: string;
   sourceResultSha256: string;
   turns: SpeakerTranscriptTurn[];

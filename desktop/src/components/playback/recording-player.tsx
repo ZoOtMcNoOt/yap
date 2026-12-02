@@ -31,6 +31,9 @@ type RecordingPlayerProps = {
   onReveal: (path: string) => void;
   onReadyAudio?: (element: HTMLAudioElement | null) => void;
   onManualSeek?: () => void;
+  pickedPlaybackPath?: string;
+  focusPlayButton?: boolean;
+  onPickedUnavailable?: (path: string) => void;
   variant?: "panel" | "modal";
 };
 
@@ -38,7 +41,7 @@ export function RecordingPlayer({
   verifiedPlaybackPath,
   ...props
 }: RecordingPlayerProps & { verifiedPlaybackPath?: string }) {
-  const [recordingPath, setRecordingPath] = useState(props.item.playbackPath);
+  const [recordingPath, setRecordingPath] = useState(props.pickedPlaybackPath ?? props.item.playbackPath);
   const usedTransport = useRef(false);
   const [focused, setFocused] = useState(false);
 
@@ -59,11 +62,13 @@ export function RecordingPlayer({
 }
 
 function RecordingTransport({
-  item, onOpen, onReveal, onReadyAudio, onManualSeek, onInteract, onFocusChange, recordingPath, variant = "panel",
+  item, onOpen, onReveal, onReadyAudio, onManualSeek, onInteract, onFocusChange, recordingPath,
+  pickedPlaybackPath, focusPlayButton, onPickedUnavailable, variant = "panel",
 }: RecordingPlayerProps & { onInteract: () => void; onFocusChange: (focused: boolean) => void; recordingPath?: string }) {
   const displayedSecondRef = useRef(0);
   const dragPointerIdRef = useRef<number | undefined>(undefined);
   const audioRef = useRef<HTMLAudioElement>(null);
+  const playButton = useRef<HTMLButtonElement>(null);
   const lightweightTrackRef = useRef<HTMLDivElement>(null);
   const errorId = useId();
   const [currentSeconds, setCurrentSeconds] = useState(0);
@@ -71,7 +76,7 @@ function RecordingTransport({
   const [durationSeconds, setDurationSeconds] = useState<number>();
   const [failed, setFailed] = useState(false);
   const [playing, setPlaying] = useState(false);
-  const sourcePath = item.sourcePath;
+  const sourcePath = pickedPlaybackPath ? undefined : item.sourcePath;
   const waveformMode = durationSeconds === undefined ? "pending" : "lightweight";
   const recordingStatus = failed
     ? "Playback unavailable"
@@ -94,7 +99,11 @@ function RecordingTransport({
     return () => onReadyAudio(null);
   }, [canSeek, durationSeconds, onReadyAudio]);
 
-  if (!isTauri() || !recordingPath || !sourcePath) return null;
+  useLayoutEffect(() => {
+    if (focusPlayButton) playButton.current?.focus({ preventScroll: true });
+  }, [focusPlayButton]);
+
+  if (!isTauri() || !recordingPath || (!sourcePath && !pickedPlaybackPath)) return null;
 
   function setDisplaySeconds(seconds: number) {
     const wholeSeconds = Math.floor(seconds);
@@ -215,7 +224,7 @@ function RecordingTransport({
             </p>
           </div>
         </div>
-        <ButtonGroup aria-label="Recording actions">
+        {sourcePath && <ButtonGroup aria-label="Recording actions">
           <Button
             aria-label={`Open recording ${item.name}`}
             onClick={() => onOpen(sourcePath)}
@@ -236,7 +245,7 @@ function RecordingTransport({
             <FolderOpen data-icon="inline-start" />
             Reveal
           </Button>
-        </ButtonGroup>
+        </ButtonGroup>}
       </div>
       <div
         className={cn(
@@ -248,6 +257,7 @@ function RecordingTransport({
         <div className="flex items-center gap-3">
           <Button
             aria-describedby={failed ? errorId : undefined}
+            ref={playButton}
             aria-label={`${playbackAction} ${item.name}`}
             onPointerDown={onInteract}
             onClick={togglePlayback}
@@ -358,6 +368,7 @@ function RecordingTransport({
           syncMediaTime();
         }}
         onError={() => {
+          if (pickedPlaybackPath) onPickedUnavailable?.(pickedPlaybackPath);
           setPlaying(false);
           setFailed(true);
         }}
