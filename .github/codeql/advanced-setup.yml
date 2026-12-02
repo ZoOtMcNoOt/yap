@@ -1,0 +1,80 @@
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '23 5 * * 2'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rust-changes:
+    name: Check Rust analysis inputs
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      scan: ${{ steps.changes.outputs.scan }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: changes
+        name: Check the proposed merge against its base
+        shell: bash
+        run: |
+          # Include both sides of moves. An unknown path or an unreadable diff requires a scan.
+          scan=true
+          if git diff --quiet --no-renames --no-ext-diff --ignore-submodules=none HEAD^1 HEAD -- . \
+            ':(exclude,glob)desktop/src/**/*.ts' \
+            ':(exclude,glob)desktop/src/**/*.tsx' \
+            ':(exclude,glob)desktop/src/**/*.css' \
+            ':(exclude,glob)desktop/tests/e2e/**/*.ts' \
+            ':(exclude,glob)desktop/tests/e2e/**/*.tsx' \
+            ':(exclude,glob)desktop/tests/unit/**/*.ts' \
+            ':(exclude,glob)desktop/tests/unit/**/*.tsx' \
+            ':(exclude,glob)docs/**/*.md' \
+            ':(exclude,literal)README.md' \
+            ':(exclude,literal)CHANGELOG.md'; then
+            scan=false
+          fi
+          echo "scan=$scan" >> "$GITHUB_OUTPUT"
+
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    permissions: &scan-permissions
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [actions, csharp, javascript-typescript, python]
+    steps: &scan-steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          category: /language:${{ matrix.language }}
+
+  analyze-rust:
+    name: Analyze (rust)
+    needs: rust-changes
+    if: >-
+      !cancelled() && (needs.rust-changes.result != 'success' ||
+      needs.rust-changes.outputs.scan != 'false')
+    runs-on: ubuntu-latest
+    permissions: *scan-permissions
+    strategy:
+      matrix:
+        language: [rust]
+    steps: *scan-steps
