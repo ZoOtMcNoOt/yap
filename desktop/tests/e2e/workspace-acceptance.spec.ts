@@ -278,8 +278,9 @@ test("organization registration can be saved without an enabled sign-in provider
   expect(commands).not.toContain("refresh_server_connection");
 });
 
-for (const [identityProblem, reason] of [["savedWithoutProvider", "Provider unavailable"], ["changedAccount", "Work account changed"]] as const) {
+for (const [identityProblem, reason] of [["savedWithoutProvider", "Provider unavailable"], ["changedAccount", "Work account changed"], ["savedUnavailableProvider", "Status unavailable"]] as const) {
   test(`forgetting a saved sign-in applies to the displayed registration when ${reason}`, async ({ page }) => {
+    await page.setViewportSize({ width: 640, height: 480 });
     await installWorkspaceAcceptanceBridge(page, { identityProblem });
     await page.goto("/");
     await page.getByRole("button", { name: "Settings", exact: true }).click();
@@ -289,15 +290,21 @@ for (const [identityProblem, reason] of [["savedWithoutProvider", "Provider unav
     const forget = settings.getByRole("button", { name: "Forget sign-in on this device" });
     await expect(settings.getByText(reason, { exact: true })).toBeVisible();
     await expect(forget).toBeEnabled();
+    if (identityProblem === "savedUnavailableProvider") {
+      await expect(settings.getByText("Approved native sign-in provider is unavailable.")).toBeVisible();
+      await expect(settings.getByRole("button", { name: "Retry sign-in status" })).toBeEnabled();
+    }
     const tenant = settings.getByLabel("Microsoft Entra tenant ID");
     const original = await tenant.inputValue();
     await tenant.fill("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
     await expect(forget).toHaveCount(0);
+    await expect(settings.getByRole("button", { name: "Sign out", exact: true })).toBeDisabled();
     await tenant.fill(original);
-    await forget.click();
+    await forget.focus();
+    await page.keyboard.press("Enter");
     await expect(settings.getByText("Forgot the saved sign-in on this device.")).toBeVisible();
     await expect(forget).toHaveCount(0);
-    await expect(settings.getByRole("button", { name: "Sign in", exact: true })).toBeEnabled({ enabled: identityProblem === "changedAccount" });
+    await expect(settings.getByRole("button", { name: "Sign in", exact: true })).toBeEnabled({ enabled: identityProblem !== "savedWithoutProvider" });
     expect((await calls(page)).filter(call => call.command === "sign_out_of_server")).toEqual([{
       command: "sign_out_of_server",
       args: { savedSignIn: { generation: 7, settings: {

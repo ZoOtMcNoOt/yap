@@ -19,6 +19,9 @@ export function ServerSettingsRows({
     );
   }
   const providerDisabled = server.identity?.providerEnabled === false;
+  const canSignOut = server.identity
+    ? server.identity.signedIn || server.canForgetSavedSignIn
+    : Boolean(server.identityError);
   return (
     <>
       <SettingsRow
@@ -130,7 +133,7 @@ export function ServerSettingsRows({
               Sign in
             </Button>
             <Button
-              disabled={server.pending || (!server.identity?.signedIn && !server.identityError && !server.canForgetSavedSignIn)}
+              disabled={server.pending || !canSignOut}
               onClick={() => void server.signOut()}
               type="button"
               variant="secondary"
