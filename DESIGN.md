@@ -137,9 +137,11 @@ activity; glass belongs to compact floating controls. Reading surfaces stay opaq
   never compete with the primary action.
 - **Warning and Danger:** Reserved for setup, auth, or failed transcription.
 
-The [original speech-and-wave mark](desktop/public/yap-mark.svg) is the canonical
-logo source. Desktop installer and browser icons are rasterized from it with the
-locked Tauri CLI; see [icon regeneration](desktop/src-tauri/icons/README.md).
+The new Yap mark has two voice contours that settle into lines of type. The
+violet launcher tile uses white and mint. The macOS menu bar uses the same
+silhouette as a monochrome template. On the first-run screen, a folded audio
+file and a microphone distinguish importing a recording and dictating locally.
+Each icon has an accompanying action label. [Vector master](desktop/public/yap-mark.svg) · [Icon regeneration](desktop/src-tauri/icons/README.md)
 
 ## Typography
 
@@ -183,11 +185,9 @@ The primary layout is a clear workbench with one obvious action at a time.
   draft; conflicts show the latest saved term before an explicit resolution.
   Delete uses confirmation; closing or switching Settings does not resubmit work.
 
-Use an 8px rhythm. The Tauri window enforces a minimum of 1122×740 (default
-1122×760; see `desktop/src-tauri/tauri.conf.json`). Layout targets that floor.
-Responsive single-column at mobile widths (e.g. 360px) is not a current target
-unless `minWidth` is lowered later. Nothing in the main flow should require
-horizontal scrolling at the enforced minimum size.
+Use an 8px rhythm. The desktop window opens at 960 × 700 and supports resizing
+to 640 × 480. Keep task actions visible or vertically reachable at that minimum.
+Reading, search and setup should fit without horizontal scrolling. [Window configuration](desktop/src-tauri/tauri.conf.json)
 
 ## Motion & Stability
 
@@ -236,9 +236,10 @@ Do not mix sharp and heavily rounded components in the same view.
 
 **Drop Zone**
 
-The drop zone is the first-run hero. It should include a clear icon, one direct
-heading, supported formats in small text, and a privacy/local badge. During drag,
-the whole surface should visibly respond.
+First run asks for a language, then offers recording import, on-device dictation
+and the recording library. Put the action for each task beside its requirements.
+The drop zone belongs to Transcribe. Explain the configured recording route
+beside the picker and visibly respond when a file is dragged onto it.
 
 **File Cards**
 
@@ -269,7 +270,7 @@ details behind disclosure unless an error requires them.
 - Do make the transcript or next user action the visual center.
 - Do say "Private on this device" or "Org server" instead of exposing
   implementation details.
-- Do keep the app usable at the Tauri minimum size (1122×740) with no overlapping controls.
+- Do check keyboard focus and overlapping controls at the 640 × 480 desktop minimum.
 - Do use icons for actions like remove, reveal, copy, settings, and export.
 - Don't lead with model IDs, Python paths, auth mechanisms, or RTX jargon.
 - Don't make the app look like a dashboard when it is a file-to-transcript tool.
