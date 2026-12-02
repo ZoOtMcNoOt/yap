@@ -97,7 +97,7 @@ vllm="${YAP_COHERE_VLLM_ENDPOINT:-http://127.0.0.1:18000}"
 if curl -sf --max-time 4 -o /dev/null "$vllm/v1/models" 2>/dev/null; then
   ok "vLLM answering at $vllm"
 else
-  need "no vLLM endpoint at $vllm" "start the ASR serving container: ./infra/yap-server-node/cohere-vllm-server.sh (needs YAP_COHERE_VLLM_API_KEY)"
+  need "no vLLM endpoint at $vllm" "follow the Cohere model verification and start command in docs/runbooks/yap-server-node-setup.md (needs YAP_COHERE_VLLM_API_KEY)"
 fi
 
 echo

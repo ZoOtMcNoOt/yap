@@ -95,6 +95,7 @@ pub(crate) fn save_finalized_capture_to_dir_for_test(
         final_text: Some(text.to_string()),
         transcription_degraded: false,
         error: None,
+        delivery: None,
     };
     let segment = crate::live::transcript_segments::FinalizedTranscriptSegment {
         text: text.to_owned(),
@@ -219,12 +220,16 @@ where
             recovery_state,
         }));
     };
-    let audio_path = dir.join(&committed.manifest.audio_file);
+    let audio_path = stable_existing_path_string(&dir.join(&committed.manifest.audio_file));
     Ok(Some(SavedLiveSession {
         session_id: capture.session_id.to_string(),
         name,
-        source_path: stable_existing_path_string(&audio_path),
-        output_path,
+        source_path: audio_path.clone(),
+        output_path: if revision_warning.is_some() {
+            audio_path
+        } else {
+            output_path
+        },
         created_at_ms,
         warning: revision_warning.map_or(warning.clone(), |error| {
             combine_warning(

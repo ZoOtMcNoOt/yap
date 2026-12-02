@@ -8,7 +8,7 @@ import type { LiveOverlayView } from "@/lib/live-session";
 import { cn } from "@/lib/utils";
 
 type LiveOverlayProps = {
-  onOpenScratch?: () => void;
+  onOpenHome: (noticeId?: string) => Promise<void>;
   onOpenTransform?: () => void;
   onRetry?: () => void;
   onStart?: () => void;
@@ -17,7 +17,7 @@ type LiveOverlayProps = {
 };
 
 export function LiveOverlay({
-  onOpenScratch,
+  onOpenHome,
   onOpenTransform,
   onRetry,
   onStart,
@@ -111,7 +111,7 @@ export function LiveOverlay({
         <div className="h-full w-full" ref={contentRef}>
           <LiveOverlayContent
             model={model}
-            onOpenScratch={onOpenScratch}
+            onOpenHome={onOpenHome}
             onOpenTransform={onOpenTransform}
             onRetry={onRetry}
             onStart={onStart}
