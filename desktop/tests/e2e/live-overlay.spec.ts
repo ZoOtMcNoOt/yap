@@ -112,6 +112,105 @@ test("saved dictation opens Home by keyboard and clipboard delivery needs no ret
   await expect(root.locator("p")).toHaveText(copied.message);
 });
 
+type HomeRecoveryBridge = {
+  attempts: string[];
+  rejectPending: () => void;
+  update: (status: "idle" | "listening", message: string) => void;
+};
+
+test("Open Home recovers from a native rejection without losing the saved notice or keyboard focus", async ({ page }) => {
+  const unhandled: string[] = [];
+  page.on("pageerror", error => unhandled.push(error.message));
+  await page.setViewportSize({ width: 305, height: 38 });
+  const message = "Transcript saved. Copy it from Home.";
+  await page.addInitScript((message) => {
+    let nextId = 0;
+    let sessionHandler = 0;
+    const callbacks = new Map<number, () => void>();
+    let status: "idle" | "listening" = "idle";
+    const fixture: HomeRecoveryBridge = {
+      attempts: [],
+      rejectPending() { throw new Error("No pending Home request"); },
+      update(next, nextMessage) {
+        status = next;
+        message = nextMessage;
+        callbacks.get(sessionHandler)?.();
+      },
+    };
+    Object.assign(window, {
+      isTauri: true,
+      homeRecovery: fixture,
+      __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
+      __TAURI_INTERNALS__: {
+        transformCallback(callback: () => void) {
+          callbacks.set(++nextId, callback);
+          return nextId;
+        },
+        async invoke(command: string, args?: { event?: string; handler?: number; workspace?: string }) {
+          if (command === "plugin:event|listen") {
+            if (args?.event === "live-overlay-session") sessionHandler = args.handler!;
+            return ++nextId;
+          }
+          if (command === "live_overlay_status") return {
+            captureMode: "toggle", visibility: "enabled", hasFinalText: status === "idle", status,
+            delivery: status === "idle" ? { status: "copyFromHome", message } : null,
+          };
+          if (command === "show_main_workspace") {
+            fixture.attempts.push(String(args?.workspace));
+            if ([1, 4].includes(fixture.attempts.length)) throw new Error("private native diagnostic");
+            if (fixture.attempts.length === 3) await new Promise<void>((_resolve, reject) => {
+              fixture.rejectPending = () => reject(new Error("private late diagnostic"));
+            });
+          }
+        },
+      },
+    });
+  }, message);
+  await page.goto("/?window=live-overlay");
+  const root = page.getByRole("toolbar");
+  const open = root.getByRole("button", { name: "Open Home", exact: true });
+  await expect(root.getByRole("status")).toHaveText(message);
+  const attempts = () => page.evaluate(() =>
+    (window as Window & { homeRecovery: HomeRecoveryBridge }).homeRecovery.attempts);
+  expect(await attempts()).toEqual([]);
+  await page.keyboard.press("Tab");
+  await expect(open).toBeFocused();
+  await page.keyboard.press("Enter");
+  const retry = root.getByRole("button", { name: "Try again to open Home" });
+  await expect(root.getByRole("alert")).toHaveText("Couldn’t open Home. Try again.");
+  await expect(root.getByRole("status")).toHaveText(message);
+  await expect(retry).toBeFocused();
+  await expectControlsInside(root, [retry]);
+  await page.keyboard.press("Enter");
+  await expect(open).toBeFocused();
+  await expect(root.getByRole("alert")).toHaveCount(0);
+  await expect.poll(attempts).toEqual(["home", "home"]);
+
+  await page.keyboard.press("Enter");
+  await expect.poll(attempts).toEqual(["home", "home", "home"]);
+  const replacement = "Another transcript is saved in Home.";
+  await page.evaluate(replacement =>
+    (window as Window & { homeRecovery: HomeRecoveryBridge }).homeRecovery.update("idle", replacement), replacement);
+  await expect(root.getByRole("status")).toHaveText(replacement);
+  await page.evaluate(async () => {
+    (window as Window & { homeRecovery: HomeRecoveryBridge }).homeRecovery.rejectPending();
+    await new Promise(requestAnimationFrame);
+  });
+  await expect(open).toBeVisible();
+  await expect(root.getByRole("alert")).toHaveCount(0);
+  await open.click();
+  await expect(retry).toBeVisible();
+  await page.evaluate(() =>
+    (window as Window & { homeRecovery: HomeRecoveryBridge }).homeRecovery.update("listening", ""));
+  await expect(root.getByRole("status")).toHaveText("Listening.");
+  await page.evaluate(message =>
+    (window as Window & { homeRecovery: HomeRecoveryBridge }).homeRecovery.update("idle", message), message);
+  await expect(open).toBeVisible();
+  await expect(root.getByRole("status")).toHaveText(message);
+  await expect(root.getByRole("alert")).toHaveCount(0);
+  expect(unhandled).toEqual([]);
+});
+
 test("a delivery failure stays distinct from a capture error and a saved recovery", async ({ page }) => {
   await openOverlayPreview(page);
   await page.setViewportSize({ width: 480, height: 140 });

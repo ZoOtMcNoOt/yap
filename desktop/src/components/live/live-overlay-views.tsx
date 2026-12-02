@@ -23,7 +23,7 @@ import {
   useOverlayTimeline,
 } from "@/components/live/live-waveform";
 import { Button } from "@/components/ui/button";
-import { liveFeedbackMessage } from "@/lib/live-session";
+import { liveFeedbackMessage, type LiveDelivery } from "@/lib/live-session";
 import { cn } from "@/lib/utils";
 
 // Geometry and status presentation derive from FreeFlow's RecordingOverlay.swift
@@ -47,7 +47,7 @@ export function LiveOverlayContent({
   surface,
 }: {
   model: OverlayModel;
-  onOpenScratch?: () => void;
+  onOpenScratch: () => Promise<void>;
   onOpenTransform?: () => void;
   onRetry?: () => void;
   onStart?: () => void;
@@ -516,12 +516,11 @@ function FeedbackOverlayView({
   onRetry,
 }: {
   model: OverlayModel;
-  onOpenHome?: () => void;
+  onOpenHome: () => Promise<void>;
   onRetry?: () => void;
 }) {
   const { errorMessage, delivery, retryCapture } = model;
   if (!errorMessage && !delivery) return <FailureIndicatorView onRetry={onRetry} />;
-  const openHome = delivery?.status === "copyFromHome";
   return (
     <div className="flex h-full w-full items-center justify-center gap-1.5 px-2">
       {(errorMessage || retryCapture || delivery?.status === "unavailable") && (
@@ -535,20 +534,51 @@ function FeedbackOverlayView({
           </p>
         )}
       </div>
-      {openHome && (
-        <button
-          className="h-8 shrink-0 rounded-full bg-white/10 px-1.5 text-[11px] font-semibold text-white hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-white"
-          onClick={onOpenHome}
-          type="button"
-        >
-          Open Home
-        </button>
+      {delivery?.status === "copyFromHome" && (
+        <OpenSavedHome delivery={delivery} onOpen={onOpenHome} />
       )}
       {retryCapture && (
         <NeutralIconButton label="Retry dictation" onClick={onRetry}>
           <ArrowCounterClockwise className="size-3.5" weight="bold" />
         </NeutralIconButton>
       )}
+    </div>
+  );
+}
+
+function OpenSavedHome({ delivery, onOpen }: { delivery: LiveDelivery; onOpen: () => Promise<void> }) {
+  const [attempt, setAttempt] = useState<{ delivery: LiveDelivery; failed: boolean } | null>(null);
+  const failed = attempt?.delivery === delivery && attempt.failed;
+  async function open() {
+    if (attempt?.delivery === delivery && !attempt.failed) return;
+    const pending = { delivery, failed: false };
+    setAttempt(pending);
+    try {
+      await onOpen();
+      setAttempt(current => current === pending ? null : current);
+    } catch {
+      setAttempt(current => current === pending ? { delivery, failed: true } : current);
+    }
+  }
+
+  return (
+    <div className="flex shrink-0 flex-col items-center">
+      {failed && (
+        <span className="text-[11px] leading-[13px] text-white" role="alert">
+          Couldn’t open Home.<span className="sr-only"> Try again.</span>
+        </span>
+      )}
+      <button
+        aria-label={failed ? "Try again to open Home" : undefined}
+        className={cn(
+          "rounded-full bg-white/10 px-1.5 text-[11px] font-semibold text-white hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-white",
+          failed ? "h-6 focus-visible:-outline-offset-2" : "h-8",
+        )}
+        onClick={open}
+        type="button"
+      >
+        {failed ? "Try again" : "Open Home"}
+      </button>
     </div>
   );
 }

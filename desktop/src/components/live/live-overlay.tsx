@@ -8,7 +8,7 @@ import type { LiveOverlayView } from "@/lib/live-session";
 import { cn } from "@/lib/utils";
 
 type LiveOverlayProps = {
-  onOpenScratch?: () => void;
+  onOpenScratch: () => Promise<void>;
   onOpenTransform?: () => void;
   onRetry?: () => void;
   onStart?: () => void;
