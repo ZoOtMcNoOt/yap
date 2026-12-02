@@ -471,7 +471,7 @@ export function TranscriptPanel({
                             {passage?.turn === turn ? (
                               <>
                                 {turn.text.slice(0, passage.start)}
-                                <mark className="passage-match passage-match-current">{turn.text.slice(passage.start, passage.end)}</mark>
+                                <mark className="passage-match passage-match-current scroll-mt-14 scroll-mb-3">{turn.text.slice(passage.start, passage.end)}</mark>
                                 {turn.text.slice(passage.end)}
                               </>
                             ) : turn.text}
