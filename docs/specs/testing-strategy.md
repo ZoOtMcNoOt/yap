@@ -26,6 +26,8 @@ Run the Rust and Python suites on the same revision for reconnect, cancellation 
 
 The integrated gate admits one run of its ordered checks on one frozen revision. Its validator rejects drift in the revision, definitions, results or order. Hosted CI, CodeQL and the disposable Windows installer supply the PR checks. [Preprocessing and language-routing gate](../runbooks/integrated-preprocessing-language-routing-gate.md)
 
+A PR that changes only allowlisted frontend or Markdown files normally skips Rust CodeQL. For an integrated-gate candidate, apply the existing `rust` label to the PR **before pushing the commit that will be qualified**. Its first workflow run then performs the Rust analysis even for a documentation-only reconciliation. Adding the label after a run starts takes effect on the next commit. Main, weekly and manually dispatched scans always cover Rust.
+
 ### Maintainability checkpoint boundary
 
 The meeting checkpoint uses a licensed public fixture to exercise Tiron, anonymous-speaker History, cancellation and teardown. Its 18 checks bind one revision, manifest and attempt. Model quality, capacity and locale promotion need their own evidence. The runbook and merged repair retain the procedures and outcome. [Meeting checkpoint](../runbooks/meeting-transcription-maintainability-checkpoint.md) · [PR #143](https://github.com/ZoOtMcNoOt/yap/pull/143)
