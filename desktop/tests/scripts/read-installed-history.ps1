@@ -134,15 +134,21 @@ function Complete-HistoryDialog([IntPtr]$Dialog, [string]$Action) {
   [Windows.Forms.SendKeys]::SendWait($key)
   $timer = [Diagnostics.Stopwatch]::StartNew()
   $retryCancel = $Action -eq "Cancel"
-  while ([HistoryDesktop]::IsWindow($Dialog) -and $timer.Elapsed.TotalSeconds -lt 10) {
+  while ($true) {
+    $pickerOpen = [HistoryDesktop]::IsWindow($Dialog)
+    $foreground = [HistoryDesktop]::GetForegroundWindow()
+    if (-not $pickerOpen -and $foreground -eq [IntPtr]$WindowHandle) { return }
+    if ($timer.Elapsed.TotalSeconds -ge 10) {
+      if ($pickerOpen) { throw "The native file dialog stayed open after $Action." }
+      throw "The native file dialog closed after $Action, but the workspace did not regain foreground."
+    }
     # Escape can first dismiss filename suggestions. Only send it again to the same active picker.
-    if ($retryCancel -and $timer.Elapsed.TotalSeconds -ge 1 -and [HistoryDesktop]::GetForegroundWindow() -eq $Dialog) {
+    if ($pickerOpen -and $retryCancel -and $timer.Elapsed.TotalSeconds -ge 1 -and $foreground -eq $Dialog) {
       [Windows.Forms.SendKeys]::SendWait("{ESC}")
       $retryCancel = $false
     }
     Start-Sleep -Milliseconds 100
   }
-  if ([HistoryDesktop]::IsWindow($Dialog)) { throw "The native file dialog stayed open after $Action." }
 }
 
 function Test-HistoryExport([string]$Label, [string]$Title, [string]$Filename, [byte[]]$Expected, [string]$KeepDirectory) {
@@ -201,11 +207,17 @@ function Read-TranscriptRegion($Region) {
   return ($leaves | ForEach-Object { $_.Current.Name }) -join " "
 }
 
-function Wait-FindState([string]$Description, [scriptblock]$Observe) {
+function Wait-FindState([string]$Description, [scriptblock]$Observe, [switch]$PassThru) {
   $timer = [Diagnostics.Stopwatch]::StartNew()
   do {
     if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus while checking $Description." }
-    try { if (& $Observe) { return } } catch [Windows.Automation.ElementNotAvailableException] {}
+    try {
+      $observation = & $Observe
+      if ($observation) {
+        if ($PassThru) { return $observation }
+        return
+      }
+    } catch [Windows.Automation.ElementNotAvailableException] {}
     Start-Sleep -Milliseconds 100
   } while ($timer.Elapsed.TotalSeconds -lt 10)
   throw "The installed reader did not reach $Description."
@@ -251,12 +263,16 @@ function Test-ReaderCopy($Dialog, [string]$Recording, [string]$SourceText) {
 }
 
 function Get-RecordingReader([string]$Recording) {
-  $dialog = Wait-Control "Copy transcript for $Recording" ([Windows.Automation.ControlType]::Button)
-  while ($dialog -and $dialog.Current.Name -cne $Recording) {
-    $dialog = [Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($dialog)
+  $byName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Recording)
+  Wait-FindState "the visible '$Recording' reader with its own Copy and Find controls" -PassThru {
+    foreach ($dialog in $workspace.FindAll([Windows.Automation.TreeScope]::Descendants, $byName)) {
+      if (-not $dialog.Current.IsEnabled -or $dialog.Current.IsOffscreen) { continue }
+      $copy = Find-Control "Copy transcript for $Recording" ([Windows.Automation.ControlType]::Button) $dialog
+      $find = Find-Control "Find in transcript" ([Windows.Automation.ControlType]::Edit) $dialog
+      if ($copy -and $copy.Current.IsEnabled -and -not $copy.Current.IsOffscreen -and
+          $find -and $find.Current.IsEnabled -and -not $find.Current.IsOffscreen) { return $dialog }
+    }
   }
-  if (-not $dialog) { throw "Could not locate the reader for '$Recording'." }
-  return $dialog
 }
 
 function Wait-ReaderMatch($Dialog, [string]$Query, [string]$Count) {
@@ -314,20 +330,27 @@ function Test-TimedOriginal([string]$FixtureDirectory, [switch]$Flac) {
   $picker = Open-HistoryDialog $choose $choose -Keyboard
   Set-PickerFilename $picker $source
   Complete-HistoryDialog $picker "Open"
-  $play = Wait-Control "Play recording $name" $button $dialog
-  $turn = Wait-Control $timestamp $button $dialog
-  $play.SetFocus()
-  Wait-FindState "keyboard focus on Play" { $play.Current.HasKeyboardFocus }
-  $tabTimer = [Diagnostics.Stopwatch]::StartNew()
-  while (-not $turn.Current.HasKeyboardFocus) {
-    if ($tabTimer.Elapsed.TotalSeconds -ge 10) { throw "Tab did not reach '$timestamp' from Play." }
-    $previous = [Windows.Automation.AutomationElement]::FocusedElement.GetRuntimeId() -join "."
-    [Windows.Forms.SendKeys]::SendWait("{TAB}")
-    Wait-FindState "Tab to move to the next reader control" {
-      ([Windows.Automation.AutomationElement]::FocusedElement.GetRuntimeId() -join ".") -cne $previous
-    }
+  $playLabel = "Play recording $($dialog.Current.Name)"
+  Wait-FindState "the chosen recording to return keyboard focus to Play" {
+    $play = Find-Control $playLabel $button $dialog
+    $play -and $play.Current.IsEnabled -and -not $play.Current.IsOffscreen -and $play.Current.HasKeyboardFocus
   }
-  [Windows.Forms.SendKeys]::SendWait("{ENTER}")
+  $sinceTab = [Diagnostics.Stopwatch]::new()
+  Wait-FindState "Tab from Play to the '$timestamp' button in the reader" {
+    $current = Find-Control $timestamp $button $dialog
+    $arrived = $current -and $current.Current.IsEnabled -and -not $current.Current.IsOffscreen -and $current.Current.HasKeyboardFocus
+    if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed reader lost focus during keyboard traversal." }
+    if ($arrived) {
+      [Windows.Forms.SendKeys]::SendWait("{ENTER}")
+      return $true
+    }
+    # Give WebView2 time to expose the next focus before sending another key.
+    if (-not $sinceTab.IsRunning -or $sinceTab.ElapsedMilliseconds -ge 350) {
+      [Windows.Forms.SendKeys]::SendWait("{TAB}")
+      $sinceTab.Restart()
+    }
+    return $false
+  }
   Wait-FindState "the keyboard seek to $position to be confirmed while paused" {
     if (-not (Find-Control "Play recording $name" $button $dialog)) { return $false }
     if ($Flac) {
