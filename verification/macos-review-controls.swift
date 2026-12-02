@@ -235,6 +235,24 @@ func activateByKeyboard(_ label: String) throws {
 }
 
 func firstRun(_ route: String) throws {
+    if route == "recovery" {
+        try waitForFocus("Welcome to Yap", roles: ["AXHeading"])
+        try wait("language setup read failure") { find("Retry setup check", roles: [kAXButtonRole]) != nil }
+        guard let profile = ProcessInfo.processInfo.environment["YAP_APP_DATA_DIR"] else {
+            throw ReviewFailure("Missing disposable language profile")
+        }
+        let preference = URL(fileURLWithPath: profile).appendingPathComponent("primary-language.json")
+        guard try Data(contentsOf: preference) == Data([0xff]) else {
+            throw ReviewFailure("Unexpected language recovery fixture")
+        }
+        try FileManager.default.removeItem(at: preference)
+        try activateByKeyboard("Retry setup check")
+        try waitForFocus("Primary language", roles: [kAXComboBoxRole, kAXPopUpButtonRole])
+        try activateByKeyboard("Skip for now")
+        try waitForFocus("Recording library", roles: ["AXHeading"])
+        print("Installed first run: Retry focused the recovered language selector, and Skip focused the library.")
+        return
+    }
     let button: String, destination: String, roles: [String]
     switch route {
     case "import":
