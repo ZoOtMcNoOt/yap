@@ -90,6 +90,32 @@ fn paste_retry_requires_the_same_readable_saved_transcript() {
         Some(LiveTranscriptDelivery::UNAVAILABLE)
     );
 
+    #[cfg(unix)]
+    {
+        // A different, fully committed recording can contain the same final words.
+        let mut other =
+            StreamingRecording::create(&dir, SessionId::new("s-other").unwrap()).unwrap();
+        other.append_pcm16(&[2, 0]).unwrap();
+        crate::live::recordings::save_finalized_capture_to_dir_for_test(
+            &dir,
+            text,
+            other.finalize().unwrap(),
+        )
+        .unwrap();
+        remember_saved();
+        let original = dir.join("original.txt");
+        std::fs::rename(&path, &original).unwrap();
+        std::os::unix::fs::symlink(dir.join("live-s-other.txt"), &path).unwrap();
+        assert_eq!(
+            retry_last_transcript(&state, &dir, failed_copy)
+                .unwrap()
+                .delivery,
+            Some(LiveTranscriptDelivery::UNAVAILABLE)
+        );
+        std::fs::remove_file(&path).unwrap();
+        std::fs::rename(original, &path).unwrap();
+    }
+
     remember_saved();
     std::fs::remove_file(&path).unwrap();
     assert_eq!(

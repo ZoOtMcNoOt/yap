@@ -80,11 +80,9 @@ pub(super) fn retry_last_transcript(
     let result = inject(&remembered.text);
     let keep_home = result.is_ok()
         || remembered.home_path.as_ref().is_some_and(|path| {
-            crate::file_actions::transcripts::read_text_file_at_from_dir(
-                path.to_string_lossy().into_owned(),
-                recordings_dir,
-            )
-            .is_ok_and(|text| text.strip_suffix('\n') == Some(remembered.text.as_ref()))
+            live::recordings::open_committed_live_transcript_from_dir(path, recordings_dir)
+                .and_then(crate::file_actions::transcripts::read_open_transcript)
+                .is_ok_and(|text| text.strip_suffix('\n') == Some(remembered.text.as_ref()))
         });
     update_injection_feedback(result.map(Some), keep_home, |delivery| {
         live.finish_paste_retry(&remembered, keep_home, delivery)

@@ -130,12 +130,16 @@ pub(super) fn read_text_file_at(path: String) -> Result<String, String> {
     )
 }
 
-pub(crate) fn read_text_file_at_from_dir(
+pub(super) fn read_text_file_at_from_dir(
     path: String,
     owned_dir: &std::path::Path,
 ) -> Result<String, String> {
     let path = std::path::PathBuf::from(path);
-    let mut file = owned_live_transcript_file_from_dir(&path, "read", owned_dir)?;
+    let file = owned_live_transcript_file_from_dir(&path, "read", owned_dir)?;
+    read_open_transcript(file)
+}
+
+pub(crate) fn read_open_transcript(mut file: std::fs::File) -> Result<String, String> {
     reject_oversized_transcript_file(&file)?;
     crate::bounded_file::read_to_string(&mut file, MAX_TRANSCRIPT_READ_BYTES as usize)
         .map_err(|err| format!("Failed to read transcript: {err}"))
