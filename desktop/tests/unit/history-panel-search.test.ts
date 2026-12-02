@@ -31,6 +31,21 @@ describe("history panel transcript search", () => {
     expect(text.slice(final.start, final.end)).toBe("Cafe\u0301");
   });
 
+  it("maps a late first hit back to whole graphemes across long Unicode text", () => {
+    const prefix = "İ".repeat(4095);
+    const combined = "e" + "\u0301".repeat(4200);
+    const emoji = "👩🏽‍💻";
+    const text = prefix + combined + emoji + " passed — next " + emoji;
+    const insideCombined = indexTranscriptMatches(text, "é");
+    expect(insideCombined.at(0)).toEqual({ start: prefix.length, end: prefix.length + combined.length });
+    const insideEmoji = indexTranscriptMatches(text, "💻");
+    expect(insideEmoji.count).toBe(2);
+    expect(insideEmoji.at(0)).toEqual({ start: text.indexOf(emoji), end: text.indexOf(emoji) + emoji.length });
+    expect(insideEmoji.at(1)).toEqual({ start: text.lastIndexOf(emoji), end: text.length });
+    const passage = historySearchPassage(text, "💻")!;
+    expect(passage.text.slice(passage.match.start, passage.match.end)).toBe(emoji);
+  });
+
   it("settles failed preview reads as unavailable instead of pending forever", () => {
     expect(isHistoryBodySearchPending({
       cachedOutputPaths: new Set(),
