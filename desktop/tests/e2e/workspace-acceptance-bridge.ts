@@ -7,7 +7,7 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
   historyBlocked?: boolean;
   maintenance?: boolean;
   settingsFailOnce?: boolean;
-  identityProblem?: "unavailable" | "delayed" | "noProvider";
+  identityProblem?: "unavailable" | "delayed" | "noProvider" | "savedWithoutProvider";
   retainFirstSignOut?: boolean;
   modelLifecycle?: boolean;
 } = {}) {
@@ -29,6 +29,7 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
     let releaseIdentity: (() => void) | undefined;
     let retainFirstSignOut = options.retainFirstSignOut;
     let identityProblem = options.identityProblem;
+    let savedSignInGeneration: number | null = 7;
     const identityGate = new Promise<void>((resolve) => { releaseIdentity = resolve; });
     let modelStatus = options.modelLifecycle ? "missing" : "ready";
     let installs = 0;
@@ -99,6 +100,18 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
         return { ...snapshot, state: options.serverState ?? "ready", capabilities: {
           ...snapshot.capabilities, batchJobs: false, jobStatus: false,
         } };
+      }
+      if (identityProblem === "savedWithoutProvider") {
+        if (command === "server_settings") return {
+          schemaVersion: 2, enabled: true, baseUrl: "https://work.example", authentication: {
+            tenantId: "11111111-1111-1111-1111-111111111111", clientId: "22222222-2222-2222-2222-222222222222",
+            apiScope: "api://33333333-3333-3333-3333-333333333333/access_as_user",
+          },
+        };
+        if (command === "sign_out_of_server") savedSignInGeneration = null;
+        if (command === "server_identity_status" || command === "sign_out_of_server") {
+          return { configured: true, providerEnabled: false, signedIn: false, savedSignInGeneration };
+        }
       }
       if (options.identityProblem && (command === "sign_in_to_server" || command === "sign_out_of_server")) {
         const signedIn = command === "sign_in_to_server" || Boolean(retainFirstSignOut);
