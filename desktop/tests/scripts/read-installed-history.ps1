@@ -314,20 +314,27 @@ function Test-TimedOriginal([string]$FixtureDirectory, [switch]$Flac) {
   $picker = Open-HistoryDialog $choose $choose -Keyboard
   Set-PickerFilename $picker $source
   Complete-HistoryDialog $picker "Open"
-  $play = Wait-Control "Play recording $name" $button $dialog
-  $turn = Wait-Control $timestamp $button $dialog
-  $play.SetFocus()
-  Wait-FindState "keyboard focus on Play" { $play.Current.HasKeyboardFocus }
-  $tabTimer = [Diagnostics.Stopwatch]::StartNew()
-  while (-not $turn.Current.HasKeyboardFocus) {
-    if ($tabTimer.Elapsed.TotalSeconds -ge 10) { throw "Tab did not reach '$timestamp' from Play." }
-    $previous = [Windows.Automation.AutomationElement]::FocusedElement.GetRuntimeId() -join "."
-    [Windows.Forms.SendKeys]::SendWait("{TAB}")
-    Wait-FindState "Tab to move to the next reader control" {
-      ([Windows.Automation.AutomationElement]::FocusedElement.GetRuntimeId() -join ".") -cne $previous
-    }
+  $playLabel = "Play recording $($dialog.Current.Name)"
+  Wait-FindState "the chosen recording to return keyboard focus to Play" {
+    $play = Find-Control $playLabel $button $dialog
+    $play -and $play.Current.IsEnabled -and -not $play.Current.IsOffscreen -and $play.Current.HasKeyboardFocus
   }
-  [Windows.Forms.SendKeys]::SendWait("{ENTER}")
+  $sinceTab = [Diagnostics.Stopwatch]::new()
+  Wait-FindState "Tab from Play to the '$timestamp' button in the reader" {
+    $current = Find-Control $timestamp $button $dialog
+    $arrived = $current -and $current.Current.IsEnabled -and -not $current.Current.IsOffscreen -and $current.Current.HasKeyboardFocus
+    if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed reader lost focus during keyboard traversal." }
+    if ($arrived) {
+      [Windows.Forms.SendKeys]::SendWait("{ENTER}")
+      return $true
+    }
+    # Give WebView2 time to expose the next focus before sending another key.
+    if (-not $sinceTab.IsRunning -or $sinceTab.ElapsedMilliseconds -ge 350) {
+      [Windows.Forms.SendKeys]::SendWait("{TAB}")
+      $sinceTab.Restart()
+    }
+    return $false
+  }
   Wait-FindState "the keyboard seek to $position to be confirmed while paused" {
     if (-not (Find-Control "Play recording $name" $button $dialog)) { return $false }
     if ($Flac) {
