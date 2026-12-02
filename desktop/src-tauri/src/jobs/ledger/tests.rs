@@ -32,7 +32,11 @@ fn published_output_lookup_selects_the_first_eligible_job_in_ledger_order() {
         ("a-tie", Partial, ServerBatch, 4, &output),
         ("a-later", Complete, ServerBatch, 5, &output),
     ] {
-        let mut job = imported_job(id);
+        let mut job = if route == ServerBatch {
+            server_batch_job(id)
+        } else {
+            imported_job(id)
+        };
         job.status = status;
         job.route = Some(route);
         job.output_path = Some(path.clone());
