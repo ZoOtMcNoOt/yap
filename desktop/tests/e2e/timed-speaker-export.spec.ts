@@ -5,9 +5,13 @@ import {
 import { installRecordingJourneyBridge, journeyTranscript } from "./recording-journey-bridge";
 
 const hash = "a".repeat(64);
-async function install(page: Page, meetingLength?: number) {
+function meetingPassages(length: number) {
+  return Array.from({ length }, (_, index) => `Meeting passage ${index + 1}.`);
+}
+
+async function install(page: Page, passages?: string[]) {
   await installRecordingJourneyBridge(page, "complete");
-  await page.addInitScript((meetingLength) => {
+  await page.addInitScript((passages) => {
     const host = globalThis as unknown as {
       waitForSpeakerDetails?: () => Promise<void>;
       __TAURI_INTERNALS__: {
@@ -15,7 +19,6 @@ async function install(page: Page, meetingLength?: number) {
       };
     };
     const base = host.__TAURI_INTERNALS__.invoke;
-    const passages = meetingLength ? Array.from({ length: meetingLength }, (_, index) => `Meeting passage ${index + 1}.`) : undefined;
     const state = {
       mode: "saved",
       detailHash: "a".repeat(64),
@@ -111,7 +114,7 @@ async function install(page: Page, meetingLength?: number) {
             : identity.sourceResultSha256,
       };
     };
-  }, meetingLength);
+  }, passages);
 }
 async function mode(page: Page, value: string) {
   await page.evaluate((value) => {
@@ -153,7 +156,9 @@ test("a plain-text match and its speaker turns are both reachable in recording r
 
 test("a repeated transcript match opens its exact speaker turn on a later page", async ({ page }) => {
   await page.setViewportSize({ width: 640, height: 480 });
-  await install(page, 210);
+  const passages = meetingPassages(210);
+  passages[200] = "Meeting context. ".repeat(240) + passages[200];
+  await install(page, passages);
   await page.goto("/");
   const dialog = await review(page);
   const find = dialog.getByRole("searchbox", { name: "Find in transcript" });
@@ -166,6 +171,7 @@ test("a repeated transcript match opens its exact speaker turn on a later page",
   const section = dialog.locator("section").filter({ hasText: "Meeting passage 201." });
   await expect(section).toBeInViewport();
   await expect(section.locator("mark")).toHaveText("Meeting passage 20");
+  await expect(section.locator("mark")).toBeInViewport({ ratio: 1 });
   await expect(section).toBeFocused();
   await page.keyboard.press("Shift+Tab");
   const back = dialog.getByRole("button", { name: "Back to match" });
@@ -177,7 +183,7 @@ test("a repeated transcript match opens its exact speaker turn on a later page",
 
 test("turning a speaker transcript page resumes reading at its first turn", async ({ page }) => {
   await page.setViewportSize({ width: 640, height: 480 });
-  await install(page, 400);
+  await install(page, meetingPassages(400));
   await page.goto("/");
   const dialog = await review(page);
   const next = dialog.getByRole("button", { name: "Next", exact: true });
@@ -527,7 +533,7 @@ test("listening or scrubbing during verification keeps the exact ordinary player
 });
 
 test("paging discards a delayed seek and keeps native sample boundaries on the next page", async ({ page }) => {
-  await install(page, 202);
+  await install(page, meetingPassages(202));
   await installSpeakerPlayback(page);
   await page.goto("/");
   await page.getByRole("button", { name: "Review recording restored.wav" }).click();

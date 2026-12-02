@@ -79,6 +79,8 @@ export function TranscriptReading({ children, findVisit, isMac, searchQuery, sin
       const section = turns.current?.querySelector<HTMLElement>('section[aria-current="true"]');
       section?.focus({ preventScroll: true });
       (section ?? turns.current)?.scrollIntoView({ block: "start" });
+      // A long speaker turn can put the matching words below its heading.
+      section?.querySelector("mark")?.scrollIntoView({ block: "nearest" });
     } else activeMark.current?.scrollIntoView({ block: "center" });
   }, [match, showTurns]);
 
