@@ -11,10 +11,14 @@ from yap_server.jobs.contract_values import valid_sha256
 from yap_server.private_artifact import read_json_object_with_identity
 
 from .knowledge_tool_contract import ConnectionCandidate, ProposalCitation
-from .okf_compiler import compile_okf_bundle
+from .okf_compiler import CompiledKnowledgeGeneration, compile_okf_bundle
 
 
 MAX_REVIEW_PACKAGE_BYTES = 65_536
+
+
+class _ComparisonMismatch(ValueError):
+    """A content-free explanation suitable for a local reviewer."""
 
 
 def _fields(value: object, names: tuple[str, ...]) -> dict[str, object]:
@@ -30,7 +34,8 @@ def verify_connection_review_package(
     tenant_id: str,
     source_revision: str,
     expected_package_sha256: str | None = None,
-) -> dict[str, str | int]:
+    compare_bundle: tuple[Path, str] | None = None,
+) -> dict[str, str | int | list[str]]:
     """Return a source-match receipt; infer no approval or current server access."""
 
     package, digest = read_json_object_with_identity(
@@ -92,7 +97,7 @@ def verify_connection_review_package(
     if package["generationSha256"] != generation.generation_sha256:
         raise ValueError("review package differs from the selected source generation")
     concepts = {concept.concept_id: concept for concept in generation.concepts}
-    endpoints: set[str] = set()
+    excerpts: dict[str, tuple[ProposalCitation, str]] = {}
     for entry in sources:
         source = _fields(entry, ("node", "citation", "text"))
         node = _fields(
@@ -130,7 +135,7 @@ def verify_connection_review_package(
         quote = source["text"]
         if (
             concept is None
-            or proof.concept_id in endpoints
+            or proof.concept_id in excerpts
             or node
             != {
                 "conceptId": concept.concept_id,
@@ -149,10 +154,10 @@ def verify_connection_review_package(
             or concept.body[proof.char_start : proof.char_end] != quote
         ):
             raise ValueError("review source metadata, hash, span or quote differs")
-        endpoints.add(proof.concept_id)
-    if endpoints != {parsed.source_concept_id, parsed.target_concept_id}:
+        excerpts[proof.concept_id] = (proof, quote)
+    if excerpts.keys() != {parsed.source_concept_id, parsed.target_concept_id}:
         raise ValueError("review sources differ from the candidate endpoints")
-    return {
+    receipt: dict[str, str | int | list[str]] = {
         "schemaVersion": 1,
         "kind": "connection-review-validation",
         "status": "export-and-source-matched"
@@ -163,6 +168,54 @@ def verify_connection_review_package(
         "generationSha256": generation.generation_sha256,
         "sourceCount": 2,
     }
+    if compare_bundle is not None:
+        root, revision = compare_bundle
+        compared = compile_okf_bundle(
+            root, tenant_id=tenant_id, source_revision=revision
+        )
+        if (
+            revision == source_revision
+            and compared.generation_sha256 != generation.generation_sha256
+        ):
+            raise _ComparisonMismatch(
+                "The same source revision describes two different generations."
+            )
+        receipt["relationshipAuthorities"] = _relationship_authorities(
+            compared, parsed, excerpts
+        )
+        receipt["comparedGenerationSha256"] = compared.generation_sha256
+    return receipt
+
+
+def _relationship_authorities(
+    compared: CompiledKnowledgeGeneration,
+    candidate: ConnectionCandidate,
+    excerpts: dict[str, tuple[ProposalCitation, str]],
+) -> list[str]:
+    concepts = {concept.concept_id: concept for concept in compared.concepts}
+    for concept_id, (citation, quote) in excerpts.items():
+        concept = concepts.get(concept_id)
+        if (
+            concept is None
+            or concept.body[citation.char_start : citation.char_end] != quote
+        ):
+            raise _ComparisonMismatch(
+                "A cited passage changed, moved or is missing in the compared revision. "
+                "Obtain fresh evidence for the proposal."
+            )
+    authorities = {
+        edge.authority
+        for edge in compared.relationships
+        if edge.canonical
+        and edge.source_concept_id == candidate.source_concept_id
+        and edge.target_concept_id == candidate.target_concept_id
+        and edge.relationship_type == candidate.relationship_type
+    }
+    if not authorities:
+        raise _ComparisonMismatch(
+            "The compared revision has no canonical relationship with the proposed direction and type."
+        )
+    return sorted(authorities)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -175,6 +228,12 @@ def main(argv: list[str] | None = None) -> int:
         "--expected-package-sha256",
         help="Match the checksum from the desktop export receipt",
     )
+    parser.add_argument(
+        "--compare-bundle",
+        nargs=2,
+        metavar=("BUNDLE_ROOT", "REVISION"),
+        help="Check the cited passages and directed relationship in another local revision",
+    )
     args = parser.parse_args(argv)
     try:
         receipt = verify_connection_review_package(
@@ -183,7 +242,13 @@ def main(argv: list[str] | None = None) -> int:
             tenant_id=args.tenant_id,
             source_revision=args.source_revision,
             expected_package_sha256=args.expected_package_sha256,
+            compare_bundle=(Path(args.compare_bundle[0]), args.compare_bundle[1])
+            if args.compare_bundle
+            else None,
         )
+    except _ComparisonMismatch as error:
+        print(str(error), file=sys.stderr)
+        return 2
     except (ValueError, OSError, RecursionError):
         # Validation exceptions can contain source text. Keep operator output
         # content-free, including failed Pydantic/OKF validation.
