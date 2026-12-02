@@ -40,8 +40,10 @@ fn large_copy_uses_bounded_chunks_and_stops_on_disconnect_or_revoke() {
     };
     let revoked = AtomicBool::new(false);
 
-    let error =
-        stream_exact_range(&mut reader, &mut writer, payload.len() as u64, &revoked).unwrap_err();
+    let error = stream_exact_range(&mut reader, &mut writer, payload.len() as u64, || {
+        !revoked.load(Ordering::Acquire)
+    })
+    .unwrap_err();
 
     assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe);
     assert!(writer.largest_write <= STREAM_BUFFER_BYTES);
@@ -50,7 +52,10 @@ fn large_copy_uses_bounded_chunks_and_stops_on_disconnect_or_revoke() {
     let mut reader = Cursor::new(payload);
     let mut sink = Vec::new();
     revoked.store(true, Ordering::Release);
-    let outcome = stream_exact_range(&mut reader, &mut sink, u64::MAX, &revoked).unwrap();
+    let outcome = stream_exact_range(&mut reader, &mut sink, u64::MAX, || {
+        !revoked.load(Ordering::Acquire)
+    })
+    .unwrap();
     assert_eq!(outcome, StreamOutcome::Revoked);
     assert_eq!(reader.position(), 0);
     assert!(sink.is_empty());

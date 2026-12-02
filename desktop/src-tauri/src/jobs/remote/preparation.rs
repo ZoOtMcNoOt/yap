@@ -225,6 +225,39 @@ struct ImportedCaptureManifest<'a> {
     chunks: &'a [CaptureChunkReference],
 }
 
+/// Rebuild the exact capture document committed to by the published result.
+pub(in crate::jobs) fn matches_playable_capture_manifest(
+    request: &CreateRecordingJobRequest,
+    source_bytes: u64,
+) -> bool {
+    let Some(preprocessing) = request.preprocessing_evidence.as_ref() else {
+        return false;
+    };
+    let normalization = preprocessing.normalization();
+    // Restrict player time to plain PCM. Ancillary RIFF chunks can describe
+    // loops or playlists, which the importer's single data timeline ignores.
+    let plain_wav_bytes = 44 + normalization.source_sample_count() * 2;
+    if !normalization.is_original_wav() || source_bytes != plain_wav_bytes {
+        return false;
+    }
+    let manifest = ImportedCaptureManifest {
+        schema_version: CAPTURE_MANIFEST_SCHEMA_VERSION,
+        session_id: request.metadata.session_id.as_str(),
+        source: ImportedSourceIdentity {
+            display_name: &request.display_name,
+            sha256: normalization.stage_input_sha256().into(),
+            byte_length: source_bytes,
+        },
+        preprocessing: preprocessing.clone(),
+        language_decision: &request.language_decision,
+        chunks: &request.chunks,
+    };
+    serde_json::to_vec(&manifest).is_ok_and(|bytes| {
+        bytes.len() as u64 == request.capture_manifest.byte_length
+            && sha256_bytes(&bytes) == request.capture_manifest.sha256
+    })
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ImportedSourceIdentity<'a> {

@@ -13,6 +13,10 @@ impl VadComponentEvidence {
 }
 
 impl NormalizationEvidence {
+    pub(crate) fn is_original_wav(&self) -> bool {
+        self.method == "canonical_pcm16_identity" && self.decoded_from.is_none()
+    }
+
     pub(crate) fn stage_input_sha256(&self) -> &str {
         &self.input_source_sha256
     }

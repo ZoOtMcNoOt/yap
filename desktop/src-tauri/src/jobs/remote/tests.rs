@@ -190,6 +190,22 @@ fn advisory_vad_evidence_never_removes_non_speech_source_audio() {
     assert_eq!(fs::read(&source_path).unwrap(), original);
     assert_eq!(prepared.request.capture_manifest.schema_version, 2);
 
+    let byte_length = original.len() as u64;
+    assert!(super::matches_playable_capture_manifest(
+        &prepared.request,
+        byte_length
+    ));
+    assert!(!super::matches_playable_capture_manifest(
+        &prepared.request,
+        byte_length - 1
+    ));
+    let mut changed_request = prepared.request.clone();
+    changed_request.display_name = "other.wav".into();
+    assert!(!super::matches_playable_capture_manifest(
+        &changed_request,
+        byte_length
+    ));
+
     let manifest: serde_json::Value =
         serde_json::from_slice(&fs::read(&prepared.capture_manifest_path).unwrap()).unwrap();
     assert_eq!(manifest["schemaVersion"], 2);
@@ -512,6 +528,31 @@ fn wav_bytes_outside_declared_riff_are_rejected_before_spooling() {
         "imported WAV file length does not match its RIFF boundary"
     );
     assert!(!root.join("spool").exists());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn an_imported_wav_with_extra_riff_chunks_stays_outside_the_player_timeline() {
+    let root = std::env::temp_dir().join(format!("yap-ancillary-playback-{}", std::process::id()));
+    fs::create_dir_all(&root).unwrap();
+    let path = root.join("with-metadata.wav");
+    write_pcm_wav_with_junk(&path, &[0; 320], 16);
+    let mut source = File::open(&path).unwrap();
+    let prepared = prepare_imported_pcm_wav(
+        "job-with-metadata",
+        "with-metadata.wav",
+        &mut source,
+        &root.join("spool"),
+        &OwnerNamespace::local("i-with-metadata").unwrap(),
+        UNIX_EPOCH + Duration::from_secs(1_720_000_000),
+        &RecordingLanguageDecision::primary("en-US".into()).unwrap(),
+    )
+    .unwrap();
+    assert!(!super::matches_playable_capture_manifest(
+        &prepared.request,
+        source.metadata().unwrap().len()
+    ));
+    drop(source);
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -1090,6 +1131,10 @@ fn verify_decoded_source_manifest(fixture_name: &str) {
 
     let manifest: serde_json::Value =
         serde_json::from_slice(&fs::read(&prepared.capture_manifest_path).unwrap()).unwrap();
+    assert!(!super::matches_playable_capture_manifest(
+        &prepared.request,
+        source.metadata().unwrap().len(),
+    ));
     let normalization = &manifest["preprocessing"]["normalization"];
     // The admitted source is canonical, so normalization from it is still an
     // identity copy; decodedFrom is what stops that being the whole story.

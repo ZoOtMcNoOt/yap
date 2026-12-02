@@ -2,6 +2,7 @@ mod admission;
 mod http;
 mod server;
 mod source;
+mod verified;
 
 use std::{
     path::Path,
@@ -130,6 +131,46 @@ impl MediaOwner {
             url: format!("http://{authority}/media/{token}"),
             waveform_eligible,
         })
+    }
+
+    pub(crate) fn verify_wav_timeline(
+        &self,
+        url: &str,
+        source_path: &Path,
+        source_sha256: &str,
+        matches_manifest: impl FnOnce(u64) -> bool,
+        recheck_result: impl FnOnce() -> bool,
+    ) -> Option<String> {
+        let authority = self.server.lock().ok()?.as_ref()?.authority().to_owned();
+        let token = token_from_url(url, &authority)?;
+        let entry = self.inner.admission(&token)?;
+        if entry.mime() != "audio/wav"
+            || entry.source_path() != source_path
+            || !entry.source_is_unchanged()
+            || !matches_manifest(entry.byte_length())
+        {
+            return None;
+        }
+        let current = || self.inner.is_current(&token, &entry);
+        if entry.verified.get().is_none() {
+            let proof = verified::VerifiedWav::inspect(
+                entry.source_file(),
+                entry.byte_length(),
+                source_sha256,
+                current,
+            )?;
+            if !recheck_result() || !current() || !entry.source_is_unchanged() {
+                return None;
+            }
+            let _ = entry.verified.set(proof);
+        }
+        if !entry.verified.get()?.matches(source_sha256)
+            || !entry.source_is_unchanged()
+            || !current()
+        {
+            return None;
+        }
+        Some(format!("http://{authority}/verified-media/{token}"))
     }
 
     pub(crate) fn release(&self, url: &str) -> bool {
