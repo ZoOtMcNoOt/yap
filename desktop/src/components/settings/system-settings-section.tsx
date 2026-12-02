@@ -1,4 +1,4 @@
-import { type Ref, useId } from "react";
+import { type Ref, useId, useLayoutEffect, useRef } from "react";
 
 import { SettingsDisclosure, SettingsGroup, SettingsRow } from "@/components/settings/settings-primitives";
 import { ServerSettingsRows } from "@/components/settings/server-settings-rows";
@@ -26,6 +26,7 @@ export function SystemSettingsSection({
   liveActive,
   localComputeTargets,
   onFallbackAction,
+  open,
   onSetLocalComputeTarget,
   server,
   serverDisclosure,
@@ -39,6 +40,7 @@ export function SystemSettingsSection({
   liveActive: boolean;
   localComputeTargets: LocalComputeTargetView[];
   onFallbackAction: (actionId: FallbackLifecycleActionId) => void;
+  open: boolean;
   onSetLocalComputeTarget: (targetId: string) => void;
   server: ServerSettingsDraftController;
   serverDisclosure?: Ref<HTMLButtonElement>;
@@ -48,6 +50,37 @@ export function SystemSettingsSection({
   const computeLabelId = useId();
   const selectedComputeTarget = localComputeTargets.find((target) => target.selected);
   const primaryFallbackAction = fallbackLifecycle.primaryAction;
+  const primaryButton = useRef<HTMLButtonElement>(null);
+  const awaitingRepair = useRef<HTMLElement | null>(null);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      awaitingRepair.current = null;
+      return;
+    }
+    if (!primaryFallbackAction || primaryFallbackAction.disabled || primaryFallbackAction.id === "cancel") return;
+    const row = awaitingRepair.current;
+    awaitingRepair.current = null;
+    if (row && fallbackInstallError && document.activeElement === row) {
+      primaryButton.current?.focus({ preventScroll: true });
+    }
+  }, [fallbackInstallError, open, primaryFallbackAction]);
+
+  function runModelAction(action: FallbackLifecycleActionId, button: HTMLButtonElement) {
+    awaitingRepair.current = null;
+    if ((action === "repair" || action === "retry") && document.activeElement === button) {
+      // Park keyboard focus at this setting while its native action disables
+      // the button. Tab stays local, and leaving the row gives up the return.
+      const row = button.closest<HTMLElement>('[role="group"]');
+      if (row) {
+        awaitingRepair.current = row;
+        row.focus({ preventScroll: true });
+        row.addEventListener("blur", () => { awaitingRepair.current = null; }, { once: true });
+      }
+    }
+    onFallbackAction(action);
+  }
+
   const vadInstalling = sileroVad.action === "install" || sileroVad.view?.installActive === true;
   const vadPercent = sileroVad.progress?.totalBytes
     ? Math.round((sileroVad.progress.downloadedBytes / sileroVad.progress.totalBytes) * 100)
@@ -123,7 +156,8 @@ export function SystemSettingsSection({
             <Button
               aria-describedby={fallbackInstallError ? "settings-model-error" : fallbackLifecycle.detail ? "settings-model-detail" : undefined}
               disabled={primaryFallbackAction.disabled}
-              onClick={() => onFallbackAction(primaryFallbackAction.id)}
+              onClick={event => runModelAction(primaryFallbackAction.id, event.currentTarget)}
+              ref={primaryButton}
               type="button"
             >
               {primaryFallbackAction.label}
