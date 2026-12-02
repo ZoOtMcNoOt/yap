@@ -260,7 +260,7 @@ function Get-RecordingReader([string]$Recording) {
   $byName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Recording)
   Wait-FindState "the visible '$Recording' reader with its own Copy and Find controls" -PassThru {
     foreach ($dialog in $workspace.FindAll([Windows.Automation.TreeScope]::Descendants, $byName)) {
-      if ($dialog.Current.IsOffscreen) { continue }
+      if (-not $dialog.Current.IsEnabled -or $dialog.Current.IsOffscreen) { continue }
       $copy = Find-Control "Copy transcript for $Recording" ([Windows.Automation.ControlType]::Button) $dialog
       $find = Find-Control "Find in transcript" ([Windows.Automation.ControlType]::Edit) $dialog
       if ($copy -and $copy.Current.IsEnabled -and -not $copy.Current.IsOffscreen -and
