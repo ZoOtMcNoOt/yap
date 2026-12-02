@@ -253,10 +253,12 @@ fn matched_flac_serves_only_the_prepared_wav_and_releases_its_scratch_slot() {
         owner.admit_chosen_flac(
             &path,
             binding.clone(),
-            raw.len() as u64,
-            raw_hash,
-            1,
-            &wav_digest,
+            crate::media_protocol::FlacPlaybackEvidence {
+                original_byte_length: raw.len() as u64,
+                original_sha256: raw_hash,
+                duration_samples: 1,
+                wav_sha256: &wav_digest,
+            },
             |out| out.write_all(body).map_err(|_| ChosenWavError::Retryable),
             || Ok(()),
         )

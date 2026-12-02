@@ -370,10 +370,12 @@ impl RecordingJobs {
             media.admit_chosen_flac(
                 &selected,
                 binding.clone(),
-                flac.byte_length,
-                &flac.sha256,
-                original.duration_samples,
-                &original.sha256,
+                crate::media_protocol::FlacPlaybackEvidence {
+                    original_byte_length: flac.byte_length,
+                    original_sha256: &flac.sha256,
+                    duration_samples: original.duration_samples,
+                    wav_sha256: &original.sha256,
+                },
                 |file| {
                     let (published, _) = self
                         .load_speaker_source(&binding.session_id, &binding.output_path)

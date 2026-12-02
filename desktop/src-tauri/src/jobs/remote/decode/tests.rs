@@ -296,7 +296,7 @@ fn canonical_flac_binds_raw_tags_and_the_exact_unpadded_normalization() {
     let mut raw = std::fs::read(&source).unwrap();
     let marker = b"Yap markers A";
     let tag = raw.windows(marker.len()).position(|w| w == marker).unwrap() + marker.len() - 1;
-    for choice in [b'A', b'B'] {
+    for &choice in b"AB" {
         raw[tag] = choice;
         let input = directory.join("markers.flac");
         std::fs::write(&input, &raw).unwrap();

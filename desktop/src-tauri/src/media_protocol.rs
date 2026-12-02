@@ -44,6 +44,13 @@ pub(crate) struct SpeakerPlaybackBinding {
     pub(crate) result_sha256: String,
 }
 
+pub(crate) struct FlacPlaybackEvidence<'a> {
+    pub(crate) original_byte_length: u64,
+    pub(crate) original_sha256: &'a str,
+    pub(crate) duration_samples: u64,
+    pub(crate) wav_sha256: &'a str,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum ChosenWavError {
     Mismatch,
@@ -197,10 +204,7 @@ impl MediaOwner {
         &self,
         path: &Path,
         binding: SpeakerPlaybackBinding,
-        raw_bytes: u64,
-        raw_sha256: &str,
-        samples: u64,
-        wav_sha256: &str,
+        expected: FlacPlaybackEvidence<'_>,
         materialize: impl FnOnce(&mut std::fs::File) -> Result<(), ChosenWavError>,
         recheck_result: impl FnOnce() -> Result<(), ChosenWavError>,
     ) -> Result<String, ChosenWavError> {
@@ -212,7 +216,7 @@ impl MediaOwner {
         }
         let source =
             authorize_playback_source(path, None).map_err(|_| ChosenWavError::Retryable)?;
-        if source.byte_length() != raw_bytes {
+        if source.byte_length() != expected.original_byte_length {
             return Err(ChosenWavError::Mismatch);
         }
         let reservation = self
@@ -223,30 +227,36 @@ impl MediaOwner {
             .file
             .try_clone()
             .map_err(|_| ChosenWavError::Retryable)?;
-        let digest = crate::bounded_file::sha256_reader(&mut input, raw_bytes, &mut || {
-            source
-                .is_unchanged()
-                .then_some(())
-                .ok_or_else(|| "Original recording changed".to_owned())
-        })
+        let digest = crate::bounded_file::sha256_reader(
+            &mut input,
+            expected.original_byte_length,
+            &mut || {
+                source
+                    .is_unchanged()
+                    .then_some(())
+                    .ok_or_else(|| "Original recording changed".to_owned())
+            },
+        )
         .map_err(|_| ChosenWavError::Retryable)?;
         if !source.is_unchanged() {
             return Err(ChosenWavError::Retryable);
         }
-        if digest != raw_sha256 {
+        if digest != expected.original_sha256 {
             return Err(ChosenWavError::Mismatch);
         }
-        let length = samples
+        let length = expected
+            .duration_samples
             .checked_mul(2)
             .and_then(|n| n.checked_add(44))
             .ok_or(ChosenWavError::Unavailable)?;
         let mut file = tempfile::tempfile().map_err(|_| ChosenWavError::Retryable)?;
         materialize(&mut file)?;
-        let proof =
-            verified::VerifiedWav::inspect(&file, length, wav_sha256, || source.is_unchanged())
-                .map_err(|_| ChosenWavError::Retryable)?
-                .ok_or(ChosenWavError::Unavailable)?;
-        if proof.duration_samples != Some(samples) {
+        let proof = verified::VerifiedWav::inspect(&file, length, expected.wav_sha256, || {
+            source.is_unchanged()
+        })
+        .map_err(|_| ChosenWavError::Retryable)?
+        .ok_or(ChosenWavError::Unavailable)?;
+        if proof.duration_samples != Some(expected.duration_samples) {
             return Err(ChosenWavError::Unavailable);
         }
         recheck_result()?;
