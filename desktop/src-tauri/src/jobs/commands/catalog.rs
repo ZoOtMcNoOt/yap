@@ -266,17 +266,10 @@ impl RecordingJobs {
         session_id: &str,
         output_path: &str,
     ) -> Result<Option<(SourceBoundPublishedResult, SpeakerResultRevision)>, JobCommandError> {
-        let records = self.ledger().list_jobs()?;
-        let Some(record) = records.into_iter().find(|record| {
-            matches!(
-                record.status,
-                RecordingJobStatus::Complete | RecordingJobStatus::Partial
-            ) && record.route == Some(RecordingRoute::ServerBatch)
-                && record
-                    .output_path
-                    .as_deref()
-                    .is_some_and(|path| path.display().to_string() == output_path)
-        }) else {
+        let Some(record) = self
+            .ledger()
+            .find_published_remote_job_by_output(output_path)?
+        else {
             return Ok(None);
         };
         let published = self

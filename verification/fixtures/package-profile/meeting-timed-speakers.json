@@ -1,14 +1,21 @@
 {
   "schemaVersion": 1,
   "sessionId": "s-completed-catalog",
-  "sourceResultSha256": "6bb25ac28f44ebca3548034d1cf53302856fedadfab1cea07c744fcf8ad77ceb",
+  "sourceResultSha256": "a2eb0445259ce59876d712f6052401bd4c65f16df9144ea2bedfb4fc9cb4a715",
   "turns": [
     {
       "turnId": "turn-000001",
       "speakerId": "speaker-1",
       "startMs": 0,
+      "endMs": 5,
+      "text": "Catalog"
+    },
+    {
+      "turnId": "turn-000002",
+      "speakerId": "speaker-2",
+      "startMs": 5,
       "endMs": 10,
-      "text": "Catalog result."
+      "text": "result."
     }
   ]
 }

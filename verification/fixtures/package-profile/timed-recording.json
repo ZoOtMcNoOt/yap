@@ -179,7 +179,7 @@
       "confidence": 0.98
     },
     "transcript": "Catalog result.",
-    "speakerResultSha256": "190f6d9853d1da038ed1331b8e0605f88c407a2eadbff94a61fdfcf57f3cadb1",
+    "speakerResultSha256": "b745aab62b7729ca8fbe87f0979955c79f5a0376595344d96516037dc512b07b",
     "alignment": {
       "status": "unavailable",
       "reason": "ALIGNMENT_PROVIDER_UNSUPPORTED",
@@ -211,11 +211,26 @@
       {
         "turnId": "turn-000001",
         "startMs": 0,
-        "endMs": 10,
-        "text": "Catalog result.",
+        "endMs": 5,
+        "text": "Catalog",
         "attribution": {
           "kind": "session_speaker",
           "sessionSpeakerId": "speaker-1"
+        },
+        "confidence": null,
+        "supportingTrackIds": [
+          "track-1"
+        ],
+        "overlapGroupId": null
+      },
+      {
+        "turnId": "turn-000002",
+        "startMs": 5,
+        "endMs": 10,
+        "text": "result.",
+        "attribution": {
+          "kind": "session_speaker",
+          "sessionSpeakerId": "speaker-2"
         },
         "confidence": null,
         "supportingTrackIds": [

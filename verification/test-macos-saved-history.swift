@@ -210,6 +210,74 @@ func goToPath(_ path: String, saveOperation: String? = nil) throws {
     }
 }
 
+// Return in Go to Folder can also confirm the file in the native Open panel.
+func selectOpenFile(_ file: URL, completion: String, ready: () throws -> Bool) throws {
+    try waitFor("native Open panel") { find(app, role: kAXButtonRole, label: "Open") != nil }
+    try goToPath(file.path)
+    try waitFor("native file selection for \(completion)") {
+        if try ready() { return true }
+        guard let open = find(app, role: kAXButtonRole, label: "Open", enabledOnly: true) else { return false }
+        try press(open, "Open \(file.lastPathComponent)")
+        return true
+    }
+    try waitFor(completion, ready)
+}
+
+func exerciseOriginalRecording(_ file: URL) throws {
+    let choose = "Choose original recording"
+    let play = "Play recording meeting.wav"
+    let seek = "Seek to Speaker 2 at 0:00.005"
+    func savedTurns() -> Bool {
+        ["Catalog", "result."].allSatisfy { find(app, role: kAXStaticTextRole, label: $0) != nil }
+    }
+    func focusButton(_ label: String) throws {
+        try waitFor("keyboard focus on \(label)") {
+            guard let button = find(app, role: kAXButtonRole, label: label, enabledOnly: true) else { return false }
+            if attribute(button, kAXFocusedAttribute) as? Bool == true { return true }
+            _ = AXUIElementSetAttributeValue(button, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+            return false
+        }
+    }
+    try focusButton(choose)
+    try key(36)
+    try waitFor("original recording Open panel") { find(app, role: kAXButtonRole, label: "Open") != nil }
+    try clickButton("Cancel")
+    try waitFor("cancel to restore the chooser and saved turns without granting playback") {
+        guard let retry = find(app, role: kAXButtonRole, label: choose, enabledOnly: true) else { return false }
+        return attribute(retry, kAXFocusedAttribute) as? Bool == true && savedTurns() &&
+            find(app, role: kAXButtonRole, label: "Open") == nil &&
+            find(app, role: kAXButtonRole, label: play) == nil && find(app, role: kAXButtonRole, label: seek) == nil
+    }
+    print("Cancelled the native Open panel, kept both saved speaker turns and returned keyboard focus to Choose original recording.")
+    try key(36)
+    try selectOpenFile(file, completion: "player for the selected meeting.wav") {
+        let errors = ["That file doesn’t match this transcript. Choose the original WAV.",
+                      "Couldn’t open the recording for playback. Try choosing the file again.",
+                      "Speaker playback is unavailable for this saved transcript.",
+                      "Playback is no longer available. Choose the original WAV again."]
+        if let message = errors.first(where: { find(app, role: kAXStaticTextRole, label: $0) != nil }) {
+            throw HistoryFailure("Selecting the original WAV returned: \(message)")
+        }
+        return find(app, role: kAXButtonRole, label: play, enabledOnly: true) != nil
+    }
+    func mediaState() -> String {
+        let states = ["Loading audio", "Paused", "Playing", "Playback unavailable",
+                      "Playback is no longer available. Choose the original WAV again."]
+        return states.filter { find(app, role: kAXStaticTextRole, label: $0) != nil }.joined(separator: ", ")
+    }
+    try waitFor("paused verified audio and enabled 5 ms speaker timestamp (media: \(mediaState()))") {
+        find(app, role: kAXStaticTextRole, label: "Paused") != nil &&
+            find(app, role: kAXButtonRole, label: seek, enabledOnly: true) != nil
+    }
+    try focusButton(seek)
+    try key(36)
+    try waitFor("keyboard seek to 5 ms on the paused original (media: \(mediaState()))") {
+        find(app, role: kAXStaticTextRole, label: "Playback position set to 0:00.005.") != nil &&
+            find(app, role: kAXStaticTextRole, label: "Paused") != nil && savedTurns()
+    }
+    print("Installed macOS History cancelled the original recording chooser, retained both turns, and accepted a keyboard seek to 5 ms on the verified original WAV while paused.")
+}
+
 func containingPanel(_ field: AXUIElement) -> AXUIElement? {
     var element = field
     while let parent = attribute(element, kAXParentAttribute),
@@ -377,6 +445,10 @@ default:
             print("Installed History opened the matching passage, navigated reader matches, and restored the filtered result's focus.")
         }
         try clickButton("Review recording meeting.wav")
+        if both {
+            let profile = URL(fileURLWithPath: CommandLine.arguments[9])
+            try exerciseOriginalRecording(profile.appendingPathComponent("meeting.wav"))
+        }
         for (label, folder, cancelled, saved) in [
             ("Export WebVTT subtitles", "Subtitle exports", "Subtitle export cancelled", "Subtitles exported"),
             ("Export timed speaker transcript", "Speaker exports", "Timed speaker export cancelled", "Timed speaker transcript exported"),
@@ -392,16 +464,8 @@ default:
         let source = both ? backups : URL(fileURLWithPath: CommandLine.arguments[6])
         func openBackup(_ number: Int, fileNumber: Int, expected: String, action: String? = nil, role: String = kAXStaticTextRole) throws {
             try clickButton(action ?? "Restore revision \(number) from backup…")
-            try waitFor("native Open button") { find(app, role: kAXButtonRole, label: "Open") != nil }
-            try goToPath(source.appendingPathComponent(String(format: "correction-%020d.json", fileNumber)).path)
-            try waitFor("selected revision backup") {
-                if find(app, role: role, label: expected) != nil { return true }
-                guard let open = find(app, role: kAXButtonRole, label: "Open"),
-                      attribute(open, kAXEnabledAttribute) as? Bool == true else { return false }
-                try press(open, "Open the revision backup")
-                return true
-            }
-            try waitFor(expected) { find(app, role: role, label: expected) != nil }
+            let file = source.appendingPathComponent(String(format: "correction-%020d.json", fileNumber))
+            try selectOpenFile(file, completion: expected) { find(app, role: role, label: expected) != nil }
         }
         if !both {
             let action = "Check backup for revision 1…"
