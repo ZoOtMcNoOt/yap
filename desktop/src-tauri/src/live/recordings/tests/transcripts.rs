@@ -463,6 +463,7 @@ fn transcript_replacement_after_publication_preserves_independent_text_without_a
     .unwrap();
 
     assert_eq!(std::fs::read(&transcript).unwrap(), b"attacker transcript");
+    assert_eq!(saved.output_path, saved.source_path);
     assert!(saved
         .warning
         .as_deref()

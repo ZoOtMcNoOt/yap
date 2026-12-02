@@ -107,6 +107,14 @@ pub struct SavedLiveSession {
     pub recovery_state: Option<String>,
 }
 
+impl SavedLiveSession {
+    pub(crate) fn committed_transcript_path(&self) -> Option<&Path> {
+        let path = Path::new(&self.output_path);
+        (self.capture_commit_path.is_some() && is_primary_live_transcript_path(path))
+            .then_some(path)
+    }
+}
+
 #[derive(Clone, Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedLiveSessionCatalog {

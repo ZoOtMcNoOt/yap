@@ -6,7 +6,7 @@ import { FileText } from "@phosphor-icons/react/FileText";
 import { FolderOpen } from "@phosphor-icons/react/FolderOpen";
 import { DotsThree as MoreHorizontal } from "@phosphor-icons/react/DotsThree";
 import { Trash as Trash2 } from "@phosphor-icons/react/Trash";
-import { useRef, useState } from "react";
+import { memo, useRef, useState } from "react";
 
 import type { HistoryEntryActions } from "@/components/history/history-panel-contract";
 import {
@@ -39,7 +39,7 @@ import {
 } from "@/native-history";
 import type { TranscriptHistoryEntry } from "@/history-model";
 
-export function HistoryActionMenu({
+export const HistoryActionMenu = memo(function HistoryActionMenu({
   actions,
   entry,
 }: {
@@ -187,4 +187,4 @@ export function HistoryActionMenu({
       </AlertDialog>
     </>
   );
-}
+});

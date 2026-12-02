@@ -120,14 +120,19 @@ fn stopping_during_microphone_start_cannot_republish_previous_words() {
         view.final_text = Some("previous dictation".into());
         view.partial_text = Some("older partial".into());
     });
-    state.remember_completed_transcript("previous dictation");
+    state
+        .remember_completed_transcript("previous dictation")
+        .unwrap();
     state
         .try_begin_local_start(LiveCaptureMode::Toggle)
         .unwrap();
     let saving = state.try_begin_saving(false).unwrap();
     assert!(crate::live::recordings::transcript_text(&saving).is_none());
     assert_eq!(
-        state.last_completed_transcript().as_deref(),
+        state
+            .last_completed_transcript()
+            .as_deref()
+            .map(|last| last.text.as_ref()),
         Some("previous dictation")
     );
 }

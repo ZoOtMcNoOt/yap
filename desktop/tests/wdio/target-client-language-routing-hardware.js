@@ -13,8 +13,6 @@ const MINIMUM_TARGET_CAPTURE_MS = 30_000;
 const MAXIMUM_TARGET_CAPTURE_MS = 30 * 60_000;
 const AUTOMATED_STIMULUS_DELIVERY = "same-host-acoustic-playback";
 const SPEECH_EVIDENCE_BOUNDARY = "checked-head-prepared-audio-short-boundaries";
-export const EXPECTED_CLIPBOARD_FALLBACK_FEEDBACK =
-  "Couldn't insert text here. Transcript copied; press Ctrl+V.";
 
 function requireCondition(condition, message) {
   if (!condition) throw new Error(message);
@@ -324,10 +322,10 @@ export function createTargetClientLanguageRoutingHardwareGate({
       evidence.mainSessions.every(({ transcriptionDegraded }) => !transcriptionDegraded),
       "The target-client run reported degraded transcription.",
     );
-    const feedbackSessions = evidence.mainSessions.filter(({ error }) => error !== null);
+    const feedbackSessions = evidence.mainSessions.filter(({ error, delivery }) => error !== null || delivery);
     requireCondition(
-      feedbackSessions.every(({ error, status }) =>
-        status === "idle" && error === EXPECTED_CLIPBOARD_FALLBACK_FEEDBACK),
+      feedbackSessions.every(({ error, delivery, status }) =>
+        status === "idle" && error === null && delivery?.status === "copied"),
       "The target-client run did not report only the expected idle clipboard fallback.",
     );
     requireCondition(

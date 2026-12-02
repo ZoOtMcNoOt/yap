@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   createTargetClientLanguageRoutingHardwareGate,
-  EXPECTED_CLIPBOARD_FALLBACK_FEEDBACK,
 } from "../wdio/target-client-language-routing-hardware.js";
 
 const checkedHead = "a".repeat(40);
@@ -69,7 +68,8 @@ describe("target-client language-routing hardware gate", () => {
           transcriptionDegraded: false,
         },
         {
-          error: EXPECTED_CLIPBOARD_FALLBACK_FEEDBACK,
+          error: null,
+          delivery: { status: "copied", message: "Clipboard ready." },
           route: "localFallback",
           status: "idle",
           transcriptionDegraded: false,
@@ -90,11 +90,23 @@ describe("target-client language-routing hardware gate", () => {
     expect(() => gate.assertRenderedCaptureEvidence({
       evidence: {
         ...evidence,
-        mainSessions: evidence.mainSessions.map((session) => ({ ...session, error: null })),
+        mainSessions: evidence.mainSessions.map((session) => ({ ...session, delivery: null })),
       },
       statuses: ["armed", "listening", "saving", "idle"],
       uiResponsiveness,
     })).not.toThrow();
+    for (const status of ["copyFromHome", "unavailable"]) {
+      expect(() => gate.assertRenderedCaptureEvidence({
+        evidence: {
+          ...evidence,
+          mainSessions: [evidence.mainSessions[0], {
+            ...evidence.mainSessions[1], delivery: { status, message: "Clipboard ready." },
+          }],
+        },
+        statuses: ["armed", "listening", "saving", "idle"],
+        uiResponsiveness,
+      })).toThrow(/expected idle clipboard fallback/);
+    }
     expect(() => gate.assertRenderedCaptureEvidence({
       evidence,
       statuses: ["armed", "saving", "idle"],
@@ -105,6 +117,7 @@ describe("target-client language-routing hardware gate", () => {
         ...evidence,
         mainSessions: [{
           error: "Microphone stream failed.",
+          delivery: { status: "copied", message: "Clipboard ready." },
           route: "localFallback",
           status: "idle",
           transcriptionDegraded: false,

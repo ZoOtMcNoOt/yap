@@ -2,7 +2,7 @@ import { FileAudio } from "@phosphor-icons/react/FileAudio";
 import { Plus } from "@phosphor-icons/react/Plus";
 import { MagnifyingGlass as Search } from "@phosphor-icons/react/MagnifyingGlass";
 import { X } from "@phosphor-icons/react/X";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { HistoryEntryActions, HistoryPanelProps } from "@/components/history/history-panel-contract";
 import { HistoryResults } from "@/components/history/history-results";
@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Empty, EmptyDescription, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import type { TranscriptHistoryEntry } from "@/history-model";
 import { currentHistoryCalendar, groupHistoryByDay } from "@/lib/display-format";
 import { expandedHistoryLimit, renderHistoryWindow } from "@/lib/history-render-window";
 
@@ -85,7 +86,7 @@ export function HistoryPanel({
     hasResults: visibleGroups.length > 0,
     indexingBodies,
   });
-  const actions: HistoryEntryActions = {
+  const actions = useMemo<HistoryEntryActions>(() => ({
     onCopy,
     onDelete,
     onDeleteRecoverable,
@@ -95,7 +96,11 @@ export function HistoryPanel({
     onPreview,
     onRecover,
     onReveal,
-  };
+  }), [onCopy, onDelete, onDeleteRecoverable, onExportRecovered, onHide, onOpen, onPreview, onRecover, onReveal]);
+  const selectEntry = useCallback(
+    (entry: TranscriptHistoryEntry) => onSelect(entry, bodyQuery),
+    [bodyQuery, onSelect],
+  );
 
   function retrySearch() {
     retrySearchFailures();
@@ -182,7 +187,7 @@ export function HistoryPanel({
                   nextLimit={historyWindow.nextLimit}
                   onRetrySearch={retrySearch}
                   matchedPassages={matchedPassages}
-                  onSelect={(entry) => onSelect(entry, bodyQuery)}
+                  onSelect={selectEntry}
                   onShowOlder={(limit) => setExpandedPaths(new Set(filteredEntries.slice(0, limit).map((entry) => entry.outputPath)))}
                   selectedOutputPath={selectedOutputPath}
                   unavailablePreviewPaths={unavailablePreviewPaths}
