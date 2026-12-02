@@ -45,7 +45,7 @@ for (const task of [
     field: "What do you want to know?",
     button: "Ask Analyst",
     command: "analyst_answer",
-    result: "A permission-safe cited answer is ready.",
+    result: "Answer ready.",
   },
   {
     tab: "Review proposals",
@@ -246,8 +246,8 @@ for (const task of [
     button: "Ask Analyst",
     command: "analyst_answer",
     argument: "question",
-    cancelled: "Cited-answer request cancelled.",
-    result: "A permission-safe cited answer is ready.",
+    cancelled: "Question cancelled.",
+    result: "Answer ready.",
   },
   {
     tab: "Review proposals",
@@ -299,7 +299,8 @@ for (const task of [
     await expect(page.getByText(task.result, { exact: true })).toHaveCount(0);
     await expect(page.locator("blockquote:visible")).toHaveCount(0);
     await input.fill("edited draft for a later request");
-    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    const retryLabel = task.command === "analyst_answer" ? "Ask previous question again" : "Retry";
+    await page.getByRole("button", { name: retryLabel, exact: true }).click();
     await setTaskStatus(page, task.command, "complete");
     await expect(page.getByText(task.result, { exact: true })).toBeVisible();
     const starts = (await knowledgeMutations(page)).filter(
@@ -854,4 +855,43 @@ test("recording completion does not navigate away from a pending Knowledge task"
         ).length,
     )
     .toBe(1);
+});
+
+test("an edited question keeps the previous answer tied to the question that produced it", async ({ page }) => {
+  await installKnowledgeJourneyBridge(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Knowledge", exact: true }).click();
+  await page.getByRole("tab", { name: "Ask a question", exact: true }).click();
+  const draft = page.getByRole("textbox", { name: "What do you want to know?" });
+  const original = "Who approved the reviewed launch?";
+  const edited = "What changed in the timeline?";
+  await draft.fill(original);
+  await page.getByRole("button", { name: "Ask Analyst" }).click();
+  await setTaskStatus(page, "analyst_answer", "complete");
+  await expect(page.getByRole("button", { name: "Copy answer" })).toBeVisible();
+  await draft.fill(edited);
+  await expect(page.getByText(original, { exact: true })).toBeVisible();
+  await expect(draft).toBeFocused();
+  const requests = async () => (await knowledgeMutations(page))
+    .filter(({ command }) => command === "start_analyst_answer")
+    .map(({ args }) => (args as { question: string }).question);
+  expect(await requests()).toEqual([original]);
+
+  const askPrevious = page.getByRole("button", { name: "Ask previous question again" });
+  await askPrevious.focus();
+  await page.keyboard.press("Enter");
+  await expect(askPrevious).toBeDisabled();
+  await expect(askPrevious).toBeFocused();
+  await page.keyboard.press("Enter");
+  await setTaskStatus(page, "analyst_answer", "complete");
+  await expect(page.getByRole("button", { name: "Copy answer" })).toBeVisible();
+  await expect(draft).toHaveValue(edited);
+  await expect(askPrevious).toBeFocused();
+  expect(await requests()).toEqual([original, original]);
+  await page.getByRole("button", { name: "Ask Analyst" }).click();
+  await setTaskStatus(page, "analyst_answer", "complete");
+  await expect(page.getByRole("button", { name: "Copy answer" })).toBeVisible();
+  await expect(page.getByText(original, { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Ask previous question again" })).toHaveCount(0);
+  expect(await requests()).toEqual([original, original, edited]);
 });
