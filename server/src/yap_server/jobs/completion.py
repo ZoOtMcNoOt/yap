@@ -347,6 +347,7 @@ class JobCompletionCoordinator:
                 result,
                 job,
                 maximum_end_ms=maximum_end_ms,
+                route=routing.route,
             )
         asr_output_sha256 = canonical_json_sha256(
             {
@@ -407,6 +408,7 @@ class JobCompletionCoordinator:
                 bundle.transcript_result,
                 job,
                 maximum_end_ms=maximum_end_ms,
+                route=routing.route,
             )
             if bundle.created_at_utc != created_at:
                 raise ValueError("adapted result changed the publication time")

@@ -1,8 +1,11 @@
 from __future__ import annotations
 
-from typing import Mapping
+from typing import TYPE_CHECKING, Mapping
 
-from yap_server.alignment_contract import validate_alignment_payload
+from yap_server.alignment_contract import (
+    validate_alignment_payload,
+    validate_word_timing_authority,
+)
 from yap_server.language_span_contract import (
     validate_language_segment_source_links,
     validate_language_span_evidence,
@@ -22,6 +25,9 @@ from .contract_values import (
     utc_timestamp,
     valid_sha256,
 )
+
+if TYPE_CHECKING:
+    from yap_server.pools.batch_contract import AsrRouteDecision
 
 
 _MAX_LANGUAGE_SEGMENTS = 4_096
@@ -110,6 +116,7 @@ def validate_result_revision(
     projection: Mapping[str, object],
     *,
     maximum_end_ms: int | None = None,
+    route: AsrRouteDecision | None = None,
 ) -> None:
     result_fields = {
         "sessionId",
@@ -167,7 +174,7 @@ def validate_result_revision(
 
     language = mapping(result.get("language"), "result language")
     exact_keys(language, {"languageBcp47", "confidence"}, "result language")
-    language_tag(language.get("languageBcp47"), "result languageBcp47")
+    language_bcp47 = language_tag(language.get("languageBcp47"), "result languageBcp47")
     confidence = language.get("confidence")
     if confidence is not None and (
         isinstance(confidence, bool)
@@ -188,7 +195,6 @@ def validate_result_revision(
         if len(text(model.get(field), f"result {field}")) > MAX_MODEL_PROVENANCE_CHARS:
             raise ValueError("result model provenance is oversized")
 
-    language_bcp47 = language.get("languageBcp47")
     if language_bcp47 == "und":
         evidence = validate_language_span_evidence(
             result.get("languageSpanEvidence"),
@@ -212,6 +218,14 @@ def validate_result_revision(
     elif "languageSegments" in result or "languageSpanEvidence" in result:
         raise ValueError(
             "fixed-language result cannot contain dynamic language evidence"
+        )
+
+    if alignment["status"] == "available":
+        validate_word_timing_authority(
+            language_bcp47=language_bcp47,
+            model_id=text(model["modelId"], "result modelId"),
+            model_revision=text(model["revision"], "result revision"),
+            route=route,
         )
 
 
