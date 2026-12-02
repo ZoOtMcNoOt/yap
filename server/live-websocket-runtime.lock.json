@@ -3,22 +3,22 @@
   "component": "private-live-websocket-transport",
   "package": {
     "name": "websockets",
-    "version": "16.1.1",
-    "projectUrl": "https://pypi.org/project/websockets/16.1.1/",
-    "documentationUrl": "https://websockets.readthedocs.io/en/16.1/",
+    "version": "17.4",
+    "projectUrl": "https://pypi.org/project/websockets/",
+    "documentationUrl": "https://websockets.readthedocs.io/",
     "license": "BSD-3-Clause",
-    "requiresPython": ">=3.10",
-    "verifiedMetadataSource": "https://pypi.org/pypi/websockets/16.1.1/json",
+    "requiresPython": ">=3.11",
+    "verifiedMetadataSource": "https://pypi.org/pypi/websockets/17.4/json",
     "distributions": [
       {
-        "filename": "websockets-16.1.1-py3-none-any.whl",
-        "sha256": "6abbd3e82c731c8e531714466acd5d87b5e88ac3243465337ba71d68e23ae7e3",
-        "sizeBytes": 173814
+        "filename": "websockets-17.4-py3-none-any.whl",
+        "sha256": "c6bd2c9781915592b209160d0f017d4c7c82ad53075e6b0c24d2a89299e7f9e9",
+        "sizeBytes": 212900
       },
       {
-        "filename": "websockets-16.1.1.tar.gz",
-        "sha256": "db234eda965dcce15df96bb9709f587cd87d4d52aaf0e80e2f34ec04c7670c57",
-        "sizeBytes": 182204
+        "filename": "websockets-17.4.tar.gz",
+        "sha256": "09d3939b70df0c8ad2da145ebd50978bccaee1d565e838b0e7921a34d38571eb",
+        "sizeBytes": 191391
       }
     ]
   },
