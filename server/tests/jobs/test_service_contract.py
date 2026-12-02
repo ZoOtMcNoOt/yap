@@ -326,8 +326,8 @@ class RecordingJobContractTests(unittest.TestCase):
             ],
             "modelProvenance": [
                 {
-                    "modelId": "private-asr",
-                    "revision": "revision-1",
+                    "modelId": "CohereLabs/cohere-transcribe-03-2026",
+                    "revision": "b1eacc2686a3d08ceaae5f24a88b1d519620bc09",
                     "calibrationRevision": "asr-not-applicable",
                 }
             ],
