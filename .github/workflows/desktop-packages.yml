@@ -15,12 +15,14 @@ permissions:
 
 jobs:
   linux:
-    name: package (ubuntu-24.04, linux-x86_64)
+    name: ${{ matrix.check_name }}
     runs-on: ubuntu-24.04
     strategy:
       matrix:
-        suite: [linux-package]
-        sherpa_platform: [linux-x86_64]
+        include:
+          - suite: linux-package
+            sherpa_platform: linux-x86_64
+            check_name: package (ubuntu-24.04, linux-x86_64)
     timeout-minutes: 60
     env: &build-env
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -30,6 +32,9 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - name: Begin verified Windows speech runtime extraction
+        if: runner.os == 'Windows'
+        run: ./verification/prepare-windows-speech-runtime.ps1 -Stage Start
       - if: matrix.suite != 'native-tests'
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
@@ -39,9 +44,6 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
-      - name: Prepare the virtual CoreAudio input for installed dictation
-        if: matrix.suite == 'mac-dictation'
-        run: bash verification/setup-macos-loopback.sh
       - name: Install Linux desktop dependencies
         if: runner.os == 'Linux'
         run: |
@@ -57,9 +59,7 @@ jobs:
       - name: Stage verified Windows speech runtime
         if: runner.os == 'Windows'
         run: |
-          python verification/stage-desktop-speech-runtime.py ${{ matrix.sherpa_platform }} "$env:RUNNER_TEMP"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          "SHERPA_ONNX_ARCHIVE_DIR=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          ./verification/prepare-windows-speech-runtime.ps1 -Stage Wait
           "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld.exe" >> $env:GITHUB_ENV
       - name: Build native desktop package
         if: runner.os != 'Windows' && matrix.suite != 'native-tests'
@@ -68,9 +68,15 @@ jobs:
           rustup show active-toolchain
           pnpm --dir .. install --frozen-lockfile
           if [[ "${{ matrix.suite }}" == mac-dictation ]]; then
-            python3 ../../verification/test-desktop-dictation.py --prepare-installed-model "$RUNNER_TEMP/installed-dictation" &
+            (
+              bash ../../verification/setup-macos-loopback.sh &&
+              swiftc ../../verification/test-macos-saved-history.swift -o "$RUNNER_TEMP/dictation-controls"
+            ) &
+            audio_setup=$!
+            nice -n 10 python3 ../../verification/test-desktop-dictation.py --prepare-installed-model "$RUNNER_TEMP/installed-dictation" &
             model=$!
             pnpm --dir .. tauri build --debug --ci -- --locked --example nemotron_profile
+            wait "$audio_setup"
             wait "$model"
             YAP_MODELS_DIR="$RUNNER_TEMP/installed-dictation/models" YAP_APP_DATA_DIR="$RUNNER_TEMP/dictation-verify" \
               ./target/debug/examples/nemotron_profile --verify-model

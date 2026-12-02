@@ -106,8 +106,6 @@ def main():
         "--installed-models", type=Path,
         help="Use an existing Yap models directory for an offline run",
     )
-    model_source.add_argument("--stage-model-in", type=Path,
-                              help="Keep the verified models in a new directory for the installed desktop test")
     model_source.add_argument("--prepare-installed-model", type=Path,
                               help="Stage verified model files for the installed application")
     args = parser.parse_args()
@@ -129,9 +127,6 @@ def main():
     command = ["cargo", "run", "--locked", "--example", "nemotron_profile", "--"]
     with TemporaryDirectory(prefix="yap-dictation-") as tmp:
         stage = Path(tmp)
-        if args.stage_model_in:
-            stage = args.stage_model_in.resolve()
-            stage.mkdir(mode=0o700)
         models = args.installed_models.resolve() if args.installed_models else stage / "models"
         env = {**os.environ, "YAP_APP_DATA_DIR": tmp, "YAP_MODELS_DIR": str(models)}
         cwd = ROOT / "desktop/src-tauri"
