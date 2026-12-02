@@ -55,9 +55,8 @@ if [[ $mode == --recovery ]]; then
   python3 "$checks/package-profile.py" verify "$profile"
   swift "$checks/test-macos-reopen.swift" "$applications/Yap.app" "$test_home/hidden-launch"
 else
-  controls="$test_home/workspace-control"
+  controls="$RUNNER_TEMP/dictation-controls"
   profiler="$checks/../desktop/src-tauri/target/debug/examples/nemotron_profile"
-  swiftc "$checks/test-macos-saved-history.swift" -o "$controls"
   failed=0
   for session in 1 2 3; do
     echo "Installed Mac dictation session $session of 3"
