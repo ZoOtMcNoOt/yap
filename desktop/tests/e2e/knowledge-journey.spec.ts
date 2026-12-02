@@ -435,6 +435,55 @@ test("cancellation, failure, absent evidence, and retry retain the search withou
   });
 });
 
+test("each answer passage is read once beside its own keyboard-accessible citation", async ({ page, context }) => {
+  await page.setViewportSize({ width: 640, height: 480 });
+  await installKnowledgeJourneyBridge(page, "paragraphs");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Knowledge", exact: true }).click();
+  await page.getByRole("tab", { name: "Ask a question" }).click();
+  await page.getByRole("textbox", { name: "What do you want to know?" }).fill("What did the review decide?");
+  await page.getByRole("button", { name: "Ask Analyst" }).click();
+  await setTaskStatus(page, "analyst_answer", "complete");
+
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const secondPassage = "L’équipe a confirmé vendredi.\n\nPréparer le résumé 🌱.";
+  await expect(page.getByText(launchEvidenceText)).toHaveCount(1);
+  await expect(page.getByText(secondPassage)).toHaveCount(1);
+  const passages = page.getByRole("list", { name: "Cited passages" }).getByRole("listitem");
+  expect(await passages.locator("blockquote").allTextContents()).toEqual([launchEvidenceText, secondPassage]);
+  const second = passages.nth(1);
+  const details = second.getByText("Source 2 details", { exact: true });
+  await details.focus();
+  await page.keyboard.press("Enter");
+  await expect(second.getByText("decisions/launch-approval", { exact: true })).toBeVisible();
+  await expect(second.getByText(`reviewed-1 · characters 60–${60 + Array.from(secondPassage).length}`)).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(second.getByText("decisions/launch-approval", { exact: true })).toBeHidden();
+  await expect(details).toBeFocused();
+  const copy = page.getByRole("button", { name: "Copy answer", exact: true });
+  const fullAnswer = [launchEvidenceText, secondPassage].join("\n\n");
+  await copy.focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => page.evaluate(async () => (await navigator.clipboard.readText()).replace(/\r\n/g, "\n"))).toBe(fullAnswer);
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", {
+    configurable: true, value: undefined,
+  }));
+  await page.keyboard.press("Enter");
+  const manual = page.getByRole("textbox", { name: "Answer", exact: true });
+  await expect(manual).toBeFocused();
+  await expect(manual).toHaveValue(fullAnswer);
+  await page.evaluate(() => Reflect.deleteProperty(navigator, "clipboard"));
+  await page.evaluate(() => navigator.clipboard.writeText("previous clipboard"));
+  await page.keyboard.press("ControlOrMeta+c");
+  await expect.poll(() => page.evaluate(async () => (await navigator.clipboard.readText()).replace(/\r\n/g, "\n"))).toBe(fullAnswer);
+  await page.evaluate(() => (globalThis as unknown as {
+    __knowledgeJourney: { recheckConnection: (revision: string) => void };
+  }).__knowledgeJourney.recheckConnection("2"));
+  await expect(manual).toHaveCount(0);
+  await expect(copy).toHaveCount(0);
+  expect((await knowledgeMutations(page)).map(({ command }) => command)).toEqual(["start_analyst_answer"]);
+});
+
 test("copies one reviewed source and recovers a denied Ask citation until the account changes", async ({ context, page }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await installKnowledgeJourneyBridge(page, "pair");
