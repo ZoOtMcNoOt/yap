@@ -311,13 +311,20 @@ function Test-TimedOriginal([string]$FixtureDirectory) {
   $picker = Open-HistoryDialog $choose $choose -Keyboard
   Set-PickerFilename $picker (Join-Path $ProfileDirectory "meeting.wav")
   Complete-HistoryDialog $picker "Open"
-  $play = Wait-Control "Play recording meeting.wav" $button $dialog
-  $turn = Wait-Control $timestamp $button $dialog
-  Wait-FindState "the chosen recording to return keyboard focus to Play" { $play.Current.HasKeyboardFocus }
+  $playLabel = "Play recording $($dialog.Current.Name)"
+  Wait-FindState "the chosen recording to return keyboard focus to Play" {
+    $play = Find-Control $playLabel $button $dialog
+    $play -and $play.Current.IsEnabled -and -not $play.Current.IsOffscreen -and $play.Current.HasKeyboardFocus
+  }
   $sinceTab = [Diagnostics.Stopwatch]::new()
-  Wait-FindState "Tab from Play to the '$($turn.Current.Name)' button in the reader" {
+  Wait-FindState "Tab from Play to the '$timestamp' button in the reader" {
     $current = Find-Control $timestamp $button $dialog
-    if ($current -and $current.Current.HasKeyboardFocus) { return $true }
+    $arrived = $current -and $current.Current.IsEnabled -and -not $current.Current.IsOffscreen -and $current.Current.HasKeyboardFocus
+    if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed reader lost focus during keyboard traversal." }
+    if ($arrived) {
+      [Windows.Forms.SendKeys]::SendWait("{ENTER}")
+      return $true
+    }
     # Give WebView2 time to expose the next focus before sending another key.
     if (-not $sinceTab.IsRunning -or $sinceTab.ElapsedMilliseconds -ge 350) {
       [Windows.Forms.SendKeys]::SendWait("{TAB}")
@@ -325,7 +332,6 @@ function Test-TimedOriginal([string]$FixtureDirectory) {
     }
     return $false
   }
-  [Windows.Forms.SendKeys]::SendWait("{ENTER}")
   Wait-FindState "the keyboard seek to 5 ms to be confirmed while paused" {
     if (-not (Find-Control "Play recording meeting.wav" $button $dialog)) { return $false }
     $notice = "Playback position set to 0:00.005."
