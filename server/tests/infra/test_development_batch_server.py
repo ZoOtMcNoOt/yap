@@ -1,308 +1,287 @@
 import os
+from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
-from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-SERVER_LAUNCH = REPO_ROOT / "infra" / "yap-server-node" / "development-batch-server.sh"
+SERVER_LAUNCH = Path("infra/yap-server-node/development-batch-server.sh")
 
 
+@unittest.skipUnless(
+    sys.platform.startswith("linux"), "the stock launcher targets Linux"
+)
 class DevelopmentBatchServerContractTests(unittest.TestCase):
-    @staticmethod
-    def _write_executable(path: Path, source: str) -> None:
-        path.write_text(source, encoding="utf-8")
-        path.chmod(0o700)
-
-    def test_launch_is_clean_head_foreground_and_loopback_only(self) -> None:
-        script = SERVER_LAUNCH.read_text(encoding="utf-8")
-
-        self.assertIn('git -C "$repo_root" rev-parse --is-inside-work-tree', script)
-        self.assertIn('git -C "$repo_root" rev-parse HEAD', script)
-        self.assertIn("status --porcelain=v1 --untracked-files=normal", script)
-        self.assertIn("YAP_UV_BINARY:=uv", script)
-        self.assertIn('command -v "$YAP_UV_BINARY"', script)
-        for locked_runtime_argument in (
-            '--project "$repo_root/server"',
-            "--offline",
-            "sync",
-            "--locked",
-            "--no-dev",
-            "--python python3.12",
-            "--no-python-downloads",
-            '"$server_python" -m yap_server',
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.private = Path(temporary.name)
+        self.repo = self.private / "checkout"
+        self.launcher = self.repo / SERVER_LAUNCH
+        self.launcher.parent.mkdir(parents=True)
+        self.launcher.write_bytes((REPO_ROOT / SERVER_LAUNCH).read_bytes())
+        self.launcher.chmod(0o700)
+        self.server = self.repo / "server"
+        self.server.mkdir()
+        for name in (
+            "asr-capabilities.lock.json",
+            "cohere-vllm-serving.lock.json",
+            "lid-component.lock.json",
+            "meeting-transcription-runtime.lock.json",
+            "nemotron-nemo-serving.lock.json",
+            "tiron-candidate-asr-capabilities.lock.json",
         ):
-            self.assertIn(locked_runtime_argument, script)
-        self.assertNotIn("  python3.12 -m yap_server", script)
-        self.assertNotIn("python3.12 -c", script)
-        self.assertNotIn(" run \\", script)
-        self.assertIn("exec env", script)
-        self.assertIn("YAP_SERVER_CONFIGURATION=development", script)
-        self.assertIn("YAP_AUTH_MODE=development_loopback", script)
-        self.assertIn("YAP_SERVER_HOST=127.0.0.1", script)
-        self.assertIn("YAP_SERVER_PORT=18765", script)
-        self.assertIn("YAP_BATCH_ASR_ENABLED=1", script)
-        self.assertIn('YAP_CHECKED_HEAD="$YAP_CHECKED_HEAD"', script)
-        self.assertIn("YAP_COHERE_ASR_RUNTIME=vllm", script)
-        self.assertIn(
-            'YAP_COHERE_VLLM_ENDPOINT="$YAP_COHERE_VLLM_ENDPOINT"',
-            script,
+            (self.server / name).touch()
+        (self.repo / ".gitignore").write_text("server/.venv/\n")
+        self.git("init", "--quiet")
+        self.git("add", ".")
+        self.git(
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "--quiet",
+            "-m",
+            "checked fixture",
         )
-        self.assertIn(
-            'YAP_COHERE_VLLM_API_KEY="$YAP_COHERE_VLLM_API_KEY"',
-            script,
-        )
-        self.assertIn(
-            'YAP_NEMOTRON_ASR_RUNTIME="$YAP_NEMOTRON_ASR_RUNTIME"',
-            script,
-        )
-        self.assertIn(
-            'YAP_NEMOTRON_NEMO_ENDPOINT="$YAP_NEMOTRON_NEMO_ENDPOINT"',
-            script,
-        )
-        self.assertIn(
-            'YAP_NEMOTRON_NEMO_API_KEY="$YAP_NEMOTRON_NEMO_API_KEY"',
-            script,
-        )
-        self.assertIn('YAP_ASR_MODEL_LOCK="$YAP_ASR_MODEL_LOCK"', script)
-        self.assertIn(
-            'YAP_ASR_CAPABILITY_LOCK="$YAP_ASR_CAPABILITY_LOCK"',
-            script,
-        )
-        self.assertIn('YAP_ASR_MODEL_DIR="$YAP_ASR_MODEL_DIR"', script)
-        self.assertIn('YAP_BATCH_JOB_STORAGE_DIR="$YAP_BATCH_JOB_STORAGE_DIR"', script)
-        for language_detection_setting in (
-            'YAP_LANGUAGE_DETECTION_ENABLED="$YAP_LANGUAGE_DETECTION_ENABLED"',
-            'YAP_LANGUAGE_DETECTION_COMPONENT_LOCK="$YAP_LANGUAGE_DETECTION_COMPONENT_LOCK"',
-            'YAP_LANGUAGE_DETECTION_MODEL_DIR="$YAP_LANGUAGE_DETECTION_MODEL_DIR"',
-            'YAP_LANGUAGE_DETECTION_TIMEOUT_SECONDS="$YAP_LANGUAGE_DETECTION_TIMEOUT_SECONDS"',
-            'YAP_LANGUAGE_DETECTION_DOCKER_BINARY="$YAP_LANGUAGE_DETECTION_DOCKER_BINARY"',
-            'YAP_LANGUAGE_DETECTION_WORKER_IMAGE="$YAP_LANGUAGE_DETECTION_WORKER_IMAGE"',
-            'YAP_LANGUAGE_DETECTION_PREPARATION_RECEIPT="$YAP_LANGUAGE_DETECTION_PREPARATION_RECEIPT"',
-            'YAP_LANGUAGE_DETECTION_PREPARATION_RECEIPT_SHA256="$YAP_LANGUAGE_DETECTION_PREPARATION_RECEIPT_SHA256"',
-        ):
-            self.assertIn(language_detection_setting, script)
-        self.assertIn("storage_mode=\"$(stat -Lc '%a'", script)
-        self.assertIn('if [ "$storage_mode" != "700" ]', script)
-        for forbidden in (
-            "0.0.0.0",
-            "localhost",
-            "nohup",
-            "systemctl",
-            "ufw ",
-            "--publish",
-        ):
-            self.assertNotIn(forbidden, script)
-
-    def test_launch_requires_the_checked_head_and_private_vllm_inputs(self) -> None:
-        script = SERVER_LAUNCH.read_text(encoding="utf-8")
-
-        for required in (
-            "YAP_CHECKED_HEAD:?",
-            "YAP_ASR_MODEL_DIR:?",
-            "YAP_BATCH_JOB_STORAGE_DIR:?",
-            "YAP_COHERE_VLLM_API_KEY:?",
-        ):
-            self.assertIn(required, script)
-        self.assertIn(
-            "server/cohere-vllm-serving.lock.json",
-            script,
-        )
-        self.assertIn("server/nemotron-nemo-serving.lock.json", script)
-        self.assertIn("nemo-resident", script)
-        self.assertIn("http://127.0.0.1:18001", script)
-        self.assertIn(
-            "resident Nemotron requires an explicit candidate capability lock",
-            script,
-        )
-        self.assertIn(
-            "candidate capability locks must remain outside the repository",
-            script,
-        )
-        self.assertIn("YAP_LANGUAGE_DETECTION_ENABLED:=0", script)
-        self.assertIn("YAP_LANGUAGE_DETECTION_MODEL_DIR:?", script)
-        self.assertIn("YAP_LANGUAGE_DETECTION_WORKER_IMAGE:?", script)
-        self.assertIn("YAP_LANGUAGE_DETECTION_PREPARATION_RECEIPT:?", script)
-        self.assertIn(
-            "YAP_LANGUAGE_DETECTION_PREPARATION_RECEIPT_SHA256:?",
-            script,
-        )
-        self.assertIn(
-            "YAP_LANGUAGE_DETECTION_ENABLED must be 0 or 1",
-            script,
-        )
-        self.assertNotIn("nvcr.io/nvidia/pytorch", script)
-        self.assertNotIn("YAP_ASR_WORKER_IMAGE:?", script)
-
-    def test_launch_supports_one_explicit_tiron_meeting_profile(self) -> None:
-        script = SERVER_LAUNCH.read_text(encoding="utf-8")
-
-        for required in (
-            "YAP_TIRON_MODEL_DIR:?",
-            "YAP_TIRON_ECAPA_DIR:?",
-            "YAP_TIRON_WORKER_IMAGE:?",
-            "YAP_TIRON_PREPARATION_RECEIPT:?",
-            "YAP_TIRON_PREPARATION_RECEIPT_SHA256:?",
-            "server/meeting-transcription-runtime.lock.json",
-            "server/tiron-candidate-asr-capabilities.lock.json",
-        ):
-            self.assertIn(required, script)
-        for exported in (
-            'YAP_TIRON_MODEL_DIR="$YAP_TIRON_MODEL_DIR"',
-            'YAP_TIRON_ECAPA_DIR="$YAP_TIRON_ECAPA_DIR"',
-            'YAP_TIRON_RUNTIME_LOCK="$YAP_TIRON_RUNTIME_LOCK"',
-            'YAP_TIRON_WORKER_IMAGE="$YAP_TIRON_WORKER_IMAGE"',
-            'YAP_TIRON_PREPARATION_RECEIPT="$YAP_TIRON_PREPARATION_RECEIPT"',
-            'YAP_TIRON_PREPARATION_RECEIPT_SHA256="$YAP_TIRON_PREPARATION_RECEIPT_SHA256"',
-        ):
-            self.assertIn(exported, script)
-        self.assertIn(
-            "Tiron meeting transcription cannot be mixed with standard model pools",
-            script,
-        )
-
-    @unittest.skipUnless(os.name == "posix", "the launcher targets Linux")
-    def test_launch_syncs_clean_uv_environment_and_execs_python(self) -> None:
-        checked_head = "a" * 40
-        with tempfile.TemporaryDirectory() as temporary_directory:
-            root = Path(temporary_directory)
-            launcher = root / "infra" / "yap-server-node" / SERVER_LAUNCH.name
-            launcher.parent.mkdir(parents=True)
-            launcher.write_bytes(SERVER_LAUNCH.read_bytes())
-            launcher.chmod(0o700)
-
-            server = root / "server"
-            server.mkdir()
-            for lock_name in (
-                "cohere-vllm-serving.lock.json",
-                "asr-capabilities.lock.json",
-            ):
-                (server / lock_name).write_text("{}\n", encoding="utf-8")
-            model = root / "model"
-            model.mkdir(mode=0o700)
-            storage = root / "storage"
-            storage.mkdir(mode=0o700)
-            fake_bin = root / "bin"
-            fake_bin.mkdir()
-            capture = root / "uv-capture.txt"
-            environment_capture = root / "uv-environment.txt"
-            server_capture = root / "server-capture.txt"
-            server_environment_capture = root / "server-environment.txt"
-            server_python = server / ".venv" / "bin" / "python"
-            server_python_stub = root / "server-python-stub"
-
-            self._write_executable(
-                fake_bin / "git",
-                """#!/bin/sh
-case "$*" in
-  *"--is-inside-work-tree"*) printf '%s\\n' true ;;
-  *"rev-parse HEAD"*) printf '%s\\n' "$YAP_TEST_CHECKED_HEAD" ;;
-  *"status --porcelain=v1 --untracked-files=normal"*) ;;
-  *) exit 64 ;;
-esac
-""",
-            )
-            self._write_executable(
-                fake_bin / "uv",
-                """#!/bin/sh
-printf '%s\\n' "$@" >"$YAP_TEST_UV_CAPTURE"
-printf '%s\\n' \
-  "${UV_NO_SYNC-unset}|${UV_PROJECT_ENVIRONMENT-unset}|${UV_PROJECT-unset}|${UV_WORKING_DIR-unset}|${UV_NO_PROJECT-unset}|${UV_PYTHON-unset}|${VIRTUAL_ENV-unset}|${PYTHONHOME-unset}|${PYTHONPLATLIBDIR-unset}|${PYTHONPATH-unset}|${PYTHONUSERBASE-unset}|${PYTHONNOUSERSITE-unset}" \
-  >"$YAP_TEST_UV_ENVIRONMENT_CAPTURE"
-mkdir -p "$(dirname "$YAP_TEST_SERVER_PYTHON")"
-cp "$YAP_TEST_SERVER_PYTHON_STUB" "$YAP_TEST_SERVER_PYTHON"
-chmod 700 "$YAP_TEST_SERVER_PYTHON"
-""",
-            )
-            self._write_executable(
-                server_python_stub,
-                """#!/bin/sh
-if [ "$1" = "-c" ]; then
-  printf '%s\\n' 3.12
-  exit 0
-fi
-printf '%s\\n' "$@" >"$YAP_TEST_SERVER_CAPTURE"
-printf '%s\\n' \
-  "${UV_NO_SYNC-unset}|${UV_PROJECT_ENVIRONMENT-unset}|${UV_PROJECT-unset}|${UV_WORKING_DIR-unset}|${UV_NO_PROJECT-unset}|${UV_PYTHON-unset}|${VIRTUAL_ENV-unset}|${PYTHONHOME-unset}|${PYTHONPLATLIBDIR-unset}|${PYTHONUSERBASE-unset}|${PYTHONNOUSERSITE-unset}|${PYTHONPATH-unset}|${YAP_SERVER_CONFIGURATION-unset}|${YAP_AUTH_MODE-unset}" \
-  >"$YAP_TEST_SERVER_ENVIRONMENT_CAPTURE"
+        self.head = self.git("rev-parse", "HEAD")
+        self.model = self.private / "model"
+        self.model.mkdir()
+        self.storage = self.private / "jobs"
+        self.synced = self.private / "sync-arguments"
+        self.sync_env = self.private / "sync-environment"
+        self.launched = self.private / "server-arguments"
+        self.server_env = self.private / "server-environment"
+        self.python = self.private / "server-python"
+        self.python.write_text("""#!/bin/sh
+if [ "$1" = -c ]; then echo 3.12; exit; fi
+printf '%s\\n' "$@" >"$TEST_SERVER_ARGUMENTS"
+env >"$TEST_SERVER_ENVIRONMENT"
 exit 23
-""",
-            )
+""")
+        self.python.chmod(0o700)
+        uv = self.private / "uv"
+        uv.write_text("""#!/bin/sh
+set -eu
+printf '%s\\n' "$@" >"$TEST_SYNC_ARGUMENTS"
+env >"$TEST_SYNC_ENVIRONMENT"
+mkdir -p "$TEST_SERVER/bin"
+cp "$TEST_PYTHON" "$TEST_SERVER/bin/python"
+""")
+        uv.chmod(0o700)
+        self.env = {
+            "PATH": os.environ["PATH"],
+            "HOME": str(self.private),
+            "TEST_SERVER_ARGUMENTS": str(self.launched),
+            "TEST_SERVER_ENVIRONMENT": str(self.server_env),
+            "TEST_SYNC_ARGUMENTS": str(self.synced),
+            "TEST_SYNC_ENVIRONMENT": str(self.sync_env),
+            "TEST_SERVER": str(self.server / ".venv"),
+            "TEST_PYTHON": str(self.python),
+            "YAP_UV_BINARY": str(uv),
+            "YAP_CHECKED_HEAD": self.head,
+            "YAP_BATCH_JOB_STORAGE_DIR": str(self.storage),
+            "YAP_ASR_MODEL_DIR": str(self.model),
+            "YAP_COHERE_VLLM_API_KEY": "fixture-key",
+        }
 
-            environment = os.environ.copy()
-            environment.update(
-                {
-                    "PATH": f"{fake_bin}{os.pathsep}{environment['PATH']}",
-                    "YAP_ASR_MODEL_DIR": str(model),
-                    "YAP_BATCH_JOB_STORAGE_DIR": str(storage),
-                    "YAP_CHECKED_HEAD": checked_head,
-                    "YAP_COHERE_VLLM_API_KEY": "test-only-key",
-                    "YAP_TEST_CHECKED_HEAD": checked_head,
-                    "YAP_TEST_UV_CAPTURE": str(capture),
-                    "YAP_TEST_UV_ENVIRONMENT_CAPTURE": str(environment_capture),
-                    "YAP_TEST_SERVER_CAPTURE": str(server_capture),
-                    "YAP_TEST_SERVER_ENVIRONMENT_CAPTURE": str(
-                        server_environment_capture
-                    ),
-                    "YAP_TEST_SERVER_PYTHON": str(server_python),
-                    "YAP_TEST_SERVER_PYTHON_STUB": str(server_python_stub),
-                    "YAP_UV_BINARY": str(fake_bin / "uv"),
-                    "UV_NO_SYNC": "1",
-                    "UV_PROJECT_ENVIRONMENT": str(root / "stale-environment"),
-                    "UV_PROJECT": str(root / "wrong-project"),
-                    "UV_WORKING_DIR": str(root / "wrong-working-directory"),
-                    "UV_NO_PROJECT": "1",
-                    "UV_PYTHON": str(root / "wrong-python"),
-                    "VIRTUAL_ENV": str(root / "active-environment"),
-                    "PYTHONHOME": str(root / "wrong-python-home"),
-                    "PYTHONPLATLIBDIR": "wrong-platlib",
-                    "PYTHONPATH": str(root / "wrong-python-path"),
-                    "PYTHONUSERBASE": str(root / "wrong-user-base"),
-                    "YAP_AUTH_MODE": "entra",
-                    "YAP_SERVER_CONFIGURATION": "release",
-                }
-            )
+    def git(self, *arguments: str) -> str:
+        return subprocess.check_output(
+            ["git", *arguments],
+            cwd=self.repo,
+            env={
+                "PATH": os.environ["PATH"],
+                "HOME": str(self.private),
+                "GIT_CONFIG_NOSYSTEM": "1",
+            },
+            text=True,
+        ).strip()
 
-            completed = subprocess.run(
-                [str(launcher)],
-                cwd=root,
-                env=environment,
-                capture_output=True,
-                check=False,
-                text=True,
-            )
+    def launch(self, environment: dict[str, str]) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [self.launcher],
+            env=environment,
+            cwd=self.private,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
 
-            self.assertEqual(completed.returncode, 23, completed.stderr)
-            self.assertEqual(
-                capture.read_text(encoding="utf-8").splitlines(),
-                [
-                    "--offline",
-                    "--project",
-                    str(server),
-                    "sync",
-                    "--locked",
-                    "--no-dev",
-                    "--python",
-                    "python3.12",
-                    "--no-python-downloads",
-                ],
-            )
-            self.assertEqual(
-                environment_capture.read_text(encoding="utf-8").strip(),
-                "unset|unset|unset|unset|unset|unset|unset|unset|unset|unset|unset|1",
-            )
-            self.assertEqual(
-                server_capture.read_text(encoding="utf-8").splitlines(),
-                ["-m", "yap_server"],
-            )
-            self.assertEqual(
-                server_environment_capture.read_text(encoding="utf-8").strip(),
-                (
-                    "unset|unset|unset|unset|unset|unset|unset|unset|unset|unset|1|"
-                    f"{server / 'src'}|development|development_loopback"
-                ),
-            )
+    @staticmethod
+    def environment_at(path: Path) -> dict[str, str]:
+        return dict(line.split("=", 1) for line in path.read_text().splitlines())
+
+    def assert_started(self, environment: dict[str, str]) -> dict[str, str]:
+        result = self.launch(environment)
+        self.assertEqual(result.returncode, 23, result.stderr)
+        self.assertEqual(self.launched.read_text().splitlines(), ["-m", "yap_server"])
+        return self.environment_at(self.server_env)
+
+    def assert_refused(self, environment: dict[str, str], reason: str) -> None:
+        result = self.launch(environment)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(reason, result.stderr)
+        self.assertFalse(self.synced.exists())
+        self.assertFalse(self.launched.exists())
+
+    def test_stock_batch_uses_locked_environment_and_private_loopback(self) -> None:
+        inherited = (
+            "UV_NO_SYNC",
+            "UV_PROJECT_ENVIRONMENT",
+            "UV_PROJECT",
+            "UV_WORKING_DIR",
+            "UV_NO_PROJECT",
+            "UV_PYTHON",
+            "VIRTUAL_ENV",
+            "PYTHONHOME",
+            "PYTHONPLATLIBDIR",
+            "PYTHONPATH",
+            "PYTHONUSERBASE",
+        )
+        environment = (
+            self.env
+            | dict.fromkeys(inherited, "stale")
+            | {
+                "YAP_SERVER_CONFIGURATION": "release",
+                "YAP_AUTH_MODE": "entra",
+                "YAP_SERVER_HOST": "bad.example.invalid",
+                "YAP_SERVER_PORT": "1",
+            }
+        )
+        received = self.assert_started(environment)
+        self.assertEqual(
+            self.synced.read_text().splitlines(),
+            [
+                "--offline",
+                "--project",
+                str(self.server),
+                "sync",
+                "--locked",
+                "--no-dev",
+                "--python",
+                "python3.12",
+                "--no-python-downloads",
+            ],
+        )
+        sync = self.environment_at(self.sync_env)
+        for key in inherited:
+            self.assertNotIn(key, sync)
+            if key != "PYTHONPATH":
+                self.assertNotIn(key, received)
+        self.assertEqual(sync["PYTHONNOUSERSITE"], "1")
+        expected = {
+            "PYTHONNOUSERSITE": "1",
+            "PYTHONPATH": str(self.server / "src"),
+            "YAP_SERVER_CONFIGURATION": "development",
+            "YAP_AUTH_MODE": "development_loopback",
+            "YAP_SERVER_HOST": "127.0.0.1",
+            "YAP_SERVER_PORT": "18765",
+            "YAP_BATCH_ASR_ENABLED": "1",
+            "YAP_CHECKED_HEAD": self.head,
+            "YAP_BATCH_JOB_STORAGE_DIR": str(self.storage),
+            "YAP_COHERE_ASR_RUNTIME": "vllm",
+            "YAP_ASR_MODEL_DIR": str(self.model),
+            "YAP_ASR_MODEL_LOCK": str(self.server / "cohere-vllm-serving.lock.json"),
+            "YAP_ASR_CAPABILITY_LOCK": str(self.server / "asr-capabilities.lock.json"),
+            "YAP_COHERE_VLLM_API_KEY": "fixture-key",
+            "YAP_COHERE_VLLM_ENDPOINT": "http://127.0.0.1:18000",
+            "YAP_LANGUAGE_DETECTION_ENABLED": "0",
+            "YAP_TIRON_MODEL_DIR": "",
+            "YAP_NEMOTRON_MODEL_DIR": "",
+        }
+        self.assertEqual({key: received[key] for key in expected}, expected)
+        self.assertEqual(self.storage.stat().st_mode & 0o777, 0o700)
+
+    def test_unchecked_worktree_and_shared_job_storage_are_refused_before_launch(
+        self,
+    ) -> None:
+        self.assert_refused(self.env | {"YAP_CHECKED_HEAD": "a" * 40}, "does not match")
+        untracked = self.repo / "untracked"
+        untracked.touch()
+        self.assert_refused(self.env, "clean checked head")
+        untracked.unlink()
+        self.storage.mkdir()
+        self.storage.chmod(0o750)
+        self.assert_refused(self.env, "mode 0700")
+
+    def test_optional_providers_require_explicit_inputs_and_external_candidate_catalog(
+        self,
+    ) -> None:
+        external = self.private / "candidate.json"
+        external.touch()
+        settings = {
+            "YAP_NEMOTRON_MODEL_DIR": str(self.model),
+            "YAP_NEMOTRON_NEMO_API_KEY": "fixture-nemo",
+            "YAP_LANGUAGE_DETECTION_ENABLED": "1",
+            "YAP_LANGUAGE_DETECTION_MODEL_DIR": str(self.model),
+            "YAP_LANGUAGE_DETECTION_PREPARATION_RECEIPT": str(self.private / "receipt"),
+            "YAP_LANGUAGE_DETECTION_PREPARATION_RECEIPT_SHA256": "e" * 64,
+            "YAP_LANGUAGE_DETECTION_WORKER_IMAGE": "fixture-image",
+        }
+        (self.private / "receipt").touch()
+        self.assert_refused(self.env | settings, "explicit candidate capability lock")
+        self.assert_refused(
+            self.env
+            | settings
+            | {
+                "YAP_ASR_CAPABILITY_LOCK": str(
+                    self.server / "tiron-candidate-asr-capabilities.lock.json"
+                )
+            },
+            "outside the repository",
+        )
+        settings["YAP_ASR_CAPABILITY_LOCK"] = str(external)
+        for key in ("YAP_NEMOTRON_NEMO_API_KEY", "YAP_LANGUAGE_DETECTION_WORKER_IMAGE"):
+            with self.subTest(key=key):
+                self.assert_refused(self.env | settings | {key: ""}, key)
+        received = self.assert_started(self.env | settings)
+        self.assertEqual({key: received[key] for key in settings}, settings)
+        self.assertEqual(received["YAP_NEMOTRON_ASR_RUNTIME"], "nemo-resident")
+        self.assertEqual(
+            received["YAP_NEMOTRON_NEMO_ENDPOINT"], "http://127.0.0.1:18001"
+        )
+        self.assertEqual(
+            received["YAP_NEMOTRON_MODEL_LOCK"],
+            str(self.server / "nemotron-nemo-serving.lock.json"),
+        )
+        self.assertEqual(
+            received["YAP_LANGUAGE_DETECTION_COMPONENT_LOCK"],
+            str(self.server / "lid-component.lock.json"),
+        )
+
+    def test_meeting_candidate_runs_separately_from_standard_workers(self) -> None:
+        receipt = self.private / "receipt"
+        receipt.touch()
+        meeting = {
+            "YAP_TIRON_MODEL_DIR": str(self.model),
+            "YAP_TIRON_ECAPA_DIR": str(self.private),
+            "YAP_TIRON_PREPARATION_RECEIPT": str(receipt),
+            "YAP_TIRON_PREPARATION_RECEIPT_SHA256": "f" * 64,
+            "YAP_TIRON_WORKER_IMAGE": "fixture-image",
+        }
+        self.assert_refused(self.env | meeting, "cannot be mixed")
+        environment = self.env | meeting
+        del environment["YAP_ASR_MODEL_DIR"], environment["YAP_COHERE_VLLM_API_KEY"]
+        self.assert_refused(
+            environment | {"YAP_TIRON_PREPARATION_RECEIPT": ""},
+            "YAP_TIRON_PREPARATION_RECEIPT",
+        )
+        received = self.assert_started(environment)
+        self.assertEqual({key: received[key] for key in meeting}, meeting)
+        self.assertEqual(received["YAP_COHERE_ASR_RUNTIME"], "")
+        self.assertEqual(
+            received["YAP_ASR_CAPABILITY_LOCK"],
+            str(self.server / "tiron-candidate-asr-capabilities.lock.json"),
+        )
+        self.assertEqual(
+            received["YAP_TIRON_RUNTIME_LOCK"],
+            str(self.server / "meeting-transcription-runtime.lock.json"),
+        )
 
 
 if __name__ == "__main__":
