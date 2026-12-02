@@ -2,7 +2,7 @@
 #requires -PSEdition Core
 param(
     [Parameter(Mandatory)][int]$AppPid,
-    [Parameter(Mandatory)][ValidateSet('import', 'dictation', 'library', 'queue')][string]$Route
+    [Parameter(Mandatory)][ValidateSet('import', 'dictation', 'library', 'queue', 'recovery')][string]$Route
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
@@ -84,6 +84,20 @@ function Tab-To([string]$Name, $Type) {
 
 if ([FirstRunWindow]::GetForegroundWindow() -ne $window) { $null = [FirstRunWindow]::SetForegroundWindow($window) }
 Wait-Focused 'Welcome to Yap'
+if ($Route -eq 'recovery') {
+    Tab-To 'Retry setup check' ([Windows.Automation.ControlType]::Button)
+    $preference = Join-Path $env:YAP_APP_DATA_DIR 'primary-language.json'
+    $bytes = [IO.File]::ReadAllBytes($preference)
+    if ($bytes.Length -ne 1 -or $bytes[0] -ne 255) { throw 'Unexpected language recovery fixture.' }
+    [IO.File]::Delete($preference)
+    Send-Key '{ENTER}'
+    Wait-Focused 'Primary language'
+    Tab-To 'Skip for now' ([Windows.Automation.ControlType]::Button)
+    Send-Key '{ENTER}'
+    Wait-Focused 'Recording library'
+    Write-Host 'Installed first run: Retry focused the recovered language selector, and Skip focused the library.'
+    return
+}
 Tab-To 'Primary language' ([Windows.Automation.ControlType]::ComboBox)
 Send-Key '{ENTER}'
 $language = Wait-For 'a focused primary language choice' {
