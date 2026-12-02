@@ -1247,10 +1247,16 @@ test ! -e {shlex.quote(paths["outer-result"])}
             self._run_linux_harness(bash, harness, timeout=30)
 
     def test_term_to_outer_launcher_retires_owned_runtime(self) -> None:
+        self._assert_runtime_teardown('builtin kill -TERM "$launcher_pid"', 143)
+
+    def test_proxy_exit_fails_launcher_and_retires_owned_runtime(self) -> None:
+        self._assert_runtime_teardown(': >"$proxy_stop"', 1)
+
+    def _assert_runtime_teardown(self, action: str, expected_status: int) -> None:
         bash = find_linux_bash()
         if bash is None:
             self.skipTest(
-                "Linux-compatible bash is unavailable for the shell TERM replay"
+                "Linux-compatible bash is unavailable for the resident teardown replay"
             )
 
         with tempfile.TemporaryDirectory() as temporary:
@@ -1260,6 +1266,9 @@ test ! -e {shlex.quote(paths["outer-result"])}
                 name: _bash_path(root / name)
                 for name in (
                     "container-stop",
+                    "container-removed",
+                    "stop-started",
+                    "release-stop",
                     "docker-wait-ready",
                     "launcher-log",
                     "listener",
@@ -1291,7 +1300,7 @@ if [ "$1" = container ] && [ "$2" = start ]; then
   exit 0
 fi
 if [ "$1" = container ] && [ "$2" = inspect ]; then
-  if [ -e "$YAP_TEST_CONTAINER_STOP" ]; then
+  if [ -e "$YAP_TEST_CONTAINER_REMOVED" ]; then
     exit 1
   fi
   case "$*" in
@@ -1311,12 +1320,19 @@ if [ "$1" = logs ]; then
   exit 0
 fi
 if [ "$1" = wait ]; then
+  test "$2" = "$YAP_TEST_CONTAINER_ID"
   : >"$YAP_TEST_DOCKER_WAIT_READY"
   while [ ! -e "$YAP_TEST_CONTAINER_STOP" ]; do sleep 0.05; done
   printf '%s\n' 143
   exit 0
 fi
-if [ "$1" = stop ] || [ "$1" = kill ] || [ "$1" = rm ]; then
+if [ "$1" = rm ]; then
+  printf '%s\n' "${@: -1}" >"$YAP_TEST_CONTAINER_REMOVED"
+  exit 0
+fi
+if [ "$1" = stop ]; then
+  : >"$YAP_TEST_STOP_STARTED"
+  while [ ! -e "$YAP_TEST_RELEASE_STOP" ]; do sleep 0.02; done
   printf '%s\n' "${@: -1}" >"$YAP_TEST_CONTAINER_STOP"
   exit 0
 fi
@@ -1339,6 +1355,9 @@ export YAP_TEST_CONTAINER_ID={CONTAINER_ID}
 export YAP_TEST_OWNER_TOKEN={OWNER_TOKEN}
 export YAP_TEST_CONTAINER_NAME=yap-test-provider
 export YAP_TEST_CONTAINER_STOP="$container_stop"
+export YAP_TEST_CONTAINER_REMOVED={shlex.quote(paths["container-removed"])}
+export YAP_TEST_STOP_STARTED={shlex.quote(paths["stop-started"])}
+export YAP_TEST_RELEASE_STOP={shlex.quote(paths["release-stop"])}
 export YAP_TEST_DOCKER_WAIT_READY="$docker_wait_ready"
 ss() {{
   if [ -e "$listener" ] \
@@ -1379,12 +1398,22 @@ while [ ! -e "$docker_wait_ready" ]; do
   fi
   sleep 0.05
 done
-builtin kill -TERM -- "-$launcher_pid"
+{action}
+deadline=$((SECONDS + 8))
+while [ ! -e {shlex.quote(paths["stop-started"])} ]; do
+  if ! builtin kill -0 "$launcher_pid" 2>/dev/null || [ "$SECONDS" -ge "$deadline" ]; then
+    cat "$launcher_log" >&2
+    exit 95
+  fi
+  sleep 0.02
+done
+builtin kill -TERM "$launcher_pid"
+: >{shlex.quote(paths["release-stop"])}
 set +e
 wait "$launcher_pid"
 status="$?"
 set -e
-if [ "$status" -ne 143 ]; then
+if [ "$status" -ne {expected_status} ]; then
   cat "$launcher_log" >&2
   echo "launcher status: $status" >&2
   exit 92
@@ -1395,27 +1424,18 @@ if [ ! -e "$container_stop" ] \
   echo "owned container was not stopped" >&2
   exit 93
 fi
+if [ "$(cat {shlex.quote(paths["container-removed"])})" != "{CONTAINER_ID}" ]; then
+  echo "owned container was not removed" >&2
+  exit 96
+fi
+for record in {shlex.quote(paths["proxy.pgid"])}*; do
+  if [ -e "$record" ]; then
+    echo "launcher retained a runtime ownership record after teardown" >&2
+    exit 94
+  fi
+done
 """
-            try:
-                completed = subprocess.run(
-                    [bash],
-                    input=outer_harness.encode("utf-8"),
-                    check=False,
-                    capture_output=True,
-                    timeout=30,
-                )
-            except subprocess.TimeoutExpired as error:
-                output = (error.stdout or b"") + (error.stderr or b"")
-                self.fail(output.decode("utf-8", errors="replace"))
-
-            self.assertEqual(
-                completed.returncode,
-                0,
-                (completed.stdout + completed.stderr).decode(
-                    "utf-8",
-                    errors="replace",
-                ),
-            )
+            self._run_linux_harness(bash, outer_harness, timeout=20)
 
     def _run_linux_harness(
         self,

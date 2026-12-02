@@ -139,6 +139,7 @@ class ReviewedSourceSnapshotTests(unittest.TestCase):
             )
             return
         script = textwrap.dedent("""
+            import faulthandler
             import os
             from pathlib import Path
             import stat
@@ -157,6 +158,8 @@ class ReviewedSourceSnapshotTests(unittest.TestCase):
                     replaced = True
                 return original_open(requested, flags, *args, **kwargs)
             private_artifact.os.open = replace_before_open
+            # Bound the source check after the interpreter and server modules are ready.
+            faulthandler.dump_traceback_later(2, exit=True)
             try:
                 load_reviewed_source_snapshot(str(path), sys.argv[2])
             except ValueError:
@@ -164,11 +167,13 @@ class ReviewedSourceSnapshotTests(unittest.TestCase):
                 print("actual FIFO replacement refused without blocking")
             else:
                 raise AssertionError("replaced file was accepted")
+            finally:
+                faulthandler.cancel_dump_traceback_later()
         """)
         result = subprocess.run(
             [sys.executable, "-c", script, str(self.path), digest],
             capture_output=True,
-            timeout=2,
+            timeout=20,  # Backstop for interpreter startup and shutdown.
             check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
