@@ -105,8 +105,6 @@ def main() -> None:
     )
     live_started = False
     try:
-        live_server.start()
-        live_started = True
         descriptor = os.open(
             token_file,
             os.O_WRONLY | os.O_CREAT | os.O_EXCL,
@@ -115,6 +113,9 @@ def main() -> None:
         with os.fdopen(descriptor, "w", encoding="ascii", newline="\n") as stream:
             stream.write(_signed_token(private_key))
             stream.write("\n")
+        # The Windows gate treats the live listener and token file together as readiness.
+        live_server.start()
+        live_started = True
         server.serve_forever(poll_interval=0.01)
     finally:
         if live_started:
