@@ -41,7 +41,7 @@ In **Ask a question** and **Search sources**, each returned excerpt has a **Copy
 Concept: "meetings/launch-review" · Revision: "reviewed-1" · SHA-256: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb · Characters: [60, 104)
 ```
 
-Copying requires no server request. The clipboard contains only these four fields. When clipboard access fails, the source card offers the same citation as selectable text for manual copying.
+**Copy source citation** places only these four fields on the clipboard. To copy the visible excerpt for a review note, open that source’s details and choose **Copy passage with citation**. The clipboard contains that excerpt exactly as returned, followed by a blank line and the same citation line. Each action uses the current response locally. If the clipboard write fails, the source card offers the chosen text for manual copying.
 
 ## Agent proposals
 
