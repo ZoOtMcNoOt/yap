@@ -54,7 +54,7 @@ const recordingPickerMessage = {
   mismatch: "That file doesn’t match this transcript. Choose the original WAV.",
   retryable: "Couldn’t open the recording for playback. Try choosing the file again.",
   lost: "Playback is no longer available. Choose the original WAV again.",
-  unavailable: "The saved speaker timeline is no longer available for playback.",
+  unavailable: "Speaker playback is unavailable for this saved transcript.",
 };
 
 const timedExportOptions = [

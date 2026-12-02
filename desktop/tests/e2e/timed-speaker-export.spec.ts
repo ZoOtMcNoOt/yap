@@ -689,7 +689,7 @@ test("chooses a matching original for this review after cancellation or mismatch
   expect(await page.evaluate(() => window.speakerPickerFixture.releases)).toEqual([path]);
   await page.evaluate(() => { window.speakerPickerFixture.result = "unavailable"; });
   await choose.click();
-  await expect(dialog.getByText("The saved speaker timeline is no longer available for playback.")).toBeFocused();
+  await expect(dialog.getByText("Speaker playback is unavailable for this saved transcript.")).toBeFocused();
   await expect(choose).toHaveCount(0);
   await expect(transcript).toBeVisible();
 });
