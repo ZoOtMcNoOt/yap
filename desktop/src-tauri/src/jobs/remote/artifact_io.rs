@@ -132,7 +132,7 @@ pub(super) fn sha256_bytes(bytes: &[u8]) -> String {
     format_digest(Sha256::digest(bytes).as_slice())
 }
 
-fn format_digest(bytes: &[u8]) -> String {
+pub(super) fn format_digest(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 

@@ -89,9 +89,9 @@ declare global {
   interface Window { speakerPickerFixture: PickerFixture }
 }
 
-export async function installSpeakerPicker(page: Page) {
+export async function installSpeakerPicker(page: Page, format: "wav" | "flac" = "wav") {
   await serveSpeakerWav(page);
-  await page.addInitScript(() => {
+  await page.addInitScript((format) => {
     const host = window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args?: unknown) => Promise<unknown> } };
     const base = host.__TAURI_INTERNALS__.invoke;
     const state: PickerFixture = { result: "cancelled", prompts: [], releases: [], expired: false };
@@ -101,15 +101,15 @@ export async function installSpeakerPicker(page: Page) {
       if (cmd === "history_catalog") {
         const catalog = await base(cmd, args) as { sessions: { name: string; sourcePath: string }[] };
         for (const entry of catalog.sessions) {
-          entry.name = entry.name.replace(".mp3", ".wav");
-          entry.sourcePath = entry.sourcePath.replace(".mp3", ".wav");
+          entry.name = entry.name.replace(".mp3", `.${format}`);
+          entry.sourcePath = entry.sourcePath.replace(".mp3", `.${format}`);
         }
         return catalog;
       }
       if (cmd === "restore_recording_playback_path") return null;
       if (cmd === "history_speaker_transcript") {
         const detail = await base(cmd, args) as { sessionId: string };
-        return { ...detail, canChoosePlaybackFile: detail.sessionId === "restored-1" };
+        return { ...detail, playbackFileFormat: format, canChoosePlaybackFile: detail.sessionId === "restored-1" };
       }
       const input = args as { identity?: { sessionId: string }; sourceResultSha256?: string; playbackPath: string };
       if (cmd === "history_choose_speaker_playback") {
@@ -138,5 +138,5 @@ export async function installSpeakerPicker(page: Page) {
       }
       return base(cmd, args);
     };
-  });
+  }, format);
 }

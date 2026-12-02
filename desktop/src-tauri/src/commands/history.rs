@@ -218,12 +218,12 @@ pub(crate) async fn history_choose_speaker_playback(
                 output_path: identity.output_path,
                 result_sha256: source_result_sha256,
             },
-            || {
+            |extension| {
                 app.dialog()
                     .file()
                     .set_parent(&window)
                     .set_title("Choose original recording")
-                    .add_filter("WAV recordings", &["wav"])
+                    .add_filter("Original recording", &[extension])
                     .blocking_pick_file()
                     .map(|selected| selected.into_path().map_err(|_| ()))
                     .transpose()
