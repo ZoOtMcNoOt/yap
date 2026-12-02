@@ -159,8 +159,9 @@ pub(crate) async fn sign_out_of_server(
     window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     connector: tauri::State<'_, ServerConnector>,
+    saved_sign_in: Option<native_access_token_provider::SavedSignInSelection>,
 ) -> Result<native_access_token_provider::AccessTokenSessionStatus, String> {
-    desktop::sign_out_of_server(window, app, connector).await
+    desktop::sign_out_of_server(window, app, connector, saved_sign_in).await
 }
 
 #[cfg(test)]

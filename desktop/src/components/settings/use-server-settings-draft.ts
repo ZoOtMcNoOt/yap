@@ -19,6 +19,7 @@ export type ServerSettingsDraftController = {
   error: string;
   identity: ServerIdentityStatus | null;
   identityError: string;
+  canForgetSavedSignIn: boolean;
   retryIdentity: () => void;
   notice: string;
   loadState: "loading" | "ready" | "error";
@@ -59,6 +60,7 @@ function draftFromSettings(settings?: ServerSettings) {
 export function useServerSettingsDraft(open: boolean): ServerSettingsDraftController {
   const [draft, setDraft] = useState(() => draftFromSettings());
   const { url, enabled, tenantId, clientId, apiScope } = draft;
+  const [persistedSettings, setPersistedSettings] = useState<ServerSettings | null>(null);
   const connectionCheck = useRef(0);
   const [identity, setIdentity] = useState<ServerIdentityStatus | null>(null);
   const [identityError, setIdentityError] = useState("");
@@ -96,6 +98,7 @@ export function useServerSettingsDraft(open: boolean): ServerSettingsDraftContro
     void serverSettings()
       .then((settings) => {
         if (!active) return;
+        setPersistedSettings(settings);
         setDraft(draftFromSettings(settings));
         setLoadState("ready");
       })
@@ -144,6 +147,7 @@ export function useServerSettingsDraft(open: boolean): ServerSettingsDraftContro
           : null,
       });
       if (read !== identityRead.current) return null;
+      setPersistedSettings(saved);
       setDraft(draftFromSettings(saved));
       setNotice("Saved.");
       return saved;
@@ -201,17 +205,25 @@ export function useServerSettingsDraft(open: boolean): ServerSettingsDraftContro
     }
   }
 
+  const generation = identity?.signedIn ? null : identity?.savedSignInGeneration;
+  const canForgetSavedSignIn = generation != null && persistedSettings !== null &&
+    url.trim() === persistedSettings.baseUrl && tenantId.trim() === persistedSettings.authentication?.tenantId &&
+    clientId.trim() === persistedSettings.authentication?.clientId && apiScope.trim() === persistedSettings.authentication?.apiScope;
+
   async function signOut() {
+    if (generation != null && !canForgetSavedSignIn) return;
     const read = ++identityRead.current;
     setPending(true);
     setError("");
     setNotice("");
     try {
-      const status = await signOutOfServer();
+      const local = canForgetSavedSignIn ? { settings: persistedSettings, generation } : undefined;
+      const status = await signOutOfServer(local);
       if (read !== identityRead.current) return;
       setIdentityError("");
       setIdentity(status);
-      setNotice(status.signedIn ? "The account is still signed in." : "Signed out.");
+      setNotice(local ? "Forgot the saved sign-in on this device."
+        : status.signedIn ? "The account is still signed in." : "Signed out.");
     } catch (signOutError) {
       if (read !== identityRead.current) return;
       setError(terseSettingsError(signOutError, "Could not sign out."));
@@ -227,6 +239,7 @@ export function useServerSettingsDraft(open: boolean): ServerSettingsDraftContro
     error,
     identity,
     identityError,
+    canForgetSavedSignIn,
     retryIdentity,
     notice,
     loadState,

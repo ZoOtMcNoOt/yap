@@ -1157,7 +1157,9 @@ fn configured_registration_without_a_provider_reports_status_and_keeps_access_cl
     assert!(!status.signed_in);
     assert!(reset);
     assert!(!manager.session_is_open());
+    assert!(status.saved_sign_in_generation.is_none());
     assert!(tauri::async_runtime::block_on(manager.sign_in(None)).is_err());
+    tauri::async_runtime::block_on(manager.sign_out()).unwrap();
 }
 
 #[test]
@@ -1572,4 +1574,128 @@ fn settings_save_retries_an_unconfirmed_sign_out_before_publishing() {
         assert_eq!(provider.status_calls.load(Ordering::SeqCst), 0);
     });
     std::fs::remove_dir_all(profile).unwrap();
+}
+
+#[test]
+fn saved_sign_in_can_be_forgotten_without_a_provider_and_stays_forgotten_on_restart() {
+    let profile = crate::server_connector::tests::temp_dir("forget-dormant-sign-in");
+    let provider = Arc::new(FakeNativeAccessTokenProvider::valid());
+    let original = server_settings(Some(entra_settings(1)));
+    let settings = Arc::new(StandardMutex::new(original.clone()));
+    let launch = |provider: Option<Arc<dyn NativeAccessTokenProvider>>| {
+        let settings = settings.clone();
+        NativeAccessTokenManager::for_profile(
+            provider,
+            Arc::new(move || Ok(settings.lock().unwrap().clone())),
+            profile.clone(),
+        )
+    };
+    tauri::async_runtime::block_on(async {
+        launch(Some(provider.clone())).sign_in(None).await.unwrap();
+        let mut dormant = launch(None);
+        let receipt_path = profile.join("organization-sign-out.json");
+        let fail_once = std::sync::atomic::AtomicBool::new(true);
+        Arc::get_mut(&mut dormant).unwrap().persist_receipt = Box::new(move |receipt| {
+            if fail_once.swap(false, Ordering::SeqCst) {
+                return Err("Storage unavailable".into());
+            }
+            super::super::config::save_sign_in_receipt(&receipt_path, receipt)
+                .map_err(|error| error.to_string())
+        });
+        let status = dormant.status().await.unwrap();
+        assert!(!status.provider_enabled && !status.signed_in);
+        let generation = status.saved_sign_in_generation.unwrap();
+        let selection = || SavedSignInSelection {
+            generation,
+            settings: original.clone(),
+        };
+        let mut wrong = selection();
+        wrong.settings.base_url = Some("https://other.example".into());
+        assert!(dormant.forget_saved_sign_in(wrong).await.is_err());
+        assert_eq!(
+            dormant.forget_saved_sign_in(selection()).await.unwrap_err(),
+            "Storage unavailable"
+        );
+        let retry = dormant.status().await.unwrap();
+        assert_eq!(retry.saved_sign_in_generation, Some(generation));
+        assert!(dormant
+            .access(Some("https://server.example".into()))
+            .await
+            .is_err());
+        assert!(dormant
+            .forget_saved_sign_in(selection())
+            .await
+            .unwrap()
+            .saved_sign_in_generation
+            .is_none());
+        let restarted = launch(Some(provider.clone()));
+        assert!(!restarted.status().await.unwrap().signed_in);
+        assert!(restarted
+            .access(Some("https://server.example".into()))
+            .await
+            .is_err());
+        assert_eq!(provider.silent_calls.load(Ordering::SeqCst), 0);
+        assert_eq!(provider.status_calls.load(Ordering::SeqCst), 0);
+        assert_eq!(provider.sign_out_calls.load(Ordering::SeqCst), 0);
+        restarted.sign_in(None).await.unwrap();
+        assert!(restarted
+            .access(Some("https://server.example".into()))
+            .await
+            .is_ok());
+    });
+    std::fs::remove_dir_all(profile).unwrap();
+}
+
+#[test]
+fn a_stale_forget_action_cannot_clear_a_new_sign_in_to_the_same_registration() {
+    let provider = Arc::new(FakeNativeAccessTokenProvider::valid());
+    let configured = server_settings(Some(entra_settings(1)));
+    let owner = manager(
+        provider.clone(),
+        Arc::new(StandardMutex::new(configured.clone())),
+    );
+    tauri::async_runtime::block_on(async {
+        owner.sign_in(None).await.unwrap();
+        provider.set_status(FakeSession::SignedOut);
+        let first = owner
+            .status()
+            .await
+            .unwrap()
+            .saved_sign_in_generation
+            .unwrap();
+        let replacement = "replacement-account.tenant";
+        provider.set_interactive_grant(FakeGrant {
+            account_id: replacement.into(),
+            ..FakeGrant::valid()
+        });
+        owner.sign_in(None).await.unwrap();
+        let selection = |generation| SavedSignInSelection {
+            generation,
+            settings: configured.clone(),
+        };
+        assert!(owner.forget_saved_sign_in(selection(first)).await.is_err());
+        provider.set_status(FakeSession::SignedIn(replacement.into()));
+        assert!(owner.status().await.unwrap().signed_in);
+        provider.set_status(FakeSession::SignedOut);
+        let next = owner
+            .status()
+            .await
+            .unwrap()
+            .saved_sign_in_generation
+            .unwrap();
+        assert_ne!(first, next);
+        assert!(owner.forget_saved_sign_in(selection(first)).await.is_err());
+        assert_eq!(
+            owner.status().await.unwrap().saved_sign_in_generation,
+            Some(next)
+        );
+        owner.forget_saved_sign_in(selection(next)).await.unwrap();
+        assert!(owner
+            .status()
+            .await
+            .unwrap()
+            .saved_sign_in_generation
+            .is_none());
+        assert_eq!(provider.sign_out_calls.load(Ordering::SeqCst), 0);
+    });
 }
