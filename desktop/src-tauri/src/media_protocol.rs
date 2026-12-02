@@ -193,6 +193,84 @@ impl MediaOwner {
         Ok(format!("http://{authority}/verified-media/{token}"))
     }
 
+    pub(crate) fn admit_chosen_flac(
+        &self,
+        path: &Path,
+        binding: SpeakerPlaybackBinding,
+        raw_bytes: u64,
+        raw_sha256: &str,
+        samples: u64,
+        wav_sha256: &str,
+        materialize: impl FnOnce(&mut std::fs::File) -> Result<(), ChosenWavError>,
+        recheck_result: impl FnOnce() -> Result<(), ChosenWavError>,
+    ) -> Result<String, ChosenWavError> {
+        if !path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("flac"))
+        {
+            return Err(ChosenWavError::Mismatch);
+        }
+        let source =
+            authorize_playback_source(path, None).map_err(|_| ChosenWavError::Retryable)?;
+        if source.byte_length() != raw_bytes {
+            return Err(ChosenWavError::Mismatch);
+        }
+        let reservation = self
+            .inner
+            .reserve_flac_playback()
+            .ok_or(ChosenWavError::Retryable)?;
+        let mut input = source
+            .file
+            .try_clone()
+            .map_err(|_| ChosenWavError::Retryable)?;
+        let digest = crate::bounded_file::sha256_reader(&mut input, raw_bytes, &mut || {
+            source
+                .is_unchanged()
+                .then_some(())
+                .ok_or_else(|| "Original recording changed".to_owned())
+        })
+        .map_err(|_| ChosenWavError::Retryable)?;
+        if !source.is_unchanged() {
+            return Err(ChosenWavError::Retryable);
+        }
+        if digest != raw_sha256 {
+            return Err(ChosenWavError::Mismatch);
+        }
+        let length = samples
+            .checked_mul(2)
+            .and_then(|n| n.checked_add(44))
+            .ok_or(ChosenWavError::Unavailable)?;
+        let mut file = tempfile::tempfile().map_err(|_| ChosenWavError::Retryable)?;
+        materialize(&mut file)?;
+        let proof =
+            verified::VerifiedWav::inspect(&file, length, wav_sha256, || source.is_unchanged())
+                .map_err(|_| ChosenWavError::Retryable)?
+                .ok_or(ChosenWavError::Unavailable)?;
+        if proof.duration_samples != Some(samples) {
+            return Err(ChosenWavError::Unavailable);
+        }
+        recheck_result()?;
+        if !source.is_unchanged() {
+            return Err(ChosenWavError::Retryable);
+        }
+        let authority = self
+            .ensure_server()
+            .map_err(|_| ChosenWavError::Retryable)?;
+        let mut entry = MediaEntry::new(source, self.inner.now());
+        entry.verified = std::sync::OnceLock::from(proof);
+        entry.speaker_binding = Some(binding);
+        entry.private_wav = Some(admission::PrivateWav {
+            file,
+            length,
+            _reservation: reservation,
+        });
+        let token = self
+            .inner
+            .insert_admission(entry)
+            .map_err(|_| ChosenWavError::Retryable)?;
+        Ok(format!("http://{authority}/verified-media/{token}"))
+    }
+
     pub(crate) fn current_chosen_wav_length(
         &self,
         url: &str,

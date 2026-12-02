@@ -91,6 +91,8 @@ pub(crate) struct SpeakerTranscriptDetail {
     #[serde(flatten)]
     pub(crate) transcript: PublishedSpeakerTranscript,
     pub(crate) can_choose_playback_file: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) playback_file_format: Option<&'static str>,
 }
 
 #[derive(Debug, PartialEq, Eq, serde::Serialize)]
