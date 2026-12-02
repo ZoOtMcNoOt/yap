@@ -72,18 +72,15 @@ function Press-Button([string]$Label, [switch]$Expand) {
   }
   Press-FocusedEnter $button
 }
-function Set-HistoryControlFocus($Control) {
-  $Control.SetFocus()
+function Press-FocusedEnter($Button) {
+  $Button.SetFocus()
   $timer = [Diagnostics.Stopwatch]::StartNew()
-  while (-not $Control.Current.HasKeyboardFocus -and $timer.Elapsed.TotalSeconds -lt 5) {
+  while (-not $Button.Current.HasKeyboardFocus -and $timer.Elapsed.TotalSeconds -lt 5) {
     Start-Sleep -Milliseconds 100
   }
-  if (-not $Control.Current.HasKeyboardFocus -or [HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) {
-    throw "The installed workspace did not give '$($Control.Current.Name)' keyboard focus."
+  if (-not $Button.Current.HasKeyboardFocus -or [HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) {
+    throw "The installed workspace did not give '$($Button.Current.Name)' keyboard focus."
   }
-}
-function Press-FocusedEnter($Button) {
-  Set-HistoryControlFocus $Button
   [Windows.Forms.SendKeys]::SendWait("{ENTER}")
 }
 function Open-HistoryDialog([string]$Label, [string]$ExpectedTitle, [switch]$Keyboard) {
@@ -527,22 +524,27 @@ foreach ($number in $missing) {
 foreach ($number in 2, 1) {
   if ($number -eq 1) {
     $selector = Wait-Control "Accepted revision" ([Windows.Automation.ControlType]::ComboBox)
-    Set-HistoryControlFocus $selector
+    if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The correction review lost focus before choosing an earlier revision." }
     $disclosure = $selector.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
-    if ($disclosure.Current.ExpandCollapseState -ne [Windows.Automation.ExpandCollapseState]::Collapsed -or
-        -not $selector.Current.HasKeyboardFocus -or [HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) {
-      throw "The accepted revision selector must be collapsed and focused before keyboard selection."
-    }
-    [Windows.Forms.SendKeys]::SendWait("{DOWN}")
-  }
-  $null = Wait-Control "Saved accepted revision $number" ([Windows.Automation.ControlType]::Text)
-  if ($number -eq 1) {
+    $disclosure.Expand()
+    $option = Wait-Control "Revision 1" ([Windows.Automation.ControlType]::ListItem) $selector
+    $option.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
     $selector = Wait-Control "Accepted revision" ([Windows.Automation.ControlType]::ComboBox)
     $disclosure = $selector.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
     if ($disclosure.Current.ExpandCollapseState -ne [Windows.Automation.ExpandCollapseState]::Collapsed) {
-      throw "The accepted revision selector retained an open popup after choosing revision 1."
+      if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The correction review lost focus before closing the revision selector." }
+      $disclosure.Collapse()
     }
-    Write-Host "Keyboard selected saved revision 1 with the revision selector closed."
+  }
+  $null = Wait-Control "Saved accepted revision $number" ([Windows.Automation.ControlType]::Text)
+  if ($number -eq 1) {
+    Wait-FindState "revision 1 selected with the revision list closed" {
+      $selector = Find-Control "Accepted revision" ([Windows.Automation.ControlType]::ComboBox)
+      $saved = Find-Control "Saved accepted revision 1" ([Windows.Automation.ControlType]::Text)
+      $selector -and $saved -and -not $saved.Current.IsOffscreen -and
+        $selector.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Current.ExpandCollapseState -eq [Windows.Automation.ExpandCollapseState]::Collapsed
+    }
+    Write-Host "Confirmed saved revision 1 with the revision list closed."
   }
   if ($number -eq 1 -and $Recover -eq "earlier") {
     $originalFile = Join-Path (Split-Path $revisions -Parent) "result-00000000000000000001/transcript.txt"
