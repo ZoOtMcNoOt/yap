@@ -18,6 +18,7 @@ pub(crate) struct MediaSourceFingerprint {
 
 pub(super) struct AuthorizedMediaSource {
     pub(super) file: File,
+    pub(super) path: std::path::PathBuf,
     pub(super) fingerprint: MediaSourceFingerprint,
     pub(super) mime: &'static str,
 }
@@ -63,6 +64,7 @@ fn authorize_playback_source_with_path_removal(
     }
     Ok(AuthorizedMediaSource {
         file,
+        path: path.to_path_buf(),
         fingerprint,
         mime,
     })

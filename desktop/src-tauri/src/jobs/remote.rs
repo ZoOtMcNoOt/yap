@@ -24,7 +24,7 @@ pub(crate) use language_label_corrections::{
 pub(super) use preparation::prepare_imported_pcm_wav;
 pub(super) use preparation::{
     finalize_imported_client_preflight, load_imported_client_preflight,
-    prepare_imported_client_preflight_with_cancellation,
+    matches_playable_capture_manifest, prepare_imported_client_preflight_with_cancellation,
     prepare_imported_pcm_wav_with_cancellation, ImportedClientPreflightPreparation,
     ImportedLidPreparation, ImportedPcmWavPreparation,
 };

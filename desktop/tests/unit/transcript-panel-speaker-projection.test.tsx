@@ -22,6 +22,8 @@ const item: RecordingJobView = {
   status: "complete",
 };
 
+const identity = { origin: "remote" as const, sessionId: "s-meeting", outputPath: item.outputPath! };
+
 function render(speakerTranscript: SpeakerTranscriptDetailState) {
   return renderToStaticMarkup(
     <TranscriptPanel
@@ -41,6 +43,7 @@ function render(speakerTranscript: SpeakerTranscriptDetailState) {
 describe("transcript panel speaker projection", () => {
   it("renders one speaker as the ordinary clean transcript", () => {
     const markup = render({
+      identity,
       sourceResultSha256: "a".repeat(64),
       status: "ready",
       turns: [
@@ -61,6 +64,7 @@ describe("transcript panel speaker projection", () => {
 
   it("retains attribution when the result contains multiple speakers", () => {
     const markup = render({
+      identity,
       sourceResultSha256: "b".repeat(64),
       status: "ready",
       turns: [
@@ -89,6 +93,7 @@ describe("transcript panel speaker projection", () => {
 
   it("labels an unattributed Tiron turn without inventing a speaker", () => {
     const markup = render({
+      identity,
       sourceResultSha256: "c".repeat(64),
       status: "ready",
       turns: [

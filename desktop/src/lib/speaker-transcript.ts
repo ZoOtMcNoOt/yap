@@ -1,3 +1,5 @@
+import { formatElapsed } from "@/lib/display-format";
+
 export type SpeakerTranscriptTurn = {
   turnId: string;
   speakerId: string | null;
@@ -61,6 +63,12 @@ export function projectSpeakerTranscript(
   };
 }
 
+export function speakerTurnStartLabel(startMs: number) {
+  const second = formatElapsed(Math.floor(startMs / 1000));
+  const fraction = String(startMs % 1000).padStart(3, "0").replace(/0+$/, "");
+  return fraction ? `${second}.${fraction}` : second;
+}
+
 export function speakerTranscriptSpeakerLabel(speakerId: string | null): string {
   return speakerId ? `Speaker ${speakerId.slice("speaker-".length)}` : "Unknown speaker";
 }
@@ -71,6 +79,7 @@ export type SpeakerTranscriptDetailState =
   | { message: string; status: "error" }
   | { status: "invalidated"; message: string; hadTurns: boolean }
   | {
+      identity: { origin: "remote"; sessionId: string; outputPath: string };
       sourceResultSha256: string;
       status: "ready";
       turns: SpeakerTranscriptTurn[];

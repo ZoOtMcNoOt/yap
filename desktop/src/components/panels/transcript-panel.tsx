@@ -12,6 +12,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref 
 
 import { TranscriptReading } from "@/components/transcript-reading";
 import { RecordingPlayer } from "@/components/playback/recording-player";
+import { useSpeakerTurnSeek } from "@/components/playback/use-speaker-turn-seek";
 import { recordingActivityDescription, recordingActivityLabel, recordingRetryTime } from "@/components/playback/recording-status";
 import { TranscriptResultSummaryLine } from "@/components/transcript-result-summary";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -41,6 +42,7 @@ import { projectTranscriptText } from "@/lib/transcript-text";
 import {
   projectSpeakerTranscript,
   speakerTranscriptSpeakerLabel,
+  speakerTurnStartLabel,
   type SpeakerTranscriptDetailState,
 } from "@/lib/speaker-transcript";
 import { cn } from "@/lib/utils";
@@ -135,6 +137,10 @@ export function TranscriptPanel({
     : undefined;
   const speakerPage = speakerProjection?.mode === "attributed" ? speakerProjection : undefined;
   const transcriptText = projectTranscriptText(text);
+  const [readyAudio, setReadyAudio] = useState<HTMLAudioElement | null>(null);
+  const seekSource = speakerPage && transcriptText.state === "ready" && speakerTranscript?.status === "ready"
+    && speakerTranscript.identity.outputPath === item?.outputPath ? speakerTranscript : undefined;
+  const turnSeek = useSpeakerTurnSeek(readyAudio, seekSource, item?.playbackPath, speakerPageIndex);
   const isMac = navigator.platform.startsWith("Mac");
   const stagingStatusRef = useRef<HTMLParagraphElement>(null);
   const copyButtonRef = useRef<HTMLButtonElement>(null);
@@ -350,8 +356,11 @@ export function TranscriptPanel({
       >
         {item ? (
           <RecordingPlayer
-            key={item.playbackPath}
+            key={JSON.stringify([item.id, item.outputPath, item.playbackPath])}
             item={item}
+            onReadyAudio={setReadyAudio}
+            onManualSeek={turnSeek.cancelPendingSeek}
+            verifiedPlaybackPath={turnSeek.verifiedPlaybackPath}
             onOpen={onOpen}
             onReveal={onReveal}
             variant={variant}
@@ -384,16 +393,24 @@ export function TranscriptPanel({
                 <TranscriptReading key={item?.outputPath} isMac={isMac} searchQuery={searchQuery} singleSpeaker={speakerProjection?.mode === "plain"} text={transcriptText.text}>
                   {speakerPage && (
                     <div className="space-y-5" data-testid="speaker-attributed-transcript">
+                      <span className="sr-only" role="status">{turnSeek.notice}</span>
                       {speakerPage.turns.map((turn, index) => (
                         <section
                           key={turn.turnId}
                           ref={index === 0 ? firstTurnRef : undefined}
-                          tabIndex={index === 0 && speakerPage.pageCount > 1 ? -1 : undefined}
+                          tabIndex={-1}
                         >
                           <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                             {speakerTranscriptSpeakerLabel(turn.speakerId)}
                             {" · "}
-                            {formatElapsed(Math.floor(turn.startMs / 1000))}
+                            {turnSeek.canSeek(turn.startMs) ? (
+                              <button
+                                aria-label={`Seek to ${speakerTranscriptSpeakerLabel(turn.speakerId)} at ${speakerTurnStartLabel(turn.startMs)}`}
+                                className="inline-flex min-h-6 cursor-pointer items-center rounded-sm text-primary underline decoration-current/60 underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                                onClick={event => void turnSeek.seek(turn.startMs, event.currentTarget)}
+                                type="button"
+                              >{speakerTurnStartLabel(turn.startMs)}</button>
+                            ) : formatElapsed(Math.floor(turn.startMs / 1000))}
                             {"–"}
                             {formatElapsed(Math.ceil(turn.endMs / 1000))}
                           </p>
