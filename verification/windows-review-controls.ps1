@@ -80,6 +80,30 @@ switch ($Action) {
         }
         Press $control
     }
+    "openReceipt" {
+        Focus-Window $handle
+        $checksum = { Element $workspace "Review package SHA-256" ([Windows.Automation.ControlType]::Edit) }
+        if (-not (& $checksum)) {
+            $button = Wait-For $Value {
+                $item = Element $workspace $Value ([Windows.Automation.ControlType]::Button)
+                if ($item -and $item.Current.IsEnabled) { $item }
+            }
+            $button.SetFocus()
+            $null = Wait-For "focused receipt disclosure" { $button.Current.HasKeyboardFocus }
+            if (-not (& $checksum)) {
+                $expand = $null
+                if ($button.TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$expand) -and
+                    $expand.Current.ExpandCollapseState -ne [Windows.Automation.ExpandCollapseState]::LeafNode) {
+                    if ($expand.Current.ExpandCollapseState -ne [Windows.Automation.ExpandCollapseState]::Expanded) {
+                        $expand.Expand()
+                    }
+                } else {
+                    [Windows.Forms.SendKeys]::SendWait("{ENTER}")
+                }
+            }
+        }
+        $null = Wait-For "open receipt with checksum field" $checksum
+    }
     "waitGone" { $null = Wait-For "dismissal of $Value" { -not (Element $workspace $Value ([Windows.Automation.ControlType]::Button)) } }
     "text" { $null = Wait-For $Value { Element $workspace $Value } }
     "cancel" { $dialog = Picker; Focus-Window $dialog; [Windows.Forms.SendKeys]::SendWait("{ESC}") }

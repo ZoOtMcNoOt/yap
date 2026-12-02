@@ -108,7 +108,7 @@ def exercise(executable, root, service):
             print(action, value, flush=True)
 
         def copy_receipt():
-            step("press", "Saved file and checksum")
+            step("openReceipt", "Saved file and checksum")
             step("copyChecksum", digest)
             step("copyPath", target)
 
