@@ -1132,6 +1132,22 @@
         ]
       },
       {
+        "name": "diff",
+        "version": "9.0.0",
+        "licenseExpression": "BSD-3-Clause",
+        "licenseTerms": [
+          "BSD-3-Clause"
+        ],
+        "reviewDisposition": "mapped-to-shipped-license-family",
+        "noticeDisposition": "exact-installed-notice-files",
+        "noticeDocuments": [
+          {
+            "sourceFile": "LICENSE",
+            "sha256": "eda81a415869e67809f6a9f3fd6056062cb83a462118e07eec5e92b2e0c40ce9"
+          }
+        ]
+      },
+      {
         "name": "get-nonce",
         "version": "1.0.1",
         "licenseExpression": "MIT",

@@ -1,5 +1,5 @@
 import { MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { indexTranscriptMatches, normalizeHistorySearchText } from "@/components/history/history-search";
 import { Button } from "@/components/ui/button";
@@ -15,20 +15,26 @@ function MatchArrow({ down = false }: { down?: boolean }) {
   );
 }
 
-export function TranscriptReading({ children, isMac, searchQuery, singleSpeaker, text }: {
+export type TranscriptFindPlace = { text: string; draft?: string; libraryQuery?: string; occurrence: number };
+export type TranscriptFindVisit = { initial?: TranscriptFindPlace; current: RefObject<TranscriptFindPlace | undefined> };
+
+export function TranscriptReading({ children, findVisit, isMac, searchQuery, singleSpeaker, text }: {
   children?: ReactNode;
+  findVisit?: TranscriptFindVisit;
   isMac: boolean;
   searchQuery?: string;
   singleSpeaker: boolean;
   text: string;
 }) {
-  const [draft, setDraft] = useState<string>();
-  const query = draft ?? searchQuery ?? "";
+  const initial = findVisit?.initial?.text === text ? findVisit.initial : undefined;
+  const [draft, setDraft] = useState<string | undefined>(initial?.draft);
+  const libraryQuery = initial?.libraryQuery ?? searchQuery;
+  const query = draft ?? libraryQuery ?? "";
   const matches = useMemo(
     () => indexTranscriptMatches(text, normalizeHistorySearchText(query.trim())),
     [query, text],
   );
-  const [index, setIndex] = useState(0);
+  const [index, setIndex] = useState(initial?.occurrence ?? 0);
   const [showSpeakers, setShowSpeakers] = useState(false);
   const activeIndex = Math.min(index, matches.count - 1);
   const match = useMemo(() => matches.at(activeIndex), [matches, activeIndex]);
@@ -37,6 +43,15 @@ export function TranscriptReading({ children, isMac, searchQuery, singleSpeaker,
   const findInput = useRef<HTMLInputElement>(null);
   const activeMark = useRef<HTMLElement>(null);
   const turns = useRef<HTMLDivElement>(null);
+
+  const currentVisit = findVisit?.current;
+  useLayoutEffect(() => {
+    if (!currentVisit) return;
+    currentVisit.current = !showTurns && finding
+      ? { text, draft, libraryQuery, occurrence: Math.max(0, activeIndex) }
+      : undefined;
+    return () => { currentVisit.current = undefined; };
+  }, [activeIndex, currentVisit, draft, finding, libraryQuery, showTurns, text]);
 
   useEffect(() => {
     const input = findInput.current;
