@@ -146,6 +146,20 @@ for (const width of [360, 720, 1440]) {
   });
 }
 
+test("saved revision highlights separated edits while its original passage stays readable", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 480 });
+  const accepted = "A launch date is Monday.";
+  await installSelectionBridge(page, accepted);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Review recording planning.mp3", exact: true }).click();
+  await page.getByRole("button", { name: "Review corrections", exact: true }).press("Enter");
+  await expect(selector(page)).toHaveValue("2");
+  await expect(page.locator("pre").first()).toHaveText(originalPlanningText);
+  await expect(page.locator("pre").nth(1)).toHaveText(accepted);
+  await expect(page.locator("del")).toHaveText(["The", "Frday"]);
+  await expect(page.locator("ins")).toHaveText(["A", "Monday"]);
+});
+
 test("a late earlier read cannot replace the latest selection", async ({ page }) => {
   await installSelectionBridge(page);
   await page.goto("/");
