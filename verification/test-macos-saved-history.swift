@@ -16,10 +16,11 @@ func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
     return value
 }
 
-func find(_ root: AXUIElement, role: String, label: String) -> AXUIElement? {
+func find(_ root: AXUIElement, role: String, label: String, enabledOnly: Bool = false) -> AXUIElement? {
     var pending = [root]
     while let element = pending.popLast() {
-        if attribute(element, kAXRoleAttribute) as? String == role {
+        if attribute(element, kAXRoleAttribute) as? String == role,
+           !enabledOnly || attribute(element, kAXEnabledAttribute) as? Bool == true {
             for name in [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute] {
                 if let text = attribute(element, name) as? String,
                    text.trimmingCharacters(in: .whitespacesAndNewlines) == label {
@@ -34,13 +35,13 @@ func find(_ root: AXUIElement, role: String, label: String) -> AXUIElement? {
     return nil
 }
 
-func waitFor(_ detail: String, _ ready: () throws -> Bool) throws {
+func waitFor(_ detail: @autoclosure () -> String, _ ready: () throws -> Bool) throws {
     let limit = ProcessInfo.processInfo.systemUptime + 20
     repeat {
         if try ready() { return }
         Thread.sleep(forTimeInterval: 0.2)
     } while ProcessInfo.processInfo.systemUptime < limit
-    throw HistoryFailure("Did not find \(detail) in the installed Yap workspace")
+    throw HistoryFailure("Did not find \(detail()) in the installed Yap workspace")
 }
 
 func press(_ button: AXUIElement, _ label: String) throws {
@@ -85,8 +86,9 @@ func key(_ code: CGKeyCode, flags: CGEventFlags = []) throws {
     up.post(tap: .cghidEventTap)
 }
 
-func goToPath(_ path: String) throws {
+func goToPath(_ path: String, saveOperation: String? = nil) throws {
     let previousFocus = attribute(app, kAXFocusedUIElementAttribute)
+    var pathField: AXUIElement?
     try key(5, flags: [.maskCommand, .maskShift])
     try waitFor("Go to Folder field") {
         guard let item = attribute(app, kAXFocusedUIElementAttribute),
@@ -97,11 +99,47 @@ func goToPath(_ path: String) throws {
               [kAXTextFieldRole, kAXComboBoxRole].contains(role),
               let value = attribute(field, kAXValueAttribute) as? String,
               !value.hasPrefix("transcript"), !value.hasPrefix("correction-") else { return false }
-        return AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, path as CFString) == .success
+        pathField = field
+        if value == path { return true }
+        guard AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, path as CFString) == .success else {
+            return false
+        }
+        return attribute(field, kAXValueAttribute) as? String == path
     }
     try key(36)
+    if let saveOperation, let pathField {
+        try waitFor("Go to Folder to return focus for \(saveOperation) (\(saveDiagnostics()))") {
+            guard let focus = attribute(app, kAXFocusedUIElementAttribute) else { return false }
+            return !CFEqual(focus, pathField)
+        }
+    }
 }
 
+func containingPanel(_ field: AXUIElement) -> AXUIElement? {
+    var element = field
+    while let parent = attribute(element, kAXParentAttribute),
+          CFGetTypeID(parent) == AXUIElementGetTypeID() {
+        element = parent as! AXUIElement
+        if let role = attribute(element, kAXRoleAttribute) as? String,
+           role == kAXSheetRole || role == kAXWindowRole { return element }
+    }
+    return nil
+}
+
+func saveDiagnostics() -> String {
+    var focusRole = "none"
+    if let focus = attribute(app, kAXFocusedUIElementAttribute), CFGetTypeID(focus) == AXUIElementGetTypeID() {
+        focusRole = attribute(focus as! AXUIElement, kAXRoleAttribute) as? String ?? "unavailable"
+    }
+    guard let button = find(app, role: kAXButtonRole, label: "Save") else {
+        return "focused=\(focusRole), Save absent"
+    }
+    let panelRole = containingPanel(button).flatMap { attribute($0, kAXRoleAttribute) as? String } ?? "unavailable"
+    let enabled = attribute(button, kAXEnabledAttribute) as? Bool == true
+    return "focused=\(focusRole), panel=\(panelRole), Save enabled=\(enabled)"
+}
+
+var lastExportDirectory: URL?
 func exerciseExport(_ exportLabel: String, directory target: URL, cancelled: String, saved: String) throws {
     let directory = target.path
     let folder = target.lastPathComponent
@@ -115,17 +153,39 @@ func exerciseExport(_ exportLabel: String, directory target: URL, cancelled: Str
         throw HistoryFailure("Cancelling export created a file")
     }
     try clickButton(exportLabel)
-    try waitFor("native Save button") { find(app, role: kAXButtonRole, label: "Save") != nil }
-    try goToPath(directory)
-    try waitFor("\(folder) in the \(exportLabel) Save dialog") {
-        find(app, role: kAXPopUpButtonRole, label: folder) != nil ||
-            find(app, role: kAXButtonRole, label: folder) != nil ||
-            find(app, role: kAXStaticTextRole, label: folder) != nil
+    try waitFor("Save dialog for \(exportLabel) (\(saveDiagnostics()))") {
+        find(app, role: kAXButtonRole, label: "Save") != nil
     }
-    try clickButton("Save")
-    try waitFor("saved export") {
+    // Panel location labels contain only the leaf name. Two temporary profiles can use the same leaf.
+    if target != lastExportDirectory || find(app, role: kAXPopUpButtonRole, label: folder) == nil {
+        try goToPath(directory, saveOperation: exportLabel)
+    }
+    var selectedFolder = false
+    try waitFor("Save for \(exportLabel) in \(folder) (folder selected=\(selectedFolder), \(saveDiagnostics()))") {
+        guard let button = find(app, role: kAXButtonRole, label: "Save", enabledOnly: true) else {
+            // Return can invoke the panel's default action. Accept that only when Yap confirms the export
+            // and a new file is present at this destination; the checks also compare its exact bytes.
+            guard find(app, role: kAXButtonRole, label: "Save") == nil,
+                  find(app, role: kAXStaticTextRole, label: saved) != nil else { return false }
+            let names = try FileManager.default.contentsOfDirectory(atPath: directory)
+            return names.contains { !$0.hasPrefix(".") && !existing.contains($0) }
+        }
+        let panel = containingPanel(button) ?? app
+        selectedFolder = [kAXPopUpButtonRole, kAXButtonRole, kAXStaticTextRole].contains {
+            find(panel, role: $0, label: folder) != nil
+        }
+        guard selectedFolder else { return false }
+        try press(button, "Save \(exportLabel)")
+        return true
+    }
+    try waitFor("saved \(exportLabel)") {
         find(app, role: kAXStaticTextRole, label: saved) != nil
     }
+    let written = try Set(FileManager.default.contentsOfDirectory(atPath: directory))
+    guard written.subtracting(existing).contains(where: { !$0.hasPrefix(".") }) else {
+        throw HistoryFailure("\(exportLabel) did not add a file in \(folder)")
+    }
+    lastExportDirectory = target
 }
 
 switch Array(CommandLine.arguments.dropFirst(2)) {
