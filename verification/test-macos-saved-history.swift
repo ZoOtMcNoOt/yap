@@ -86,24 +86,54 @@ func key(_ code: CGKeyCode, flags: CGEventFlags = []) throws {
     up.post(tap: .cghidEventTap)
 }
 
+func readerField() -> AXUIElement? {
+    find(app, role: kAXTextFieldRole, label: "Find in transcript")
+}
+
+func readerDiagnostics() -> String {
+    func describe(_ item: AXUIElement) -> String {
+        let values = [kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute]
+            .compactMap { attribute(item, $0) as? String }.filter { !$0.isEmpty }
+        return values.map { String($0.prefix(64)) }.joined(separator: ":")
+    }
+    let field = readerField()
+    let search = find(app, role: kAXTextFieldRole, label: "Search past transcripts")
+    let matches = find(app, role: kAXGroupRole, label: "Transcript search matches")
+    func elementAttribute(_ item: AXUIElement, _ name: String) -> AXUIElement? {
+        guard let value = attribute(item, name), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        return (value as! AXUIElement)
+    }
+    let focus = elementAttribute(app, kAXFocusedUIElementAttribute)
+    let container = matches ?? (field ?? focus).flatMap { elementAttribute($0, kAXParentAttribute) }
+    var pending = container.map { [$0] } ?? []
+    var tree: [String] = []
+    while let item = pending.popLast(), tree.count < 24 {
+        tree.append(describe(item))
+        if let children = attribute(item, kAXChildrenAttribute) as? [AXUIElement] {
+            pending.append(contentsOf: children.reversed())
+        }
+    }
+    return "focus=\(focus.map(describe) ?? "absent") library=\(search.map(describe) ?? "absent") field=\(field.map(describe) ?? "absent") toolbar=\(tree)"
+}
+
 func waitForReaderMatch(_ query: String, position: String) throws {
-    try waitFor("reader query '\(query)' at match \(position)") {
-        guard let field = find(app, role: kAXTextFieldRole, label: "Find in transcript"),
-              attribute(field, kAXValueAttribute) as? String == query,
+    try waitFor("reader query '\(query)' at match \(position); \(readerDiagnostics())") {
+        guard let field = readerField(), attribute(field, kAXValueAttribute) as? String == query,
               let matches = find(app, role: kAXGroupRole, label: "Transcript search matches") else { return false }
-        // WebKit can expose the screen-reader prefix and visible count as separate text nodes.
         var pending = [matches]
         var text: [String] = []
         while let item = pending.popLast() {
-            if attribute(item, kAXRoleAttribute) as? String == kAXStaticTextRole,
-               let value = attribute(item, kAXValueAttribute) as? String {
-                text.append(value)
-            } else if let children = attribute(item, kAXChildrenAttribute) as? [AXUIElement] {
+            let role = attribute(item, kAXRoleAttribute) as? String
+            if role == kAXButtonRole || role == kAXTextFieldRole { continue }
+            // Some WebKit versions expose the live-region value, others split its text nodes.
+            if let value = attribute(item, kAXValueAttribute) as? String { text.append(value) }
+            if let children = attribute(item, kAXChildrenAttribute) as? [AXUIElement] {
                 pending.append(contentsOf: children.reversed())
             }
         }
         let words = text.joined(separator: " ").split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-        return words == position || words == "Match \(position)"
+        let count = NSRegularExpression.escapedPattern(for: position)
+        return words.range(of: "\\b\(count)\\b", options: .regularExpression) != nil
     }
 }
 
@@ -116,18 +146,30 @@ func focusReaderFind() throws {
 }
 
 func openMatchingPassage(_ recording: String) throws {
-    guard let search = find(app, role: kAXTextFieldRole, label: "Search past transcripts"),
-          AXUIElementSetAttributeValue(search, kAXValueAttribute as CFString, "portrait" as CFString) == .success else {
-        throw HistoryFailure("Could not search saved History for portrait")
-    }
     let row = "Review recording \(recording)"
-    try waitFor("filtered History result \(row) to take keyboard focus") {
-        guard let button = find(app, role: kAXButtonRole, label: row, enabledOnly: true) else { return false }
+    let otherRow = "Review recording meeting.wav"
+    try clickButton("Clear search")
+    try waitFor("both unfiltered recordings and focused empty library search") {
+        guard let search = find(app, role: kAXTextFieldRole, label: "Search past transcripts") else { return false }
+        return attribute(search, kAXValueAttribute) as? String == "" &&
+            attribute(search, kAXFocusedAttribute) as? Bool == true &&
+            find(app, role: kAXButtonRole, label: row) != nil &&
+            find(app, role: kAXButtonRole, label: otherRow) != nil
+    }
+    for code: CGKeyCode in [35, 31, 15, 17, 15, 0, 34, 17] { try key(code) } // portrait
+    try waitFor("filtered portrait result \(row) to take keyboard focus; \(readerDiagnostics())") {
+        guard let search = find(app, role: kAXTextFieldRole, label: "Search past transcripts"),
+              attribute(search, kAXValueAttribute) as? String == "portrait",
+              find(app, role: kAXButtonRole, label: otherRow) == nil,
+              let button = find(app, role: kAXButtonRole, label: row, enabledOnly: true) else { return false }
         if attribute(button, kAXFocusedAttribute) as? Bool == true { return true }
         _ = AXUIElementSetAttributeValue(button, kAXFocusedAttribute as CFString, kCFBooleanTrue)
         return false
     }
     try key(36)
+    try waitFor("reader for \(recording); \(readerDiagnostics())") {
+        find(app, role: kAXButtonRole, label: "Open transcript for \(recording)") != nil && readerField() != nil
+    }
     try waitForReaderMatch("portrait", position: "1 of 1")
     try focusReaderFind()
     try key(34) // I
