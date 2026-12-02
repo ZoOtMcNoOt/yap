@@ -134,15 +134,21 @@ function Complete-HistoryDialog([IntPtr]$Dialog, [string]$Action) {
   [Windows.Forms.SendKeys]::SendWait($key)
   $timer = [Diagnostics.Stopwatch]::StartNew()
   $retryCancel = $Action -eq "Cancel"
-  while ([HistoryDesktop]::IsWindow($Dialog) -and $timer.Elapsed.TotalSeconds -lt 10) {
+  while ($true) {
+    $pickerOpen = [HistoryDesktop]::IsWindow($Dialog)
+    $foreground = [HistoryDesktop]::GetForegroundWindow()
+    if (-not $pickerOpen -and $foreground -eq [IntPtr]$WindowHandle) { return }
+    if ($timer.Elapsed.TotalSeconds -ge 10) {
+      if ($pickerOpen) { throw "The native file dialog stayed open after $Action." }
+      throw "The native file dialog closed after $Action, but the workspace did not regain foreground."
+    }
     # Escape can first dismiss filename suggestions. Only send it again to the same active picker.
-    if ($retryCancel -and $timer.Elapsed.TotalSeconds -ge 1 -and [HistoryDesktop]::GetForegroundWindow() -eq $Dialog) {
+    if ($pickerOpen -and $retryCancel -and $timer.Elapsed.TotalSeconds -ge 1 -and $foreground -eq $Dialog) {
       [Windows.Forms.SendKeys]::SendWait("{ESC}")
       $retryCancel = $false
     }
     Start-Sleep -Milliseconds 100
   }
-  if ([HistoryDesktop]::IsWindow($Dialog)) { throw "The native file dialog stayed open after $Action." }
 }
 
 function Test-HistoryExport([string]$Label, [string]$Title, [string]$Filename, [byte[]]$Expected, [string]$KeepDirectory) {
