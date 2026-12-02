@@ -119,13 +119,14 @@ test("dictation transitions update one persistent screen-reader announcement", a
 });
 
 test("saved dictation opens Home by keyboard and clipboard delivery needs no retry", async ({ page }) => {
-  await openOverlayPreview(page);
+  await openOverlayPreview(page, "&status=listening&activeCaptureMode=toggle");
   await page.setViewportSize({ width: 480, height: 140 });
   await installInvokeCapture(page);
   const root = page.getByRole("toolbar", { name: "Yap dictation controls" });
   const copyFromHome = { status: "copyFromHome", noticeId: "saved-1", message: "Transcript saved. Copy it from Home." };
   const copied = { status: "copied", message: "Transcript copied. Press Ctrl+V to paste." };
-  await setLiveView(page, { status: "saving" });
+  await root.getByRole("button", { name: "Finish recording" }).click();
+  await expect(root.getByRole("status")).toHaveText("Transcribing.");
   await setLiveView(page, { status: "idle", hasFinalText: true, delivery: copyFromHome });
   await expect(root.getByRole("status")).toHaveText(copyFromHome.message);
   await expect(root.getByRole("status")).toHaveAttribute("aria-live", "polite");
