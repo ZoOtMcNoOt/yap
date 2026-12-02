@@ -313,16 +313,17 @@ function Test-TimedOriginal([string]$FixtureDirectory) {
   Complete-HistoryDialog $picker "Open"
   $play = Wait-Control "Play recording meeting.wav" $button $dialog
   $turn = Wait-Control $timestamp $button $dialog
-  $play.SetFocus()
-  Wait-FindState "keyboard focus on Play" { $play.Current.HasKeyboardFocus }
-  $tabTimer = [Diagnostics.Stopwatch]::StartNew()
-  while (-not $turn.Current.HasKeyboardFocus) {
-    if ($tabTimer.Elapsed.TotalSeconds -ge 10) { throw "Tab did not reach '$timestamp' from Play." }
-    $previous = [Windows.Automation.AutomationElement]::FocusedElement.GetRuntimeId() -join "."
-    [Windows.Forms.SendKeys]::SendWait("{TAB}")
-    Wait-FindState "Tab to move to the next reader control" {
-      ([Windows.Automation.AutomationElement]::FocusedElement.GetRuntimeId() -join ".") -cne $previous
+  Wait-FindState "the chosen recording to return keyboard focus to Play" { $play.Current.HasKeyboardFocus }
+  $sinceTab = [Diagnostics.Stopwatch]::new()
+  Wait-FindState "Tab from Play to the '$($turn.Current.Name)' button in the reader" {
+    $current = Find-Control $timestamp $button $dialog
+    if ($current -and $current.Current.HasKeyboardFocus) { return $true }
+    # Give WebView2 time to expose the next focus before sending another key.
+    if (-not $sinceTab.IsRunning -or $sinceTab.ElapsedMilliseconds -ge 350) {
+      [Windows.Forms.SendKeys]::SendWait("{TAB}")
+      $sinceTab.Restart()
     }
+    return $false
   }
   [Windows.Forms.SendKeys]::SendWait("{ENTER}")
   Wait-FindState "the keyboard seek to 5 ms to be confirmed while paused" {
