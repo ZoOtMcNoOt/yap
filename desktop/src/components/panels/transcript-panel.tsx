@@ -43,7 +43,8 @@ import { projectTranscriptText } from "@/lib/transcript-text";
 import {
   projectSpeakerTranscript,
   speakerTranscriptSpeakerLabel,
-  speakerTurnStartLabel,
+  speakerTimestampLabel,
+  speakerTurnEndLabel,
   type SpeakerTranscriptDetailState,
 } from "@/lib/speaker-transcript";
 import { cn } from "@/lib/utils";
@@ -444,14 +445,14 @@ export function TranscriptPanel({
                             {" · "}
                             {turnSeek.canSeek(turn.startMs) ? (
                               <button
-                                aria-label={`Seek to ${speakerTranscriptSpeakerLabel(turn.speakerId)} at ${speakerTurnStartLabel(turn.startMs)}`}
+                                aria-label={`Seek to ${speakerTranscriptSpeakerLabel(turn.speakerId)} at ${speakerTimestampLabel(turn.startMs)}`}
                                 className="inline-flex min-h-6 cursor-pointer items-center rounded-sm text-primary underline decoration-current/60 underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                                 onClick={event => void turnSeek.seek(turn.startMs, event.currentTarget)}
                                 type="button"
-                              >{speakerTurnStartLabel(turn.startMs)}</button>
-                            ) : formatElapsed(Math.floor(turn.startMs / 1000))}
+                              >{speakerTimestampLabel(turn.startMs)}</button>
+                            ) : speakerTimestampLabel(turn.startMs)}
                             {"–"}
-                            {formatElapsed(Math.ceil(turn.endMs / 1000))}
+                            {speakerTurnEndLabel(turn)}
                           </p>
                           <p className="whitespace-pre-wrap break-words text-[15px] leading-7 text-foreground">
                             {turn.text}

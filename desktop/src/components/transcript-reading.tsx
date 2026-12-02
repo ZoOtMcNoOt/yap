@@ -85,7 +85,7 @@ export function TranscriptReading({ children, isMac, searchQuery, singleSpeaker,
             aria-keyshortcuts={isMac ? "Meta+F" : "Control+F"}
             aria-label="Find in transcript"
             autoComplete="off"
-            className="h-8 w-32 min-w-12 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+            className="h-8 w-40 min-w-12 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
             onChange={(event) => updateQuery(event.target.value)}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing) return;

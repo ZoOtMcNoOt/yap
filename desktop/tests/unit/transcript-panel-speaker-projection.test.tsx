@@ -69,16 +69,16 @@ describe("transcript panel speaker projection", () => {
       status: "ready",
       turns: [
         {
-          endMs: 1_000,
+          endMs: 299,
           speakerId: "speaker-1",
-          startMs: 0,
+          startMs: 253,
           text: "A clean transcript",
           turnId: "turn-000001",
         },
         {
-          endMs: 2_000,
+          endMs: 7_435,
           speakerId: "speaker-2",
-          startMs: 1_000,
+          startMs: 4_000,
           text: "without repeated speaker labels.",
           turnId: "turn-000002",
         },
@@ -87,8 +87,8 @@ describe("transcript panel speaker projection", () => {
 
     expect(markup).toContain('data-testid="speaker-attributed-transcript"');
     expect(markup).not.toContain('data-testid="single-speaker-transcript"');
-    expect(markup).toContain("Speaker 1 ·");
-    expect(markup).toContain("Speaker 2 ·");
+    expect(markup).toContain("Speaker 1 · 0:00.253–0:00.299");
+    expect(markup).toContain("Speaker 2 · 0:04–0:07");
   });
 
   it("labels an unattributed Tiron turn without inventing a speaker", () => {
@@ -105,16 +105,16 @@ describe("transcript panel speaker projection", () => {
           turnId: "turn-000001",
         },
         {
-          endMs: 2_000,
+          endMs: 2_995,
           speakerId: null,
-          startMs: 1_000,
+          startMs: 1_995,
           text: "without invented identity.",
           turnId: "turn-000002",
         },
       ],
     });
 
-    expect(markup).toContain("Unknown speaker ·");
+    expect(markup).toContain("Unknown speaker · 0:01.995–0:02.995");
     expect(markup).toContain('data-testid="speaker-attributed-transcript"');
   });
 });
