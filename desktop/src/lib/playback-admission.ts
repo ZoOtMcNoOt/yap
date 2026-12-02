@@ -178,7 +178,7 @@ const runtimeAdmissionTracker: PlaybackAdmissionTracker = createPlaybackAdmissio
   (playbackPath) => invokeRelease(playbackPath),
 );
 
-function isRuntimePlaybackPath(playbackPath: string) {
+export function isRuntimePlaybackPath(playbackPath: string) {
   try {
     const url = new URL(playbackPath);
     return (

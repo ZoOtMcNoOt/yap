@@ -1,4 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
+import {
+  installSpeakerPlayback, ordinarySpeakerUrl, verifiedSpeakerUrl,
+} from "../fixtures/speaker-playback";
 import { installRecordingJourneyBridge, journeyTranscript } from "./recording-journey-bridge";
 
 const hash = "a".repeat(64);
@@ -426,4 +429,150 @@ test("history keeps text export available for a recording without speaker timing
   const dialog = await review(page);
   await expect(dialog.getByRole("button", { name: "Export original transcript for restored.mp3" })).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Export WebVTT subtitles for restored.mp3" })).toHaveCount(0);
+});
+
+
+test("an authorized turn seeks the verified recording and preserves transport and keyboard focus", async ({ page }) => {
+  await install(page);
+  await installSpeakerPlayback(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Review recording restored.wav" }).click();
+  const dialog = page.getByRole("dialog", { name: "restored.wav" });
+  const media = dialog.locator("audio");
+  const first = dialog.getByRole("button", { name: "Seek to Speaker 1 at 0:00.017", exact: true });
+  const second = dialog.getByRole("button", { name: "Seek to Unknown speaker at 0:00.8", exact: true });
+  await expect(first).toBeVisible();
+  await expect(media).toHaveAttribute("src", verifiedSpeakerUrl);
+  await first.focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => media.evaluate(el => el.currentTime)).toBeCloseTo(0.017, 3);
+  await expect(first).toBeFocused();
+  expect(await media.evaluate(el => el.paused)).toBe(true);
+  await dialog.getByText("Café — 日本語", { exact: true }).dblclick({ position: { x: 8, y: 12 } });
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toContain("Café");
+  expect(await media.evaluate(el => el.currentTime)).toBeCloseTo(0.017, 3);
+
+  await dialog.getByRole("button", { name: "Play recording restored.wav" }).click();
+  await expect.poll(() => media.evaluate(el => el.paused)).toBe(false);
+  await second.focus();
+  await media.evaluate(el => {
+    el.addEventListener("seeking", () => { el.dataset.observedSeek = String(el.currentTime); }, { once: true });
+  });
+  await page.keyboard.press("Space");
+  await expect.poll(() => media.evaluate(el => Number(el.dataset.observedSeek))).toBeCloseTo(0.8, 1);
+  await expect(dialog.getByRole("status").filter({ hasText: "Playback position set to 0:00.8." })).toHaveCount(1);
+  await expect(second).toBeFocused();
+  expect(await media.evaluate(el => el.paused)).toBe(false);
+  await dialog.getByRole("button", { name: "Pause recording restored.wav" }).click();
+
+  await page.evaluate(() => { window.speakerPlaybackFixture.check = "deny"; });
+  const position = await media.evaluate(el => el.currentTime);
+  await first.press("Enter");
+  await expect(first).toHaveCount(0);
+  await expect(dialog.getByRole("status").filter({ hasText: "This recording position is no longer available." })).toHaveCount(1);
+  expect(await media.evaluate(el => el.currentTime)).toBe(position);
+  await expect(dialog.getByText("Café — 日本語")).toBeVisible();
+  await expect(media).toHaveAttribute("src", verifiedSpeakerUrl);
+});
+
+test("listening or scrubbing during verification keeps the exact ordinary player", async ({ page }) => {
+  await install(page);
+  await installSpeakerPlayback(page, "hold");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Review recording restored.wav" }).click();
+  const dialog = page.getByRole("dialog", { name: "restored.wav" });
+  const media = dialog.locator("audio");
+  await expect.poll(() => page.evaluate(() => window.speakerPlaybackFixture.requests)).toContain(ordinarySpeakerUrl);
+  await expect(dialog.getByRole("button", { name: /^Seek to/ })).toHaveCount(0);
+  const original = await media.elementHandle();
+  await dialog.getByRole("button", { name: "Play recording restored.wav" }).click();
+  await expect.poll(() => media.evaluate(el => el.paused)).toBe(false);
+  await page.evaluate(() => {
+    const fixture = window.speakerPlaybackFixture;
+    fixture.check = "allow";
+    fixture.release?.();
+  });
+  await dialog.getByRole("button", { name: "Pause recording restored.wav" }).click();
+  await dialog.getByRole("slider").press("ArrowRight");
+  await expect.poll(() => media.evaluate(el => el.currentTime)).toBeGreaterThan(3);
+  expect(await media.evaluate((el, prior) => el === prior, original)).toBe(true);
+  await expect(media).toHaveAttribute("src", ordinarySpeakerUrl);
+  await expect(dialog.getByRole("button", { name: /^Seek to/ })).toHaveCount(0);
+});
+
+test("paging discards a delayed seek and keeps native sample boundaries on the next page", async ({ page }) => {
+  await install(page, 202);
+  await installSpeakerPlayback(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Review recording restored.wav" }).click();
+  const dialog = page.getByRole("dialog", { name: "restored.wav" });
+  const audio = dialog.locator("audio");
+  const first = dialog.getByRole("button", { name: "Seek to Speaker 1 at 0:00.007", exact: true });
+  await expect(first).toBeVisible();
+  await page.evaluate(() => { window.speakerPlaybackFixture.check = "hold"; });
+  await first.press("Enter");
+  await expect.poll(() => page.evaluate(() => Boolean(window.speakerPlaybackFixture.release))).toBe(true);
+  await dialog.getByRole("button", { name: "Next", exact: true }).click();
+  await page.evaluate(() => {
+    const fixture = window.speakerPlaybackFixture;
+    fixture.check = "allow";
+    fixture.release?.();
+  });
+  const row = dialog.locator("section").filter({ has: page.getByText("Meeting passage 201.", { exact: true }) }).last();
+  await expect(row).toBeFocused();
+  expect(await audio.evaluate(el => el.currentTime)).toBe(0);
+  const valid = row.getByRole("button", { name: "Seek to Speaker 1 at 0:02.007", exact: true });
+  await valid.focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => audio.evaluate(el => el.currentTime)).toBeCloseTo(2.007, 3);
+  await expect(valid).toBeFocused();
+  await expect(valid).toBeInViewport();
+  await expect(dialog.getByRole("button", { name: /^Seek to/ })).toHaveCount(1);
+  await expect(dialog.getByText("Meeting passage 202.", { exact: true })).toBeVisible();
+});
+
+test("keyboard inspection postpones an unused player's upgrade until focus leaves", async ({ page }) => {
+  await install(page);
+  await installSpeakerPlayback(page, "hold");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Review recording restored.wav" }).click();
+  const dialog = page.getByRole("dialog", { name: "restored.wav" });
+  const play = dialog.getByRole("button", { name: "Play recording restored.wav" });
+  await play.focus();
+  await expect.poll(() => page.evaluate(() => Boolean(window.speakerPlaybackFixture.release))).toBe(true);
+  await page.evaluate(() => {
+    const fixture = window.speakerPlaybackFixture;
+    fixture.check = "allow";
+    fixture.release?.();
+  });
+  await expect(play).toBeFocused();
+  await expect(dialog.locator("audio")).toHaveAttribute("src", ordinarySpeakerUrl);
+  await dialog.getByRole("searchbox", { name: "Find in transcript" }).focus();
+  await expect(dialog.getByRole("button", { name: /^Seek to Speaker 1/ })).toBeVisible();
+  await expect(dialog.locator("audio")).toHaveAttribute("src", verifiedSpeakerUrl);
+});
+
+test("changing recordings discards a pending seek and a rejected grant stays on the ordinary URL", async ({ page }) => {
+  await install(page);
+  await installSpeakerPlayback(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Review recording restored.wav" }).click();
+  const first = page.getByRole("dialog", { name: "restored.wav" });
+  const seek = first.getByRole("button", { name: "Seek to Unknown speaker at 0:00.8" });
+  await expect(seek).toBeVisible();
+  const prior = await first.locator("audio").elementHandle();
+  await page.evaluate(() => { window.speakerPlaybackFixture.check = "hold"; });
+  await seek.press("Enter");
+  await expect.poll(() => page.evaluate(() => Boolean(window.speakerPlaybackFixture.release))).toBe(true);
+  await first.getByRole("button", { name: "Close", exact: true }).click();
+  await page.evaluate(() => { window.speakerPlaybackFixture.check = "allow"; });
+  await page.getByRole("button", { name: "Review recording second.wav" }).click();
+  const next = page.getByRole("dialog", { name: "second.wav" });
+  await expect(next.getByText("Café — 日本語")).toBeVisible();
+  await expect.poll(() => next.locator("audio").evaluate(el => el.readyState)).toBeGreaterThanOrEqual(1);
+  await page.evaluate(() => window.speakerPlaybackFixture.release?.());
+  await expect(next.getByRole("button", { name: /^Seek to/ })).toHaveCount(0);
+  await expect(next.locator("audio")).toHaveAttribute("src", ordinarySpeakerUrl);
+  expect(await next.locator("audio").evaluate(el => el.currentTime)).toBe(0);
+  expect(await prior!.evaluate(el => el.currentTime)).toBe(0);
 });

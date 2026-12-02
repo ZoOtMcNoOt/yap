@@ -6,6 +6,7 @@ import { Pause } from "@phosphor-icons/react/Pause";
 import { Play } from "@phosphor-icons/react/Play";
 import {
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
@@ -24,17 +25,41 @@ import {
 } from "@/lib/recording-job";
 import { cn } from "@/lib/utils";
 
-export function RecordingPlayer({
-  item,
-  onOpen,
-  onReveal,
-  variant = "panel",
-}: {
+type RecordingPlayerProps = {
   item: RecordingJobView;
   onOpen: (path: string) => void;
   onReveal: (path: string) => void;
+  onReadyAudio?: (element: HTMLAudioElement | null) => void;
   variant?: "panel" | "modal";
-}) {
+};
+
+export function RecordingPlayer({
+  verifiedPlaybackPath,
+  ...props
+}: RecordingPlayerProps & { verifiedPlaybackPath?: string }) {
+  const [recordingPath, setRecordingPath] = useState(props.item.playbackPath);
+  const usedTransport = useRef(false);
+  const [focused, setFocused] = useState(false);
+
+  useLayoutEffect(() => {
+    // A verified URL starts with a fresh byte stream. Never replace a transport in use.
+    if (verifiedPlaybackPath && !focused && !usedTransport.current) setRecordingPath(verifiedPlaybackPath);
+  }, [focused, verifiedPlaybackPath]);
+
+  return (
+    <RecordingTransport
+      {...props}
+      key={recordingPath}
+      recordingPath={recordingPath}
+      onFocusChange={setFocused}
+      onInteract={() => { usedTransport.current = true; }}
+    />
+  );
+}
+
+function RecordingTransport({
+  item, onOpen, onReveal, onReadyAudio, onInteract, onFocusChange, recordingPath, variant = "panel",
+}: RecordingPlayerProps & { onInteract: () => void; onFocusChange: (focused: boolean) => void; recordingPath?: string }) {
   const displayedSecondRef = useRef(0);
   const dragPointerIdRef = useRef<number | undefined>(undefined);
   const audioRef = useRef<HTMLAudioElement>(null);
@@ -45,7 +70,6 @@ export function RecordingPlayer({
   const [durationSeconds, setDurationSeconds] = useState<number>();
   const [failed, setFailed] = useState(false);
   const [playing, setPlaying] = useState(false);
-  const recordingPath = item.playbackPath;
   const sourcePath = item.sourcePath;
   const waveformMode = durationSeconds === undefined ? "pending" : "lightweight";
   const recordingStatus = failed
@@ -61,6 +85,13 @@ export function RecordingPlayer({
             : "Queued";
   const playbackAction = failed ? "Retry playback of" : playing ? "Pause recording" : "Play recording";
   const canSeek = !failed && durationSeconds !== undefined && durationSeconds > 0;
+
+  useLayoutEffect(() => {
+    const audio = audioRef.current;
+    if (!canSeek || !audio || !onReadyAudio) return;
+    onReadyAudio(audio);
+    return () => onReadyAudio(null);
+  }, [canSeek, durationSeconds, onReadyAudio]);
 
   if (!isTauri() || !recordingPath || !sourcePath) return null;
 
@@ -91,6 +122,7 @@ export function RecordingPlayer({
     const duration = durationSeconds ?? audio?.duration;
     if (!duration || !Number.isFinite(duration)) return;
 
+    onInteract();
     const nextSeconds = Math.max(0, Math.min(duration, ratio * duration));
     if (audio) audio.currentTime = nextSeconds;
     setProgressSeconds(nextSeconds);
@@ -124,6 +156,7 @@ export function RecordingPlayer({
   }
 
   function togglePlayback() {
+    onInteract();
     const audio = audioRef.current;
     if (!audio) {
       setFailed(true);
@@ -154,6 +187,10 @@ export function RecordingPlayer({
   return (
     <section
       aria-label="Recording playback"
+      onFocusCapture={() => onFocusChange(true)}
+      onBlurCapture={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) onFocusChange(false);
+      }}
       className={cn(
         "grid gap-3 border-b",
         variant === "modal" ? "bg-background px-8 py-6" : "bg-muted/40 p-4 sm:p-5",
@@ -210,6 +247,7 @@ export function RecordingPlayer({
           <Button
             aria-describedby={failed ? errorId : undefined}
             aria-label={`${playbackAction} ${item.name}`}
+            onPointerDown={onInteract}
             onClick={togglePlayback}
             size="icon-lg"
             type="button"
@@ -311,6 +349,8 @@ export function RecordingPlayer({
         aria-hidden="true"
         className="hidden"
         onDurationChange={syncMediaDuration}
+        onEmptied={() => setDurationSeconds(undefined)}
+        onSeeking={onInteract}
         onEnded={() => {
           setPlaying(false);
           syncMediaTime();
@@ -321,7 +361,7 @@ export function RecordingPlayer({
         }}
         onLoadedMetadata={syncMediaDuration}
         onPause={() => setPlaying(false)}
-        onPlay={() => setPlaying(true)}
+        onPlay={() => { onInteract(); setPlaying(true); }}
         onTimeUpdate={syncMediaTime}
         preload="metadata"
         ref={audioRef}
