@@ -12,17 +12,11 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 
-import { recordingActivityLabel, recordingRetryTime } from "@/components/playback/recording-status";
 import { roundedMediaSecond, seekRatioFromBounds } from "@/components/playback/recording-seek";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { formatElapsed } from "@/lib/display-format";
-import {
-  isRecordingActive,
-  isRecordingFinished,
-  type RecordingJobView,
-} from "@/lib/recording-job";
+import type { RecordingJobView } from "@/lib/recording-job";
 import { cn } from "@/lib/utils";
 
 type RecordingPlayerProps = {
@@ -75,20 +69,14 @@ function RecordingTransport({
   const [progressSeconds, setProgressSeconds] = useState(0);
   const [durationSeconds, setDurationSeconds] = useState<number>();
   const [failed, setFailed] = useState(false);
-  const [playing, setPlaying] = useState(false);
+  const [transport, setTransport] = useState<"paused" | "waiting" | "playing" | "ended">("paused");
+  const playing = transport === "playing" || transport === "waiting";
   const sourcePath = pickedPlaybackPath ? undefined : item.sourcePath;
   const waveformMode = durationSeconds === undefined ? "pending" : "lightweight";
-  const recordingStatus = failed
-    ? "Playback unavailable"
-    : recordingRetryTime(item)
-      ? "Waiting to retry"
-      : isRecordingFinished(item.status)
-        ? "Transcript saved"
-        : isRecordingActive(item.status)
-          ? recordingActivityLabel(item.status)
-          : item.status === "failed"
-            ? "Transcription failed"
-            : "Queued";
+  const playbackStatus = failed ? "Playback unavailable"
+    : durationSeconds === undefined || transport === "waiting" ? "Loading audio"
+    : transport === "ended" ? "Finished"
+    : playing ? "Playing" : "Paused";
   const playbackAction = failed ? "Retry playback of" : playing ? "Pause recording" : "Play recording";
   const canSeek = !failed && durationSeconds !== undefined && durationSeconds > 0;
 
@@ -183,7 +171,7 @@ function RecordingTransport({
       }
       void audio.play().catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return;
-        setPlaying(false);
+        setTransport("paused");
         setFailed(true);
       });
     } else {
@@ -203,58 +191,12 @@ function RecordingTransport({
         if (!event.currentTarget.contains(event.relatedTarget)) onFocusChange(false);
       }}
       className={cn(
-        "grid gap-3 border-b",
-        variant === "modal" ? "bg-background px-8 py-6" : "bg-muted/40 p-4 sm:p-5",
+        "grid gap-2 border-b bg-card py-3",
+        variant === "modal" ? "px-5 sm:px-8" : "px-4 sm:px-5",
       )}
     >
-      <div className="flex min-w-0 items-start justify-between gap-3">
-        <div className="flex min-w-0 items-start gap-2">
-          <FileAudio className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-          <div className="min-w-0">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <span className="truncate text-sm font-medium">{item.name}</span>
-              <Badge variant="secondary">
-                {durationSeconds === undefined
-                  ? "Local file"
-                  : formatElapsed(Math.floor(durationSeconds))}
-              </Badge>
-            </div>
-            <p className="truncate text-xs text-muted-foreground" title={sourcePath}>
-              {recordingStatus}
-            </p>
-          </div>
-        </div>
-        {sourcePath && <ButtonGroup aria-label="Recording actions">
-          <Button
-            aria-label={`Open recording ${item.name}`}
-            onClick={() => onOpen(sourcePath)}
-            size="sm"
-            type="button"
-            variant="secondary"
-          >
-            <FileAudio data-icon="inline-start" />
-            Open
-          </Button>
-          <Button
-            aria-label={`Reveal recording ${item.name}`}
-            onClick={() => onReveal(sourcePath)}
-            size="sm"
-            type="button"
-            variant="ghost"
-          >
-            <FolderOpen data-icon="inline-start" />
-            Reveal
-          </Button>
-        </ButtonGroup>}
-      </div>
-      <div
-        className={cn(
-          "rounded-lg border bg-background p-3",
-          variant === "modal"
-            && "rounded-2xl border-0 bg-muted/35 p-5 shadow-[0_0_0_1px_rgba(0,0,0,0.04)]",
-        )}
-      >
-        <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="flex min-w-0 flex-1 basis-64 items-center gap-3">
           <Button
             aria-describedby={failed ? errorId : undefined}
             ref={playButton}
@@ -265,23 +207,15 @@ function RecordingTransport({
             type="button"
             variant="secondary"
           >
-            {failed ? (
-              <ArrowClockwise />
-            ) : (
-              <span className="relative size-4">
-                <Play
-                  className={`absolute inset-0 translate-x-px transition-[opacity,filter,scale] duration-300 ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:translate-x-px motion-reduce:scale-100 motion-reduce:blur-0 motion-reduce:transition-none ${
-                    playing ? "scale-[0.25] opacity-0 blur-[4px]" : "scale-100 opacity-100 blur-0"
-                  }`}
-                />
-                <Pause
-                  className={`absolute inset-0 transition-[opacity,filter,scale] duration-300 ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:scale-100 motion-reduce:blur-0 motion-reduce:transition-none ${
-                    playing ? "scale-100 opacity-100 blur-0" : "scale-[0.25] opacity-0 blur-[4px]"
-                  }`}
-                />
-              </span>
-            )}
+            {failed ? <ArrowClockwise /> : playing ? <Pause /> : <Play className="translate-x-px" />}
           </Button>
+          <div className="grid shrink-0 gap-0.5">
+            <span className="text-sm font-medium">{playbackStatus}</span>
+            <span className="text-xs tabular-nums text-muted-foreground">
+              {formatElapsed(currentSeconds)}
+              {durationSeconds !== undefined && ` / ${formatElapsed(roundedMediaSecond(durationSeconds))}`}
+            </span>
+          </div>
           <div
             aria-label={`Seek recording ${item.name}`}
             aria-disabled={!canSeek}
@@ -289,7 +223,7 @@ function RecordingTransport({
             aria-valuemin={0}
             aria-valuenow={Math.min(currentSeconds, roundedMediaSecond(durationSeconds))}
             aria-valuetext={`${formatElapsed(currentSeconds)}${durationSeconds === undefined ? "" : ` of ${formatElapsed(roundedMediaSecond(durationSeconds))}`}`}
-            className="relative h-14 min-w-0 flex-1 cursor-pointer overflow-hidden rounded-md bg-muted/60 outline-none ring-offset-background transition-[background-color,box-shadow] duration-150 ease-out hover:bg-muted/80 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 aria-disabled:cursor-default aria-disabled:opacity-70 aria-disabled:hover:bg-muted/60 [&>div]:pointer-events-none"
+            className="relative h-11 min-w-12 flex-1 cursor-pointer rounded-md outline-none ring-offset-background hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 aria-disabled:cursor-default [&>div]:pointer-events-none"
             data-waveform-mode={waveformMode}
             onKeyDown={(event) => {
               if (!canSeek) return;
@@ -331,30 +265,47 @@ function RecordingTransport({
             tabIndex={canSeek ? 0 : -1}
           >
             <div
-              className="pointer-events-none absolute inset-x-3 top-1/2 h-1 -translate-y-1/2 overflow-hidden rounded-full bg-foreground/10"
+              className="pointer-events-none absolute inset-x-2 top-1/2 h-1 -translate-y-1/2 rounded-full bg-muted-foreground"
               data-testid="lightweight-seek-track"
               ref={lightweightTrackRef}
             >
               <div
-                className="h-full rounded-full bg-primary transition-[width] duration-100 ease-linear motion-reduce:transition-none"
+                className="relative h-full rounded-full bg-primary transition-[width] duration-100 ease-linear motion-reduce:transition-none"
                 style={{ width: waveformMode === "lightweight" ? `${lightweightProgress}%` : "0%" }}
-              />
+              >
+                {canSeek && <span className="absolute right-0 top-1/2 size-2.5 translate-x-1/2 -translate-y-1/2 rounded-full bg-primary" />}
+              </div>
             </div>
           </div>
         </div>
-        <div className="mt-2 flex items-center justify-between gap-3 text-xs text-muted-foreground">
-          <span>{playing ? "Playing" : recordingStatus}</span>
-          <span className="tabular-nums">
-            {formatElapsed(currentSeconds)}
-            {durationSeconds === undefined
-              ? null
-              : ` / ${formatElapsed(Math.floor(durationSeconds))}`}
-          </span>
-        </div>
+        {sourcePath && (
+          <ButtonGroup aria-label="Recording actions">
+            <Button
+              aria-label={`Open recording ${item.name}`}
+              onClick={() => onOpen(sourcePath)}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              <FileAudio data-icon="inline-start" />
+              Open
+            </Button>
+            <Button
+              aria-label={`Reveal recording ${item.name}`}
+              onClick={() => onReveal(sourcePath)}
+              size="sm"
+              type="button"
+              variant="ghost"
+            >
+              <FolderOpen data-icon="inline-start" />
+              Reveal
+            </Button>
+          </ButtonGroup>
+        )}
       </div>
       {failed ? (
         <p className="text-sm text-muted-foreground" id={errorId}>
-          This recording couldn’t play. Retry playback or open it from disk.
+          {sourcePath ? "Retry playback or open the recording from disk." : "Retry playback."}
         </p>
       ) : null}
       <audio
@@ -362,19 +313,24 @@ function RecordingTransport({
         className="hidden"
         onDurationChange={syncMediaDuration}
         onEmptied={() => setDurationSeconds(undefined)}
-        onSeeking={onInteract}
+        onSeeking={event => {
+          onInteract();
+          if (event.currentTarget.paused && !event.currentTarget.ended) setTransport("paused");
+        }}
         onEnded={() => {
-          setPlaying(false);
+          setTransport("ended");
           syncMediaTime();
         }}
         onError={event => {
           if (pickedPlaybackPath) onPickedUnavailable?.(pickedPlaybackPath, event.currentTarget);
-          setPlaying(false);
+          setTransport("paused");
           setFailed(true);
         }}
         onLoadedMetadata={syncMediaDuration}
-        onPause={() => setPlaying(false)}
-        onPlay={() => { onInteract(); setPlaying(true); }}
+        onPause={event => setTransport(event.currentTarget.ended ? "ended" : "paused")}
+        onPlay={() => { onInteract(); setTransport("waiting"); }}
+        onPlaying={() => setTransport("playing")}
+        onWaiting={event => { if (!event.currentTarget.paused) setTransport("waiting"); }}
         onTimeUpdate={syncMediaTime}
         preload="metadata"
         ref={audioRef}

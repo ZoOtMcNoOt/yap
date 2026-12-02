@@ -532,7 +532,7 @@ fn wav_bytes_outside_declared_riff_are_rejected_before_spooling() {
 }
 
 #[test]
-fn an_imported_wav_with_extra_riff_chunks_stays_outside_the_player_timeline() {
+fn an_imported_wav_with_unknown_riff_chunks_stays_outside_the_player_timeline() {
     let root = std::env::temp_dir().join(format!("yap-ancillary-playback-{}", std::process::id()));
     fs::create_dir_all(&root).unwrap();
     let path = root.join("with-metadata.wav");
@@ -548,10 +548,25 @@ fn an_imported_wav_with_extra_riff_chunks_stays_outside_the_player_timeline() {
         &RecordingLanguageDecision::primary("en-US".into()).unwrap(),
     )
     .unwrap();
-    assert!(!super::matches_playable_capture_manifest(
-        &prepared.request,
-        source.metadata().unwrap().len()
-    ));
+    let media = crate::media_protocol::MediaOwner::new();
+    let admission = media.admit(&path, 0).unwrap();
+    let normalization = prepared
+        .request
+        .preprocessing_evidence
+        .as_ref()
+        .unwrap()
+        .normalization();
+    assert!(media
+        .verify_wav_timeline(
+            &admission.url,
+            &path,
+            normalization.stage_input_sha256(),
+            normalization.source_sample_count(),
+            |length| super::matches_playable_capture_manifest(&prepared.request, length),
+            || true,
+        )
+        .is_none());
+    drop(media);
     drop(source);
     fs::remove_dir_all(root).unwrap();
 }

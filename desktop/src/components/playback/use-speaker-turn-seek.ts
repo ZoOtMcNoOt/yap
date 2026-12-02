@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useLayoutEffect, useReducer, useRef, useState } from "react";
 
 import { isRuntimePlaybackPath, isVerifiedSpeakerPlaybackPath } from "@/lib/playback-admission";
-import { speakerTurnStartLabel, type SpeakerPlaybackTimeline, type SpeakerTranscriptDetailState } from "@/lib/speaker-transcript";
+import { speakerTimestampLabel, type SpeakerPlaybackTimeline, type SpeakerTranscriptDetailState } from "@/lib/speaker-transcript";
 
 type SpeakerSource = Extract<SpeakerTranscriptDetailState, { status: "ready" }>;
 type Binding = { audio: HTMLAudioElement; source: SpeakerSource; admission: string; timeline: SpeakerPlaybackTimeline };
@@ -94,7 +94,7 @@ export function useSpeakerTurnSeek(
     if (confirmed?.durationSamples === active.timeline.durationSamples && canSeek(startMs)) {
       try {
         active.audio.currentTime = startMs / 1000;
-        setNotice(`Playback position set to ${speakerTurnStartLabel(startMs)}.`);
+        setNotice(`Playback position set to ${speakerTimestampLabel(startMs)}.`);
         return;
       } catch {
         // An unloaded media element can lose its seekable range between the check and assignment.

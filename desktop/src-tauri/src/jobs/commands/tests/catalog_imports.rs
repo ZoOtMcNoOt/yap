@@ -215,6 +215,12 @@ fn completed_remote_catalog_revalidates_the_immutable_result_before_history_proj
     let source_path = dir.join("meeting.wav");
     let remote_jobs = dir.join("remote-jobs");
     write_pcm_wav(&source_path, &[0_u8; 314]);
+    // FFmpeg's conventional LIST/INFO encoder tag precedes the single PCM data chunk.
+    let mut tagged = fs::read(&source_path).unwrap();
+    tagged.splice(36..36, *b"LIST\x1a\0\0\0INFOISFT\x0d\0\0\0Lavf61.7.103\0\0");
+    let riff_size = (tagged.len() as u32 - 8).to_le_bytes();
+    tagged[4..8].copy_from_slice(&riff_size);
+    fs::write(&source_path, tagged).unwrap();
     let mut source = fs::File::open(&source_path).unwrap();
     let owner = crate::audio::session::OwnerNamespace::local("i-catalog-test").unwrap();
     let prepared = remote::prepare_imported_pcm_wav(
@@ -472,6 +478,18 @@ fn completed_remote_catalog_revalidates_the_immutable_result_before_history_proj
         jobs.choose_speaker_playback(binding.clone(), || Err(()), &media),
         SpeakerPlaybackChoice::Retryable
     );
+    let capture = remote_jobs.join("job-completed-catalog/capture-manifest.json");
+    let saved_capture = fs::read(&capture).unwrap();
+    fs::write(&capture, b"{}").unwrap();
+    assert_eq!(
+        jobs.choose_speaker_playback(
+            binding.clone(),
+            || panic!("unverified capture opened picker"),
+            &media
+        ),
+        SpeakerPlaybackChoice::Retryable
+    );
+    fs::write(capture, saved_capture).unwrap();
     let renamed = dir.join("found original.wav");
     assert_eq!(
         jobs.choose_speaker_playback(binding.clone(), || Ok(Some(renamed.clone())), &media),
@@ -480,7 +498,7 @@ fn completed_remote_catalog_revalidates_the_immutable_result_before_history_proj
     assert_eq!(media.active_admission_count_for_test(), 0);
     let original = fs::read(&source_path).unwrap();
     let mut wrong = original.clone();
-    wrong[44] ^= 1;
+    wrong[56] ^= 1; // Change just the encoder tag.
     fs::write(&renamed, wrong).unwrap();
     assert_eq!(
         jobs.choose_speaker_playback(binding.clone(), || Ok(Some(renamed.clone())), &media),

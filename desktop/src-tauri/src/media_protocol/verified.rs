@@ -6,6 +6,7 @@ use std::{
 };
 
 pub(super) struct VerifiedWav {
+    pub(super) duration_samples: Option<u64>,
     digest: String,
     blocks: Vec<[u8; 32]>,
 }
@@ -26,6 +27,7 @@ impl VerifiedWav {
         let mut blocks = Vec::new();
         let mut buffer = vec![0; STREAM_BUFFER_BYTES];
         let mut remaining = length;
+        let mut duration_samples = None;
         while remaining > 0 {
             if !current() {
                 return Ok(None);
@@ -33,6 +35,9 @@ impl VerifiedWav {
             let n = remaining.min(STREAM_BUFFER_BYTES as u64) as usize;
             let bytes = &mut buffer[..n];
             reader.read_exact(bytes)?;
+            if remaining == length {
+                duration_samples = super::wav_timeline::duration_samples(bytes, length);
+            }
             whole.update(&*bytes);
             blocks.push(Sha256::digest(&*bytes).into());
             remaining -= n as u64;
@@ -42,7 +47,11 @@ impl VerifiedWav {
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect();
-        Ok((digest == expected).then_some(Self { digest, blocks }))
+        Ok((digest == expected).then_some(Self {
+            digest,
+            blocks,
+            duration_samples,
+        }))
     }
 
     pub(super) fn reader<'a>(

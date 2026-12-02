@@ -63,10 +63,17 @@ export function projectSpeakerTranscript(
   };
 }
 
-export function speakerTurnStartLabel(startMs: number) {
-  const second = formatElapsed(Math.floor(startMs / 1000));
-  const fraction = String(startMs % 1000).padStart(3, "0").replace(/0+$/, "");
+export function speakerTimestampLabel(milliseconds: number) {
+  const second = formatElapsed(Math.floor(milliseconds / 1000));
+  const fraction = String(milliseconds % 1000).padStart(3, "0").replace(/0+$/, "");
   return fraction ? `${second}.${fraction}` : second;
+}
+
+export function speakerTurnEndLabel(turn: SpeakerTranscriptTurn) {
+  // Match the whole-second player clock unless a fractional start or a short turn needs both precise boundaries.
+  return turn.startMs % 1000 !== 0 || turn.endMs - turn.startMs < 1000
+    ? speakerTimestampLabel(turn.endMs)
+    : formatElapsed(Math.floor(turn.endMs / 1000));
 }
 
 export function speakerTranscriptSpeakerLabel(speakerId: string | null): string {

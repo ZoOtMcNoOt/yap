@@ -87,14 +87,14 @@ fn verified_ranges_require_the_current_proven_wav_and_share_its_revocation() {
     use crate::media_protocol::server::STREAM_BUFFER_BYTES;
     let dir = TestDirectory::new("verified-ranges");
     let path = dir.join("original.wav");
-    let data: Vec<u8> = (0..STREAM_BUFFER_BYTES + 19)
-        .map(|i| (i % 251) as u8)
-        .collect();
-    std::fs::write(&path, &data).unwrap();
+    let data =
+        include_bytes!("../../../../../server/tests/fixtures/asr/2086-149220-0033.wav").as_slice();
+    let samples = 118_960;
+    std::fs::write(&path, data).unwrap();
     let owner = MediaOwner::new();
     let original = owner.admit(&path, 0).unwrap().url;
     let verified = original.replace("/media/", "/verified-media/");
-    let digest = crate::server_connector::hex_sha256(&data);
+    let digest = crate::server_connector::hex_sha256(data);
     assert_eq!(
         request(&original, "GET", Some("bytes=0-3")).body,
         &data[..4]
@@ -105,18 +105,26 @@ fn verified_ranges_require_the_current_proven_wav_and_share_its_revocation() {
             &original,
             &dir.join("other.wav"),
             &digest,
+            samples,
             |_| true,
             || true
         )
         .is_none());
     assert!(owner
-        .verify_wav_timeline(&original, &path, &"0".repeat(64), |_| true, || true)
+        .verify_wav_timeline(
+            &original,
+            &path,
+            &"0".repeat(64),
+            samples,
+            |_| true,
+            || true
+        )
         .is_none());
     assert!(owner
-        .verify_wav_timeline(&original, &path, &digest, |_| false, || true)
+        .verify_wav_timeline(&original, &path, &digest, samples, |_| false, || true)
         .is_none());
     assert!(owner
-        .verify_wav_timeline(&original, &path, &digest, |_| true, || false)
+        .verify_wav_timeline(&original, &path, &digest, samples, |_| true, || false)
         .is_none());
     assert_eq!(request(&verified, "GET", None).status, 404);
     assert_eq!(
@@ -124,6 +132,7 @@ fn verified_ranges_require_the_current_proven_wav_and_share_its_revocation() {
             &original,
             &path,
             &digest,
+            samples,
             |n| n == data.len() as u64,
             || true
         ),
@@ -135,13 +144,13 @@ fn verified_ranges_require_the_current_proven_wav_and_share_its_revocation() {
     assert_eq!(partial.body, &data[start..]);
     assert_eq!(request(&verified, "HEAD", None).status, 200);
     assert_eq!(
-        owner.verify_wav_timeline(&verified, &path, &digest, |_| true, || true),
+        owner.verify_wav_timeline(&verified, &path, &digest, samples, |_| true, || true),
         Some(verified.clone())
     );
     assert!(owner.release(&original));
     assert_eq!(request(&verified, "GET", None).status, 404);
     assert!(owner
-        .verify_wav_timeline(&verified, &path, &digest, |_| true, || true)
+        .verify_wav_timeline(&verified, &path, &digest, samples, |_| true, || true)
         .is_none());
 }
 
@@ -150,7 +159,9 @@ fn chosen_file_is_verified_before_its_first_read_and_limited_to_one_result() {
     use crate::media_protocol::{ChosenWavError, SpeakerPlaybackBinding};
     let dir = TestDirectory::new("picked-speaker-original");
     let path = dir.join("new name.wav");
-    let bytes = b"chosen original";
+    let bytes =
+        include_bytes!("../../../../../server/tests/fixtures/asr/2086-149220-0033.wav").as_slice();
+    let samples = 118_960;
     std::fs::write(&path, bytes).unwrap();
     let owner = MediaOwner::new();
     let digest = crate::server_connector::hex_sha256(bytes);
@@ -160,21 +171,33 @@ fn chosen_file_is_verified_before_its_first_read_and_limited_to_one_result() {
         result_sha256: "a".repeat(64),
     };
     assert_eq!(
-        owner.admit_chosen_wav(&path, binding.clone(), bytes.len() as u64, &digest, || {
-            Err(ChosenWavError::Unavailable)
-        }),
+        owner.admit_chosen_wav(
+            &path,
+            binding.clone(),
+            bytes.len() as u64,
+            samples,
+            &digest,
+            || { Err(ChosenWavError::Unavailable) }
+        ),
         Err(ChosenWavError::Unavailable)
     );
     let url = owner
-        .admit_chosen_wav(&path, binding.clone(), bytes.len() as u64, &digest, || {
-            Ok(())
-        })
+        .admit_chosen_wav(
+            &path,
+            binding.clone(),
+            bytes.len() as u64,
+            samples,
+            &digest,
+            || Ok(()),
+        )
         .unwrap();
     let raw_alias = url.replace("/verified-media/", "/media/");
     assert_eq!(request(&raw_alias, "GET", None).status, 404);
     assert_eq!(request(&raw_alias, "HEAD", None).status, 404);
     assert_eq!(request(&url, "GET", Some("bytes=3-7")).body, bytes[3..8]);
-    assert!(!owner.chosen_wav_is_current(&raw_alias, &binding, &digest));
+    assert!(owner
+        .current_chosen_wav_length(&raw_alias, &binding, &digest)
+        .is_none());
     for other in [
         SpeakerPlaybackBinding {
             session_id: "s-second".into(),
@@ -189,10 +212,12 @@ fn chosen_file_is_verified_before_its_first_read_and_limited_to_one_result() {
             ..binding.clone()
         },
     ] {
-        assert!(!owner.chosen_wav_is_current(&url, &other, &digest));
+        assert!(owner
+            .current_chosen_wav_length(&url, &other, &digest)
+            .is_none());
     }
     assert!(owner
-        .verify_wav_timeline(&url, &path, &digest, |_| true, || true)
+        .verify_wav_timeline(&url, &path, &digest, samples, |_| true, || true)
         .is_none());
     assert!(owner.release(&url));
     assert_eq!(request(&url, "GET", None).status, 404);
