@@ -40,12 +40,12 @@
         },
         {
           "path": "desktop/src/components/live/live-overlay-state.ts",
-          "sha256": "b288d23e036b7ba79e529080c2307296a4a97a80ab02de6e752352c07165fa86",
+          "sha256": "277308b2e069999be8b11a26bb486656c279a5ba761f32693ea4098aae474f15",
           "derivedFrom": "Sources/RecordingOverlay.swift"
         },
         {
           "path": "desktop/src/components/live/live-overlay-views.tsx",
-          "sha256": "971d6f1196dd2d4cce84e0e07bd49899710258e0812afdff0993464fd9934e6c",
+          "sha256": "ba1f6103bd0c981223624697736ac630fb09b11dd6a9cc7ecc6cdc8e252c7b40",
           "derivedFrom": "Sources/RecordingOverlay.swift"
         },
         {
