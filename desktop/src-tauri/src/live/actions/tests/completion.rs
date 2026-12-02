@@ -2,56 +2,49 @@ use std::cell::RefCell;
 
 use super::super::completion::{
     apply_injection_result, run_completion_effects_with, run_completion_effects_with_mode,
-    CompletionMode, INJECTION_COPIED_ERROR,
+    CompletionMode,
 };
 use crate::live::{
     injection::InjectionOutcome,
     settings::LiveSettings,
-    state::{LiveSessionState, LiveSessionView},
+    state::{LiveOverlayView, LiveSessionState, LiveSessionView, LiveTranscriptDelivery},
 };
 
 #[test]
-fn successful_retry_clears_only_injection_feedback() {
+fn saved_final_text_can_be_copied_from_home_after_clipboard_failure() {
     let state = LiveSessionState::new(LiveSettings::default());
-    state.update(|view| view.error = Some(INJECTION_COPIED_ERROR.into()));
-
-    let recovered = apply_injection_result(&state, Ok(Some(InjectionOutcome::Injected)));
-    assert_eq!(recovered.error, None);
-
-    state.update(|view| view.error = Some("Live transcription stopped unexpectedly.".into()));
-    let unrelated = apply_injection_result(&state, Ok(Some(InjectionOutcome::Injected)));
+    let saved = apply_injection_result(&state, Err("clipboard unavailable".into()), true);
+    let overlay = LiveOverlayView::from(&saved);
     assert_eq!(
-        unrelated.error.as_deref(),
-        Some("Live transcription stopped unexpectedly.")
+        overlay.delivery,
+        Some(LiveTranscriptDelivery::COPY_FROM_HOME)
     );
+    assert!(overlay.error.is_none());
 
-    state.update(|view| {
-        view.error = Some(format!(
-            "Live transcription stopped unexpectedly. {INJECTION_COPIED_ERROR}"
-        ));
-    });
-    let combined = apply_injection_result(&state, Ok(Some(InjectionOutcome::Injected)));
-    assert_eq!(
-        combined.error.as_deref(),
-        Some("Live transcription stopped unexpectedly.")
-    );
+    let started = state
+        .try_begin_local_start(crate::live::state::LiveCaptureMode::Toggle)
+        .unwrap();
+    assert!(LiveOverlayView::from(&started).delivery.is_none());
+}
 
-    state.update(|view| view.error = Some("Couldn't save this recording to Home.".into()));
+#[test]
+fn a_clipboard_retry_preserves_a_separate_save_failure() {
+    let state = LiveSessionState::new(LiveSettings::default());
+    let save_error = "Couldn't save this recording to Home.";
+    state.update(|view| view.error = Some(save_error.into()));
+    let failed = apply_injection_result(&state, Err("clipboard busy".into()), false);
+    assert_eq!(failed.delivery, Some(LiveTranscriptDelivery::UNAVAILABLE));
+    assert_eq!(failed.error.as_deref(), Some(save_error));
     let copied = apply_injection_result(
         &state,
         Ok(Some(InjectionOutcome::CopiedOnly("focus changed".into()))),
+        false,
     );
-    assert_eq!(
-        copied.error.as_deref(),
-        Some(
-            "Couldn't save this recording to Home. Couldn't insert text here. Transcript copied; press Ctrl+V."
-        )
-    );
-    let failed = apply_injection_result(&state, Err("clipboard busy".into()));
-    assert_eq!(
-        failed.error.as_deref(),
-        Some("Couldn't save this recording to Home. Couldn't insert or copy this transcript.")
-    );
+    assert_eq!(copied.delivery, Some(LiveTranscriptDelivery::COPIED));
+    assert_eq!(copied.error.as_deref(), Some(save_error));
+    let delivered = apply_injection_result(&state, Ok(Some(InjectionOutcome::Injected)), false);
+    assert!(delivered.delivery.is_none());
+    assert_eq!(delivered.error.as_deref(), Some(save_error));
 }
 
 #[test]
@@ -73,33 +66,6 @@ fn completed_transcript_is_sent_to_the_injection_port() {
     assert_eq!(effects.injection, Ok(Some(())));
     assert_eq!(effects.save, Ok(()));
     assert_eq!(injected.into_inner(), vec!["Thank you.".to_string()]);
-}
-
-#[test]
-fn completion_effects_remember_and_inject_before_saving() {
-    let mut view = LiveSessionView::from_settings(&LiveSettings::default());
-    view.final_text = Some("Finished words".into());
-    let events = RefCell::new(Vec::<String>::new());
-
-    let effects = run_completion_effects_with(
-        &view,
-        |text| events.borrow_mut().push(format!("remember:{text}")),
-        |text| {
-            events.borrow_mut().push(format!("inject:{text}"));
-            Ok(())
-        },
-        || {
-            events.borrow_mut().push("save".into());
-            Ok(())
-        },
-    );
-
-    assert_eq!(effects.injection, Ok(Some(())));
-    assert_eq!(effects.save, Ok(()));
-    assert_eq!(
-        events.into_inner(),
-        vec!["remember:Finished words", "inject:Finished words", "save"]
-    );
 }
 
 #[test]

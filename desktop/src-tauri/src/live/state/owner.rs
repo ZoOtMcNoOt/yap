@@ -79,6 +79,7 @@ impl LiveSessionState {
         self.clear_startup_shortcut_failure(false);
         self.update(|view| {
             view.error = None;
+            view.delivery = None;
             view.level = Some(0.0);
             view.transcription_degraded = false;
             let route = live_route_for(setup, server_ready);
@@ -98,6 +99,7 @@ impl LiveSessionState {
     pub fn stop(&self) -> LiveSessionView {
         self.update(|view| {
             view.error = None;
+            view.delivery = None;
             view.level = Some(0.0);
             view.partial_text = None;
             view.route = LiveRoute::None;
@@ -114,6 +116,7 @@ impl LiveSessionState {
             return None;
         }
         view.error = None;
+        view.delivery = None;
         view.level = Some(0.0);
         view.status = LiveSessionStatus::Saving;
         view.active_capture_mode = None;
@@ -151,6 +154,7 @@ impl LiveSessionState {
         }
         view.input_device_label = None;
         view.error = None;
+        view.delivery = None;
         view.partial_text = None;
         view.final_text = None;
         view.level = Some(0.0);
@@ -340,6 +344,9 @@ impl LiveSessionState {
         self.clear_startup_shortcut_failure(false);
         self.update(|view| {
             let was_saving = view.status == LiveSessionStatus::Saving;
+            if !was_saving {
+                view.delivery = None;
+            }
             view.error = Some(message.to_string());
             view.level = Some(0.0);
             if was_saving {

@@ -121,7 +121,13 @@ pub(super) fn finalize_live_runtime_with_mode(
             )
         },
     );
-    apply_injection_result(live, effects.injection);
+    let copyable_from_home = effects
+        .save
+        .as_ref()
+        .ok()
+        .and_then(Option::as_ref)
+        .is_some_and(live::recordings::SavedLiveSession::has_committed_transcript);
+    apply_injection_result(live, effects.injection, copyable_from_home);
     if let Some(message) = completion_error {
         live.update(|view| {
             view.transcription_degraded = true;
@@ -154,16 +160,8 @@ fn finish_live_finalization(
     save_error: Option<String>,
 ) -> FinalizationOutcome {
     let view = live.finish_saving();
-    if view.error.is_some() {
-        if let Err(error) = live::overlay_window::ensure_active(&app) {
-            crate::diagnostics::log(&format!("live overlay feedback show failed: {error}"));
-        }
-    } else if view.visibility == live::state::LiveOverlayVisibility::Enabled {
-        if let Err(error) = live::overlay_window::ensure_idle(&app) {
-            crate::diagnostics::log(&format!("live overlay idle show failed: {error}"));
-        }
-    } else if let Some(window) = app.get_webview_window(live::overlay_window::WINDOW_LABEL) {
-        let _ = window.hide();
+    if let Err(error) = live::overlay_window::present_completion(&app, &view) {
+        crate::diagnostics::log(&format!("live completion overlay update failed: {error}"));
     }
     live::events::emit_session(&app, &view);
     FinalizationOutcome { view, save_error }

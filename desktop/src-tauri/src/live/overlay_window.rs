@@ -61,18 +61,46 @@ pub(crate) fn ensure_idle(app: &tauri::AppHandle) -> Result<(), String> {
     ensure_surface(app, "collapsed")
 }
 
+pub(crate) fn session_surface(view: &crate::live::state::LiveSessionView) -> &'static str {
+    use crate::live::state::LiveSessionStatus;
+
+    match view.status {
+        LiveSessionStatus::Idle if view.has_feedback() => "feedback",
+        LiveSessionStatus::Idle => "collapsed",
+        LiveSessionStatus::Blocked => "feedback",
+        LiveSessionStatus::Armed => "initializing",
+        LiveSessionStatus::Listening | LiveSessionStatus::Speaking => "recording",
+        LiveSessionStatus::Saving | LiveSessionStatus::Settling => "processing",
+    }
+}
+
+pub(crate) fn show_session_surface(
+    app: &tauri::AppHandle,
+    view: &crate::live::state::LiveSessionView,
+) -> Result<(), String> {
+    ensure_surface_for(app, session_surface(view), view)
+}
+
+pub(crate) fn present_completion(
+    app: &tauri::AppHandle,
+    view: &crate::live::state::LiveSessionView,
+) -> Result<(), String> {
+    if view.has_feedback() || view.visibility == crate::live::state::LiveOverlayVisibility::Enabled
+    {
+        return show_session_surface(app, view);
+    }
+    if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
+        window.hide().map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
 pub(crate) fn focus_controls(app: &tauri::AppHandle) -> Result<(), String> {
     let view = app.state::<crate::live::LiveSessionState>().snapshot();
     if view.visibility != crate::live::state::LiveOverlayVisibility::Enabled {
         return Err("Live overlay controls are hidden.".into());
     }
-    if crate::live::state::is_live_session_started(view.status)
-        || view.status == crate::live::state::LiveSessionStatus::Blocked
-    {
-        ensure_active(app)?;
-    } else {
-        ensure_idle(app)?;
-    }
+    show_session_surface(app, &view)?;
     app.get_webview_window(WINDOW_LABEL)
         .ok_or_else(|| "Live overlay window is unavailable.".to_string())?
         .set_focus()
@@ -91,14 +119,7 @@ pub(crate) fn recover(app: &tauri::AppHandle) {
     {
         return;
     }
-    let result = if crate::live::state::is_live_session_started(view.status)
-        || view.status == crate::live::state::LiveSessionStatus::Blocked
-    {
-        ensure_active(app)
-    } else {
-        ensure_idle(app)
-    };
-    if let Err(error) = result {
+    if let Err(error) = show_session_surface(app, &view) {
         crate::diagnostics::log(&format!("live overlay recovery failed: {error}"));
     }
 }
@@ -148,10 +169,11 @@ fn active_trigger_mode(
 }
 
 fn message_chars(view: &crate::live::state::LiveSessionView) -> usize {
-    view.error
-        .as_deref()
-        .map(|message| message.chars().count())
-        .unwrap_or(0)
+    let error = view.error.as_deref().unwrap_or_default().chars().count();
+    let delivery = view
+        .delivery
+        .map_or(0, |delivery| delivery.message.chars().count());
+    error + delivery + usize::from(error > 0 && delivery > 0)
 }
 
 pub(crate) fn ensure_surface(app: &tauri::AppHandle, surface: &str) -> Result<(), String> {
@@ -304,7 +326,7 @@ pub(crate) fn sync_reveal(app: &tauri::AppHandle) {
     // dictated at all, in which case the island is the only thing teaching
     // them it exists.
     let revealed = view.status != crate::live::state::LiveSessionStatus::Idle
-        || view.error.is_some()
+        || view.has_feedback()
         || FIRST_RUN_HOLD.load(Ordering::Acquire)
         || cursor_reveals_the_pill_now(app, &window, was_revealed);
 

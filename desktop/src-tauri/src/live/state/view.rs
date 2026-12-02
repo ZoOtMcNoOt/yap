@@ -45,6 +45,27 @@ pub struct LiveInputDeviceView {
     pub matches_preference: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct LiveTranscriptDelivery {
+    status: &'static str,
+    pub(crate) message: &'static str,
+}
+
+impl LiveTranscriptDelivery {
+    pub(crate) const COPIED: Self = Self {
+        status: "copied",
+        message: "Transcript copied. Press Ctrl+V to paste.",
+    };
+    pub(crate) const COPY_FROM_HOME: Self = Self {
+        status: "copyFromHome",
+        message: "Transcript saved. Copy it from Home.",
+    };
+    pub(crate) const UNAVAILABLE: Self = Self {
+        status: "unavailable",
+        message: "Couldn't copy this transcript.",
+    };
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LiveSessionView {
@@ -64,6 +85,7 @@ pub struct LiveSessionView {
     pub final_text: Option<String>,
     pub transcription_degraded: bool,
     pub error: Option<String>,
+    pub delivery: Option<LiveTranscriptDelivery>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -76,6 +98,7 @@ pub struct LiveOverlayView {
     pub level: Option<f32>,
     pub has_final_text: bool,
     pub error: Option<String>,
+    pub delivery: Option<LiveTranscriptDelivery>,
 }
 
 impl From<&LiveSessionView> for LiveOverlayView {
@@ -91,6 +114,7 @@ impl From<&LiveSessionView> for LiveOverlayView {
                 .as_deref()
                 .is_some_and(|text| !text.trim().is_empty()),
             error: view.error.clone(),
+            delivery: view.delivery,
         }
     }
 }
@@ -108,6 +132,10 @@ impl From<&LiveSessionView> for LiveLevelView {
 }
 
 impl LiveSessionView {
+    pub(crate) fn has_feedback(&self) -> bool {
+        self.error.is_some() || self.delivery.is_some()
+    }
+
     pub fn from_settings(settings: &LiveSettings) -> Self {
         let hotkey = settings.hotkey.clone().unwrap_or_default();
         let paste_hotkey = settings
@@ -140,6 +168,7 @@ impl LiveSessionView {
             final_text: None,
             transcription_degraded: false,
             error: None,
+            delivery: None,
         }
     }
 }
