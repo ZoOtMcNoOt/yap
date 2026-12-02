@@ -90,11 +90,11 @@ fn verified_ranges_require_the_current_proven_wav_and_share_its_revocation() {
     let data =
         include_bytes!("../../../../../server/tests/fixtures/asr/2086-149220-0033.wav").as_slice();
     let samples = 118_960;
-    std::fs::write(&path, &data).unwrap();
+    std::fs::write(&path, data).unwrap();
     let owner = MediaOwner::new();
     let original = owner.admit(&path, 0).unwrap().url;
     let verified = original.replace("/media/", "/verified-media/");
-    let digest = crate::server_connector::hex_sha256(&data);
+    let digest = crate::server_connector::hex_sha256(data);
     assert_eq!(
         request(&original, "GET", Some("bytes=0-3")).body,
         &data[..4]
