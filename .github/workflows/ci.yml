@@ -249,7 +249,6 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - *desktop-node
       - &desktop-rust
         name: Activate the desktop crate toolchain
         working-directory: desktop/src-tauri
@@ -315,9 +314,6 @@ jobs:
         env:
           YAP_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: node ./verification/run-hosted-windows-runtime-check.mjs ${{ matrix.profile }}
-      - name: Transcribe the licensed recording with the pinned desktop recognizer
-        if: matrix.profile == 'server-connector'
-        run: python ../../verification/test-desktop-dictation.py
       - name: Read the Windows transcript clipboard from a second process
         if: matrix.profile == 'authenticated-server-connector'
         env:
@@ -328,6 +324,26 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or -not ($result -match 'test result: ok. 1 passed; 0 failed; 0 ignored;')) {
             throw "Windows transcript clipboard check did not pass."
           }
+      - *windows-final-proof
+
+  rust-dictation:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env: *runtime-env
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: desktop/src-tauri
+    steps:
+      - *checkout-head
+      - *windows-pwsh
+      - *windows-initial-proof
+      - *desktop-python
+      - *desktop-rust
+      - *prepare-native-build
+      - *cargo-downloads
+      - name: Transcribe the licensed recording with the pinned desktop recognizer
+        run: python ../../verification/test-desktop-dictation.py
       - *windows-final-proof
 
   rust-lint:
@@ -368,7 +384,7 @@ jobs:
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
   rust:
-    needs: [rust-lint, rust-runtime, rust-connectors]
+    needs: [rust-lint, rust-runtime, rust-connectors, rust-dictation]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -376,9 +392,10 @@ jobs:
       - name: Require all Windows Rust checks to pass
         env:
           CONNECTOR_RESULT: ${{ needs.rust-connectors.result }}
+          DICTATION_RESULT: ${{ needs.rust-dictation.result }}
           LINT_RESULT: ${{ needs.rust-lint.result }}
           RUNTIME_RESULT: ${{ needs.rust-runtime.result }}
-        run: '[[ "$LINT_RESULT" == success && "$RUNTIME_RESULT" == success && "$CONNECTOR_RESULT" == success ]]'
+        run: '[[ "$LINT_RESULT" == success && "$RUNTIME_RESULT" == success && "$CONNECTOR_RESULT" == success && "$DICTATION_RESULT" == success ]]'
 
   native-wdio:
     name: Native WDIO smoke (required, no hardware)

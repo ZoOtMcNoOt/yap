@@ -195,21 +195,30 @@ test("every exact-head CI closure job verifies its own checked-out commit", asyn
   );
 
   const rustGate = ci.jobs.rust;
-  assert.deepEqual(rustGate.needs, ["rust-lint", "rust-runtime", "rust-connectors"]);
+  assert.deepEqual(rustGate.needs, ["rust-lint", "rust-runtime", "rust-connectors", "rust-dictation"]);
   assert.equal(rustGate.if, "always()");
   assert.equal(rustGate.steps.length, 1);
   const [requireSuccess] = rustGate.steps;
   assert.deepEqual(requireSuccess.env, {
     CONNECTOR_RESULT: "${{ needs.rust-connectors.result }}",
+    DICTATION_RESULT: "${{ needs.rust-dictation.result }}",
     LINT_RESULT: "${{ needs.rust-lint.result }}",
     RUNTIME_RESULT: "${{ needs.rust-runtime.result }}",
   });
-  assert.equal(requireSuccess.run, '[[ "$LINT_RESULT" == success && "$RUNTIME_RESULT" == success && "$CONNECTOR_RESULT" == success ]]');
+  assert.equal(requireSuccess.run, '[[ "$LINT_RESULT" == success && "$RUNTIME_RESULT" == success && "$CONNECTOR_RESULT" == success && "$DICTATION_RESULT" == success ]]');
   const lintSteps = workflowSteps(ci, "rust-lint").steps;
   assert.ok(lintSteps.some((step) => step.run === "cargo fmt --all --check"));
   assert.ok(lintSteps.some((step) => step.run === "cargo clippy --locked --all-targets -- -D warnings"));
+  const dictation = workflowSteps(ci, "rust-dictation").steps.find(
+    (step) => step.run === "python ../../verification/test-desktop-dictation.py",
+  );
+  assert.ok(dictation);
+  assert.equal(dictation.if, undefined);
   const rustRuntime = jobContracts.find(({ closureJob }) => closureJob === "rust");
-  for (const contract of [...jobContracts, { ...rustRuntime, jobName: "rust-lint" }, { ...rustRuntime, jobName: "rust-connectors" }]) {
+  const rustJobs = ["rust-lint", "rust-connectors", "rust-dictation"].map((jobName) => ({
+    ...rustRuntime, jobName,
+  }));
+  for (const contract of [...jobContracts, ...rustJobs]) {
     const { job, steps } = workflowSteps(ci, contract.jobName);
     assert.equal(job["runs-on"], contract.runsOn);
     const checkout = steps.find(
