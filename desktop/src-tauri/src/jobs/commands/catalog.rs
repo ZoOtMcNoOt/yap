@@ -2,8 +2,8 @@ use super::super::remote;
 use super::{
     ArchivistIngestionSource, JobCommandError, PublishedRemoteTranscriptCatalog,
     PublishedRemoteTranscriptSummary, PublishedSpeakerTranscript, PublishedSpeakerTranscriptTurn,
-    RecordingJobs, SpeakerPlaybackTimeline, TranscriptLanguageStatus, TranscriptResultSummary,
-    TranscriptTimingStatus,
+    RecordingJobs, SpeakerPlaybackChoice, SpeakerPlaybackTimeline, SpeakerTranscriptDetail,
+    TranscriptLanguageStatus, TranscriptResultSummary, TranscriptTimingStatus,
 };
 use crate::{
     jobs::{LanguageLabelReview, RecordingJobRecord, RecordingJobStatus, RecordingRoute},
@@ -47,6 +47,41 @@ fn summarize_result(
             .map(|review| review.active_correction_count),
         language_review_required_count: language_review.map(|review| review.review_required_count),
     })
+}
+
+#[derive(PartialEq, Eq)]
+struct OriginalWav {
+    duration_samples: u64,
+    byte_length: u64,
+    sha256: String,
+}
+
+impl From<crate::media_protocol::ChosenWavError> for SpeakerPlaybackChoice {
+    fn from(error: crate::media_protocol::ChosenWavError) -> Self {
+        use crate::media_protocol::ChosenWavError;
+        match error {
+            ChosenWavError::Mismatch => Self::Mismatch,
+            ChosenWavError::Retryable => Self::Retryable,
+            ChosenWavError::Unavailable => Self::Unavailable,
+        }
+    }
+}
+
+impl SourceBoundPublishedResult {
+    fn selectable_wav(&self) -> Option<OriginalWav> {
+        let normalization = self
+            .request
+            .preprocessing_evidence
+            .as_ref()?
+            .normalization();
+        let samples = normalization.source_sample_count();
+        let length = samples.checked_mul(2)?.checked_add(44)?;
+        remote::matches_playable_capture_manifest(&self.request, length).then(|| OriginalWav {
+            duration_samples: samples,
+            byte_length: length,
+            sha256: normalization.stage_input_sha256().to_owned(),
+        })
+    }
 }
 
 impl RecordingJobs {
@@ -162,6 +197,16 @@ impl RecordingJobs {
         session_id: &str,
         output_path: &str,
     ) -> Result<Option<PublishedSpeakerTranscript>, JobCommandError> {
+        Ok(self
+            .speaker_transcript_detail(session_id, output_path)?
+            .map(|detail| detail.transcript))
+    }
+
+    pub(crate) fn speaker_transcript_detail(
+        &self,
+        session_id: &str,
+        output_path: &str,
+    ) -> Result<Option<SpeakerTranscriptDetail>, JobCommandError> {
         let Some((published, speaker_result)) =
             self.load_speaker_source(session_id, output_path)?
         else {
@@ -187,10 +232,13 @@ impl RecordingJobs {
                 }
             })
             .collect();
-        Ok(Some(PublishedSpeakerTranscript {
-            session_id: published.bundle.result.session_id,
-            source_result_sha256: published.bundle.result_sha256,
-            turns,
+        Ok(Some(SpeakerTranscriptDetail {
+            can_choose_playback_file: published.selectable_wav().is_some(),
+            transcript: PublishedSpeakerTranscript {
+                session_id: published.bundle.result.session_id,
+                source_result_sha256: published.bundle.result_sha256,
+                turns,
+            },
         }))
     }
 
@@ -246,6 +294,58 @@ impl RecordingJobs {
         Ok(Some((published, speaker_result)))
     }
 
+    pub(crate) fn choose_speaker_playback(
+        &self,
+        binding: crate::media_protocol::SpeakerPlaybackBinding,
+        pick: impl FnOnce() -> Result<Option<std::path::PathBuf>, ()>,
+        media: &crate::media_protocol::MediaOwner,
+    ) -> SpeakerPlaybackChoice {
+        use crate::media_protocol::ChosenWavError;
+        let current = || {
+            self.load_speaker_source(&binding.session_id, &binding.output_path)
+                .map_err(|_| ChosenWavError::Retryable)?
+                .map(|(published, _)| published)
+                .filter(|published| published.bundle.result_sha256 == binding.result_sha256)
+                .and_then(|published| published.selectable_wav())
+                .ok_or(ChosenWavError::Unavailable)
+        };
+        let original = match current() {
+            Ok(original) => original,
+            Err(error) => return error.into(),
+        };
+        let selected = match pick() {
+            Ok(Some(path)) => path,
+            Ok(None) => return SpeakerPlaybackChoice::Cancelled,
+            Err(()) => return SpeakerPlaybackChoice::Retryable,
+        };
+        let still_current = || {
+            if current()? == original {
+                Ok(())
+            } else {
+                Err(ChosenWavError::Unavailable)
+            }
+        };
+        if let Err(error) = still_current() {
+            return error.into();
+        }
+        match media.admit_chosen_wav(
+            &selected,
+            binding.clone(),
+            original.byte_length,
+            &original.sha256,
+            still_current,
+        ) {
+            Ok(verified_playback_path) => SpeakerPlaybackChoice::Ready {
+                timeline: SpeakerPlaybackTimeline {
+                    source_result_sha256: binding.result_sha256,
+                    duration_samples: original.duration_samples,
+                    verified_playback_path,
+                },
+            },
+            Err(error) => error.into(),
+        }
+    }
+
     pub(crate) fn speaker_playback_timeline(
         &self,
         session_id: &str,
@@ -268,7 +368,19 @@ impl RecordingJobs {
         if !normalization.is_original_wav() {
             return Ok(None);
         }
-        let Some(verified_playback_path) = media.verify_wav_timeline(
+        let binding = crate::media_protocol::SpeakerPlaybackBinding {
+            session_id: session_id.to_owned(),
+            output_path: output_path.to_owned(),
+            result_sha256: result_sha256.to_owned(),
+        };
+        let verified_playback_path = if media.chosen_wav_is_current(
+            playback_path,
+            &binding,
+            normalization.stage_input_sha256(),
+        ) && published.selectable_wav().is_some()
+        {
+            playback_path.to_owned()
+        } else if let Some(verified) = media.verify_wav_timeline(
             playback_path,
             &published.source_path,
             normalization.stage_input_sha256(),
@@ -282,7 +394,9 @@ impl RecordingJobs {
                             && current.source_path == published.source_path
                     })
             },
-        ) else {
+        ) {
+            verified
+        } else {
             return Ok(None);
         };
         Ok(Some(SpeakerPlaybackTimeline {

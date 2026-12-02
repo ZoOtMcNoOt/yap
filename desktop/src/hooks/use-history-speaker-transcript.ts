@@ -37,6 +37,7 @@ export function useHistorySpeakerTranscript(entry?: TranscriptHistoryEntry) {
         setLoaded({
           detail: {
             identity: source,
+            canChoosePlaybackFile: loaded.canChoosePlaybackFile === true,
             sourceResultSha256: loaded.sourceResultSha256,
             status: "ready",
             turns: loaded.turns,

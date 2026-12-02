@@ -12,6 +12,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref 
 
 import { TranscriptReading } from "@/components/transcript-reading";
 import { RecordingPlayer } from "@/components/playback/recording-player";
+import { useOriginalRecordingPicker } from "@/components/playback/use-original-recording-picker";
 import { useSpeakerTurnSeek } from "@/components/playback/use-speaker-turn-seek";
 import { recordingActivityDescription, recordingActivityLabel, recordingRetryTime } from "@/components/playback/recording-status";
 import { TranscriptResultSummaryLine } from "@/components/transcript-result-summary";
@@ -46,6 +47,15 @@ import {
   type SpeakerTranscriptDetailState,
 } from "@/lib/speaker-transcript";
 import { cn } from "@/lib/utils";
+
+const recordingPickerMessage = {
+  idle: "Choose the original WAV to listen from a timestamp.",
+  pending: "Waiting for the original recording…",
+  mismatch: "That file doesn’t match this transcript. Choose the original WAV.",
+  retryable: "Couldn’t open the recording for playback. Try choosing the file again.",
+  lost: "Playback is no longer available. Choose the original WAV again.",
+  unavailable: "The saved speaker timeline is no longer available for playback.",
+};
 
 const timedExportOptions = [
   {
@@ -140,7 +150,11 @@ export function TranscriptPanel({
   const [readyAudio, setReadyAudio] = useState<HTMLAudioElement | null>(null);
   const seekSource = speakerPage && transcriptText.state === "ready" && speakerTranscript?.status === "ready"
     && speakerTranscript.identity.outputPath === item?.outputPath ? speakerTranscript : undefined;
-  const turnSeek = useSpeakerTurnSeek(readyAudio, seekSource, item?.playbackPath, speakerPageIndex);
+  const pickerSource = modal && !item?.playbackPath && seekSource?.canChoosePlaybackFile ? seekSource : undefined;
+  const picker = useOriginalRecordingPicker(pickerSource);
+  const picked = picker.state.status === "ready" ? picker.state : undefined;
+  const playbackPath = picked?.timeline.verifiedPlaybackPath ?? item?.playbackPath;
+  const turnSeek = useSpeakerTurnSeek(readyAudio, seekSource, playbackPath, speakerPageIndex, picked?.timeline, picker.lose);
   const isMac = navigator.platform.startsWith("Mac");
   const stagingStatusRef = useRef<HTMLParagraphElement>(null);
   const copyButtonRef = useRef<HTMLButtonElement>(null);
@@ -354,10 +368,35 @@ export function TranscriptPanel({
         role={modal ? "region" : undefined}
         tabIndex={modal ? 0 : undefined}
       >
-        {item ? (
+        {pickerSource && picker.state.status !== "ready" ? (
+          <section aria-label="Recording playback" className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 border-b bg-muted/40 px-5 py-4 sm:px-8">
+            <div className="min-w-0 flex-1 basis-64">
+              <h3 className="text-sm font-semibold">Listen to speaker turns</h3>
+              <p className="mt-1 text-sm text-muted-foreground" role="status" tabIndex={-1}>
+                {recordingPickerMessage[picker.state.status]}
+              </p>
+            </div>
+            {picker.state.status !== "unavailable" && (
+              <Button
+                ref={picker.chooseButton}
+                aria-disabled={picker.state.status === "pending"}
+                onClick={event => void picker.choose(event.currentTarget)}
+                size="sm"
+                type="button"
+                variant="outline"
+              >
+                <FolderOpen data-icon="inline-start" />
+                Choose original recording
+              </Button>
+            )}
+          </section>
+        ) : item ? (
           <RecordingPlayer
-            key={JSON.stringify([item.id, item.outputPath, item.playbackPath])}
+            key={JSON.stringify([item.id, item.outputPath, playbackPath])}
             item={item}
+            pickedPlaybackPath={picked?.timeline.verifiedPlaybackPath}
+            focusPlayButton={picked?.focusTransport}
+            onPickedUnavailable={picker.lose}
             onReadyAudio={setReadyAudio}
             onManualSeek={turnSeek.cancelPendingSeek}
             verifiedPlaybackPath={turnSeek.verifiedPlaybackPath}

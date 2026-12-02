@@ -73,6 +73,8 @@ export function speakerTranscriptSpeakerLabel(speakerId: string | null): string 
   return speakerId ? `Speaker ${speakerId.slice("speaker-".length)}` : "Unknown speaker";
 }
 
+export type SpeakerPlaybackTimeline = { sourceResultSha256: string; durationSamples: number; verifiedPlaybackPath: string };
+
 export type SpeakerTranscriptDetailState =
   | { status: "unavailable" }
   | { status: "loading" }
@@ -80,6 +82,7 @@ export type SpeakerTranscriptDetailState =
   | { status: "invalidated"; message: string; hadTurns: boolean }
   | {
       identity: { origin: "remote"; sessionId: string; outputPath: string };
+      canChoosePlaybackFile?: boolean;
       sourceResultSha256: string;
       status: "ready";
       turns: SpeakerTranscriptTurn[];

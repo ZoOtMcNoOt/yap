@@ -20,7 +20,7 @@ impl VerifiedWav {
         length: u64,
         expected: &str,
         current: impl Fn() -> bool,
-    ) -> Option<Self> {
+    ) -> io::Result<Option<Self>> {
         let mut reader = FileRangeReader::new(file, 0);
         let mut whole = Sha256::new();
         let mut blocks = Vec::new();
@@ -28,11 +28,11 @@ impl VerifiedWav {
         let mut remaining = length;
         while remaining > 0 {
             if !current() {
-                return None;
+                return Ok(None);
             }
             let n = remaining.min(STREAM_BUFFER_BYTES as u64) as usize;
             let bytes = &mut buffer[..n];
-            reader.read_exact(bytes).ok()?;
+            reader.read_exact(bytes)?;
             whole.update(&*bytes);
             blocks.push(Sha256::digest(&*bytes).into());
             remaining -= n as u64;
@@ -42,7 +42,7 @@ impl VerifiedWav {
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect();
-        (digest == expected).then_some(Self { digest, blocks })
+        Ok((digest == expected).then_some(Self { digest, blocks }))
     }
 
     pub(super) fn reader<'a>(
@@ -112,7 +112,9 @@ mod tests {
         file.write_all(&original).unwrap();
         let length = original.len() as u64;
         let digest = crate::server_connector::hex_sha256(&original);
-        let proof = VerifiedWav::inspect(&file, length, &digest, || true).unwrap();
+        let proof = VerifiedWav::inspect(&file, length, &digest, || true)
+            .unwrap()
+            .unwrap();
         let mut reader = proof.reader(&file, length, STREAM_BUFFER_BYTES as u64 - 4);
         let mut target = [0; 8];
         assert_eq!(reader.read(&mut target).unwrap(), 4);

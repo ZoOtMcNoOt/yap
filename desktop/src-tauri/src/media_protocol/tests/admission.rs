@@ -144,3 +144,56 @@ fn verified_ranges_require_the_current_proven_wav_and_share_its_revocation() {
         .verify_wav_timeline(&verified, &path, &digest, |_| true, || true)
         .is_none());
 }
+
+#[test]
+fn chosen_file_is_verified_before_its_first_read_and_limited_to_one_result() {
+    use crate::media_protocol::{ChosenWavError, SpeakerPlaybackBinding};
+    let dir = TestDirectory::new("picked-speaker-original");
+    let path = dir.join("new name.wav");
+    let bytes = b"chosen original";
+    std::fs::write(&path, bytes).unwrap();
+    let owner = MediaOwner::new();
+    let digest = crate::server_connector::hex_sha256(bytes);
+    let binding = SpeakerPlaybackBinding {
+        session_id: "s-first".into(),
+        output_path: "result-1/transcript.txt".into(),
+        result_sha256: "a".repeat(64),
+    };
+    assert_eq!(
+        owner.admit_chosen_wav(&path, binding.clone(), bytes.len() as u64, &digest, || {
+            Err(ChosenWavError::Unavailable)
+        }),
+        Err(ChosenWavError::Unavailable)
+    );
+    let url = owner
+        .admit_chosen_wav(&path, binding.clone(), bytes.len() as u64, &digest, || {
+            Ok(())
+        })
+        .unwrap();
+    let raw_alias = url.replace("/verified-media/", "/media/");
+    assert_eq!(request(&raw_alias, "GET", None).status, 404);
+    assert_eq!(request(&raw_alias, "HEAD", None).status, 404);
+    assert_eq!(request(&url, "GET", Some("bytes=3-7")).body, bytes[3..8]);
+    assert!(!owner.chosen_wav_is_current(&raw_alias, &binding, &digest));
+    for other in [
+        SpeakerPlaybackBinding {
+            session_id: "s-second".into(),
+            ..binding.clone()
+        },
+        SpeakerPlaybackBinding {
+            output_path: "result-2/transcript.txt".into(),
+            ..binding.clone()
+        },
+        SpeakerPlaybackBinding {
+            result_sha256: "b".repeat(64),
+            ..binding.clone()
+        },
+    ] {
+        assert!(!owner.chosen_wav_is_current(&url, &other, &digest));
+    }
+    assert!(owner
+        .verify_wav_timeline(&url, &path, &digest, |_| true, || true)
+        .is_none());
+    assert!(owner.release(&url));
+    assert_eq!(request(&url, "GET", None).status, 404);
+}

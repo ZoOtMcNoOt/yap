@@ -160,7 +160,9 @@ fn handle_connection(mut stream: TcpStream, owner: &MediaOwnerInner, authority: 
         let _ = write_empty_response(&mut stream, 404, "Not Found", &[]);
         return;
     };
-    if entry.revoked().load(Ordering::Acquire) {
+    if entry.revoked().load(Ordering::Acquire)
+        || (entry.speaker_binding.is_some() && !request.path.starts_with("/verified-media/"))
+    {
         let _ = write_empty_response(&mut stream, 404, "Not Found", &[]);
         return;
     }

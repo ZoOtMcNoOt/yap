@@ -85,6 +85,24 @@ pub struct PublishedSpeakerTranscript {
     pub turns: Vec<PublishedSpeakerTranscriptTurn>,
 }
 
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SpeakerTranscriptDetail {
+    #[serde(flatten)]
+    pub(crate) transcript: PublishedSpeakerTranscript,
+    pub(crate) can_choose_playback_file: bool,
+}
+
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "status", rename_all = "lowercase")]
+pub(crate) enum SpeakerPlaybackChoice {
+    Ready { timeline: SpeakerPlaybackTimeline },
+    Cancelled,
+    Mismatch,
+    Retryable,
+    Unavailable,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PublishedSpeakerTranscriptTurn {
