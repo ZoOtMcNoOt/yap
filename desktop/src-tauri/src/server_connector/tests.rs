@@ -16,7 +16,10 @@ pub(super) fn temp_dir(name: &str) -> std::path::PathBuf {
 
 #[test]
 fn task_retry_messages_require_a_temporary_http_status_and_retryable_response() {
-    use super::{analyst::AnalystClientError, coordinator::CoordinatorClientError};
+    use super::{
+        analyst::AnalystClientError, coordinator::CoordinatorClientError,
+        librarian::LibrarianClientError,
+    };
     use reqwest::StatusCode;
 
     for (status, retryable, expected) in [
@@ -45,7 +48,13 @@ fn task_retry_messages_require_a_temporary_http_status_and_retryable_response() 
             code: "fixture-code".into(),
             retryable,
         };
+        let search = LibrarianClientError::Api {
+            status,
+            code: "fixture-code".into(),
+            retryable,
+        };
         for (message, diagnostic) in [
+            (search.user_message(), search.to_string()),
             (ask.user_message(), ask.to_string()),
             (coordinator.user_message(), coordinator.to_string()),
         ] {
@@ -54,6 +63,10 @@ fn task_retry_messages_require_a_temporary_http_status_and_retryable_response() 
         }
     }
 
+    assert_eq!(
+        LibrarianClientError::MalformedResponse.user_message(),
+        "The knowledge query response is invalid."
+    );
     assert_eq!(
         AnalystClientError::MalformedResponse.user_message(),
         "The cited-answer response is invalid."

@@ -426,11 +426,12 @@ test("cancellation, failure, absent evidence, and retry retain the search withou
   await expect(
     page.getByRole("region", { name: "Permission-safe knowledge evidence" }),
   ).toHaveCount(0);
-  await page.evaluate(() => (globalThis as unknown as {
-    __knowledgeJourney: { failNextStatus: (task: string) => void };
-  }).__knowledgeJourney.failNextStatus("librarian_query"));
+  const outage = "The organization service is temporarily unavailable. Try again in a moment.";
+  await page.evaluate((message) => (globalThis as unknown as {
+    __knowledgeJourney: { failNextStatus: (task: string, message: string) => void };
+  }).__knowledgeJourney.failNextStatus("librarian_query", message), outage);
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("alert")).toContainText("The server could not return the request status.");
+  await expect(page.getByRole("alert")).toHaveText(outage);
   await expect(input).toBeEnabled();
   await expect(page.getByRole("button", { name: "Cancel", exact: true })).toHaveCount(0);
   await input.focus();
