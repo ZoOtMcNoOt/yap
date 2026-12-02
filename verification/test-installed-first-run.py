@@ -82,20 +82,18 @@ def exercise(executable, root):
         if sys.platform == "win32":
             env["WEBVIEW2_USER_DATA_FOLDER"] = str(root / route / "webview")
         print(f"First run: {route}", flush=True)
-        app = subprocess.Popen([str(executable)], env=env)
-        try:
-            if sys.platform == "darwin":
-                if route == ROUTES[0]:
-                    subprocess.run([*driver, str(app.pid), "installedBrand", str(executable)],
-                                   check=True, timeout=90, cwd=CHECKS.parent)
-                arguments = [*driver, str(app.pid), "firstRun", route]
-            else:
-                arguments = [*driver, "-AppPid", str(app.pid), "-Route", route]
-            subprocess.run(arguments, check=True, timeout=150)
-            if app.poll() is not None:
-                raise RuntimeError(f"{route}: installed app exited during navigation")
-        finally:
-            stop_app(app)
+        if sys.platform == "darwin":
+            # The native driver cold-starts this installed .app through LaunchServices.
+            subprocess.run([*driver, str(executable), "firstRun", route], env=env,
+                           cwd=CHECKS.parent, check=True, timeout=150)
+        else:
+            app = subprocess.Popen([str(executable)], env=env)
+            try:
+                subprocess.run([*driver, "-AppPid", str(app.pid), "-Route", route], check=True, timeout=150)
+                if app.poll() is not None:
+                    raise RuntimeError(f"{route}: installed app exited during navigation")
+            finally:
+                stop_app(app)
         check_profile(profile, models, route)
     print("Verified all four installed first-run destinations.", flush=True)
 

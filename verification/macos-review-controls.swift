@@ -8,11 +8,57 @@ struct ReviewFailure: LocalizedError {
     init(_ reason: String) { self.reason = reason }
 }
 
+func launchInstalledBundle(_ executable: String) throws -> NSRunningApplication {
+    let executableURL = URL(fileURLWithPath: executable).resolvingSymlinksInPath()
+    let bundleURL = executableURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    guard let bundle = Bundle(url: bundleURL), bundle.executableURL?.resolvingSymlinksInPath() == executableURL,
+          let identity = bundle.bundleIdentifier else { throw ReviewFailure("Expected the installed Yap bundle executable") }
+    func instance() -> NSRunningApplication? {
+        NSRunningApplication.runningApplications(withBundleIdentifier: identity).first {
+            $0.bundleURL?.resolvingSymlinksInPath().path == bundleURL.path
+        }
+    }
+    guard instance() == nil else { throw ReviewFailure("The previous installed Yap process is still running") }
+    let opener = Process()
+    opener.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+    var arguments = ["-n", "-a", bundleURL.path]
+    for variable in ["YAP_APP_DATA_DIR", "YAP_MODELS_DIR"] {
+        guard let path = ProcessInfo.processInfo.environment[variable], !path.isEmpty else {
+            throw ReviewFailure("Missing isolated \(variable)")
+        }
+        arguments += ["--env", "\(variable)=\(path)"]
+    }
+    opener.arguments = arguments
+    try opener.run()
+    opener.waitUntilExit()
+    guard opener.terminationStatus == 0 else { throw ReviewFailure("LaunchServices could not open the installed Yap bundle") }
+    let end = ProcessInfo.processInfo.systemUptime + 22
+    repeat {
+        if let running = instance() { return running }
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
+    } while ProcessInfo.processInfo.systemUptime < end
+    throw ReviewFailure("LaunchServices did not return the installed Yap process")
+}
+
+func stopInstalledBundle(_ running: NSRunningApplication) throws {
+    for request in [{ running.terminate() }, { running.forceTerminate() }] {
+        if running.isTerminated { return }
+        _ = request()
+        let end = ProcessInfo.processInfo.systemUptime + 5
+        while !running.isTerminated && ProcessInfo.processInfo.systemUptime < end {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
+        }
+    }
+    guard running.isTerminated else { throw ReviewFailure("Installed Yap did not exit before the next fresh profile") }
+}
+
 let args = CommandLine.arguments
-guard args.count == 4, let pid = Int32(args[1]) else { throw ReviewFailure("Invalid workspace arguments") }
+guard args.count == 4 else { throw ReviewFailure("Invalid workspace arguments") }
 guard AXIsProcessTrusted() else { throw ReviewFailure("Accessibility access is unavailable to the test runner") }
-let app = AXUIElementCreateApplication(pid)
 let action = args[2], value = args[3]
+let launched = action == "firstRun" ? try launchInstalledBundle(args[1]) : nil
+guard let pid = launched?.processIdentifier ?? Int32(args[1]) else { throw ReviewFailure("Expected the installed process ID") }
+let app = AXUIElementCreateApplication(pid)
 
 func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
     var result: CFTypeRef?
@@ -257,14 +303,23 @@ func installedBrand(_ executable: String) throws {
     }
 }
 
+if let launched {
+    // Observe its natural workspace focus without activating the app or raising a window.
+    let result = Result<Void, Error> {
+        if value == "import" { try installedBrand(args[1]) }
+        try firstRun(value)
+    }
+    try stopInstalledBundle(launched)
+    try result.get()
+    exit(EXIT_SUCCESS)
+}
+
 try wait("installed Yap application to launch") {
     guard let workspace = NSRunningApplication(processIdentifier: pid), workspace.isFinishedLaunching else { return false }
     if !workspace.isActive { _ = workspace.activate(options: []) }
     return true
 }
 switch action {
-case "firstRun": try firstRun(value)
-case "installedBrand": try installedBrand(value)
 case "press": try press(value)
 case "openReceipt":
     let checksumVisible = { find("Copy checksum", roles: [kAXButtonRole]) != nil }
