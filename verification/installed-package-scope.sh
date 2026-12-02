@@ -18,18 +18,12 @@ changed() {
 case "$GITHUB_EVENT_NAME" in
   pull_request)
     range="$BASE_SHA...$HEAD_SHA"
-    changed required \
-      .github/workflows/installed-review.yml .github/workflows/desktop-packages.yml \
-      desktop/src/components/knowledge desktop/src-tauri/src/knowledge_connections \
-      desktop/src-tauri/src/knowledge_connections.rs desktop/src-tauri/src/server_connector/knowledge_connections.rs \
-      desktop/tests/scripts/smoke-nsis.ps1 verification/fixtures/connection-review.json \
-      ':(glob)verification/*review-controls.*' verification/test-installed-review.py \
-      verification/test-macos-dmg.sh verification/installed-package-scope.sh
     ;;
   push)
-    echo "required=false" >> "$GITHUB_OUTPUT"
     if ! git cat-file -e "$BEFORE_SHA^{commit}" 2>/dev/null; then
       # A first push or a rewritten branch may not retain the previous commit.
+      echo "required=false" >> "$GITHUB_OUTPUT"
+      echo "model_repair=true" >> "$GITHUB_OUTPUT"
       echo "first_run=true" >> "$GITHUB_OUTPUT"
       exit 0
     fi
@@ -37,11 +31,37 @@ case "$GITHUB_EVENT_NAME" in
     ;;
   workflow_dispatch)
     echo "required=false" >> "$GITHUB_OUTPUT"
+    echo "model_repair=${MODEL_REPAIR_REQUESTED:-false}" >> "$GITHUB_OUTPUT"
     echo "first_run=true" >> "$GITHUB_OUTPUT"
     exit 0
     ;;
   *) echo "Unexpected package event: $GITHUB_EVENT_NAME" >&2; exit 1 ;;
 esac
+
+if [[ "${GITHUB_JOB:-}" == linux ]]; then
+  changed model_repair \
+    .github/workflows/desktop-packages.yml verification/installed-package-scope.sh \
+    verification/test-installed-model-repair.py verification/test-desktop-dictation.py verification/desktop_accessibility.py \
+    verification/package-profile.py verification/fixtures/package-profile/local-dictation \
+    desktop/src-tauri/src/commands/setup.rs desktop/src-tauri/src/stt/fallback_model.rs desktop/src-tauri/src/stt/model.rs desktop/src-tauri/src/stt/nemotron.rs \
+    desktop/src-tauri/src/stt/fallback_model desktop/src-tauri/src/stt/model desktop/src-tauri/src/stt/nemotron \
+    desktop/src/components/panels/settings-sheet.tsx desktop/src/components/settings/settings-primitives.tsx \
+    desktop/src/components/settings/settings-lifecycle.ts desktop/src/components/settings/system-settings-section.tsx \
+    desktop/src/hooks/use-settings-control.ts desktop/src/lib/setup-model.ts desktop/src/lib/setup-model-state.ts desktop/src/settings.ts
+  exit 0
+fi
+
+if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+  changed required \
+    .github/workflows/installed-review.yml .github/workflows/desktop-packages.yml \
+    desktop/src/components/knowledge desktop/src-tauri/src/knowledge_connections \
+    desktop/src-tauri/src/knowledge_connections.rs desktop/src-tauri/src/server_connector/knowledge_connections.rs \
+    desktop/tests/scripts/smoke-nsis.ps1 verification/fixtures/connection-review.json \
+    ':(glob)verification/*review-controls.*' verification/test-installed-review.py \
+    verification/test-macos-dmg.sh verification/installed-package-scope.sh
+else
+  echo "required=false" >> "$GITHUB_OUTPUT"
+fi
 
 changed first_run \
   .github/workflows/desktop-packages.yml verification/installed-package-scope.sh \
