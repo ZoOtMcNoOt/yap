@@ -166,6 +166,19 @@ impl JobLedger {
         .collect()
     }
 
+    pub(super) fn find_published_remote_job_by_output(
+        &self,
+        output_path: &str,
+    ) -> Result<Option<RecordingJobRecord>, JobLedgerError> {
+        let connection = self.lock()?;
+        connection.query_row(
+            &format!("SELECT {JOB_COLUMNS} FROM recording_jobs
+                      WHERE output_path = ?1 AND route = 'server_batch' AND status IN ('complete', 'partial')
+                      ORDER BY created_at_ms, job_id LIMIT 1"),
+            [output_path], raw_job_from_row,
+        ).optional()?.map(TryInto::try_into).transpose()
+    }
+
     pub fn list_jobs(&self) -> Result<Vec<RecordingJobRecord>, JobLedgerError> {
         let connection = self.lock()?;
         let mut statement = connection.prepare(&format!(
