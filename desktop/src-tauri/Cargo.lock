@@ -6729,6 +6729,8 @@ dependencies = [
  "cpal",
  "dirs",
  "futures-util",
+ "gdkx11",
+ "gtk",
  "hound",
  "icu_normalizer",
  "libc",
