@@ -4,9 +4,12 @@ An identity administrator can inspect, grant or withdraw one purpose for one
 existing organization principal. The subject must have signed in to this Yap
 server. The server accepts the operator's own delegated Yap API access token
 and requires both the signed `Yap.IdentityAdministrator` app role and its
-inclusion in the deployment's `YAP_ENTRA_ALLOWED_ROLES`. Keep the server's
-other approved roles in that allowlist. The operator and target must belong to
-the same tenant. The server derives actor identity from the validated token.
+inclusion in the server's effective role allowlist. When
+`YAP_ENTRA_ALLOWED_ROLES` is unset, the default includes
+`Yap.IdentityAdministrator`. Setting it to an empty value or a list that
+excludes the role denies purpose control even to a token carrying it.
+Preserve other approved roles when editing the list. The operator and target
+must belong to the same tenant. The server derives actor identity from the validated token.
 
 Use PowerShell 7 with the deployment's approved Yap HTTPS origin and an
 already-issued access token. In an isolated rehearsal on the server itself,
