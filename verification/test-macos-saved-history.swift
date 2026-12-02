@@ -235,9 +235,9 @@ func selectOpenFile(_ file: URL, completion: String, ready: () throws -> Bool) t
     try waitFor(completion, ready)
 }
 
-func focusButton(_ label: String) throws {
+func focusButton(_ label: String, in root: AXUIElement = app) throws {
     try waitFor("keyboard focus on \(label)") {
-        guard let button = find(app, role: kAXButtonRole, label: label, enabledOnly: true) else { return false }
+        guard let button = find(root, role: kAXButtonRole, label: label, enabledOnly: true) else { return false }
         if attribute(button, kAXFocusedAttribute) as? Bool == true { return true }
         _ = AXUIElementSetAttributeValue(button, kAXFocusedAttribute as CFString, kCFBooleanTrue)
         return false
@@ -549,8 +549,16 @@ default:
                     guard let content = reviewContent() else { return false }
                     return find(content, role: kAXTextFieldRole, label: "Find in transcript") != nil
                 }
+                // Copy is in the card header, alongside the modal's named content region.
+                var dialog = reviewContent()
+                while let element = dialog, attribute(element, kAXSubroleAttribute) as? String != "AXApplicationDialog" {
+                    guard let parent = attribute(element, kAXParentAttribute),
+                          CFGetTypeID(parent) == AXUIElementGetTypeID() else { dialog = nil; break }
+                    dialog = (parent as! AXUIElement)
+                }
+                guard let dialog else { throw HistoryFailure("Recording review content has no enclosing dialog (\(returnState()))") }
                 try verifyCopiedTranscript(name, reference: String(contentsOf: original, encoding: .utf8)) { copy in
-                    try focusButton(copy)
+                    try focusButton(copy, in: dialog)
                     try key(36)
                 }
                 try key(53)
