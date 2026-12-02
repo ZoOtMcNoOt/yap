@@ -32,12 +32,22 @@ func launchInstalledBundle(_ executable: String) throws -> NSRunningApplication 
     try opener.run()
     opener.waitUntilExit()
     guard opener.terminationStatus == 0 else { throw ReviewFailure("LaunchServices could not open the installed Yap bundle") }
+    // LaunchServices can register the process before AppKit finishes activating it.
+    // NSRunningApplication and NSWorkspace refresh their state on the main run loop.
     let end = ProcessInfo.processInfo.systemUptime + 22
     repeat {
-        if let running = instance() { return running }
+        if let running = instance(), running.isFinishedLaunching,
+           NSWorkspace.shared.frontmostApplication?.processIdentifier == running.processIdentifier {
+            print("LaunchServices cold-started the foreground installed workspace (PID \(running.processIdentifier)).")
+            return running
+        }
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
     } while ProcessInfo.processInfo.systemUptime < end
-    throw ReviewFailure("LaunchServices did not return the installed Yap process")
+    let running = instance()
+    let foreground = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "(none)"
+    let state = "installedPID=\(running?.processIdentifier ?? -1) finished=\(running?.isFinishedLaunching ?? false) foreground=\(foreground)"
+    if let running { try stopInstalledBundle(running) }
+    throw ReviewFailure("LaunchServices did not activate the newly launched Yap bundle: \(state)")
 }
 
 func stopInstalledBundle(_ running: NSRunningApplication) throws {
@@ -237,7 +247,6 @@ func firstRun(_ route: String) throws {
         (button, destination, roles) = ("View recording queue", "Set up recording imports", ["AXHeading"])
     default: throw ReviewFailure("Unknown first-run route \(route)")
     }
-    try wait("active installed workspace") { NSWorkspace.shared.frontmostApplication?.processIdentifier == pid }
     try wait("first-run language confirmation") { find("Confirm language", roles: [kAXButtonRole]) != nil }
     try waitForFocus("Welcome to Yap", roles: ["AXHeading"])
     try activateByKeyboard("Confirm language")
