@@ -3,6 +3,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 import type {
   AcousticLanguageDetectorView,
+  AuxiliaryModelInstallResult,
   FallbackModelView,
   LocalComputeTargetView,
   ServerConnectionState,
@@ -124,8 +125,8 @@ export function acousticLanguageDetectorStatus(): Promise<AcousticLanguageDetect
   return invoke<AcousticLanguageDetectorView>("acoustic_language_detector_status");
 }
 
-export function importAcousticLanguageDetector(): Promise<AcousticLanguageDetectorView> {
-  return invoke<AcousticLanguageDetectorView>("acoustic_language_detector_import");
+export function importAcousticLanguageDetector(): Promise<AuxiliaryModelInstallResult<AcousticLanguageDetectorView>> {
+  return invoke("acoustic_language_detector_import");
 }
 
 export function cancelAcousticLanguageDetectorImport(): Promise<AcousticLanguageDetectorView> {

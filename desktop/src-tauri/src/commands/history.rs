@@ -200,7 +200,6 @@ pub(crate) async fn history_choose_speaker_playback(
     identity: NativeHistoryIdentity,
     source_result_sha256: String,
 ) -> Result<SpeakerPlaybackChoice, JobCommandError> {
-    use tauri_plugin_dialog::DialogExt;
     ensure_history_authorized(&window)?;
     if !valid_native_identity(&identity)
         || identity.origin != HistoryOrigin::Remote
@@ -218,15 +217,14 @@ pub(crate) async fn history_choose_speaker_playback(
                 output_path: identity.output_path,
                 result_sha256: source_result_sha256,
             },
-            || {
-                app.dialog()
-                    .file()
-                    .set_parent(&window)
-                    .set_title("Choose original recording")
-                    .add_filter("WAV recordings", &["wav"])
-                    .blocking_pick_file()
-                    .map(|selected| selected.into_path().map_err(|_| ()))
-                    .transpose()
+            |extension| {
+                crate::native_file_dialog::choose_local_file(
+                    &window,
+                    crate::native_file_dialog::Action::Open,
+                    "Choose original recording",
+                    "Original recording",
+                    extension,
+                )
             },
             &app.state::<crate::media_protocol::MediaOwner>(),
         )

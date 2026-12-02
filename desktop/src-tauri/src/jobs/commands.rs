@@ -1,6 +1,7 @@
 use crate::{
     jobs::{JobLedgerError, RecordingJobResources, RecordingJobView},
     media_protocol::MediaOwner,
+    native_file_dialog::{choose_local_files, DialogError},
     recording_access::{
         RecordingJobSourceAdmission, RecordingJobSourceError, ValidatedRecordingJobSource,
     },
@@ -17,7 +18,6 @@ use std::{
     },
 };
 use tauri::{Emitter, Manager};
-use tauri_plugin_dialog::DialogExt;
 
 mod catalog;
 mod imports;
@@ -91,6 +91,8 @@ pub(crate) struct SpeakerTranscriptDetail {
     #[serde(flatten)]
     pub(crate) transcript: PublishedSpeakerTranscript,
     pub(crate) can_choose_playback_file: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) playback_file_format: Option<&'static str>,
 }
 
 #[derive(Debug, PartialEq, Eq, serde::Serialize)]
@@ -296,34 +298,26 @@ pub(crate) async fn recording_jobs_pick_imports(
         )
         .await;
     }
-    let picker_app = app.clone();
     let selected = tauri::async_runtime::spawn_blocking(move || {
-        picker_app
-            .dialog()
-            .file()
-            .set_title("Choose recordings")
-            .add_filter(
-                "Audio recordings",
-                super::remote::RECORDING_IMPORT_EXTENSIONS,
-            )
-            .blocking_pick_files()
+        choose_local_files(
+            &window,
+            "Choose recordings",
+            "Audio recordings",
+            super::remote::RECORDING_IMPORT_EXTENSIONS,
+        )
     })
     .await
-    .map_err(|error| command_error("PICKER_UNAVAILABLE", error.to_string()))?;
-    let Some(selected) = selected else {
+    .unwrap_or_else(|error| Err(DialogError::Unavailable(error.to_string())))
+    .map_err(|error| match error {
+        DialogError::Unavailable(message) => command_error("PICKER_UNAVAILABLE", message),
+        DialogError::PathUnavailable(message) => command_error(
+            "PICKER_PATH_UNAVAILABLE",
+            format!("The selected recording path is unavailable: {message}"),
+        ),
+    })?;
+    let Some(paths) = selected else {
         return Ok(Vec::new());
     };
-    let paths = selected
-        .into_iter()
-        .map(|path| {
-            path.into_path().map_err(|error| {
-                command_error(
-                    "PICKER_PATH_UNAVAILABLE",
-                    format!("The selected recording path is unavailable: {error}"),
-                )
-            })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
     import_picked_paths(
         &app,
         connector.inner(),

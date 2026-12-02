@@ -18,7 +18,7 @@ export type WorkspaceNavigationAction =
   | { type: "openWorkspace"; action: RailAction; settingsTarget?: SettingsTarget }
   | { type: "setDetailsOpen"; open: boolean }
   | { type: "setHelpOpen"; open: boolean }
-  | { type: "showDetails" };
+  | { type: "showDetails"; settingsTarget?: SettingsTarget };
 
 export type WorkspaceNavigationIntent =
   | { type: "openWorkspace"; action: RailAction }
@@ -83,7 +83,7 @@ export function workspaceNavigationStateForAction(
         ? { ...state, activeRail: "help", detailsOpen: false, helpOpen: true, settingsTarget: undefined }
         : workspaceNavigationStateForAction(state, { type: "closeHelp" });
     case "showDetails":
-      return { ...state, activeRail: "details", detailsOpen: true, helpOpen: false, settingsTarget: undefined };
+      return { ...state, activeRail: "details", detailsOpen: true, helpOpen: false, settingsTarget: action.settingsTarget };
   }
 }
 
@@ -105,8 +105,8 @@ export function useWorkspaceNavigation({
     if (effect === "refreshDetails") onOpenDetailsRef.current();
   }, []);
 
-  const showDetails = useCallback(() => {
-    setNavigation((state) => workspaceNavigationStateForAction(state, { type: "showDetails" }));
+  const showDetails = useCallback((settingsTarget?: SettingsTarget) => {
+    setNavigation((state) => workspaceNavigationStateForAction(state, { type: "showDetails", settingsTarget }));
   }, []);
 
   useEffect(() => {
