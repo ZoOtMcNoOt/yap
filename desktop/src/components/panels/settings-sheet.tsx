@@ -193,7 +193,7 @@ export function SettingsSheet({
               target.focus();
             }
           }}
-          showCloseButton
+          closeLabel="Close settings"
         >
           <DialogTitle className="sr-only">Settings</DialogTitle>
           <DialogDescription className="sr-only">Yap settings.</DialogDescription>

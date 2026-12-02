@@ -123,8 +123,8 @@ def exercise(executable, root, service):
         step("text", "Signed in")
         if not service.token_requests:
             raise ValueError("Interactive sign-in did not acquire a fixture token")
-        step("dismissSettings", "Settings")
-        step("waitGone", "Sign in")
+        step("press", "Close settings")
+        step("waitGone", "Close settings")
         for label in ("Knowledge", "Review proposals", "Load saved proposals", "Open saved proposal " + REFERENCE):
             step("press", label)
         step("copyReference", REFERENCE)
