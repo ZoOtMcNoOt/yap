@@ -471,11 +471,11 @@ fn completed_remote_catalog_revalidates_the_immutable_result_before_history_proj
             .can_choose_playback_file
     );
     assert_eq!(
-        jobs.choose_speaker_playback(binding.clone(), || Ok(None), &media),
+        jobs.choose_speaker_playback(binding.clone(), |_| Ok(None), &media),
         SpeakerPlaybackChoice::Cancelled
     );
     assert_eq!(
-        jobs.choose_speaker_playback(binding.clone(), || Err(()), &media),
+        jobs.choose_speaker_playback(binding.clone(), |_| Err(()), &media),
         SpeakerPlaybackChoice::Retryable
     );
     let capture = remote_jobs.join("job-completed-catalog/capture-manifest.json");
@@ -484,7 +484,7 @@ fn completed_remote_catalog_revalidates_the_immutable_result_before_history_proj
     assert_eq!(
         jobs.choose_speaker_playback(
             binding.clone(),
-            || panic!("unverified capture opened picker"),
+            |_| panic!("unverified capture opened picker"),
             &media
         ),
         SpeakerPlaybackChoice::Retryable
@@ -492,7 +492,7 @@ fn completed_remote_catalog_revalidates_the_immutable_result_before_history_proj
     fs::write(capture, saved_capture).unwrap();
     let renamed = dir.join("found original.wav");
     assert_eq!(
-        jobs.choose_speaker_playback(binding.clone(), || Ok(Some(renamed.clone())), &media),
+        jobs.choose_speaker_playback(binding.clone(), |_| Ok(Some(renamed.clone())), &media),
         SpeakerPlaybackChoice::Retryable
     );
     assert_eq!(media.active_admission_count_for_test(), 0);
@@ -501,13 +501,13 @@ fn completed_remote_catalog_revalidates_the_immutable_result_before_history_proj
     wrong[56] ^= 1; // Change just the encoder tag.
     fs::write(&renamed, wrong).unwrap();
     assert_eq!(
-        jobs.choose_speaker_playback(binding.clone(), || Ok(Some(renamed.clone())), &media),
+        jobs.choose_speaker_playback(binding.clone(), |_| Ok(Some(renamed.clone())), &media),
         SpeakerPlaybackChoice::Mismatch
     );
     assert_eq!(media.active_admission_count_for_test(), 0);
     fs::write(&renamed, original).unwrap();
     let SpeakerPlaybackChoice::Ready { timeline: chosen } =
-        jobs.choose_speaker_playback(binding.clone(), || Ok(Some(renamed.clone())), &media)
+        jobs.choose_speaker_playback(binding.clone(), |_| Ok(Some(renamed.clone())), &media)
     else {
         panic!("renamed identical original was rejected")
     };
@@ -530,7 +530,7 @@ fn completed_remote_catalog_revalidates_the_immutable_result_before_history_proj
         ..binding.clone()
     };
     assert_eq!(
-        jobs.choose_speaker_playback(stale, || panic!("stale result opened chooser"), &media),
+        jobs.choose_speaker_playback(stale, |_| panic!("stale result opened chooser"), &media),
         SpeakerPlaybackChoice::Unavailable
     );
     let result_path = output.parent().unwrap().join("result.json");
@@ -538,7 +538,7 @@ fn completed_remote_catalog_revalidates_the_immutable_result_before_history_proj
     assert_eq!(
         jobs.choose_speaker_playback(
             binding,
-            || {
+            |_| {
                 fs::write(&result_path, b"{}").unwrap();
                 Ok(Some(renamed))
             },

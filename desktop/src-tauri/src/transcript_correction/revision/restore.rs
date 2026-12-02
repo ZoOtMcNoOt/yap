@@ -2,7 +2,7 @@
 use std::collections::BTreeMap;
 
 use super::*;
-use tauri_plugin_dialog::DialogExt;
+use crate::native_file_dialog::{choose_local_file, Action};
 
 static RESTORE_PICKER: Mutex<()> = Mutex::new(());
 const HISTORY_CHANGED: &str =
@@ -221,29 +221,19 @@ fn verified_backup(
     Ok(bytes)
 }
 
-fn choose_backup(
-    app: &tauri::AppHandle,
-    window: &tauri::WebviewWindow,
-    revision: u64,
-) -> Result<Option<PathBuf>, String> {
-    app.dialog()
-        .file()
-        .set_parent(window)
-        .set_title(format!(
-            "Choose the backup for correction revision {revision}"
-        ))
-        .add_filter("Correction revision JSON", &["json"])
-        .blocking_pick_file()
-        .map(|file| {
-            file.into_path()
-                .map_err(|_| "Choose a local correction revision backup.".to_owned())
-        })
-        .transpose()
+fn choose_backup(window: &tauri::WebviewWindow, revision: u64) -> Result<Option<PathBuf>, String> {
+    choose_local_file(
+        window,
+        Action::Open,
+        &format!("Choose the backup for correction revision {revision}"),
+        "Correction revision JSON",
+        "json",
+    )
+    .map_err(|_| "Choose a local correction revision backup.".to_owned())
 }
 
 #[tauri::command]
 pub(crate) async fn check_damaged_revision_backup(
-    app: tauri::AppHandle,
     window: tauri::WebviewWindow,
     output_path: String,
     revision: u64,
@@ -251,7 +241,7 @@ pub(crate) async fn check_damaged_revision_backup(
     crate::authorization::ensure_main(&window)?;
     tauri::async_runtime::spawn_blocking(move || {
         check_backup_before_move(Path::new(&output_path), revision, || {
-            choose_backup(&app, &window, revision)
+            choose_backup(&window, revision)
         })
     })
     .await
@@ -288,7 +278,6 @@ fn check_backup_before_move(
 
 #[tauri::command]
 pub(crate) async fn restore_missing_transcript_correction(
-    app: tauri::AppHandle,
     window: tauri::WebviewWindow,
     output_path: String,
     revision: u64,
@@ -296,7 +285,7 @@ pub(crate) async fn restore_missing_transcript_correction(
     crate::authorization::ensure_main(&window)?;
     tauri::async_runtime::spawn_blocking(move || {
         restore_selected_backup(Path::new(&output_path), revision, || {
-            choose_backup(&app, &window, revision)
+            choose_backup(&window, revision)
         })
     })
     .await

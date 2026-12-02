@@ -177,3 +177,5 @@ ffmpeg -f lavfi -i "sine=frequency=440:sample_rate=$rate:duration=1.222" -c:a "$
 | `direct-16k-vorbis.webm` | 16,000 | libvorbis | 20,096 |
 
 The short-window regression `direct-96k-transient.webm` uses the same Vorbis command with the filter `anoisesrc=seed=123:r=96000:duration=0.1`. FFprobe places the first audible block at 1 ms and FFmpeg decodes 9,600 frames, yielding 9,696 presentation frames at 96 kHz.
+
+The 1,945-byte `speaker-markers.flac` is synthetic mono 16 kHz PCM16. It has 118,961 frames and the title “Yap markers A”. Starting with the marker WAV in the linked recipe, set samples 0, 1, 63,999, 64,000, 64,001 and 118,960 to 32,767, −32,767, 28,000, −28,000, 16,384 and −32,768 respectively. Encode with FFmpeg 7.1.5 using `-threads 1 -c:a flac -metadata title="Yap markers A" -metadata_header_padding 0`. Its samples exercise amplitude rounding and upload padding. Its SHA-256 is `950dffb88c69774909e0f07ac11578f2c25024d3866564ebd5c245db3b086acb`. [Speaker playback qualification](../../../../docs/evidence/speaker-playback/native-flac-source-mapping.md)

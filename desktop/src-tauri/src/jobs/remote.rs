@@ -1,5 +1,8 @@
 mod artifact_io;
 mod chunk;
+mod speaker_flac;
+pub(super) use decode::OriginalFlac;
+pub(super) use speaker_flac::{available_flac, write_flac_playback};
 mod decode;
 mod input_error;
 mod language_label_corrections;
