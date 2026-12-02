@@ -83,8 +83,9 @@ function Press-FocusedEnter($Button) {
   }
   [Windows.Forms.SendKeys]::SendWait("{ENTER}")
 }
-function Open-HistoryDialog([string]$Label, [string]$ExpectedTitle) {
-  Press-Button $Label
+function Open-HistoryDialog([string]$Label, [string]$ExpectedTitle, [switch]$Keyboard) {
+  if ($Keyboard) { Press-FocusedEnter (Wait-Control $Label ([Windows.Automation.ControlType]::Button)) }
+  else { Press-Button $Label }
   $deadline = [Diagnostics.Stopwatch]::StartNew()
   while ($deadline.Elapsed.TotalSeconds -lt 15) {
     $handle = [HistoryDesktop]::GetLastActivePopup([IntPtr]$WindowHandle)
@@ -208,6 +209,56 @@ function Wait-FindState([string]$Description, [scriptblock]$Observe) {
     Start-Sleep -Milliseconds 100
   } while ($timer.Elapsed.TotalSeconds -lt 10)
   throw "The installed reader did not reach $Description."
+}
+
+function Test-TimedOriginal([string]$FixtureDirectory) {
+  $choose = "Choose original recording"
+  $button = [Windows.Automation.ControlType]::Button
+  $chooser = Wait-Control $choose $button
+  $dialog = $chooser
+  while ($dialog -and $dialog.Current.Name -cne "meeting.wav") {
+    $dialog = [Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($dialog)
+  }
+  if (-not $dialog) { throw "The original recording chooser was outside the meeting review." }
+
+  $picker = Open-HistoryDialog $choose $choose -Keyboard
+  Complete-HistoryDialog $picker "Cancel"
+  $null = Wait-Control "Choose the original WAV to listen from a timestamp." ([Windows.Automation.ControlType]::Text) $dialog
+  $timestamp = "Seek to Speaker 2 at 0:00.005"
+  $saved = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $FixtureDirectory "meeting-timed-speakers.json") | ConvertFrom-Json
+  Wait-FindState "Cancel to restore the chooser, its keyboard focus and the saved passages" {
+    $retry = Find-Control $choose $button $dialog
+    if (-not $retry -or -not $retry.Current.HasKeyboardFocus -or (Find-Control $timestamp $button $dialog)) { return $false }
+    foreach ($turn in $saved.turns) {
+      if (-not (Find-Control $turn.text ([Windows.Automation.ControlType]::Text) $dialog)) { return $false }
+    }
+    return $true
+  }
+
+  $picker = Open-HistoryDialog $choose $choose -Keyboard
+  Set-PickerFilename $picker (Join-Path $ProfileDirectory "meeting.wav")
+  Complete-HistoryDialog $picker "Open"
+  $play = Wait-Control "Play recording meeting.wav" $button $dialog
+  $turn = Wait-Control $timestamp $button $dialog
+  $play.SetFocus()
+  Wait-FindState "keyboard focus on Play" { $play.Current.HasKeyboardFocus }
+  $tabTimer = [Diagnostics.Stopwatch]::StartNew()
+  while (-not $turn.Current.HasKeyboardFocus) {
+    if ($tabTimer.Elapsed.TotalSeconds -ge 10) { throw "Tab did not reach '$timestamp' from Play." }
+    $previous = [Windows.Automation.AutomationElement]::FocusedElement.GetRuntimeId() -join "."
+    [Windows.Forms.SendKeys]::SendWait("{TAB}")
+    Wait-FindState "Tab to move to the next reader control" {
+      ([Windows.Automation.AutomationElement]::FocusedElement.GetRuntimeId() -join ".") -cne $previous
+    }
+  }
+  [Windows.Forms.SendKeys]::SendWait("{ENTER}")
+  Wait-FindState "the keyboard seek to 5 ms to be confirmed while paused" {
+    if (-not (Find-Control "Play recording meeting.wav" $button $dialog)) { return $false }
+    $notice = "Playback position set to 0:00.005."
+    if (Find-Control $notice ([Windows.Automation.ControlType]::Text) $dialog) { return $true }
+    return (@(Read-TranscriptRegion $dialog) -join " ").Contains($notice)
+  }
+  Write-Host "Cancel preserved the saved passages and chooser focus. The original 10 ms WAV opened with Play, and Enter on speaker 2 confirmed the 5 ms seek."
 }
 
 function Test-HistoryFind([string]$Recording) {
@@ -346,6 +397,7 @@ if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "
 [Windows.Forms.SendKeys]::SendWait("{ESC}")
 Press-Button "Review recording meeting.wav"
 $meetingFixtures = Split-Path (Split-Path $ReferenceFile -Parent) -Parent
+if ($Recover -eq "earlier") { Test-TimedOriginal $meetingFixtures }
 Test-HistoryExport "Export WebVTT subtitles for meeting.wav" "Export subtitles" "transcript.vtt" ([IO.File]::ReadAllBytes((Join-Path $meetingFixtures "meeting.vtt")))
 Test-HistoryExport "Export timed speaker transcript for meeting.wav" "Export timed speaker transcript" "transcript-timed-speakers.json" ([IO.File]::ReadAllBytes((Join-Path $meetingFixtures "meeting-timed-speakers.json")))
 if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The meeting review lost focus before closing." }
