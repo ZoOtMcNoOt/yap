@@ -52,6 +52,7 @@ export function useSettingsControl({
   const [fallbackCommandPending, setFallbackCommandPending] = useState(false);
   const [fallbackInstallError, setFallbackInstallError] = useState<string>();
   const installAttempt = useRef(0);
+  const modelViewRevision = useRef(0);
   const fallbackEnabledRef = useRef(fallbackEnabled);
   const modelInstalledRef = useRef(modelInstalled);
   const callbacksRef = useRef({ onStatusChange });
@@ -92,6 +93,7 @@ export function useSettingsControl({
     view: FallbackModelView,
     overrides: FallbackModelStateOverrides = {},
   ) => {
+    modelViewRevision.current++;
     const projection = projectFallbackModelState({
       currentFallbackEnabled: fallbackEnabledRef.current,
       currentModelInstalled: modelInstalledRef.current,
@@ -102,9 +104,6 @@ export function useSettingsControl({
     fallbackEnabledRef.current = projection.fallbackEnabled;
     modelInstalledRef.current = projection.modelInstalled;
     setFallbackModel(view);
-    if (view.status === "ready" || view.status === "disabled" || view.status === "downloading" || view.status === "verifying") {
-      setFallbackInstallError(undefined);
-    }
     callbacksRef.current.onStatusChange(projection.status);
     setAuth(projection.auth);
     setFallbackEnabled(projection.fallbackEnabled);
@@ -129,25 +128,32 @@ export function useSettingsControl({
     void refreshPortsRef.current.refreshServerState().catch(() => null);
     void refreshPortsRef.current.loadPrimaryLanguage().catch(() => null);
     void refreshPortsRef.current.loadLiveLanguageRouting().catch(() => null);
+    // A native status event or a newer read supersedes this snapshot while
+    // setup and model status are crossing the bridge.
+    let revision = ++modelViewRevision.current;
     try {
       const [setup, view] = await Promise.all([
         invoke<SetupStatus>("setup_status"),
         fallbackModelStatus(),
       ]);
-      applySetupStatus(setup);
-      applyFallbackModelView(view, {
-        authText: setup.engineReady ? "Ready" : "Setup",
-        engineReady: setup.engineReady,
-        fallbackEnabled: setup.fallbackEnabled,
-        modelInstalled: setup.modelInstalled,
-      });
+      if (revision === modelViewRevision.current) {
+        applySetupStatus(setup);
+        applyFallbackModelView(view, {
+          authText: setup.engineReady ? "Ready" : "Setup",
+          engineReady: setup.engineReady,
+          fallbackEnabled: setup.fallbackEnabled,
+          modelInstalled: setup.modelInstalled,
+        });
+        revision = modelViewRevision.current;
+      }
       await Promise.all([
         refreshPortsRef.current.refreshLiveView(),
         refreshPortsRef.current.loadComputeTargets(),
       ]);
-    } catch (error) {
+    } catch {
+      if (revision !== modelViewRevision.current) return;
       callbacksRef.current.onStatusChange("Setup check failed");
-      setAuth(String(error));
+      setAuth("Couldn’t check the on-device setup.");
     }
   }, [applyFallbackModelView, applySetupStatus]);
 
@@ -194,6 +200,7 @@ export function useSettingsControl({
     if (!isTauri() || fallbackModelBusy) return;
 
     const attempt = ++installAttempt.current;
+    modelViewRevision.current++;
     setFallbackInstallError(undefined);
     setFallbackCommandPending(true);
     fallbackEnabledRef.current = true;
@@ -208,7 +215,8 @@ export function useSettingsControl({
       }
     } catch (error) {
       if (attempt !== installAttempt.current) return;
-      setFallbackInstallError(fallbackInstallFailure(error));
+      const failure = fallbackInstallFailure(error);
+      setFallbackInstallError(failure && options.force ? `Reinstall failed. ${failure}` : failure);
       await refresh();
     } finally {
       if (attempt === installAttempt.current) setFallbackCommandPending(false);
@@ -260,6 +268,7 @@ export function useSettingsControl({
   const cancelFallbackInstall = useCallback(async () => {
     if (!isTauri() || fallbackModel?.status !== "downloading") return;
     const attempt = ++installAttempt.current;
+    modelViewRevision.current++;
     setFallbackInstallError(undefined);
     setFallbackCommandPending(true);
     try {
@@ -267,9 +276,10 @@ export function useSettingsControl({
       if (attempt !== installAttempt.current) return;
       applyFallbackModelView(view, { fallbackEnabled: true });
       if (view.status !== "missing" && view.status !== "error") {
+        const revision = ++modelViewRevision.current;
         const current = await fallbackModelStatus();
         if (attempt !== installAttempt.current) return;
-        applyFallbackModelView(current, { fallbackEnabled: true });
+        if (revision === modelViewRevision.current) applyFallbackModelView(current, { fallbackEnabled: true });
       }
       toast.success("Local fallback cancellation requested");
     } catch {

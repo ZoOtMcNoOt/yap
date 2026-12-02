@@ -481,7 +481,7 @@ test("keyboard review/navigation and modal focus remain usable through repeated 
 });
 
 test("local model install failure/retry/cancel and ready projection stay independent of server access", async ({ page }) => {
-  await installWorkspaceAcceptanceBridge(page, { serverState: "access_denied", modelLifecycle: true });
+  await installWorkspaceAcceptanceBridge(page, { serverState: "access_denied", modelLifecycle: "missing" });
   await page.goto("/");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const settings = page.getByRole("dialog", { name: "Settings", exact: true });
@@ -566,6 +566,38 @@ for (const leave of ["tab to another setting", "close and reopen Settings"] as c
     expect(await focusBeforeFailure.evaluate(element => element === document.activeElement)).toBe(true);
   });
 }
+
+test("a failed reinstall preserves the working model and a later repair overrides an older health read", async ({ page }) => {
+  await installWorkspaceAcceptanceBridge(page, { modelLifecycle: "installed" });
+  await page.goto("/");
+  const settings = page.getByRole("button", { name: "Settings", exact: true });
+  await settings.click();
+  await page.getByRole("button", { name: "System", exact: true }).click();
+  const model = page.getByRole("group", { name: "On-device dictation" });
+  const reinstall = model.getByRole("button", { name: "Reinstall", exact: true });
+  const error = model.getByRole("alert");
+  await reinstall.click();
+  await expect(reinstall).toBeEnabled();
+  await expect(model.getByText("Ready", { exact: true })).toBeVisible();
+  await expect(error).toContainText("Reinstall failed. Couldn’t download or save");
+  expect((await calls(page)).find(call => call.command === "fallback_model_install")?.args).toEqual({ force: true });
+  await page.keyboard.press("Escape");
+
+  type ModelProbe = { __workspaceAcceptance: {
+    holdNextModelRead(): void; modelReadPending(): boolean; releaseModelRead(): void; damageModel(): void;
+  } };
+  await page.evaluate(() => (globalThis as unknown as ModelProbe).__workspaceAcceptance.holdNextModelRead());
+  await settings.click();
+  await expect.poll(() => page.evaluate(() => (globalThis as unknown as ModelProbe).__workspaceAcceptance.modelReadPending())).toBe(true);
+  await page.evaluate(() => (globalThis as unknown as ModelProbe).__workspaceAcceptance.damageModel());
+  const repair = model.getByRole("button", { name: "Repair", exact: true });
+  await repair.click();
+  await expect(error).toHaveText(/^(Couldn’t download or save)/);
+  await page.evaluate(() => (globalThis as unknown as ModelProbe).__workspaceAcceptance.releaseModelRead());
+  await expect(model.getByText("Files failed verification.", { exact: true })).toBeVisible();
+  await expect(repair).toBeEnabled();
+  await expect(error).toHaveText(/^(Couldn’t download or save)/);
+});
 
 test("Settings can stop capture while local model startup is pending", async ({ page }) => {
   await installWorkspaceAcceptanceBridge(page);
