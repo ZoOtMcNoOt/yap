@@ -1,8 +1,9 @@
 # Recording library and passage reader
 
 The [product flow and identity review](product-flows.md) follows this work through
-first-run task selection, the new Yap mark, editable transcript search and
-copying governed source references.
+first-run task selection, the new Yap mark, editable transcript search,
+verified speaker playback, connection recovery and copying governed source
+references.
 
 A search result now shows where the words occurred in a recording. Opening the result takes the reader to the matching passage in the original transcript. Previous and next controls cycle through occurrences, and closing the reader returns focus to the result. A recording with speaker turns can switch between those turns and the active match. [Recording row](../../../../desktop/src/components/panels/history-entry-preview.tsx) · [Passage reader](../../../../desktop/src/components/transcript-reading.tsx) · [Recording journey](../../../../desktop/tests/e2e/recording-journey.spec.ts)
 
