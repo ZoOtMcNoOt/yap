@@ -1,7 +1,6 @@
 //! Owns the native transcript catalog and its durable visibility policy.
 
 mod catalog;
-mod speaker_picker;
 mod visibility;
 
 use std::{collections::HashSet, sync::Mutex};
@@ -218,7 +217,15 @@ pub(crate) async fn history_choose_speaker_playback(
                 output_path: identity.output_path,
                 result_sha256: source_result_sha256,
             },
-            |extension| speaker_picker::choose_original(&window, extension),
+            |extension| {
+                crate::native_file_dialog::choose_local_file(
+                    &window,
+                    crate::native_file_dialog::Action::Open,
+                    "Choose original recording",
+                    "Original recording",
+                    extension,
+                )
+            },
             &app.state::<crate::media_protocol::MediaOwner>(),
         )
     })
