@@ -352,6 +352,7 @@ test("a user can sign out during a provider outage", async ({ page }) => {
 });
 
 test("account controls recover after an unavailable status read and reflect each sign-out result", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 480 });
   await installWorkspaceAcceptanceBridge(page, { identityProblem: "unavailable", retainFirstSignOut: true });
   await page.goto("/");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
@@ -373,12 +374,14 @@ test("account controls recover after an unavailable status read and reflect each
   });
   await expect(settings.getByText("Signed in", { exact: true })).toBeVisible();
   await expect(settings.getByRole("alert")).toHaveCount(0);
-  await signOut.click();
+  await signOut.focus();
+  await page.keyboard.press("Enter");
   await expect(settings.getByText("The account is still signed in.", { exact: true })).toBeVisible();
+  await expect(signOut).toBeFocused();
   await expect(signIn).toBeDisabled();
-  await signOut.click();
+  await page.keyboard.press("Enter");
   await expect(settings.getByText("Signed out.", { exact: true })).toBeVisible();
-  await expect(signIn).toBeEnabled();
+  await expect(signIn).toBeFocused();
   await expect(signOut).toBeDisabled();
   expect((await calls(page)).map((entry) => entry.command).filter((command) =>
     ["set_server_settings", "sign_in_to_server", "sign_out_of_server"].includes(command)

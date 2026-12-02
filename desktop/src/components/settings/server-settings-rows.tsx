@@ -10,25 +10,26 @@ export function ServerSettingsRows({
 }: {
   server: ServerSettingsDraftController;
 }) {
-  const recoveryRow = useRef<HTMLElement | null>(null);
+  const accountRow = useRef<HTMLElement | null>(null);
   const retryButton = useRef<HTMLButtonElement>(null);
   const signInButton = useRef<HTMLButtonElement>(null);
+  const signOutButton = useRef<HTMLButtonElement>(null);
 
   // The initiating button can disappear or become disabled during the native call.
   // Keep keyboard focus in the sign-in row until its available actions are known.
-  function retainRecoveryFocus(button: HTMLButtonElement) {
+  function retainAccountFocus(button: HTMLButtonElement) {
     if (document.activeElement !== button) return;
     const row = button.closest<HTMLElement>('[role="group"]');
-    recoveryRow.current = row;
+    accountRow.current = row;
     row?.focus({ preventScroll: true });
   }
 
   useLayoutEffect(() => {
-    const row = recoveryRow.current;
+    const row = accountRow.current;
     if (!row || server.pending || (!server.identity && !server.identityError)) return;
-    recoveryRow.current = null;
+    accountRow.current = null;
     if (document.activeElement !== row) return;
-    const next = retryButton.current ?? signInButton.current;
+    const next = retryButton.current ?? (server.identity?.signedIn ? signOutButton.current : signInButton.current);
     if (next && !next.disabled) next.focus();
   });
 
@@ -144,7 +145,7 @@ export function ServerSettingsRows({
           <div className="flex flex-wrap justify-end gap-2">
             {server.identityError && (
               <Button disabled={server.pending} onClick={(event) => {
-                retainRecoveryFocus(event.currentTarget);
+                retainAccountFocus(event.currentTarget);
                 server.retryIdentity();
               }} ref={retryButton} type="button" variant="outline">
                 Retry sign-in status
@@ -164,9 +165,10 @@ export function ServerSettingsRows({
             <Button
               disabled={server.pending || !canSignOut}
               onClick={(event) => {
-                if (server.canForgetSavedSignIn) retainRecoveryFocus(event.currentTarget);
+                retainAccountFocus(event.currentTarget);
                 void server.signOut();
               }}
+              ref={signOutButton}
               type="button"
               variant="secondary"
             >
