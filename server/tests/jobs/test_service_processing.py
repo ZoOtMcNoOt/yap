@@ -2,14 +2,22 @@ from __future__ import annotations
 
 from concurrent.futures import Future
 import hashlib
+import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 import wave
 
+from yap_server.alignment_contract import (
+    AlignedWordEvidence,
+    AlignmentUnavailableReason,
+    available_alignment,
+    unavailable_alignment,
+)
 from yap_server.auth import PrincipalKey
 from yap_server.jobs import JobServiceError, RecordingJobService
+from yap_server.jobs.stage_attempts import canonical_json_sha256
 from yap_server.language_span_contract import (
     ServerUtteranceLanguageObservation,
     build_server_language_span_evidence,
@@ -100,7 +108,7 @@ class RecordingJobProcessingTests(unittest.TestCase):
                     "model": {
                         "poolId": "cohere-batch",
                         "id": "CohereLabs/cohere-transcribe-03-2026",
-                        "revision": "b1eacc2686a3d08ceaae5f24a88b1d519620bc09",
+                        "revision": worker_job.route.model_revision,
                     },
                     "audio": {
                         "sha256": worker_job.input_sha256,
@@ -146,7 +154,7 @@ class RecordingJobProcessingTests(unittest.TestCase):
                     "modelProvenance": [
                         {
                             "modelId": "CohereLabs/cohere-transcribe-03-2026",
-                            "revision": "b1eacc2686a3d08ceaae5f24a88b1d519620bc09",
+                            "revision": worker_job.route.model_revision,
                             "calibrationRevision": "asr-not-applicable",
                         }
                     ],
@@ -164,7 +172,155 @@ class RecordingJobProcessingTests(unittest.TestCase):
                 ],
             )
 
-    def test_dynamic_worker_evidence_survives_authoritative_result_publication(self) -> None:
+            def open_service() -> RecordingJobService:
+                return RecordingJobService(
+                    Path(temporary),
+                    processor=processor,
+                    supported_languages=("en",),
+                    now=lambda: "2026-07-14T21:03:00Z",
+                )
+
+            recovered = open_service().get_result(created["jobId"])
+            self.assertEqual(recovered, service.get_result(created["jobId"]))
+            job_root = Path(temporary) / "jobs" / created["jobId"]
+            result_path = job_root / "result-revision.json"
+            original_bytes = result_path.read_bytes()
+            recovered["modelProvenance"][0]["revision"] = "f" * 40
+            result_path.write_text(json.dumps(recovered))
+            with self.assertRaises(JobServiceError) as rejected:
+                open_service().get_result(created["jobId"])
+            self.assertEqual(rejected.exception.code, "ASR_RESULT_INVALID")
+
+            # Older terminal jobs can have immutable model evidence without frozen routing.
+            state_path = job_root / "state.json"
+            state = json.loads(state_path.read_bytes())
+            state["asrRouting"] = None
+            state_path.write_text(json.dumps(state))
+            result_path.write_bytes(original_bytes)
+            self.assertEqual(
+                open_service().get_result(created["jobId"]),
+                service.get_result(created["jobId"]),
+            )
+            recovered["modelProvenance"][0]["modelId"] = "other-asr"
+            result_path.write_text(json.dumps(recovered))
+            with self.assertRaises(JobServiceError) as rejected:
+                open_service().get_result(created["jobId"])
+            self.assertEqual(rejected.exception.code, "ASR_RESULT_INVALID")
+
+    def test_french_job_cannot_publish_or_recover_english_word_times(self) -> None:
+        available = available_alignment([AlignedWordEvidence(0, "Bonjour", 0, 10)])
+        unavailable = unavailable_alignment(
+            AlignmentUnavailableReason.LANGUAGE_UNSUPPORTED
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+
+            def open_service(processor: _ControlledProcessor) -> RecordingJobService:
+                return RecordingJobService(
+                    root,
+                    processor=processor,
+                    supported_languages=("fr",),
+                    now=lambda: "2026-07-14T21:03:00Z",
+                )
+
+            def publish(
+                session_id: str, alignment: dict[str, object]
+            ) -> tuple[RecordingJobService, str]:
+                processor = _ControlledProcessor()
+                service = open_service(processor)
+                request = _create_request(session_id=session_id)
+                request["metadata"].update(
+                    localeHintBcp47="fr-FR", preferredLanguagesBcp47=["fr-FR"]
+                )
+                request["languageDecision"]["languageBcp47"] = "fr-FR"
+                job_id = service.create(request)["jobId"]
+                chunk = bytes(320)
+                plan = service.prepare_chunk_upload(
+                    job_id,
+                    track_id="track-1",
+                    sequence_start=0,
+                    sequence_end=159,
+                    idempotency_key=f"1/{session_id}/track-1/0/159",
+                    content_sha256=hashlib.sha256(chunk).hexdigest(),
+                    audio_codec="pcm_s16le",
+                    sample_rate_hz=16000,
+                    channels=1,
+                    content_length=len(chunk),
+                )
+                service.accept_chunk(plan, chunk)
+                service.commit(
+                    job_id,
+                    {"captureManifest": request["captureManifest"], "chunkCount": 1},
+                )
+                processor.future.set_result(
+                    {
+                        "model": {
+                            "id": "CohereLabs/cohere-transcribe-03-2026",
+                            "revision": processor.jobs[0].route.model_revision,
+                        },
+                        "transcript": {"text": "Bonjour"},
+                        "alignment": alignment,
+                    }
+                )
+                return service, job_id
+
+            service, rejected_job = publish("s-fr-invalid", available)
+            self.assertEqual(
+                service.get(rejected_job)["error"]["code"], "ASR_RESULT_INVALID"
+            )
+            self.assertFalse(
+                (root / "jobs" / rejected_job / "result-revision.json").exists()
+            )
+
+            service, healthy_job = publish("s-fr-healthy", unavailable)
+            healthy_result = service.get_result(healthy_job)
+            self.assertEqual(healthy_result["transcript"], "Bonjour")
+            self.assertEqual(
+                healthy_result["alignment"]["reason"], "ALIGNMENT_LANGUAGE_UNSUPPORTED"
+            )
+            self.assertEqual(healthy_result["alignedWords"], [])
+
+            service, historical_job = publish("s-fr-historical", unavailable)
+            historical_result = service.get_result(historical_job)
+            historical_result["alignment"] = {
+                key: value for key, value in available.items() if key != "alignedWords"
+            }
+            historical_result["alignedWords"] = available["alignedWords"]
+            job_root = root / "jobs" / historical_job
+            result_path = job_root / "result-revision.json"
+            state_path = job_root / "state.json"
+            state = json.loads(state_path.read_bytes())
+            publication = next(
+                stage
+                for stage in state["stageAttempts"]
+                if stage["stage"] == "result_publication"
+            )
+            publication["outputFingerprintSha256"] = canonical_json_sha256(
+                historical_result
+            )
+            state_path.write_text(json.dumps(state))
+            historical_bytes = json.dumps(historical_result).encode()
+            result_path.write_bytes(historical_bytes)
+            source_audio = (job_root / "input.wav").read_bytes()
+
+            recovered = open_service(_ControlledProcessor())
+            self.assertEqual(recovered.get_result(healthy_job), healthy_result)
+            for read in (recovered.get_result, recovered.get_speaker_result):
+                with self.assertRaises(JobServiceError) as rejected:
+                    read(historical_job)
+                self.assertEqual(rejected.exception.code, "ASR_RESULT_INVALID")
+                self.assertFalse(rejected.exception.retryable)
+            self.assertEqual(result_path.read_bytes(), historical_bytes)
+            self.assertEqual((job_root / "input.wav").read_bytes(), source_audio)
+
+            historical_result["languageSegments"] = []
+            result_path.write_text(json.dumps(historical_result))
+            with self.assertRaisesRegex(ValueError, "dynamic language evidence"):
+                open_service(_ControlledProcessor())
+
+    def test_dynamic_worker_evidence_survives_authoritative_result_publication(
+        self,
+    ) -> None:
         class DynamicProcessor(_ControlledProcessor):
             def resolve_route(self, language_bcp47: str) -> AsrRouteDecision:
                 if language_bcp47 != "und":

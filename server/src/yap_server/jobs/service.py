@@ -1192,7 +1192,8 @@ class RecordingJobService:
         operation_owner = self._operation_owner(owner)
         with self._lock:
             self._require_job_owner_locked(job_id, operation_owner)
-            if job_id not in self._state.results:
+            result = self._readable_result_locked(job_id)
+            if result is None:
                 raise JobServiceError(
                     409,
                     "RESULT_NOT_READY",
@@ -1200,7 +1201,7 @@ class RecordingJobService:
                     retryable=self._state.jobs[job_id].get("status")
                     not in {"failed", "cancelled"},
                 )
-            return deepcopy(self._state.results[job_id])
+            return deepcopy(result)
 
     def get_speaker_result(
         self,
@@ -1211,6 +1212,7 @@ class RecordingJobService:
         operation_owner = self._operation_owner(owner)
         with self._lock:
             self._require_job_owner_locked(job_id, operation_owner)
+            self._readable_result_locked(job_id)
             if job_id not in self._state.speaker_results:
                 raise JobServiceError(
                     409,
@@ -1220,6 +1222,18 @@ class RecordingJobService:
                     not in {"failed", "cancelled"},
                 )
             return deepcopy(self._state.speaker_results[job_id])
+
+    def _readable_result_locked(self, job_id: str) -> dict[str, object] | None:
+        if job_id not in self._state.results:
+            return None
+        result = self._state.results[job_id]
+        if result is None:
+            raise JobServiceError(
+                409,
+                "ASR_RESULT_INVALID",
+                "This saved result contains word times unsupported by its ASR source.",
+            )
+        return result
 
     def _purge_private_audio_locked(self, job_id: str) -> None:
         self._store.purge_private_audio(self._state, job_id)
