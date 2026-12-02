@@ -2,7 +2,7 @@ import {
   type AuxiliaryModelControl,
   useAuxiliaryModelControl,
 } from "@/hooks/use-auxiliary-model-control";
-import type { SileroVadView } from "@/lib/setup-model";
+import type { AuxiliaryModelInstallResult, SileroVadView } from "@/lib/setup-model";
 import {
   cancelSileroVadInstall,
   installSileroVad,
@@ -16,7 +16,10 @@ export type SileroVadControl = AuxiliaryModelControl<SileroVadView>;
 
 const sileroVadPort = {
   cancelInstall: cancelSileroVadInstall,
-  install: installSileroVad,
+  install: async (): Promise<AuxiliaryModelInstallResult<SileroVadView>> => ({
+    outcome: "installed",
+    view: await installSileroVad(),
+  }),
   listenProgress: listenSileroVadProgress,
   remove: removeSileroVad,
   status: sileroVadStatus,
@@ -24,7 +27,7 @@ const sileroVadPort = {
 };
 
 const sileroVadCopy = {
-  installFailure: "Speech detection install failed",
+  installFailure: (error: unknown) => `Speech detection install failed: ${String(error)}`,
   installed: "Speech detection model installed",
   noun: "Speech detection",
   removeFailure: "Speech detection removal failed",

@@ -5,6 +5,7 @@ import configparser
 import json
 import os
 import plistlib
+import re
 import signal
 import socket
 import subprocess
@@ -288,7 +289,7 @@ def verify_debian_history(pid: int, reference: Path, destination: Path, revision
     print("Installed Debian History reopened the saved transcript and copied its complete text to the X11 clipboard.")
 
     verify_gtk_export(f"Export original transcript for {name}", "Export original transcript", destination,
-                      "Export cancelled", "Transcript exported")
+                      "Export cancelled", "Transcript exported", workspace_pid=pid)
     subprocess.run(["xdotool", "key", "Escape"], check=True, timeout=5)
     def press(label):
         button = wait_for(label, lambda n: is_button(n, label))
@@ -396,7 +397,29 @@ def verify_debian_history(pid: int, reference: Path, destination: Path, revision
                               "Word timing export cancelled", f"Word timings for revision {number} exported")
 
 
-def verify_gtk_export(label: str, title: str, destination: Path, cancelled: str, saved: str) -> None:
+def verify_linux_dialog_parent(pid: int, title: str) -> None:
+    def visible_window(name: str) -> int:
+        result = subprocess.check_output(
+            ["xdotool", "search", "--all", "--onlyvisible", "--pid", str(pid), "--name", f"^{re.escape(name)}$"],
+            text=True, timeout=3,
+        )
+        window, = result.split()
+        return int(window)
+
+    workspace = visible_window("Yap")
+    dialog = visible_window(title)
+    parent = subprocess.check_output(
+        ["xprop", "-id", hex(dialog), "WM_TRANSIENT_FOR"], text=True, timeout=3,
+        env={**os.environ, "LC_ALL": "C"},
+    ).strip()
+    match = re.fullmatch(r"WM_TRANSIENT_FOR\(WINDOW\): window id # (0x[\da-fA-F]+)", parent)
+    if not match or int(match[1], 16) != workspace:
+        raise RuntimeError(f"{title} ({dialog:#x}) must be parented to Yap ({workspace:#x}), got {parent}")
+    print(f"Installed Debian Save dialog {dialog:#x} belongs to the visible Yap workspace {workspace:#x}.", flush=True)
+
+
+def verify_gtk_export(label: str, title: str, destination: Path, cancelled: str, saved: str,
+                      *, workspace_pid: int | None = None) -> None:
     from desktop_accessibility import descendants, has_text, wait_for
 
     def open_picker():
@@ -409,6 +432,8 @@ def verify_gtk_export(label: str, title: str, destination: Path, cancelled: str,
     existing = set(destination.parent.iterdir())
     for action in ("Cancel", "Save"):
         picker = open_picker()
+        if action == "Cancel" and workspace_pid is not None:
+            verify_linux_dialog_parent(workspace_pid, picker.name)
         name = next(n for n in descendants(picker) if has_text(n, destination.name))
         if not name.queryEditableText().setTextContents(str(destination)):
             raise RuntimeError("Could not enter the export filename")
