@@ -565,7 +565,6 @@ export default function App() {
             openWorkspace("details", destination);
           }
         }}
-        onRetry={() => void settings.refresh()}
         serverSnapshot={settings.serverSnapshot}
       />
     </div>
