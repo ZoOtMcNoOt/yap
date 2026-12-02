@@ -117,15 +117,12 @@ describe("live overlay state projection", () => {
     expect(previewOverlayFrame("feedback", overlong).width).toBe(420);
   });
 
-  it("surfaces idle injection fallback instead of reporting success", () => {
-    const fallback = modelFromLiveView({
-      ...baseView,
-      error: "Couldn't insert text here. Transcript copied; press Ctrl+V.",
-      hasFinalText: true,
-    });
-
-    expect(fallback.phase).toBe("feedback");
-    expect(fallback.errorMessage).toContain("Transcript copied");
-    expect(overlaySurface(fallback, false, true)).toBe("feedback");
+  it("sizes feedback from both capture and delivery messages, excluding stale delivery while recording", () => {
+    const delivery = { status: "copied" as const, message: "Transcript copied. Press Ctrl+V to paste." };
+    const model = modelFromLiveView({ ...baseView, delivery, error: "Stopped." });
+    expect(previewOverlayFrame("feedback", model).width).toBe(("Stopped. " + delivery.message).length * 6.8 + 60);
+    const nextRecording = modelFromLiveView({ ...baseView, status: "listening", delivery });
+    expect(overlaySurface(nextRecording, false, false)).toBe("recording");
+    expect(nextRecording.delivery).toBeUndefined();
   });
 });

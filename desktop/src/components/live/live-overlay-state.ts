@@ -1,4 +1,9 @@
-import type { LiveCaptureMode, LiveOverlayView } from "@/lib/live-session";
+import {
+  liveFeedbackMessage,
+  type LiveCaptureMode,
+  type LiveDelivery,
+  type LiveOverlayView,
+} from "@/lib/live-session";
 
 type OverlayPhase = "idle" | "initializing" | "recording" | "processing" | "feedback";
 export type OverlaySurface = "collapsed" | "expanded" | Exclude<OverlayPhase, "idle"> | "success";
@@ -6,6 +11,8 @@ export type OverlaySurface = "collapsed" | "expanded" | Exclude<OverlayPhase, "i
 export type OverlayModel = {
   audioLevel: number;
   errorMessage?: string;
+  delivery?: LiveDelivery;
+  retryCapture?: boolean;
   hasFinalText: boolean;
   phase: OverlayPhase;
   recordingTriggerMode: "hold" | "toggle";
@@ -30,16 +37,19 @@ export function modelFromLiveView(view: LiveOverlayView): OverlayModel {
   const base = {
     hasFinalText: view.hasFinalText,
   };
+  if (view.status === "blocked" || (view.status === "idle" && (view.error || view.delivery))) {
+    return {
+      ...base,
+      audioLevel: 0,
+      delivery: view.delivery ?? undefined,
+      errorMessage: view.error ?? undefined,
+      retryCapture: view.status === "blocked" ||
+        Boolean(view.error && (!view.delivery || view.delivery.status === "unavailable")),
+      phase: "feedback",
+      recordingTriggerMode: triggerMode,
+    };
+  }
   if (view.status === "idle") {
-    if (view.error) {
-      return {
-        ...base,
-        audioLevel: 0,
-        errorMessage: view.error,
-        phase: "feedback",
-        recordingTriggerMode: triggerMode,
-      };
-    }
     return { ...base, audioLevel: 0, phase: "idle", recordingTriggerMode: triggerMode };
   }
 
@@ -52,14 +62,6 @@ export function modelFromLiveView(view: LiveOverlayView): OverlayModel {
     case "settling":
     case "saving":
       return { ...base, audioLevel: 0, phase: "processing", recordingTriggerMode: triggerMode };
-    case "blocked":
-      return {
-        ...base,
-        audioLevel: 0,
-        errorMessage: view.error ?? undefined,
-        phase: "feedback",
-        recordingTriggerMode: triggerMode,
-      };
   }
 }
 
@@ -79,7 +81,7 @@ function previewOverlayWidth(surface: OverlaySurface, model: OverlayModel) {
     case "success":
       return successWidth;
     case "feedback":
-      return feedbackWidth(model.errorMessage ?? "");
+      return feedbackWidth(liveFeedbackMessage(model.errorMessage, model.delivery));
     case "recording":
     case "processing":
       return model.recordingTriggerMode === "toggle" ? toggleWidth : defaultWidth;

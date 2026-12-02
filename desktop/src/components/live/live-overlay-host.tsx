@@ -103,6 +103,8 @@ function startToggleSession(previewMode: boolean, setView: Dispatch<SetStateActi
     setView((current) => ({
       ...current,
       activeCaptureMode: "toggle",
+      delivery: null,
+      error: null,
       level: 0.56,
       status: "listening",
     }));

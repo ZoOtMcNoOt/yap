@@ -68,7 +68,7 @@ test("dictation transitions update one persistent screen-reader announcement", a
     await expect(region).toHaveAttribute("aria-live", "polite");
   }
   await setLiveView(page, { status: "idle", hasFinalText: true });
-  await expect(region).toHaveText("Dictation finished. Transcript inserted.");
+  await expect(region).toHaveText("Dictation finished.");
   await setLiveView(page, { status: "blocked", hasFinalText: false });
   const alert = page.getByRole("alert");
   await expect(alert).toHaveText("Dictation failed.");
@@ -76,6 +76,63 @@ test("dictation transitions update one persistent screen-reader announcement", a
   await expect(alert).toHaveText("Dictation failed. Mic denied");
   await expect(alert).toHaveAttribute("aria-live", "assertive");
   expect(await alert.evaluate((node, previous) => node === previous, initialRegion)).toBe(true);
+});
+
+test("saved dictation opens Home by keyboard and clipboard delivery needs no retry", async ({ page }) => {
+  await openOverlayPreview(page);
+  await page.setViewportSize({ width: 480, height: 140 });
+  await installInvokeCapture(page);
+  const root = page.getByRole("toolbar", { name: "Yap dictation controls" });
+  const copyFromHome = { status: "copyFromHome", message: "Transcript saved. Copy it from Home." };
+  const copied = { status: "copied", message: "Transcript copied. Press Ctrl+V to paste." };
+  await setLiveView(page, { status: "saving" });
+  await setLiveView(page, { status: "idle", hasFinalText: true, delivery: copyFromHome });
+  await expect(root.getByRole("status")).toHaveText(copyFromHome.message);
+  await expect(root.getByRole("status")).toHaveAttribute("aria-live", "polite");
+  const home = root.getByRole("button", { name: "Open Home" });
+  await expectControlsInside(root, [home]);
+  await expect(root.getByRole("button", { name: "Retry dictation" })).toHaveCount(0);
+  const textWithinPill = await root.evaluate(pill => {
+    const paragraph = pill.querySelector("p")!;
+    const text = document.createRange();
+    text.selectNodeContents(paragraph);
+    const bounds = pill.getBoundingClientRect();
+    return paragraph.scrollWidth <= paragraph.clientWidth && [...text.getClientRects()].every(line =>
+      line.top >= bounds.top && line.bottom <= bounds.bottom);
+  });
+  expect(textWithinPill).toBe(true);
+  await page.keyboard.press("Tab");
+  await expect(home).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => capturedWorkspace(page)).toBe("home");
+  await setLiveView(page, { delivery: copied });
+  await expect(root.getByRole("status")).toHaveText(copied.message);
+  await expect(root.getByRole("alert")).toHaveCount(0);
+  await expect(root.getByRole("button")).toHaveCount(0);
+  await expect(root.locator("p")).toHaveText(copied.message);
+});
+
+test("a delivery failure stays distinct from a capture error and a saved recovery", async ({ page }) => {
+  await openOverlayPreview(page);
+  await page.setViewportSize({ width: 480, height: 140 });
+  const root = page.getByRole("toolbar", { name: "Yap dictation controls" });
+  const message = "Could not copy the transcript.";
+  await setLiveView(page, { status: "idle", delivery: { status: "unavailable", message } });
+  await expect(root.getByRole("alert")).toHaveText(message);
+  await expect(root.locator("p")).toHaveText(message);
+  await expect(root.getByRole("button")).toHaveCount(0);
+
+  const error = "The microphone disconnected.";
+  const saved = "Transcript saved. Copy it from Home.";
+  await setLiveView(page, { error, delivery: { status: "copyFromHome", message: saved } });
+  await expect(root.getByRole("alert")).toHaveText(`${error} ${saved}`);
+  await expect(root.getByRole("alert")).toHaveAttribute("aria-live", "assertive");
+  await expect(root.locator("p")).toHaveText([error, saved]);
+  await expectControlsInside(root, [root.getByRole("button", { name: "Open Home" })]);
+
+  await setLiveView(page, { status: "blocked", error, delivery: null });
+  await expect(root.getByRole("button", { name: "Open Home" })).toHaveCount(0);
+  await expect(root.getByRole("button", { name: "Retry dictation" })).toBeVisible();
 });
 
 test("hidden idle preference renders no island", async ({ page }) => {
@@ -413,7 +470,7 @@ test("live state transitions keep the reused window equal to visible content", a
   await expect(root).toHaveAttribute("data-overlay-surface", "success");
   await expectExactFrame(root, frames.success);
   await expectSameFrame(root, island);
-  await expect(page.getByText("Saved")).toBeVisible();
+  await expect(page.getByText("Finished", { exact: true })).toBeVisible();
 
   await setLiveView(page, {
     error: "Mic denied",

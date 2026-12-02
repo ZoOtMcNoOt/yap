@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
+  liveFeedbackMessage,
   liveStatusLabel,
   type LiveCaptureMode,
   type LiveInputDeviceView,
@@ -214,7 +215,10 @@ export function GeneralSettingsSection({
             {liveOverlayAction.label}
           </Button>
         )}
-        detail={liveView.error || liveSettingsError || "Small overlay stays available for live dictation."}
+        detail={
+          liveFeedbackMessage(liveView.error || liveSettingsError, liveView.delivery)
+          || "Small overlay stays available for live dictation."
+        }
         label="Overlay"
         value={liveStatusLabel(liveView.status)}
       >
