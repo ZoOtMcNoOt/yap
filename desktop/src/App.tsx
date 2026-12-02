@@ -520,7 +520,7 @@ export default function App() {
         historyJob={historyJob}
         historyReviewOpen={historyReviewOpen}
         findVisit={{ current: activeFindPlace, initial: sameCorrection ? correctionPassage.current?.place : undefined }}
-        onReviewCorrections={showHistory ? () => {
+        onReviewCorrections={showHistory && historyReviewOpen ? () => {
           rememberCorrectionPassage();
           focusCorrectionsOnMount.current = true;
           closeHistoryReview();

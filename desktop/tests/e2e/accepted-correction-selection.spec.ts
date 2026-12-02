@@ -519,6 +519,37 @@ test("reading the original from an older accepted revision restores its Find pas
   }
 });
 
+async function switchAuthority(page: Page) {
+  await page.evaluate(async () => {
+    const host = window as unknown as {
+      __TAURI_INTERNALS__: { invoke: (name: string) => Promise<object> };
+      __recordingJourney: { emitNativeEvent: (event: string, payload: unknown) => void };
+    };
+    const before = await host.__TAURI_INTERNALS__.invoke("server_connection_status");
+    host.__recordingJourney.emitNativeEvent("server-connection", { ...before, state: "offline", authorityRevision: "new-authority" });
+  });
+}
+
+test("a Home reader discards its previous authority’s Find before revisiting a local correction", async ({ page }) => {
+  await installSelectionBridge(page);
+  await page.goto("/");
+  const row = page.getByRole("button", { name: "Review recording planning.mp3" });
+  const dialog = page.getByRole("dialog", { name: "planning.mp3" });
+  const find = dialog.getByRole("searchbox", { name: "Find in transcript" });
+  await row.press("Enter");
+  await find.fill("previous-account-note");
+  await switchAuthority(page);
+  await expect(dialog).toHaveCount(0);
+
+  await row.press("Enter");
+  await expect(find).toHaveValue("");
+  await dialog.getByRole("button", { name: "Review corrections" }).press("Enter");
+  await expect(selector(page)).toHaveValue("2");
+  await page.getByRole("button", { name: "Read original transcript" }).press("Enter");
+  await expect(find).toHaveValue("");
+  await expect(dialog.getByRole("region", { name: "Transcript text" })).toHaveText(originalPlanningText);
+});
+
 test("changing authority closes the original and clears the previous correction visit", async ({ page }) => {
   await installSelectionBridge(page);
   await page.goto("/");
@@ -531,14 +562,7 @@ test("changing authority closes the original and clears the previous correction 
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await read.press("Enter");
   await expect(dialog.locator("mark")).toHaveText("launch");
-  await page.evaluate(async () => {
-    const host = window as unknown as {
-      __TAURI_INTERNALS__: { invoke: (name: string) => Promise<object> };
-      __recordingJourney: { emitNativeEvent: (event: string, payload: unknown) => void };
-    };
-    const before = await host.__TAURI_INTERNALS__.invoke("server_connection_status");
-    host.__recordingJourney.emitNativeEvent("server-connection", { ...before, authorityRevision: "new-authority" });
-  });
+  await switchAuthority(page);
   await expect(dialog).toHaveCount(0);
   await expect(selector(page)).toHaveValue("2");
   await read.press("Enter");

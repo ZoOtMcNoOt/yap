@@ -9,6 +9,7 @@ import { SettingsSheet } from "@/components/panels/settings-sheet";
 import { TranscriptPreviewDialog } from "@/components/transcript-preview-dialog";
 import { TranscriptReviewDialog } from "@/components/transcript-review-dialog";
 import type { useSettingsControl } from "@/hooks/use-settings-control";
+import { historyCatalogEntryKey } from "@/history-catalog";
 import type { TranscriptHistoryEntry } from "@/history-model";
 import type { RecordingJobView } from "@/lib/recording-job";
 import type { SpeakerTranscriptDetailState } from "@/lib/speaker-transcript";
@@ -140,6 +141,7 @@ export function AppOverlays({
       />
       <HelpSheet onOpenChange={onHelpOpenChange} onOpenSettings={() => openWorkspace("details")} open={helpOpen} />
       <TranscriptReviewDialog
+        key={JSON.stringify([settings.serverSnapshot.authorityRevision, selectedHistoryEntry && historyCatalogEntryKey(selectedHistoryEntry)])}
         knowledgeStaging={knowledgeStaging}
         onExportTimed={onExportTimed}
         speakerFailure={speakerFailure}

@@ -34,8 +34,9 @@ export function useRecordingSelection({
   const [selectedId, setSelectedId] = useState<string>();
   const [selectedHistoryOutput, setSelectedHistoryOutput] = useState<string>();
   const [historyReview, setHistoryReview] = useState<
-    { workspace: "home"; searchQuery?: string }
-    | { workspace: "correct"; key: string; authorityRevision: string }
+    { key: string; authorityRevision: string } & (
+      { workspace: "home"; searchQuery?: string } | { workspace: "correct" }
+    )
   >();
 
   const historyJob = useCallback(
@@ -55,7 +56,7 @@ export function useRecordingSelection({
     ? history.find((entry) => entry.outputPath === selectedItem.outputPath)
     : undefined;
   const reviewEntry = historyReview?.workspace === "correct" ? displayedHistoryEntry : selectedHistoryEntry;
-  const sourceChanged = historyReview?.workspace === "correct" && (
+  const sourceChanged = historyReview && (
     !reviewEntry || historyReview.key !== historyCatalogEntryKey(reviewEntry) || historyReview.authorityRevision !== authorityRevision
   );
   const historyReviewOpen = Boolean(historyReview && reviewEntry && !sourceChanged && historyReview.workspace === reviewWorkspace);
@@ -112,8 +113,8 @@ export function useRecordingSelection({
   const selectHistoryEntry = useCallback((entry: TranscriptHistoryEntry, searchQuery?: string) => {
     setSelectedId(undefined);
     setSelectedHistoryOutput(entry.outputPath);
-    setHistoryReview({ workspace: "home", searchQuery });
-  }, []);
+    setHistoryReview({ workspace: "home", key: historyCatalogEntryKey(entry), authorityRevision, searchQuery });
+  }, [authorityRevision]);
 
   function readOriginalFromCorrection() {
     if (displayedHistoryEntry) {
