@@ -2,6 +2,7 @@ import { MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { indexTranscriptMatches, normalizeHistorySearchText } from "@/components/history/history-search";
+import { speakerTurnAtPassage, type SpeakerTranscriptTurn, type SpeakerTurnMatch } from "@/lib/speaker-transcript";
 import { Button } from "@/components/ui/button";
 
 function MatchArrow({ down = false }: { down?: boolean }) {
@@ -18,8 +19,10 @@ function MatchArrow({ down = false }: { down?: boolean }) {
 export type TranscriptFindPlace = { text: string; draft?: string; libraryQuery?: string; occurrence: number };
 export type TranscriptFindVisit = { initial?: TranscriptFindPlace; current: RefObject<TranscriptFindPlace | undefined> };
 
-export function TranscriptReading({ children, findVisit, isMac, searchQuery, singleSpeaker, text }: {
-  children?: ReactNode;
+export function TranscriptReading({ children, findVisit, isMac, searchQuery, singleSpeaker, speakerTurns, onShowSpeakerPage, text }: {
+  children?: (match?: SpeakerTurnMatch) => ReactNode;
+  speakerTurns?: SpeakerTranscriptTurn[];
+  onShowSpeakerPage: (index: number) => void;
   findVisit?: TranscriptFindVisit;
   isMac: boolean;
   searchQuery?: string;
@@ -35,11 +38,12 @@ export function TranscriptReading({ children, findVisit, isMac, searchQuery, sin
     [query, text],
   );
   const [index, setIndex] = useState(initial?.occurrence ?? 0);
-  const [showSpeakers, setShowSpeakers] = useState(false);
+  const [speakerView, setSpeakerView] = useState<{ text: string; query: string; match?: SpeakerTurnMatch }>();
   const activeIndex = Math.min(index, matches.count - 1);
   const match = useMemo(() => matches.at(activeIndex), [matches, activeIndex]);
   const finding = Boolean(match || draft?.trim());
-  const showTurns = Boolean(children && (!finding || showSpeakers));
+  const activeSpeakerView = speakerView?.text === text && speakerView.query === query ? speakerView : undefined;
+  const showTurns = Boolean(children && (!finding || activeSpeakerView));
   const findInput = useRef<HTMLInputElement>(null);
   const activeMark = useRef<HTMLElement>(null);
   const turns = useRef<HTMLDivElement>(null);
@@ -71,19 +75,24 @@ export function TranscriptReading({ children, findVisit, isMac, searchQuery, sin
 
   useLayoutEffect(() => {
     if (!match) return;
-    if (showTurns) turns.current?.scrollIntoView({ block: "start" });
-    else activeMark.current?.scrollIntoView({ block: "center" });
+    if (showTurns) {
+      const section = turns.current?.querySelector<HTMLElement>('section[aria-current="true"]');
+      section?.focus({ preventScroll: true });
+      (section ?? turns.current)?.scrollIntoView({ block: "start" });
+      // A long speaker turn can put the matching words below its heading.
+      section?.querySelector("mark")?.scrollIntoView({ block: "nearest" });
+    } else activeMark.current?.scrollIntoView({ block: "center" });
   }, [match, showTurns]);
 
   function updateQuery(value: string) {
     setDraft(value);
     setIndex(0);
-    setShowSpeakers(false);
+    setSpeakerView(undefined);
   }
 
   function step(direction: number) {
     if (!matches.count) return;
-    setShowSpeakers(false);
+    setSpeakerView(undefined);
     setIndex((activeIndex + direction + matches.count) % matches.count);
   }
 
@@ -121,7 +130,15 @@ export function TranscriptReading({ children, findVisit, isMac, searchQuery, sin
           />
         </label>
         {match && children && (
-          <Button className="shrink-0" size="xs" type="button" variant="secondary" onClick={() => setShowSpeakers(!showTurns)}>
+          <Button className="shrink-0" size="xs" type="button" variant="secondary" onClick={() => {
+            if (showTurns) {
+              setSpeakerView(undefined);
+            } else {
+              const target = speakerTurns && speakerTurnAtPassage(text, speakerTurns, match);
+              if (target) onShowSpeakerPage(target.page);
+              setSpeakerView({ text, query, match: target });
+            }
+          }}>
             {showTurns ? "Back to match" : "Speaker turns"}
             </Button>
           )}
@@ -160,7 +177,7 @@ export function TranscriptReading({ children, findVisit, isMac, searchQuery, sin
           )}
         </div>
       {showTurns ? (
-        <div className="scroll-mt-14 [&_section]:scroll-mt-14" ref={turns}>{children}</div>
+        <div className="scroll-mt-14 [&_section]:scroll-mt-14" ref={turns}>{children?.(activeSpeakerView?.match)}</div>
       ) : (
         <pre
           aria-label="Transcript text"

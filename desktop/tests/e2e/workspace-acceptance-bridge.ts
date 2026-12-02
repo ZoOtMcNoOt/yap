@@ -7,7 +7,7 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
   historyBlocked?: boolean;
   maintenance?: boolean;
   settingsFailOnce?: boolean;
-  identityProblem?: "unavailable" | "delayed" | "noProvider" | "savedWithoutProvider";
+  identityProblem?: "unavailable" | "delayed" | "noProvider" | "savedWithoutProvider" | "changedAccount";
   retainFirstSignOut?: boolean;
   modelLifecycle?: "missing" | "damaged" | "installed";
   holdRepair?: boolean;
@@ -141,7 +141,7 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
           ...snapshot.capabilities, batchJobs: false, jobStatus: false,
         } };
       }
-      if (identityProblem === "savedWithoutProvider") {
+      if (identityProblem === "savedWithoutProvider" || identityProblem === "changedAccount") {
         if (command === "server_settings") return {
           schemaVersion: 2, enabled: true, baseUrl: "https://work.example", authentication: {
             tenantId: "11111111-1111-1111-1111-111111111111", clientId: "22222222-2222-2222-2222-222222222222",
@@ -150,7 +150,8 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
         };
         if (command === "sign_out_of_server") savedSignInGeneration = null;
         if (command === "server_identity_status" || command === "sign_out_of_server") {
-          return { configured: true, providerEnabled: false, signedIn: false, savedSignInGeneration };
+          return { configured: true, providerEnabled: identityProblem === "changedAccount", signedIn: false,
+            accountChanged: identityProblem === "changedAccount" && savedSignInGeneration !== null, savedSignInGeneration };
         }
       }
       if (options.identityProblem && (command === "sign_in_to_server" || command === "sign_out_of_server")) {

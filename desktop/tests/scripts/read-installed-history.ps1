@@ -201,23 +201,72 @@ function Read-TranscriptRegion($Region) {
   return ($leaves | ForEach-Object { $_.Current.Name }) -join " "
 }
 
-function Wait-FindState([string]$Description, [scriptblock]$Observe) {
+function Wait-FindState([string]$Description, [scriptblock]$Observe, [switch]$PassThru) {
   $timer = [Diagnostics.Stopwatch]::StartNew()
   do {
     if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus while checking $Description." }
-    try { if (& $Observe) { return } } catch [Windows.Automation.ElementNotAvailableException] {}
+    try {
+      $observation = & $Observe
+      if ($observation) {
+        if ($PassThru) { return $observation }
+        return
+      }
+    } catch [Windows.Automation.ElementNotAvailableException] {}
     Start-Sleep -Milliseconds 100
   } while ($timer.Elapsed.TotalSeconds -lt 10)
   throw "The installed reader did not reach $Description."
 }
 
+function Test-ReaderCopy($Dialog, [string]$Recording, [string]$SourceText) {
+  $copy = Wait-Control "Copy transcript for $Recording" ([Windows.Automation.ControlType]::Button) $Dialog
+  $expected = $SourceText.Replace("`r`n", "`n")
+  $marker = "Before copying " + [Guid]::NewGuid()
+  [Windows.Forms.Clipboard]::SetText($marker)
+  if (-not $marker.Equals([Windows.Forms.Clipboard]::GetText(), [StringComparison]::Ordinal)) { throw "Could not initialize the disposable clipboard." }
+  $before = [HistoryDesktop]::GetClipboardSequenceNumber()
+  Press-FocusedEnter $copy
+
+  $timer = [Diagnostics.Stopwatch]::StartNew()
+  $copied = $marker
+  do {
+    if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus while copying '$Recording'." }
+    $failure = Find-Control "Copy failed" ([Windows.Automation.ControlType]::Text)
+    if ($failure -and -not $failure.Current.IsOffscreen) { throw "The installed reader reported Copy failed for '$Recording'." }
+    $receipt = Find-Control "Transcript copied" ([Windows.Automation.ControlType]::Text)
+    $confirmed = $receipt -and -not $receipt.Current.IsOffscreen
+    $changed = [HistoryDesktop]::GetClipboardSequenceNumber() -ne $before
+    $expired = $timer.Elapsed.TotalSeconds -ge 10
+    # Let WebView2 finish writing before opening the clipboard. Request the final
+    # data even without a sequence change, since Windows can delay rendering it.
+    if ($confirmed -or $changed -or $expired) {
+      try {
+        $copied = [Windows.Forms.Clipboard]::GetText([Windows.Forms.TextDataFormat]::UnicodeText)
+        if (-not $marker.Equals($copied, [StringComparison]::Ordinal) -and
+            $expected.Equals($copied.Replace("`r`n", "`n"), [StringComparison]::Ordinal)) { return }
+      } catch [System.Runtime.InteropServices.ExternalException] {
+        # CLIPBRD_E_CANT_OPEN means another process still has the clipboard open.
+        if ($_.Exception.HResult -ne -2147221040 -or $expired) { throw }
+      }
+    }
+    if ($expired) {
+      $retainedMarker = $marker.Equals($copied, [StringComparison]::Ordinal)
+      throw "Copy from '$Recording' timed out (confirmed=$confirmed, sequence changed=$changed, marker retained=$retainedMarker, button focused=$($copy.Current.HasKeyboardFocus), copied length=$($copied.Length), expected length=$($expected.Length))."
+    }
+    Start-Sleep -Milliseconds 100
+  } while ($true)
+}
+
 function Get-RecordingReader([string]$Recording) {
-  $dialog = Wait-Control "Copy transcript for $Recording" ([Windows.Automation.ControlType]::Button)
-  while ($dialog -and $dialog.Current.Name -cne $Recording) {
-    $dialog = [Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($dialog)
+  $byName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Recording)
+  Wait-FindState "the visible '$Recording' reader with its own Copy and Find controls" -PassThru {
+    foreach ($dialog in $workspace.FindAll([Windows.Automation.TreeScope]::Descendants, $byName)) {
+      if (-not $dialog.Current.IsEnabled -or $dialog.Current.IsOffscreen) { continue }
+      $copy = Find-Control "Copy transcript for $Recording" ([Windows.Automation.ControlType]::Button) $dialog
+      $find = Find-Control "Find in transcript" ([Windows.Automation.ControlType]::Edit) $dialog
+      if ($copy -and $copy.Current.IsEnabled -and -not $copy.Current.IsOffscreen -and
+          $find -and $find.Current.IsEnabled -and -not $find.Current.IsOffscreen) { return $dialog }
+    }
   }
-  if (-not $dialog) { throw "Could not locate the reader for '$Recording'." }
-  return $dialog
 }
 
 function Wait-ReaderMatch($Dialog, [string]$Query, [string]$Count) {
@@ -235,54 +284,82 @@ function Wait-ReaderMatch($Dialog, [string]$Query, [string]$Count) {
   }
 }
 
-function Test-TimedOriginal([string]$FixtureDirectory) {
+function Test-TimedOriginal([string]$FixtureDirectory, [switch]$Flac) {
+  $name = if ($Flac) { "markers.flac" } else { "meeting.wav" }
+  $position = if ($Flac) { "0:04" } else { "0:00.005" }
+  $source = if ($Flac) { Join-Path $ProfileDirectory "relocated/markers.flac" } else { Join-Path $ProfileDirectory $name }
+  $turns = if ($Flac) { "First marker.", "Second marker." } else {
+    (Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $FixtureDirectory "meeting-timed-speakers.json") | ConvertFrom-Json).turns.text
+  }
   $choose = "Choose original recording"
   $button = [Windows.Automation.ControlType]::Button
   $chooser = Wait-Control $choose $button
   $dialog = $chooser
-  while ($dialog -and $dialog.Current.Name -cne "meeting.wav") {
+  while ($dialog -and $dialog.Current.Name -cne $name) {
     $dialog = [Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($dialog)
   }
-  if (-not $dialog) { throw "The original recording chooser was outside the meeting review." }
+  if (-not $dialog) { throw "The original recording chooser was outside the $name review." }
 
   $picker = Open-HistoryDialog $choose $choose -Keyboard
-  Complete-HistoryDialog $picker "Cancel"
-  $null = Wait-Control "Choose the original WAV to listen from a timestamp." ([Windows.Automation.ControlType]::Text) $dialog
-  $timestamp = "Seek to Speaker 2 at 0:00.005"
-  $saved = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $FixtureDirectory "meeting-timed-speakers.json") | ConvertFrom-Json
-  Wait-FindState "Cancel to restore the chooser, its keyboard focus and the saved passages" {
+  if ($Flac) {
+    Set-PickerFilename $picker (Join-Path $ProfileDirectory "retagged/markers.flac")
+    Complete-HistoryDialog $picker "Open"
+    $message = "That file doesn$([char]0x2019)t match this transcript. Choose the original FLAC."
+  } else {
+    Complete-HistoryDialog $picker "Cancel"
+    $message = "Choose the original WAV to listen from a timestamp."
+  }
+  $null = Wait-Control $message ([Windows.Automation.ControlType]::Text) $dialog
+  $timestamp = "Seek to Speaker 2 at $position"
+  Wait-FindState "the chooser to retain focus and saved turns without granting playback" {
     $retry = Find-Control $choose $button $dialog
-    if (-not $retry -or -not $retry.Current.HasKeyboardFocus -or (Find-Control $timestamp $button $dialog)) { return $false }
-    foreach ($turn in $saved.turns) {
-      if (-not (Find-Control $turn.text ([Windows.Automation.ControlType]::Text) $dialog)) { return $false }
+    if (-not $retry -or -not $retry.Current.HasKeyboardFocus -or (Find-Control $timestamp $button $dialog) -or
+        (Find-Control "Play recording $name" $button $dialog)) { return $false }
+    foreach ($text in $turns) {
+      if (-not (Find-Control $text ([Windows.Automation.ControlType]::Text) $dialog)) { return $false }
     }
     return $true
   }
 
   $picker = Open-HistoryDialog $choose $choose -Keyboard
-  Set-PickerFilename $picker (Join-Path $ProfileDirectory "meeting.wav")
+  Set-PickerFilename $picker $source
   Complete-HistoryDialog $picker "Open"
-  $play = Wait-Control "Play recording meeting.wav" $button $dialog
-  $turn = Wait-Control $timestamp $button $dialog
-  $play.SetFocus()
-  Wait-FindState "keyboard focus on Play" { $play.Current.HasKeyboardFocus }
-  $tabTimer = [Diagnostics.Stopwatch]::StartNew()
-  while (-not $turn.Current.HasKeyboardFocus) {
-    if ($tabTimer.Elapsed.TotalSeconds -ge 10) { throw "Tab did not reach '$timestamp' from Play." }
-    $previous = [Windows.Automation.AutomationElement]::FocusedElement.GetRuntimeId() -join "."
-    [Windows.Forms.SendKeys]::SendWait("{TAB}")
-    Wait-FindState "Tab to move to the next reader control" {
-      ([Windows.Automation.AutomationElement]::FocusedElement.GetRuntimeId() -join ".") -cne $previous
-    }
+  $playLabel = "Play recording $($dialog.Current.Name)"
+  Wait-FindState "the chosen recording to return keyboard focus to Play" {
+    $play = Find-Control $playLabel $button $dialog
+    $play -and $play.Current.IsEnabled -and -not $play.Current.IsOffscreen -and $play.Current.HasKeyboardFocus
   }
-  [Windows.Forms.SendKeys]::SendWait("{ENTER}")
-  Wait-FindState "the keyboard seek to 5 ms to be confirmed while paused" {
-    if (-not (Find-Control "Play recording meeting.wav" $button $dialog)) { return $false }
-    $notice = "Playback position set to 0:00.005."
+  $sinceTab = [Diagnostics.Stopwatch]::new()
+  Wait-FindState "Tab from Play to the '$timestamp' button in the reader" {
+    $current = Find-Control $timestamp $button $dialog
+    $arrived = $current -and $current.Current.IsEnabled -and -not $current.Current.IsOffscreen -and $current.Current.HasKeyboardFocus
+    if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed reader lost focus during keyboard traversal." }
+    if ($arrived) {
+      [Windows.Forms.SendKeys]::SendWait("{ENTER}")
+      return $true
+    }
+    # Give WebView2 time to expose the next focus before sending another key.
+    if (-not $sinceTab.IsRunning -or $sinceTab.ElapsedMilliseconds -ge 350) {
+      [Windows.Forms.SendKeys]::SendWait("{TAB}")
+      $sinceTab.Restart()
+    }
+    return $false
+  }
+  Wait-FindState "the keyboard seek to $position to be confirmed while paused" {
+    if (-not (Find-Control "Play recording $name" $button $dialog)) { return $false }
+    if ($Flac) {
+      $slider = Find-Control "Seek recording $name" ([Windows.Automation.ControlType]::Slider) $dialog
+      if (-not $slider) { return $false }
+      $range = $null
+      if ($slider.TryGetCurrentPattern([Windows.Automation.RangeValuePattern]::Pattern, [ref]$range)) {
+        if ($range.Current.Value -ne 4) { return $false }
+      } elseif (-not (@(Read-TranscriptRegion $dialog) -join " ").Contains("0:04 / 0:07")) { return $false }
+    }
+    $notice = "Playback position set to $position."
     if (Find-Control $notice ([Windows.Automation.ControlType]::Text) $dialog) { return $true }
     return (@(Read-TranscriptRegion $dialog) -join " ").Contains($notice)
   }
-  Write-Host "Cancel preserved the saved passages and chooser focus. The original 10 ms WAV opened with Play, and Enter on speaker 2 confirmed the 5 ms seek."
+  Write-Host "Verified saved turns and no playback grant after the first choice. The exact original $name opened paused, and keyboard seek reached $position."
 }
 
 function Test-CorrectionReaderReturn([string]$Reference) {
@@ -291,14 +368,7 @@ function Test-CorrectionReaderReturn([string]$Reference) {
   Press-FocusedEnter (Wait-Control "Read original transcript" $button)
   $dialog = Get-RecordingReader $original
   Wait-ReaderMatch $dialog "o" "2 of 2"
-  $copy = Wait-Control "Copy transcript for $original" $button $dialog
-  $expected = [IO.File]::ReadAllText($Reference).Replace("`r`n", "`n")
-  $before = [HistoryDesktop]::GetClipboardSequenceNumber()
-  Press-FocusedEnter $copy
-  Wait-FindState "Copy to return the exact original text" {
-    $copied = [Windows.Forms.Clipboard]::GetText([Windows.Forms.TextDataFormat]::UnicodeText)
-    [HistoryDesktop]::GetClipboardSequenceNumber() -ne $before -and $expected.Equals($copied.Replace("`r`n", "`n"), [StringComparison]::Ordinal)
-  }
+  Test-ReaderCopy $dialog $original ([IO.File]::ReadAllText($Reference))
   [Windows.Forms.SendKeys]::SendWait("{ESC}")
   Wait-FindState "Escape to restore Read original transcript and accepted revision 1" {
     $opener = Find-Control "Read original transcript" $button
@@ -401,33 +471,18 @@ if (-not $matched) {
   throw "History verification timed out. Open action=$foundAction, visible transcript region=$foundRegion, text length=$observedLength, expected length=$($expected.Length)."
 }
 
-$copy = Wait-Control "Copy transcript for $recording" ([Windows.Automation.ControlType]::Button) $container
-$marker = "Before copying " + [Guid]::NewGuid()
-[Windows.Forms.Clipboard]::SetText($marker)
-if (-not $marker.Equals([Windows.Forms.Clipboard]::GetText(), [StringComparison]::Ordinal)) { throw "Could not initialize the disposable clipboard." }
-$expectedCopy = $reference.Replace("`r`n", "`n")
-$before = [HistoryDesktop]::GetClipboardSequenceNumber()
-Press-FocusedEnter $copy
-$copyDeadline = [Diagnostics.Stopwatch]::StartNew()
-do {
-  # Request the data so an owner using delayed rendering can supply its text.
-  $copied = [Windows.Forms.Clipboard]::GetText([Windows.Forms.TextDataFormat]::UnicodeText)
-  $retainedMarker = $marker.Equals($copied, [StringComparison]::Ordinal)
-  if (-not $retainedMarker -and $expectedCopy.Equals($copied.Replace("`r`n", "`n"), [StringComparison]::Ordinal)) { break }
-  $failure = Find-Control "Copy failed" ([Windows.Automation.ControlType]::Text)
-  if ($failure -and -not $failure.Current.IsOffscreen) { throw "The installed review reported Copy failed." }
-  if ($copyDeadline.Elapsed.TotalSeconds -ge 10) {
-    $changed = [HistoryDesktop]::GetClipboardSequenceNumber() -ne $before
-    throw "Copy from installed History timed out (clipboard changed=$changed, marker retained=$retainedMarker, copied length=$($copied.Length), expected length=$($reference.Length))."
-  }
-  Start-Sleep -Milliseconds 100
-} while ($true)
+Test-ReaderCopy $container $recording $reference
 Write-Host "Installed Windows History displayed and copied the complete saved transcript."
 Test-HistoryExport "Export original transcript for $recording" "Export original transcript" "transcript-export.txt" ([IO.File]::ReadAllBytes($ReferenceFile))
 if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The recording review lost focus before closing." }
 [Windows.Forms.SendKeys]::SendWait("{ESC}")
-Press-Button "Review recording meeting.wav"
 $meetingFixtures = Split-Path (Split-Path $ReferenceFile -Parent) -Parent
+if ($Recover -eq "earlier") {
+  Press-Button "Review recording markers.flac"
+  Test-TimedOriginal $meetingFixtures -Flac
+  [Windows.Forms.SendKeys]::SendWait("{ESC}")
+}
+Press-Button "Review recording meeting.wav"
 if ($Recover -eq "earlier") { Test-TimedOriginal $meetingFixtures }
 Test-HistoryExport "Export WebVTT subtitles for meeting.wav" "Export subtitles" "transcript.vtt" ([IO.File]::ReadAllBytes((Join-Path $meetingFixtures "meeting.vtt")))
 Test-HistoryExport "Export timed speaker transcript for meeting.wav" "Export timed speaker transcript" "transcript-timed-speakers.json" ([IO.File]::ReadAllBytes((Join-Path $meetingFixtures "meeting-timed-speakers.json")))
