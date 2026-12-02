@@ -100,7 +100,7 @@ jobs:
         shell: bash
         env:
           CODEQL_CLI: ${{ steps.init.outputs.codeql-path }}
-          SWIFT_DATABASE: ${{ fromJSON(steps.analyze.outputs.db-locations).swift }}
+          SWIFT_DATABASE: ${{ fromJSON(steps.analyze.outputs.db-locations || '{}').swift }}
         run: |
           python3 - <<'PYTHON'
           import csv

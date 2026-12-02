@@ -250,23 +250,18 @@ jobs:
         with:
           python-version: "3.12"
       - *desktop-node
+      - &desktop-rust
+        name: Activate the desktop crate toolchain
+        working-directory: desktop/src-tauri
+        run: rustup show active-toolchain
       - &prepare-native-build
-        name: Prepare the Rust toolchain and verified speech libraries
+        name: Verify and extract the native speech libraries
         working-directory: ${{ github.workspace }}
         run: |
-          $toolchain = Start-ThreadJob {
-            Set-Location (Join-Path $env:GITHUB_WORKSPACE 'desktop/src-tauri')
-            rustup show active-toolchain
-            if ($LASTEXITCODE -ne 0) { throw 'Could not activate the desktop Rust toolchain.' }
-          }
-          try {
-            $directory = Join-Path $env:RUNNER_TEMP 'yap-speech-libraries'
-            python verification/stage-desktop-speech-runtime.py windows-x86_64 $directory --extract
-            if ($LASTEXITCODE -ne 0) { throw "Speech library staging failed with exit code $LASTEXITCODE." }
-            "SHERPA_ONNX_LIB_DIR=$(Join-Path $directory lib)" >> $env:GITHUB_ENV
-          } finally {
-            Receive-Job -Job $toolchain -Wait -AutoRemoveJob -ErrorAction Stop
-          }
+          $directory = Join-Path $env:RUNNER_TEMP 'yap-speech-libraries'
+          python verification/stage-desktop-speech-runtime.py windows-x86_64 $directory --extract
+          if ($LASTEXITCODE -ne 0) { throw "Speech library staging failed with exit code $LASTEXITCODE." }
+          "SHERPA_ONNX_LIB_DIR=$(Join-Path $directory lib)" >> $env:GITHUB_ENV
       - &cargo-downloads
         name: Restore Cargo dependency downloads
         id: cargo-cache
@@ -307,6 +302,7 @@ jobs:
           enable-cache: true
           cache-dependency-glob: server/uv.lock
       - *desktop-node
+      - *desktop-rust
       - *prepare-native-build
       - *cargo-downloads
       - name: Populate exact server dependencies for connector runtimes
@@ -346,7 +342,7 @@ jobs:
       - *windows-pwsh
       - *windows-initial-proof
       - *desktop-node
-      - run: rustup show active-toolchain
+      - *desktop-rust
       - *cargo-downloads
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --all-targets -- -D warnings
@@ -418,6 +414,7 @@ jobs:
         with:
           path: ~\AppData\Local\pnpm\store\v11
           key: pnpm-store-v11-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/pnpm-lock.yaml') }}
+      - *desktop-rust
       - *prepare-native-build
       - *cargo-downloads
       - run: pnpm install --frozen-lockfile
