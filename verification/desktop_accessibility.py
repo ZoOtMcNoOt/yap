@@ -13,8 +13,8 @@ def descendants(node):
             yield from descendants(child)
 
 
-def wait_for(description, predicate):
-    deadline = time.monotonic() + 15
+def wait_for(description, predicate, timeout=15):
+    deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
             for node in descendants(pyatspi.Registry.getDesktop(0)):

@@ -121,6 +121,8 @@ def main():
     )
     model_source.add_argument("--prepare-installed-model", type=Path,
                               help="Stage the pinned files for verification by the installed-app check")
+    model_source.add_argument("--keep-verified-model", type=Path,
+                              help="Keep the model verified by this recognition run for the installed Repair check")
     args = parser.parse_args()
     if args.prepare_installed_model:
         args.prepare_installed_model.mkdir(mode=0o700)
@@ -139,7 +141,7 @@ def main():
 
     command = ["cargo", "run", "--locked", "--example", "nemotron_profile", "--"]
     with TemporaryDirectory(prefix="yap-dictation-") as tmp:
-        stage = Path(tmp)
+        stage = args.keep_verified_model.resolve() if args.keep_verified_model else Path(tmp)
         models = args.installed_models.resolve() if args.installed_models else stage / "models"
         env = {**os.environ, "YAP_APP_DATA_DIR": tmp, "YAP_MODELS_DIR": str(models)}
         cwd = ROOT / "desktop/src-tauri"
