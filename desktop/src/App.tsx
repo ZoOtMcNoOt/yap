@@ -415,7 +415,7 @@ export default function App() {
         historyCount={history.length}
         headingRef={workspaceHeadingRef}
         onOpenDetails={() => openWorkspace("details")}
-        serverState={settings.serverState}
+        serverSnapshot={settings.serverSnapshot}
         status={status}
         title={workspace.title}
       />

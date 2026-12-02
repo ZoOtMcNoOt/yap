@@ -3,7 +3,7 @@ import type { Ref } from "react";
 import { LocalSetupStatus } from "@/components/app/local-setup-status";
 import { ServerRouteStatus } from "@/components/app/server-route-status";
 import { Badge } from "@/components/ui/badge";
-import type { ServerConnectionState } from "@/lib/setup-model";
+import type { ServerConnectionSnapshot } from "@/server";
 
 export function WorkspaceHeader({
   auth,
@@ -11,7 +11,7 @@ export function WorkspaceHeader({
   historyCount,
   headingRef,
   onOpenDetails,
-  serverState,
+  serverSnapshot,
   status,
   title,
 }: {
@@ -20,7 +20,7 @@ export function WorkspaceHeader({
   historyCount: number;
   headingRef?: Ref<HTMLHeadingElement>;
   onOpenDetails: () => void;
-  serverState: ServerConnectionState;
+  serverSnapshot: Pick<ServerConnectionSnapshot, "state" | "retryAtMs">;
   status: string;
   title: string;
 }) {
@@ -34,7 +34,7 @@ export function WorkspaceHeader({
       </div>
 
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <ServerRouteStatus onSignIn={onOpenDetails} state={serverState} />
+        <ServerRouteStatus onSignIn={onOpenDetails} snapshot={serverSnapshot} />
         <LocalSetupStatus auth={auth} status={status} />
         {historyCount ? (
           <Badge className="rounded-full px-3 py-1.5 text-sm font-semibold tabular-nums" variant="secondary">

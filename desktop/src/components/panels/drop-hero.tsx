@@ -34,7 +34,7 @@ function recordingImportPrompt(
     case "offline":
       return {
         title: "Recording server unavailable",
-        description: "Reconnect to add recordings. Your existing queue is saved on this device.",
+        description: "Your queue is saved on this device. Adding recordings requires a connection.",
         label: "Retry connection",
         action: retryConnection,
       };

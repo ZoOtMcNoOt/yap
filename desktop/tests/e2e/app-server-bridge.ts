@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 
 export async function installQueuedServerBridge(
   page: Page,
-  serverState: "disabled" | "not_set" | "offline" | "ready" | "access_denied" | "sign_in_required",
+  serverState: "disabled" | "not_set" | "offline" | "retrying" | "ready" | "access_denied" | "sign_in_required",
   options: {
     configuredServerUrl?: string;
     batchJobs?: boolean;
@@ -15,6 +15,7 @@ export async function installQueuedServerBridge(
     primaryLanguageCheckFails?: boolean;
     suggestedLanguage?: string;
     connectionRecovery?: "delayed" | "retry";
+    retryAtMs?: number;
     serverRefreshNeverSettles?: boolean;
     rejectedImport?: boolean;
   } = {},
@@ -33,6 +34,7 @@ export async function installQueuedServerBridge(
       primaryLanguageCheckFails,
       suggestedLanguage,
       connectionRecovery,
+      retryAtMs,
       serverRefreshNeverSettles,
       rejectedImport,
     }) => {
@@ -83,7 +85,7 @@ export async function installQueuedServerBridge(
         authorityRevision: String(authorityRevision),
         checkedAtMs: state === "offline" ? 1 : null,
         errorCode: state === "offline" ? "CONNECTION_FAILED" : null,
-        retryAtMs: null,
+        retryAtMs: retryAtMs ?? null,
         state: state as string,
       };
       let serverSettingsState = {
@@ -228,8 +230,8 @@ export async function installQueuedServerBridge(
               if (primaryLanguageCheckFails) {
                 throw new Error("Language settings could not be read.");
               }
-              if (connectionRecovery && serverSnapshot.state !== "ready") {
-                return { ...primaryLanguageStatus, capabilityCatalog: null };
+              if (connectionRecovery) {
+                return { ...primaryLanguageStatus, capabilityCatalog: serverSnapshot.state === "ready" ? languageCatalog : null };
               }
               return primaryLanguageStatus;
             }
@@ -268,7 +270,7 @@ export async function installQueuedServerBridge(
             if (command === "refresh_server_connection" && connectionRecovery) {
               if (connectionRecovery === "delayed") await health.promise;
               if (!serverAvailable) return serverSnapshot;
-              serverSnapshot = { ...serverSnapshot, state: "ready", errorCode: null,
+              serverSnapshot = { ...serverSnapshot, state: "ready", errorCode: null, retryAtMs: null,
                 capabilities: { ...serverSnapshot.capabilities, batchJobs: true, jobStatus: true } };
             }
             if (
@@ -401,6 +403,7 @@ export async function installQueuedServerBridge(
       primaryLanguageCheckFails: options.primaryLanguageCheckFails ?? false,
       suggestedLanguage: options.suggestedLanguage ?? "en-US",
       connectionRecovery: options.connectionRecovery,
+      retryAtMs: options.retryAtMs,
       rejectedImport: options.rejectedImport,
       serverRefreshNeverSettles: options.serverRefreshNeverSettles ?? false,
       state: serverState,
