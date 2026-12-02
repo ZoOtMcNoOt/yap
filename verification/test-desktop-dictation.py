@@ -108,7 +108,13 @@ def main():
     )
     model_source.add_argument("--stage-model-in", type=Path,
                               help="Keep the verified models in a new directory for the installed desktop test")
+    model_source.add_argument("--prepare-installed-model", type=Path,
+                              help="Stage verified model files for the installed application")
     args = parser.parse_args()
+    if args.prepare_installed_model:
+        args.prepare_installed_model.mkdir(mode=0o700)
+        stage_model(args.prepare_installed_model)
+        return
     fixture = json.loads((ROOT / "server/model-pools.lock.json").read_bytes())["fixture"]
     audio = ROOT / fixture["path"]
     if hashlib.sha256(audio.read_bytes()).hexdigest() != fixture["sha256"]:

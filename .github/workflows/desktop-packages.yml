@@ -14,40 +14,33 @@ permissions:
   contents: read
 
 jobs:
-  package:
-    name: ${{ matrix.check_name }}
+  linux:
+    name: package (ubuntu-24.04, linux-x86_64)
+    runs-on: ubuntu-24.04
     strategy:
-      fail-fast: false
       matrix:
-        include:
-          - runner: ubuntu-24.04
-            sherpa_platform: linux-x86_64
-            check_name: package (ubuntu-24.04, linux-x86_64)
-          - runner: macos-15
-            sherpa_platform: macos-aarch64
-            check_name: package (macos-15, macos-aarch64)
-          - runner: windows-2025
-            sherpa_platform: windows-x86_64
-            check_name: windows-package
-    runs-on: ${{ matrix.runner }}
+        suite: [linux-package]
+        sherpa_platform: [linux-x86_64]
     timeout-minutes: 60
-    env:
+    env: &build-env
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_INCREMENTAL: "0"
-    steps:
+    steps: &smoke-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - if: matrix.suite != 'native-tests'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           version: 12.25.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - if: matrix.suite != 'native-tests'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
           package-manager-cache: false
       - name: Prepare the virtual CoreAudio input for installed dictation
-        if: runner.os == 'macOS'
+        if: matrix.suite == 'mac-dictation'
         run: bash verification/setup-macos-loopback.sh
       - name: Install Linux desktop dependencies
         if: runner.os == 'Linux'
@@ -67,15 +60,25 @@ jobs:
           python verification/stage-desktop-speech-runtime.py ${{ matrix.sherpa_platform }} "$env:RUNNER_TEMP"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           "SHERPA_ONNX_ARCHIVE_DIR=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld.exe" >> $env:GITHUB_ENV
       - name: Build native desktop package
-        if: runner.os != 'Windows'
+        if: runner.os != 'Windows' && matrix.suite != 'native-tests'
         working-directory: desktop/src-tauri
         run: |
           rustup show active-toolchain
           pnpm --dir .. install --frozen-lockfile
-          pnpm --dir .. tauri build --debug --ci -- --locked
+          if [[ "${{ matrix.suite }}" == mac-dictation ]]; then
+            python3 ../../verification/test-desktop-dictation.py --prepare-installed-model "$RUNNER_TEMP/installed-dictation" &
+            model=$!
+            pnpm --dir .. tauri build --debug --ci -- --locked --example nemotron_profile
+            wait "$model"
+            YAP_MODELS_DIR="$RUNNER_TEMP/installed-dictation/models" YAP_APP_DATA_DIR="$RUNNER_TEMP/dictation-verify" \
+              ./target/debug/examples/nemotron_profile --verify-model
+          else
+            pnpm --dir .. tauri build --debug --ci -- --locked
+          fi
       - name: Verify native dictation, recording imports, review exports and correction recovery
-        if: runner.os != 'Windows'
+        if: runner.os == 'Linux' || (runner.os == 'macOS' && matrix.suite == 'native-tests')
         working-directory: desktop/src-tauri
         run: |
           set -o pipefail
@@ -84,14 +87,10 @@ jobs:
             grep -Eq 'test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/native-desktop-tests.log"
           done
       - name: Transcribe the licensed recording with the pinned desktop recognizer
-        if: runner.os != 'Windows'
-        run: |
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            python3 verification/test-desktop-dictation.py --stage-model-in "$RUNNER_TEMP/installed-dictation"
-          else
-            python3 verification/test-desktop-dictation.py
-          fi
+        if: runner.os == 'Linux' || (runner.os == 'macOS' && matrix.suite == 'native-tests')
+        run: python3 verification/test-desktop-dictation.py
       - name: Run the linked ONNX dependency regression
+        if: runner.os == 'Linux' || matrix.suite == 'native-tests'
         working-directory: desktop/src-tauri
         shell: bash
         run: |
@@ -136,22 +135,75 @@ jobs:
               check_profile verify
             '
       - name: Install and launch the macOS app after ejecting its disk image
-        if: runner.os == 'macOS'
-        run: bash verification/test-macos-dmg.sh desktop/src-tauri/target/debug/bundle/dmg/*.dmg --live
+        if: matrix.suite == 'mac-package'
+        run: bash verification/test-macos-dmg.sh desktop/src-tauri/target/debug/bundle/dmg/*.dmg
+      - name: Dictate three times with the installed macOS app
+        if: matrix.suite == 'mac-dictation'
+        run: bash verification/test-macos-dmg.sh desktop/src-tauri/target/debug/bundle/dmg/*.dmg --dictation-only
 
       - name: Build Windows NSIS debug package
-        if: runner.os == 'Windows'
+        if: matrix.suite == 'windows-package'
         working-directory: desktop
         run: |
           pnpm install --frozen-lockfile
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          pnpm tauri build --debug --ci --bundles nsis -- --locked
+          $config = Join-Path $env:RUNNER_TEMP smoke-compression.json
+          '{"bundle":{"windows":{"nsis":{"compression":"zlib"}}}}' | Set-Content $config
+          pnpm tauri build --debug --ci --bundles nsis --config $config -- --locked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-ChildItem src-tauri/target/debug/bundle/nsis/*.exe | Select-Object Name,Length
       - name: Inspect available Windows audio endpoints
-        if: runner.os == 'Windows'
+        if: matrix.suite == 'windows-package'
         run: |
           $devices = @(Get-CimInstance Win32_PnPEntity -Filter "PNPClass = 'AudioEndpoint'" -ErrorAction Stop | Where-Object Present)
           if ($devices.Count) { $devices | Format-Table Status, FriendlyName } else { Write-Host "No present Windows audio endpoints." }
       - name: Reinstall the stock Windows package and reopen saved History offline
-        if: runner.os == 'Windows'
+        if: matrix.suite == 'windows-package'
         working-directory: desktop
         run: ./tests/scripts/smoke-nsis.ps1 -BundleDirectory ./src-tauri/target/debug/bundle/nsis -CheckOfflineHistory
+
+  mac:
+    name: macOS / ${{ matrix.suite }}
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [mac-package, mac-dictation, native-tests]
+        sherpa_platform: [macos-aarch64]
+    timeout-minutes: 60
+    env: *build-env
+    steps: *smoke-steps
+
+  windows:
+    name: Windows / ${{ matrix.suite }}
+    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [windows-package, native-tests]
+        sherpa_platform: [windows-x86_64]
+    timeout-minutes: 60
+    env: *build-env
+    steps: *smoke-steps
+
+  mac-result:
+    name: package (macos-15, macos-aarch64)
+    needs: mac
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require macOS package, dictation and native tests
+        env:
+          SMOKE_RESULT: ${{ needs.mac.result }}
+        run: test "$SMOKE_RESULT" = success
+
+  windows-result:
+    name: windows-package
+    needs: windows
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require Windows package and native tests
+        env:
+          SMOKE_RESULT: ${{ needs.windows.result }}
+        run: test "$SMOKE_RESULT" = success
