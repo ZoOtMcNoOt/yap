@@ -33,6 +33,7 @@ impl MediaOwnerInner {
             max_ttl,
             registry: Mutex::new(MediaRegistry {
                 capacity: capacity.max(1),
+                flac_playback: std::sync::Weak::new(),
                 entries: HashMap::new(),
                 order: VecDeque::new(),
             }),
@@ -41,6 +42,19 @@ impl MediaOwnerInner {
 
     pub(super) fn now(&self) -> Instant {
         (self.clock)()
+    }
+
+    // Only one unpadded, file-backed FLAC playback may be staged or held at once.
+    // An open range reader keeps its reservation until it drops the file.
+    pub(super) fn reserve_flac_playback(&self) -> Option<Arc<()>> {
+        let mut registry = self.registry.lock().ok()?;
+        registry.prune_expired(self.now(), self.idle_ttl, self.max_ttl);
+        if registry.flac_playback.upgrade().is_some() {
+            return None;
+        }
+        let slot = Arc::new(());
+        registry.flac_playback = Arc::downgrade(&slot);
+        Some(slot)
     }
 
     pub(super) fn insert_admission(&self, entry: MediaEntry) -> Result<String, String> {
@@ -131,6 +145,7 @@ impl MediaOwnerInner {
 }
 
 struct MediaRegistry {
+    flac_playback: std::sync::Weak<()>,
     capacity: usize,
     entries: HashMap<String, Arc<MediaEntry>>,
     order: VecDeque<String>,
@@ -157,7 +172,14 @@ impl MediaRegistry {
     }
 }
 
+pub(super) struct PrivateWav {
+    pub(super) file: File,
+    pub(super) length: u64,
+    pub(super) _reservation: Arc<()>,
+}
+
 pub(super) struct MediaEntry {
+    pub(super) private_wav: Option<PrivateWav>,
     pub(super) speaker_binding: Option<super::SpeakerPlaybackBinding>,
     created_at: Instant,
     last_used: Mutex<Instant>,
@@ -170,6 +192,7 @@ impl MediaEntry {
     pub(super) fn new(source: AuthorizedMediaSource, now: Instant) -> Self {
         Self {
             speaker_binding: None,
+            private_wav: None,
             created_at: now,
             last_used: Mutex::new(now),
             revoked: Arc::new(AtomicBool::new(false)),
@@ -179,11 +202,17 @@ impl MediaEntry {
     }
 
     pub(super) fn byte_length(&self) -> u64 {
-        self.source.byte_length()
+        self.private_wav
+            .as_ref()
+            .map_or_else(|| self.source.byte_length(), |wav| wav.length)
     }
 
     pub(super) fn mime(&self) -> &'static str {
-        self.source.mime
+        if self.private_wav.is_some() {
+            "audio/wav"
+        } else {
+            self.source.mime
+        }
     }
 
     pub(super) fn revoked(&self) -> &Arc<AtomicBool> {
@@ -195,7 +224,9 @@ impl MediaEntry {
     }
 
     pub(super) fn source_file(&self) -> &File {
-        &self.source.file
+        self.private_wav
+            .as_ref()
+            .map_or(&self.source.file, |wav| &wav.file)
     }
 
     pub(super) fn source_is_unchanged(&self) -> bool {

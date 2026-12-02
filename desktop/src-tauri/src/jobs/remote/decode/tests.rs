@@ -290,6 +290,31 @@ fn decoding_band_limits_before_it_resamples() {
 }
 
 #[test]
+fn canonical_flac_binds_raw_tags_and_the_exact_unpadded_normalization() {
+    let source = fixture("speaker-markers.flac");
+    let directory = scratch("raw-flac-tags");
+    let mut raw = std::fs::read(&source).unwrap();
+    let marker = b"Yap markers A";
+    let tag = raw.windows(marker.len()).position(|w| w == marker).unwrap() + marker.len() - 1;
+    for choice in [b'A', b'B'] {
+        raw[tag] = choice;
+        let input = directory.join("markers.flac");
+        std::fs::write(&input, &raw).unwrap();
+        let wav = directory.join(format!("{choice}.wav"));
+        let evidence = decode_to_canonical_wav(&input, &wav, &mut || Ok(())).unwrap();
+        let origin = evidence.original_flac.unwrap();
+        assert_eq!(origin.byte_length, raw.len() as u64);
+        assert_eq!(origin.sha256, super::super::artifact_io::sha256_bytes(&raw));
+        assert_eq!(evidence.output_sample_count, 118_961);
+        assert_eq!(
+            super::super::artifact_io::sha256_bytes(&std::fs::read(wav).unwrap()),
+            "2a9be7554b4348630e36ccaa5c687de227129e88e61d2370bf653f801c26cc52"
+        );
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
 fn flac_preserves_duration_and_content_through_canonical_normalization() {
     let original = std::fs::read(fixture("tone-44k-stereo.flac")).unwrap();
     assert_eq!(
@@ -297,6 +322,7 @@ fn flac_preserves_duration_and_content_through_canonical_normalization() {
         "6bf1c246ef250a3aa53f7481d953673c67eaef6537f34f8abb8ca4723ba36f6a"
     );
     let (evidence, bytes) = decode("tone-44k-stereo.flac");
+    assert!(evidence.original_flac.is_none());
     let reader = hound::WavReader::new(std::io::Cursor::new(&bytes)).unwrap();
     assert_eq!(reader.spec().channels, 1);
     assert_eq!(reader.spec().sample_rate, CANONICAL_SAMPLE_RATE_HZ);

@@ -11,7 +11,6 @@ import { gracefullyExitWdioApp } from "./graceful-wdio-app-exit.js";
 import { classifyNativeReadiness } from "./native-microphone-readiness.js";
 import {
   createTargetClientLanguageRoutingHardwareGate,
-  EXPECTED_CLIPBOARD_FALLBACK_FEEDBACK,
 } from "./target-client-language-routing-hardware.js";
 
 // Cohesion note: this spec keeps one ordered cross-window capture/save/delete
@@ -344,9 +343,9 @@ describe("Yap live overlay hardware capture", () => {
       expect(activeIndex).toBeGreaterThanOrEqual(0);
       expect(savingIndex).toBeGreaterThan(activeIndex);
       expect(idleIndex).toBeGreaterThan(savingIndex);
-      const terminalError = evidence.sessions[idleIndex].error;
-      const copiedToClipboard = terminalError === EXPECTED_CLIPBOARD_FALLBACK_FEEDBACK;
-      if (terminalError !== null && !copiedToClipboard) {
+      const { error, delivery } = evidence.sessions[idleIndex];
+      const copiedToClipboard = delivery?.status === "copied";
+      if (error !== null || (delivery && !copiedToClipboard)) {
         throw new Error("The terminal idle event reported an unexpected lifecycle error.");
       }
       expect(evidence.levels.length).toBeGreaterThan(0);
@@ -376,10 +375,13 @@ describe("Yap live overlay hardware capture", () => {
           root: { height: root.height, width: root.width },
         };
       }, expectedSurface);
-      // The failure pill is sized from its message, and the clipboard fallback
-      // is long enough to land on upstream's 420pt clamp rather than on its own
-      // arithmetic (59 characters would ask for 461).
-      expect(compact.root.width).toBe(copiedToClipboard ? 420 : 92);
+      if (copiedToClipboard) {
+        // Windows rounds the native logical width to a physical pixel.
+        const expectedWidth = Math.min(420, Math.max(180, [...delivery.message].length * 6.8 + 60));
+        expect(Math.abs(compact.root.width - expectedWidth)).toBeLessThanOrEqual(1);
+      } else {
+        expect(compact.root.width).toBe(92);
+      }
       expect(compact.root.height).toBe(38);
       expect(compact.island).toEqual(compact.root);
       expect(await browser.tauri.execute(() =>

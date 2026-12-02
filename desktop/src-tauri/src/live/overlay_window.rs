@@ -61,20 +61,56 @@ pub(crate) fn ensure_idle(app: &tauri::AppHandle) -> Result<(), String> {
     ensure_surface(app, "collapsed")
 }
 
+pub(crate) fn session_surface(view: &crate::live::state::LiveSessionView) -> &'static str {
+    use crate::live::state::LiveSessionStatus;
+
+    match view.status {
+        LiveSessionStatus::Idle if view.has_feedback() => "feedback",
+        LiveSessionStatus::Idle => "collapsed",
+        LiveSessionStatus::Blocked => "feedback",
+        LiveSessionStatus::Armed => "initializing",
+        LiveSessionStatus::Listening | LiveSessionStatus::Speaking => "recording",
+        LiveSessionStatus::Saving | LiveSessionStatus::Settling => "processing",
+    }
+}
+
+pub(crate) fn show_session_surface(
+    app: &tauri::AppHandle,
+    view: &crate::live::state::LiveSessionView,
+) -> Result<(), String> {
+    ensure_surface_for(app, session_surface(view), view)
+}
+
+pub(crate) fn present_completion(
+    app: &tauri::AppHandle,
+    view: &crate::live::state::LiveSessionView,
+) -> Result<(), String> {
+    if view.has_feedback() || view.visibility == crate::live::state::LiveOverlayVisibility::Enabled
+    {
+        return show_session_surface(app, view);
+    }
+    if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
+        window.hide().map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
 pub(crate) fn focus_controls(app: &tauri::AppHandle) -> Result<(), String> {
     let view = app.state::<crate::live::LiveSessionState>().snapshot();
-    if view.visibility != crate::live::state::LiveOverlayVisibility::Enabled {
+    let window = app
+        .get_webview_window(WINDOW_LABEL)
+        .ok_or_else(|| "Live overlay window is unavailable.".to_string())?;
+    if view.is_hidden_idle()
+        || (view.visibility == crate::live::state::LiveOverlayVisibility::Hidden
+            && !window.is_visible().map_err(|error| error.to_string())?)
+    {
         return Err("Live overlay controls are hidden.".into());
     }
-    if crate::live::state::is_live_session_started(view.status)
-        || view.status == crate::live::state::LiveSessionStatus::Blocked
-    {
-        ensure_active(app)?;
-    } else {
-        ensure_idle(app)?;
-    }
-    app.get_webview_window(WINDOW_LABEL)
-        .ok_or_else(|| "Live overlay window is unavailable.".to_string())?
+    show_session_surface(app, &view)?;
+    #[cfg(target_os = "linux")]
+    return with_gtk_overlay(&window, focus_gtk_controls);
+    #[cfg(not(target_os = "linux"))]
+    window
         .set_focus()
         .map_err(|error| format!("Failed to focus live overlay controls: {error}"))
 }
@@ -91,14 +127,7 @@ pub(crate) fn recover(app: &tauri::AppHandle) {
     {
         return;
     }
-    let result = if crate::live::state::is_live_session_started(view.status)
-        || view.status == crate::live::state::LiveSessionStatus::Blocked
-    {
-        ensure_active(app)
-    } else {
-        ensure_idle(app)
-    };
-    if let Err(error) = result {
+    if let Err(error) = show_session_surface(app, &view) {
         crate::diagnostics::log(&format!("live overlay recovery failed: {error}"));
     }
 }
@@ -148,10 +177,12 @@ fn active_trigger_mode(
 }
 
 fn message_chars(view: &crate::live::state::LiveSessionView) -> usize {
-    view.error
-        .as_deref()
-        .map(|message| message.chars().count())
-        .unwrap_or(0)
+    let error = view.error.as_deref().unwrap_or_default().chars().count();
+    let delivery = view
+        .delivery
+        .as_ref()
+        .map_or(0, |delivery| delivery.message.chars().count());
+    error + delivery + usize::from(error > 0 && delivery > 0)
 }
 
 pub(crate) fn ensure_surface(app: &tauri::AppHandle, surface: &str) -> Result<(), String> {
@@ -174,20 +205,16 @@ pub(crate) fn ensure_surface_for(
         position(app, &window, width)?;
         apply_visible_region(&window, width, height)?;
         IDLE_COLLAPSED_ACTIVE.store(surface == "collapsed", Ordering::Release);
-        // On macOS showing a visible NSWindow makes it key. Refreshing the pill
-        // must leave keyboard focus in the workspace or the user's current app.
-        #[cfg(target_os = "macos")]
+        // Refreshing a visible pill does not need to map or activate it again.
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if window.is_visible().unwrap_or(false) {
             return Ok(());
         }
-        window
-            .show()
-            .map_err(|err| format!("Failed to show live overlay: {err}"))?;
-        return Ok(());
+        return show_overlay(&window);
     }
 
     let (x, y) = position_for_width(app, width);
-    let window = tauri::WebviewWindowBuilder::new(
+    let builder = tauri::WebviewWindowBuilder::new(
         app,
         WINDOW_LABEL,
         tauri::WebviewUrl::App("index.html?window=live-overlay".into()),
@@ -196,16 +223,21 @@ pub(crate) fn ensure_surface_for(
     .inner_size(width, height)
     .position(x, y)
     .decorations(false)
-    .resizable(false)
+    .resizable(cfg!(target_os = "linux"))
     .closable(false)
     .transparent(true)
     .shadow(false)
     .always_on_top(true)
     .skip_taskbar(true)
     .focused(false)
-    .focusable(true)
-    .build()
-    .map_err(|err| format!("Failed to create live overlay: {err}"))?;
+    .focusable(true);
+    #[cfg(target_os = "linux")]
+    let builder = builder
+        .inner_size_constraints(linux_surface_constraints(width, height))
+        .visible(false);
+    let window = builder
+        .build()
+        .map_err(|err| format!("Failed to create live overlay: {err}"))?;
     window
         .set_focusable(true)
         .map_err(|err| format!("Failed to make live overlay keyboard accessible: {err}"))?;
@@ -213,6 +245,8 @@ pub(crate) fn ensure_surface_for(
     apply_visible_region(&window, width, height)?;
     IDLE_COLLAPSED_ACTIVE.store(surface == "collapsed", Ordering::Release);
     position(app, &window, width)?;
+    #[cfg(target_os = "linux")]
+    show_overlay(&window)?;
     Ok(())
 }
 
@@ -231,6 +265,11 @@ const REVEAL_RETRACT_MARGIN: f64 = 28.0;
 const REVEAL_ZONE_HEIGHT: f64 = 12.0;
 
 static OVERLAY_REVEALED: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn is_revealed() -> bool {
+    OVERLAY_REVEALED.load(Ordering::Acquire)
+}
+
 // A brand-new install holds the island out instead of tucking it away. The
 // bezel reveal made the resting island invisible, which is right for someone
 // who knows it exists and a dead end for someone who does not — there is no
@@ -291,21 +330,22 @@ fn cursor_reveals_pill(
 /// every poll.
 pub(crate) fn sync_reveal(app: &tauri::AppHandle) {
     let view = app.state::<crate::live::LiveSessionState>().snapshot();
-    if view.visibility != crate::live::state::LiveOverlayVisibility::Enabled {
+    if view.is_hidden_idle() {
         return;
     }
     let Some(window) = app.get_webview_window(WINDOW_LABEL) else {
         return;
     };
-    let was_revealed = OVERLAY_REVEALED.load(Ordering::Acquire);
+    let was_revealed = is_revealed();
 
     // Anything that is not a resting idle island holds the pill out: the user
     // is dictating, transcribing, being told something failed — or has never
     // dictated at all, in which case the island is the only thing teaching
     // them it exists.
     let revealed = view.status != crate::live::state::LiveSessionStatus::Idle
-        || view.error.is_some()
+        || view.has_feedback()
         || FIRST_RUN_HOLD.load(Ordering::Acquire)
+        || window.is_focused().unwrap_or(false)
         || cursor_reveals_the_pill_now(app, &window, was_revealed);
 
     if revealed == was_revealed {
@@ -314,7 +354,7 @@ pub(crate) fn sync_reveal(app: &tauri::AppHandle) {
     OVERLAY_REVEALED.store(revealed, Ordering::Release);
     // A retracted strip must not eat clicks meant for the desktop beneath it.
     let _ = window.set_ignore_cursor_events(!revealed);
-    crate::live::events::emit_overlay_reveal(app, revealed);
+    crate::live::events::emit_overlay_session(app, &view);
 }
 
 fn cursor_reveals_the_pill_now(
@@ -372,7 +412,26 @@ pub(crate) fn follow_cursor_if_idle(app: &tauri::AppHandle) {
     let _ = position_on_monitor(&window, &target_monitor, DEFAULT_WIDTH);
 }
 
+// GTK fixes a non-resizable window at its natural size, which can be 200×200
+// for a WebKit view. Keep GTK resizable and lock both bounds to the current
+// logical frame so the window manager gives the editor the space around it.
+#[cfg(target_os = "linux")]
+fn linux_surface_constraints(width: f64, height: f64) -> tauri::WindowSizeConstraints {
+    let width = Some(tauri::LogicalUnit::new(width).into());
+    let height = Some(tauri::LogicalUnit::new(height).into());
+    tauri::WindowSizeConstraints {
+        min_width: width,
+        min_height: height,
+        max_width: width,
+        max_height: height,
+    }
+}
+
 fn ensure_dimensions(window: &tauri::WebviewWindow, width: f64, height: f64) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    window
+        .set_size_constraints(linux_surface_constraints(width, height))
+        .map_err(|err| format!("Failed to constrain live overlay: {err}"))?;
     let scale = window
         .scale_factor()
         .map_err(|err| format!("Failed to read live overlay scale: {err}"))?;
@@ -575,6 +634,64 @@ fn make_system_window(window: &tauri::WebviewWindow) -> Result<(), String> {
         .map_err(|err| format!("Failed to refresh live overlay window style: {err}"))?;
     }
     Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn focus_gtk_controls(
+    window: &tauri::WebviewWindow,
+    gtk: &gtk::ApplicationWindow,
+) -> tauri::Result<()> {
+    use gtk::prelude::*;
+
+    let x11 = gtk
+        .window()
+        .and_then(|surface| surface.downcast::<gdkx11::X11Window>().ok());
+    if let Some(x11) = x11.filter(|_| gtk.is_mapped()) {
+        // Global shortcuts carry no GTK event time. Presenting with zero can
+        // reuse an old Settings click and the window manager rejects activation.
+        // GDK's server-time round trip requires property-change notifications.
+        let surface: &gtk::gdk::Window = x11.upcast_ref();
+        surface.set_events(surface.events() | gtk::gdk::EventMask::PROPERTY_CHANGE_MASK);
+        gtk.present_with_time(gdkx11::functions::x11_get_server_time(&x11));
+        return Ok(());
+    }
+    window.set_focus()
+}
+
+#[cfg(target_os = "linux")]
+fn show_overlay(window: &tauri::WebviewWindow) -> Result<(), String> {
+    use gtk::prelude::GtkWindowExt;
+
+    with_gtk_overlay(window, |overlay, gtk| {
+        gtk.set_focus_on_map(false);
+        overlay.show()
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn with_gtk_overlay(
+    window: &tauri::WebviewWindow,
+    action: fn(&tauri::WebviewWindow, &gtk::ApplicationWindow) -> tauri::Result<()>,
+) -> Result<(), String> {
+    let overlay = window.clone();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    window
+        .run_on_main_thread(move || {
+            let result = overlay.gtk_window().and_then(|gtk| action(&overlay, &gtk));
+            let _ = sender.send(result);
+        })
+        .map_err(|err| format!("Failed to schedule the live overlay on GTK: {err}"))?;
+    receiver
+        .recv()
+        .map_err(|err| format!("GTK closed before updating the live overlay: {err}"))?
+        .map_err(|err| format!("Failed to update live overlay on GTK: {err}"))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn show_overlay(window: &tauri::WebviewWindow) -> Result<(), String> {
+    window
+        .show()
+        .map_err(|err| format!("Failed to show live overlay: {err}"))
 }
 
 #[cfg(not(target_os = "windows"))]

@@ -1,10 +1,14 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { installQueuedServerBridge, languageCalls, serverCalls } from "./app-server-bridge";
 
-async function expectNoImplicitSetup(page: import("@playwright/test").Page) {
-  const calls = await page.evaluate(() => (globalThis as unknown as {
+function nativeCalls(page: Page) {
+  return page.evaluate(() => (globalThis as unknown as {
     __queuedServerBoundaryTest: { calls: string[] };
   }).__queuedServerBoundaryTest.calls);
+}
+
+async function expectNoImplicitSetup(page: Page) {
+  const calls = await nativeCalls(page);
   for (const command of ["fallback_model_install", "start_live_session", "start_live_overlay_session", "preflight_input_device", "recording_jobs_pick_imports", "sign_in_to_server"]) {
     expect(calls).not.toContain(command);
   }
@@ -141,6 +145,51 @@ test("compact first run opens the missing model settings without starting an ins
   await expect(page.getByRole("heading", { name: "Recording library", exact: true })).toBeFocused();
   await expectNoImplicitSetup(page);
 });
+
+for (const width of [360, 640]) {
+  test(`an offline recording import can inspect its saved address without connecting at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 480 });
+    const url = "https://recordings.example.test";
+    await installQueuedServerBridge(page, "offline", {
+      primaryLanguageUnconfirmed: true, configuredServerUrl: url, localModelStatus: "missing",
+    });
+    await page.goto("/");
+    const welcome = page.getByRole("dialog");
+    await welcome.getByRole("button", { name: "Confirm language" }).press("Enter");
+    await welcome.getByRole("button", { name: "View recording queue" }).press("Enter");
+    await expect(page.getByRole("heading", { name: "Recording server unavailable" })).toBeFocused();
+    await page.keyboard.press("Tab");
+    const retry = page.getByRole("button", { name: "Retry connection" });
+    await expect(retry).toBeFocused();
+    const connectionCalls = async () => (await nativeCalls(page)).filter(
+      command => command === "refresh_server_connection" || command === "probe_local_server",
+    );
+    const beforeInspection = await connectionCalls();
+
+    await page.keyboard.press("Tab");
+    const check = page.getByRole("button", { name: "Check server settings" });
+    await expect(check).toBeFocused();
+    await expect(check).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Enter");
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    const organization = settings.getByRole("button", { name: "Organization server" });
+    await expect(organization).toHaveAttribute("aria-expanded", "true");
+    await expect(organization).toBeFocused();
+    await expect(settings.getByRole("textbox", { name: "Server URL" })).toHaveValue(url);
+    expect(await connectionCalls()).toEqual(beforeInspection);
+
+    await page.keyboard.press("Escape");
+    await expect(settings).toHaveCount(0);
+    await expect(check).toBeFocused();
+    await expect(page.getByRole("button", { name: "Select offline-interview.wav" })).toBeVisible();
+    expect(await connectionCalls()).toEqual(beforeInspection);
+    await page.keyboard.press("Shift+Tab");
+    await expect(retry).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect.poll(connectionCalls).toEqual([...beforeInspection, "refresh_server_connection"]);
+    await expectNoImplicitSetup(page);
+  });
+}
 
 test("installed model routes directly to microphone controls without requesting capture", async ({ page }) => {
   await installQueuedServerBridge(page, "not_set", { primaryLanguageUnconfirmed: true });

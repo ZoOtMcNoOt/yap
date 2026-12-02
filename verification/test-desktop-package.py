@@ -5,6 +5,7 @@ import configparser
 import json
 import os
 import plistlib
+import re
 import signal
 import socket
 import subprocess
@@ -64,6 +65,9 @@ def main() -> None:
             env.update(NO_AT_BRIDGE="0", GTK_MODULES="gail:atk-bridge")
         log = profile / "logs/yap.log"
         previous_starts = log.read_text().count(" app start") if log.exists() else 0
+        check_idle_overlay = sys.platform == "linux" and not args.recover and previous_starts == 0
+        if check_idle_overlay:
+            env["GDK_SCALE"] = "1"
         command = [executable]
         if args.macos_app and args.recover:
             command = [*macos_offline_prefix(), executable]
@@ -100,6 +104,8 @@ def main() -> None:
             time.sleep(3)
             if process.poll() is not None:
                 raise RuntimeError("Packaged app exited immediately after startup")
+            if check_idle_overlay:
+                verify_linux_live_overlay(process.pid)
             if args.recover:
                 checks = Path(__file__).resolve().parent
                 reference = checks / "fixtures/package-profile/local-dictation/live-s-package-dictation.txt"
@@ -283,7 +289,7 @@ def verify_debian_history(pid: int, reference: Path, destination: Path, revision
     print("Installed Debian History reopened the saved transcript and copied its complete text to the X11 clipboard.")
 
     verify_gtk_export(f"Export original transcript for {name}", "Export original transcript", destination,
-                      "Export cancelled", "Transcript exported")
+                      "Export cancelled", "Transcript exported", workspace_pid=pid)
     subprocess.run(["xdotool", "key", "Escape"], check=True, timeout=5)
     def press(label):
         button = wait_for(label, lambda n: is_button(n, label))
@@ -391,7 +397,29 @@ def verify_debian_history(pid: int, reference: Path, destination: Path, revision
                               "Word timing export cancelled", f"Word timings for revision {number} exported")
 
 
-def verify_gtk_export(label: str, title: str, destination: Path, cancelled: str, saved: str) -> None:
+def verify_linux_dialog_parent(pid: int, title: str) -> None:
+    def visible_window(name: str) -> int:
+        result = subprocess.check_output(
+            ["xdotool", "search", "--all", "--onlyvisible", "--pid", str(pid), "--name", f"^{re.escape(name)}$"],
+            text=True, timeout=3,
+        )
+        window, = result.split()
+        return int(window)
+
+    workspace = visible_window("Yap")
+    dialog = visible_window(title)
+    parent = subprocess.check_output(
+        ["xprop", "-id", hex(dialog), "WM_TRANSIENT_FOR"], text=True, timeout=3,
+        env={**os.environ, "LC_ALL": "C"},
+    ).strip()
+    match = re.fullmatch(r"WM_TRANSIENT_FOR\(WINDOW\): window id # (0x[\da-fA-F]+)", parent)
+    if not match or int(match[1], 16) != workspace:
+        raise RuntimeError(f"{title} ({dialog:#x}) must be parented to Yap ({workspace:#x}), got {parent}")
+    print(f"Installed Debian Save dialog {dialog:#x} belongs to the visible Yap workspace {workspace:#x}.", flush=True)
+
+
+def verify_gtk_export(label: str, title: str, destination: Path, cancelled: str, saved: str,
+                      *, workspace_pid: int | None = None) -> None:
     from desktop_accessibility import descendants, has_text, wait_for
 
     def open_picker():
@@ -404,6 +432,8 @@ def verify_gtk_export(label: str, title: str, destination: Path, cancelled: str,
     existing = set(destination.parent.iterdir())
     for action in ("Cancel", "Save"):
         picker = open_picker()
+        if action == "Cancel" and workspace_pid is not None:
+            verify_linux_dialog_parent(workspace_pid, picker.name)
         name = next(n for n in descendants(picker) if has_text(n, destination.name))
         if not name.queryEditableText().setTextContents(str(destination)):
             raise RuntimeError("Could not enter the export filename")
@@ -415,6 +445,33 @@ def verify_gtk_export(label: str, title: str, destination: Path, cancelled: str,
             if set(destination.parent.iterdir()) != existing:
                 raise RuntimeError("Cancelling export created a file")
     wait_for("saved export", lambda n: has_text(n, saved))
+
+
+def verify_linux_live_overlay(pid: int) -> None:
+    window = subprocess.check_output(
+        ["xdotool", "search", "--all", "--onlyvisible", "--sync", "--limit", "1",
+         "--pid", str(pid), "--name", "^Yap Live$"],
+        text=True, timeout=8,
+    ).strip()
+
+    def wait_size(width: int, height: int) -> None:
+        deadline = time.monotonic() + 4
+        while True:
+            geometry = subprocess.check_output(
+                ["xdotool", "getwindowgeometry", "--shell", window], text=True, timeout=3,
+            )
+            fields = dict(line.split("=", 1) for line in geometry.splitlines())
+            actual = (int(fields["WIDTH"]), int(fields["HEIGHT"]))
+            if actual == (width, height):
+                return
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"Visible Yap Live X11 surface is {actual}, expected {(width, height)} at 1×")
+            time.sleep(0.1)
+
+    wait_size(92, 38)
+    subprocess.run(["xdotool", "mousemove", "--window", window, "46", "19"], check=True, timeout=3)
+    wait_size(180, 96)
+    print("Installed Yap Live occupies 92×38 at rest and expands to 180×96 on pointer hover.")
 
 
 def linux_window_is_visible() -> bool:

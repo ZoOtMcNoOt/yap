@@ -53,6 +53,46 @@ test("a recording started during overlay subscription exposes the finish control
   await expect(page.getByRole("button", { name: "Finish recording" })).toBeVisible();
 });
 
+test("a first-run island already revealed by native opens Home from the screen edge", async ({ page }) => {
+  await page.setViewportSize({ width: 180, height: 96 });
+  await installNativeIdleOverlay(page);
+  await page.goto("/?window=live-overlay");
+  await expect(page.getByTestId("live-overlay-island")).toHaveAttribute("data-overlay-revealed", "true");
+  await page.mouse.move(90, 5);
+  const library = page.getByRole("button", { name: "Open recording library" });
+  await expect(library).toBeInViewport({ ratio: 1 });
+  await library.click();
+  await expect.poll(() => page.evaluate(() => (window as Window & { openedWorkspace?: string }).openedWorkspace))
+    .toBe("home");
+});
+
+test("returning to the editor retracts expanded keyboard controls and restores the resting native frame", async ({ page, context }) => {
+  const editor = await context.newPage();
+  await editor.setContent('<textarea aria-label="Editor" style="width:300px;height:150px"></textarea>');
+  await page.setViewportSize({ width: 180, height: 96 });
+  await installNativeIdleOverlay(page);
+  await page.bringToFront();
+  await page.goto("/?window=live-overlay");
+  const island = page.getByTestId("live-overlay-island");
+  await expect(island).toHaveAttribute("data-overlay-revealed", "true");
+  await page.mouse.move(250, 130);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Start dictating" })).toBeFocused();
+  const surface = () => page.evaluate(() => (window as Window & { requestedSurface?: string }).requestedSurface);
+  await expect.poll(surface).toBe("expanded");
+
+  await editor.bringToFront();
+  await editor.mouse.click(90, 85);
+  await expect(editor.getByRole("textbox")).toBeFocused();
+  // The installed WebView can retain document focus on a control while the
+  // native window loses focus to the editor and updates its reveal snapshot.
+  await page.evaluate(() => (window as Window & { retractNativeOverlay(): void }).retractNativeOverlay());
+  await expect(island).toHaveAttribute("data-overlay-revealed", "false");
+  await expect.poll(surface).toBe("collapsed");
+  await expect(page.getByRole("button", { name: "Start dictating" })).toHaveCount(0);
+});
+
 test("dictation transitions update one persistent screen-reader announcement", async ({ page }) => {
   await openOverlayPreview(page);
   const region = page.getByRole("status");
@@ -68,7 +108,7 @@ test("dictation transitions update one persistent screen-reader announcement", a
     await expect(region).toHaveAttribute("aria-live", "polite");
   }
   await setLiveView(page, { status: "idle", hasFinalText: true });
-  await expect(region).toHaveText("Dictation finished. Transcript inserted.");
+  await expect(region).toHaveText("Dictation finished.");
   await setLiveView(page, { status: "blocked", hasFinalText: false });
   const alert = page.getByRole("alert");
   await expect(alert).toHaveText("Dictation failed.");
@@ -76,6 +116,173 @@ test("dictation transitions update one persistent screen-reader announcement", a
   await expect(alert).toHaveText("Dictation failed. Mic denied");
   await expect(alert).toHaveAttribute("aria-live", "assertive");
   expect(await alert.evaluate((node, previous) => node === previous, initialRegion)).toBe(true);
+});
+
+test("saved dictation opens Home by keyboard and clipboard delivery needs no retry", async ({ page }) => {
+  await openOverlayPreview(page);
+  await page.setViewportSize({ width: 480, height: 140 });
+  await installInvokeCapture(page);
+  const root = page.getByRole("toolbar", { name: "Yap dictation controls" });
+  const copyFromHome = { status: "copyFromHome", noticeId: "saved-1", message: "Transcript saved. Copy it from Home." };
+  const copied = { status: "copied", message: "Transcript copied. Press Ctrl+V to paste." };
+  await setLiveView(page, { status: "saving" });
+  await setLiveView(page, { status: "idle", hasFinalText: true, delivery: copyFromHome });
+  await expect(root.getByRole("status")).toHaveText(copyFromHome.message);
+  await expect(root.getByRole("status")).toHaveAttribute("aria-live", "polite");
+  const home = root.getByRole("button", { name: "Open Home" });
+  await expectControlsInside(root, [home]);
+  await expect(root.getByRole("button", { name: "Retry dictation" })).toHaveCount(0);
+  const textWithinPill = await root.evaluate(pill => {
+    const paragraph = pill.querySelector("p")!;
+    const text = document.createRange();
+    text.selectNodeContents(paragraph);
+    const bounds = pill.getBoundingClientRect();
+    return paragraph.scrollWidth <= paragraph.clientWidth && [...text.getClientRects()].every(line =>
+      line.top >= bounds.top && line.bottom <= bounds.bottom);
+  });
+  expect(textWithinPill).toBe(true);
+  await page.keyboard.press("Tab");
+  await expect(home).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => capturedWorkspace(page)).toEqual({ workspace: "home", noticeId: copyFromHome.noticeId });
+  await setLiveView(page, { delivery: copied });
+  await expect(root.getByRole("status")).toHaveText(copied.message);
+  await expect(root.getByRole("alert")).toHaveCount(0);
+  await expect(root.getByRole("button")).toHaveCount(0);
+  await expect(root.locator("p")).toHaveText(copied.message);
+});
+
+type HomeRecoveryBridge = {
+  attempts: Array<{ workspace?: string; noticeId?: string }>;
+  rejectPending: () => void;
+  update: (status: "idle" | "listening", noticeId: string) => Promise<void>;
+};
+
+test("Open Home recovers from a native rejection without losing the saved notice or keyboard focus", async ({ page }) => {
+  const unhandled: string[] = [];
+  page.on("pageerror", error => unhandled.push(error.message));
+  await page.setViewportSize({ width: 305, height: 38 });
+  const message = "Transcript saved. Copy it from Home.";
+  await page.addInitScript((message) => {
+    let nextId = 0;
+    let sessionHandler = 0;
+    const callbacks = new Map<number, () => void>();
+    let status: "idle" | "listening" = "idle";
+    let noticeId = "saved-1";
+    const fixture: HomeRecoveryBridge = {
+      attempts: [],
+      rejectPending() { throw new Error("No pending Home request"); },
+      async update(next, nextNoticeId) {
+        status = next;
+        noticeId = nextNoticeId;
+        callbacks.get(sessionHandler)?.();
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+      },
+    };
+    Object.assign(window, {
+      isTauri: true,
+      homeRecovery: fixture,
+      __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
+      __TAURI_INTERNALS__: {
+        transformCallback(callback: () => void) {
+          callbacks.set(++nextId, callback);
+          return nextId;
+        },
+        async invoke(command: string, args?: { event?: string; handler?: number; workspace?: string; noticeId?: string }) {
+          if (command === "plugin:event|listen") {
+            if (args?.event === "live-overlay-session") sessionHandler = args.handler!;
+            return ++nextId;
+          }
+          if (command === "live_overlay_status") return {
+            captureMode: "toggle", visibility: "enabled", hasFinalText: status === "idle", status,
+            delivery: status === "idle" ? { status: "copyFromHome", message, noticeId } : null,
+          };
+          if (command === "show_main_workspace") {
+            fixture.attempts.push({ workspace: args?.workspace, noticeId: args?.noticeId });
+            if ([1, 4].includes(fixture.attempts.length)) throw new Error("private native diagnostic");
+            if (fixture.attempts.length === 3) await new Promise<void>((_resolve, reject) => {
+              fixture.rejectPending = () => reject(new Error("private late diagnostic"));
+            });
+          }
+        },
+      },
+    });
+  }, message);
+  await page.goto("/?window=live-overlay");
+  const root = page.getByRole("toolbar");
+  const open = root.getByRole("button", { name: "Open Home", exact: true });
+  await expect(root.getByRole("status")).toHaveText(message);
+  const attempts = () => page.evaluate(() =>
+    (window as Window & { homeRecovery: HomeRecoveryBridge }).homeRecovery.attempts);
+  const update = (status: "idle" | "listening", noticeId: string) => page.evaluate(
+    ({ status, noticeId }) => (window as Window & { homeRecovery: HomeRecoveryBridge }).homeRecovery.update(status, noticeId),
+    { status, noticeId },
+  );
+  const firstHome = { workspace: "home", noticeId: "saved-1" };
+  expect(await attempts()).toEqual([]);
+  await page.keyboard.press("Tab");
+  await expect(open).toBeFocused();
+  await page.keyboard.press("Enter");
+  const retry = root.getByRole("button", { name: "Try again to open Home" });
+  await expect(root.getByRole("alert")).toHaveText("Couldn’t open Home. Try again.");
+  await expect(root.getByRole("status")).toHaveText(message);
+  await update("idle", "saved-1");
+  await expect(root.getByRole("alert")).toHaveText("Couldn’t open Home. Try again.");
+  await expect(retry).toBeFocused();
+  await expectControlsInside(root, [retry]);
+  await page.keyboard.press("Enter");
+  await expect(open).toBeFocused();
+  await expect(root.getByRole("alert")).toHaveCount(0);
+  await expect.poll(attempts).toEqual([firstHome, firstHome]);
+
+  await page.keyboard.press("Enter");
+  await expect.poll(attempts).toEqual([firstHome, firstHome, firstHome]);
+  await update("idle", "saved-1");
+  await page.keyboard.press("Enter");
+  expect(await attempts()).toEqual([firstHome, firstHome, firstHome]);
+
+  // A different recording can produce exactly the same visible message.
+  await update("idle", "saved-2");
+  await page.evaluate(async () => {
+    (window as Window & { homeRecovery: HomeRecoveryBridge }).homeRecovery.rejectPending();
+    await new Promise(requestAnimationFrame);
+  });
+  await expect(open).toBeVisible();
+  await expect(root.getByRole("alert")).toHaveCount(0);
+  await open.click();
+  await expect(retry).toBeVisible();
+  expect((await attempts()).at(-1)).toEqual({ workspace: "home", noticeId: "saved-2" });
+  await update("listening", "");
+  await expect(root.getByRole("status")).toHaveText("Listening.");
+  await update("idle", "saved-3");
+  await expect(open).toBeVisible();
+  await expect(root.getByRole("status")).toHaveText(message);
+  await expect(root.getByRole("alert")).toHaveCount(0);
+  expect(unhandled).toEqual([]);
+});
+
+test("a delivery failure stays distinct from a capture error and a saved recovery", async ({ page }) => {
+  await openOverlayPreview(page);
+  await page.setViewportSize({ width: 480, height: 140 });
+  const root = page.getByRole("toolbar", { name: "Yap dictation controls" });
+  const message = "Could not copy the transcript.";
+  await setLiveView(page, { status: "idle", delivery: { status: "unavailable", message } });
+  await expect(root.getByRole("alert")).toHaveText(message);
+  await expect(root.locator("p")).toHaveText(message);
+  await expect(root.getByRole("button")).toHaveCount(0);
+
+  const error = "The microphone disconnected.";
+  const saved = "Transcript saved. Copy it from Home.";
+  await setLiveView(page, { error, delivery: { status: "copyFromHome", noticeId: "saved-1", message: saved } });
+  await expect(root.getByRole("alert")).toHaveText(`${error} ${saved}`);
+  await expect(root.getByRole("alert")).toHaveAttribute("aria-live", "assertive");
+  await expect(root.locator("p")).toHaveText([error, saved]);
+  await expectControlsInside(root, [root.getByRole("button", { name: "Open Home" })]);
+
+  await setLiveView(page, { status: "blocked", error, delivery: null });
+  await expect(root.getByRole("button", { name: "Open Home" })).toHaveCount(0);
+  await expect(root.getByRole("button", { name: "Retry dictation" })).toBeVisible();
 });
 
 test("hidden idle preference renders no island", async ({ page }) => {
@@ -120,12 +327,12 @@ test("the collapsed island expands downward without taking focus", async ({ page
   await expectExactFrame(root, frames.expanded);
   await expectSameFrame(root, island);
   await expect(page.getByRole("button", { name: "Start dictating" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Open scratch" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Open transform" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open recording library" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open transcript correction" })).toBeVisible();
   await expectControlsInside(island, [
     page.getByRole("button", { name: "Start dictating" }),
-    page.getByRole("button", { name: "Open scratch" }),
-    page.getByRole("button", { name: "Open transform" }),
+    page.getByRole("button", { name: "Open recording library" }),
+    page.getByRole("button", { name: "Open transcript correction" }),
   ]);
   // Visual evidence is captured with the design refresh. The former pixel
   // baseline describes the retired palette; geometry, focus and motion gates
@@ -143,8 +350,8 @@ test("keyboard focus expands the island and exposes 40-pixel primary actions", a
 
   const actions = [
     page.getByRole("button", { name: "Start dictating" }),
-    page.getByRole("button", { name: "Open scratch" }),
-    page.getByRole("button", { name: "Open transform" }),
+    page.getByRole("button", { name: "Open recording library" }),
+    page.getByRole("button", { name: "Open transcript correction" }),
   ];
   await page.keyboard.press("Tab");
   await expect(actions[0]).toBeFocused();
@@ -173,8 +380,8 @@ test("focused Start dictating preserves native Enter activation", async ({ page 
 
 test("focused workspace controls preserve native Enter and Space activation", async ({ page }) => {
   for (const action of [
-    { key: "Enter", label: "Open scratch", tabs: 2, workspace: "home" },
-    { key: "Space", label: "Open transform", tabs: 3, workspace: "correct" },
+    { key: "Enter", label: "Open recording library", tabs: 2, workspace: "home" },
+    { key: "Space", label: "Open transcript correction", tabs: 3, workspace: "correct" },
   ]) {
     await openOverlayPreview(page);
     await installInvokeCapture(page);
@@ -186,10 +393,11 @@ test("focused workspace controls preserve native Enter and Space activation", as
       await page.keyboard.press("Tab");
     }
     await expect(control).toBeFocused();
+    await expect(control).toHaveAttribute("title", action.label);
 
     await page.keyboard.press(action.key);
 
-    await expect.poll(() => capturedWorkspace(page)).toBe(action.workspace);
+    await expect.poll(() => capturedWorkspace(page)).toEqual({ workspace: action.workspace });
   }
 });
 
@@ -413,7 +621,7 @@ test("live state transitions keep the reused window equal to visible content", a
   await expect(root).toHaveAttribute("data-overlay-surface", "success");
   await expectExactFrame(root, frames.success);
   await expectSameFrame(root, island);
-  await expect(page.getByText("Saved")).toBeVisible();
+  await expect(page.getByText("Finished", { exact: true })).toBeVisible();
 
   await setLiveView(page, {
     error: "Mic denied",
@@ -454,6 +662,40 @@ test("the island settles to the latest recording state after hover and collapse"
   await expect(page.getByRole("button", { name: "Finish recording" })).toBeVisible();
 });
 
+async function installNativeIdleOverlay(page: Page) {
+  await page.addInitScript(() => {
+    let nextId = 0;
+    let revealed = true;
+    let sessionHandler = 0;
+    const callbacks = new Map<number, () => void>();
+    Object.assign(window, {
+      retractNativeOverlay() {
+        revealed = false;
+        callbacks.get(sessionHandler)?.();
+      },
+      isTauri: true,
+      __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
+      __TAURI_INTERNALS__: {
+        transformCallback(callback: () => void) {
+          callbacks.set(++nextId, callback);
+          return nextId;
+        },
+        async invoke(command: string, args?: { event?: string; handler?: number; workspace?: string; surface?: string }) {
+          if (command === "plugin:event|listen") {
+            if (args?.event === "live-overlay-session") sessionHandler = args.handler!;
+            return ++nextId;
+          }
+          if (command === "live_overlay_status") return {
+            captureMode: "toggle", hasFinalText: false, revealed, status: "idle", visibility: "enabled",
+          };
+          if (command === "show_main_workspace") Object.assign(window, { openedWorkspace: args?.workspace });
+          if (command === "set_live_overlay_surface") Object.assign(window, { requestedSurface: args?.surface });
+        },
+      },
+    });
+  });
+}
+
 async function openOverlayPreview(page: Page, query = "") {
   await page.setViewportSize({ height: 140, width: 300 });
   await page.mouse.move(260, 120);
@@ -492,12 +734,12 @@ async function installInvokeCapture(page: Page) {
       __TAURI_INTERNALS__?: {
         invoke?: (command: string, args?: Record<string, unknown>) => Promise<unknown>;
       };
-      __yapCapturedWorkspace?: string;
+      __yapCapturedWorkspace?: Record<string, unknown>;
     };
     testWindow.__TAURI_INTERNALS__ ??= {};
     testWindow.__TAURI_INTERNALS__.invoke = async (command, args) => {
       if (command === "show_main_workspace") {
-        testWindow.__yapCapturedWorkspace = String(args?.workspace ?? "");
+        testWindow.__yapCapturedWorkspace = args;
       }
       return null;
     };
@@ -506,7 +748,7 @@ async function installInvokeCapture(page: Page) {
 
 async function capturedWorkspace(page: Page) {
   return page.evaluate(() =>
-    (window as typeof window & { __yapCapturedWorkspace?: string }).__yapCapturedWorkspace);
+    (window as typeof window & { __yapCapturedWorkspace?: Record<string, unknown> }).__yapCapturedWorkspace);
 }
 
 async function expectExactFrame(locator: Locator, frame: Frame) {

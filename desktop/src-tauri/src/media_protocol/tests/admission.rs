@@ -223,3 +223,64 @@ fn chosen_file_is_verified_before_its_first_read_and_limited_to_one_result() {
     assert!(owner.release(&url));
     assert_eq!(request(&url, "GET", None).status, 404);
 }
+
+#[test]
+fn matched_flac_serves_only_the_prepared_wav_and_releases_its_scratch_slot() {
+    use crate::media_protocol::{ChosenWavError, SpeakerPlaybackBinding};
+    use std::io::Write;
+    let dir = TestDirectory::new("flac-speaker-grant");
+    let path = dir.join("renamed.flac");
+    let raw = include_bytes!("../../../tests/fixtures/speaker-markers.flac");
+    std::fs::write(&path, raw).unwrap();
+    let digest = crate::server_connector::hex_sha256(raw);
+    let mut wav = tempfile::tempfile().unwrap();
+    crate::audio::recording::write_wav_header(&mut wav, 2).unwrap();
+    wav.write_all(&(-27999_i16).to_le_bytes()).unwrap();
+    let mut bytes = vec![0; 46];
+    std::io::Read::read_exact(
+        &mut super::super::source::FileRangeReader::new(&wav, 0),
+        &mut bytes,
+    )
+    .unwrap();
+    let wav_digest = crate::server_connector::hex_sha256(&bytes);
+    let binding = SpeakerPlaybackBinding {
+        session_id: "s-saved".into(),
+        output_path: "r/transcript.txt".into(),
+        result_sha256: "a".repeat(64),
+    };
+    let owner = MediaOwner::new();
+    let admit = |raw_hash: &str, body: &[u8]| {
+        owner.admit_chosen_flac(
+            &path,
+            binding.clone(),
+            raw.len() as u64,
+            raw_hash,
+            1,
+            &wav_digest,
+            |out| out.write_all(body).map_err(|_| ChosenWavError::Retryable),
+            || Ok(()),
+        )
+    };
+    assert_eq!(
+        admit(&"1".repeat(64), &bytes),
+        Err(ChosenWavError::Mismatch)
+    );
+    let mut corrupt = bytes.clone();
+    corrupt[44] ^= 1;
+    assert_eq!(admit(&digest, &corrupt), Err(ChosenWavError::Unavailable));
+    let url = admit(&digest, &bytes).unwrap();
+    assert_eq!(admit(&digest, &bytes), Err(ChosenWavError::Retryable));
+    assert_eq!(request(&url, "GET", Some("bytes=44-45")).body, bytes[44..]);
+    assert_eq!(request(&url, "GET", Some("bytes=46-")).status, 416);
+    assert_eq!(
+        request(&url.replace("/verified-media/", "/media/"), "GET", None).status,
+        404
+    );
+    assert_eq!(
+        owner.current_chosen_wav_length(&url, &binding, &wav_digest),
+        Some(46)
+    );
+    owner.release(&url);
+    assert_eq!(request(&url, "GET", None).status, 404);
+    assert!(admit(&digest, &bytes).is_ok());
+}

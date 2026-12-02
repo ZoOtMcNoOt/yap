@@ -2,56 +2,182 @@ use std::cell::RefCell;
 
 use super::super::completion::{
     apply_injection_result, run_completion_effects_with, run_completion_effects_with_mode,
-    CompletionMode, INJECTION_COPIED_ERROR,
+    CompletionMode,
 };
 use crate::live::{
     injection::InjectionOutcome,
     settings::LiveSettings,
-    state::{LiveSessionState, LiveSessionView},
+    state::{LiveOverlayView, LiveSessionState, LiveSessionView, LiveTranscriptDelivery},
 };
 
 #[test]
-fn successful_retry_clears_only_injection_feedback() {
+fn paste_retry_requires_the_same_readable_saved_transcript() {
+    use super::super::completion::retry_last_transcript;
+    use crate::audio::{recording::StreamingRecording, session::SessionId};
+    use crate::live::state::LiveCaptureMode;
+    let dir = std::env::temp_dir().join(format!("yap-paste-recovery-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let text = "Saved words.";
+    let path = dir.join("live-s-retry.txt");
+    let mut capture = StreamingRecording::create(&dir, SessionId::new("s-retry").unwrap()).unwrap();
+    capture.append_pcm16(&[1, 0]).unwrap();
+    crate::live::recordings::save_finalized_capture_to_dir_for_test(
+        &dir,
+        text,
+        capture.finalize().unwrap(),
+    )
+    .unwrap();
     let state = LiveSessionState::new(LiveSettings::default());
-    state.update(|view| view.error = Some(INJECTION_COPIED_ERROR.into()));
-
-    let recovered = apply_injection_result(&state, Ok(Some(InjectionOutcome::Injected)));
-    assert_eq!(recovered.error, None);
-
-    state.update(|view| view.error = Some("Live transcription stopped unexpectedly.".into()));
-    let unrelated = apply_injection_result(&state, Ok(Some(InjectionOutcome::Injected)));
+    let failed_copy = |words: &str| {
+        assert_eq!(words, text);
+        Err("Clipboard is busy.".to_owned())
+    };
+    let remember_saved = || {
+        let remembered = state.remember_completed_transcript(text).unwrap();
+        assert!(state.remember_home_path(&remembered, &path));
+        remembered.notice_id
+    };
+    let first = remember_saved();
     assert_eq!(
-        unrelated.error.as_deref(),
-        Some("Live transcription stopped unexpectedly.")
+        retry_last_transcript(&state, &dir, failed_copy)
+            .unwrap()
+            .delivery,
+        Some(LiveTranscriptDelivery::copy_from_home(first))
+    );
+    let second = remember_saved();
+    assert_ne!(first, second);
+    retry_last_transcript(&state, &dir, failed_copy).unwrap();
+    assert!(state
+        .acknowledge_home_delivery(&first.to_string())
+        .is_none());
+    let current = state.snapshot().delivery.unwrap();
+    assert_eq!(current, LiveTranscriptDelivery::copy_from_home(second));
+    let other_error = "The microphone disconnected.";
+    state.update(|view| view.error = Some(other_error.to_owned()));
+    let acknowledged = state
+        .acknowledge_home_delivery(&second.to_string())
+        .unwrap();
+    assert!(acknowledged.delivery.is_none());
+    assert_eq!(acknowledged.error.as_deref(), Some(other_error));
+    std::fs::write(&path, "Changed words.\n").unwrap();
+    assert_eq!(
+        retry_last_transcript(&state, &dir, failed_copy)
+            .unwrap()
+            .delivery,
+        Some(LiveTranscriptDelivery::UNAVAILABLE)
+    );
+    std::fs::write(&path, format!("{text}\n")).unwrap();
+    assert_eq!(
+        retry_last_transcript(&state, &dir, failed_copy)
+            .unwrap()
+            .delivery,
+        Some(LiveTranscriptDelivery::UNAVAILABLE)
     );
 
-    state.update(|view| {
-        view.error = Some(format!(
-            "Live transcription stopped unexpectedly. {INJECTION_COPIED_ERROR}"
-        ));
+    remember_saved();
+    state
+        .try_begin_local_start(LiveCaptureMode::Toggle)
+        .unwrap();
+    state.try_begin_saving(false).unwrap();
+    state.finish_saving();
+    // Audio-only completion keeps the paste buffer, without its prior Home proof.
+    assert_eq!(
+        retry_last_transcript(&state, &dir, failed_copy)
+            .unwrap()
+            .delivery,
+        Some(LiveTranscriptDelivery::UNAVAILABLE)
+    );
+    remember_saved();
+    let newer = retry_last_transcript(&state, &dir, |words| {
+        state
+            .try_begin_local_start(LiveCaptureMode::Toggle)
+            .unwrap();
+        state.try_begin_saving(false).unwrap();
+        state.remember_completed_transcript(words).unwrap();
+        state.finish_saving();
+        failed_copy(words)
     });
-    let combined = apply_injection_result(&state, Ok(Some(InjectionOutcome::Injected)));
+    assert!(newer.is_none());
     assert_eq!(
-        combined.error.as_deref(),
-        Some("Live transcription stopped unexpectedly.")
+        retry_last_transcript(&state, &dir, failed_copy)
+            .unwrap()
+            .delivery,
+        Some(LiveTranscriptDelivery::UNAVAILABLE)
     );
 
-    state.update(|view| view.error = Some("Couldn't save this recording to Home.".into()));
+    #[cfg(unix)]
+    {
+        // A different, fully committed recording can contain the same final words.
+        let mut other =
+            StreamingRecording::create(&dir, SessionId::new("s-other").unwrap()).unwrap();
+        other.append_pcm16(&[2, 0]).unwrap();
+        crate::live::recordings::save_finalized_capture_to_dir_for_test(
+            &dir,
+            text,
+            other.finalize().unwrap(),
+        )
+        .unwrap();
+        remember_saved();
+        let original = dir.join("original.txt");
+        std::fs::rename(&path, &original).unwrap();
+        std::os::unix::fs::symlink(dir.join("live-s-other.txt"), &path).unwrap();
+        assert_eq!(
+            retry_last_transcript(&state, &dir, failed_copy)
+                .unwrap()
+                .delivery,
+            Some(LiveTranscriptDelivery::UNAVAILABLE)
+        );
+        std::fs::remove_file(&path).unwrap();
+        std::fs::rename(original, &path).unwrap();
+    }
+
+    remember_saved();
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(
+        retry_last_transcript(&state, &dir, failed_copy)
+            .unwrap()
+            .delivery,
+        Some(LiveTranscriptDelivery::UNAVAILABLE)
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn saved_final_text_can_be_copied_from_home_after_clipboard_failure() {
+    let state = LiveSessionState::new(LiveSettings::default());
+    let saved = apply_injection_result(&state, Err("clipboard unavailable".into()), Some(7));
+    let overlay = LiveOverlayView::from(&saved);
+    assert_eq!(
+        overlay.delivery,
+        Some(LiveTranscriptDelivery::copy_from_home(7))
+    );
+    assert!(overlay.error.is_none());
+
+    let started = state
+        .try_begin_local_start(crate::live::state::LiveCaptureMode::Toggle)
+        .unwrap();
+    assert!(LiveOverlayView::from(&started).delivery.is_none());
+}
+
+#[test]
+fn a_clipboard_retry_preserves_a_separate_save_failure() {
+    let state = LiveSessionState::new(LiveSettings::default());
+    let save_error = "Couldn't save this recording to Home.";
+    state.update(|view| view.error = Some(save_error.into()));
+    let failed = apply_injection_result(&state, Err("clipboard busy".into()), None);
+    assert_eq!(failed.delivery, Some(LiveTranscriptDelivery::UNAVAILABLE));
+    assert_eq!(failed.error.as_deref(), Some(save_error));
     let copied = apply_injection_result(
         &state,
         Ok(Some(InjectionOutcome::CopiedOnly("focus changed".into()))),
+        None,
     );
-    assert_eq!(
-        copied.error.as_deref(),
-        Some(
-            "Couldn't save this recording to Home. Couldn't insert text here. Transcript copied; press Ctrl+V."
-        )
-    );
-    let failed = apply_injection_result(&state, Err("clipboard busy".into()));
-    assert_eq!(
-        failed.error.as_deref(),
-        Some("Couldn't save this recording to Home. Couldn't insert or copy this transcript.")
-    );
+    assert_eq!(copied.delivery, Some(LiveTranscriptDelivery::COPIED));
+    assert_eq!(copied.error.as_deref(), Some(save_error));
+    let delivered = apply_injection_result(&state, Ok(Some(InjectionOutcome::Injected)), None);
+    assert!(delivered.delivery.is_none());
+    assert_eq!(delivered.error.as_deref(), Some(save_error));
 }
 
 #[test]
@@ -73,33 +199,6 @@ fn completed_transcript_is_sent_to_the_injection_port() {
     assert_eq!(effects.injection, Ok(Some(())));
     assert_eq!(effects.save, Ok(()));
     assert_eq!(injected.into_inner(), vec!["Thank you.".to_string()]);
-}
-
-#[test]
-fn completion_effects_remember_and_inject_before_saving() {
-    let mut view = LiveSessionView::from_settings(&LiveSettings::default());
-    view.final_text = Some("Finished words".into());
-    let events = RefCell::new(Vec::<String>::new());
-
-    let effects = run_completion_effects_with(
-        &view,
-        |text| events.borrow_mut().push(format!("remember:{text}")),
-        |text| {
-            events.borrow_mut().push(format!("inject:{text}"));
-            Ok(())
-        },
-        || {
-            events.borrow_mut().push("save".into());
-            Ok(())
-        },
-    );
-
-    assert_eq!(effects.injection, Ok(Some(())));
-    assert_eq!(effects.save, Ok(()));
-    assert_eq!(
-        events.into_inner(),
-        vec!["remember:Finished words", "inject:Finished words", "save"]
-    );
 }
 
 #[test]
