@@ -34,9 +34,11 @@ import {
   isAudioOnlySavedRecording,
   isRecoverableTranscriptHistoryEntry,
   isRecoveredAudioRecording,
+  savedLiveSessionActionIdentity,
   isUntrustedNativeLiveTranscriptHistoryEntry,
   recoverableLiveSessionActionIdentity,
 } from "@/native-history";
+import { saveRecordingCopy } from "@/hooks/use-history-actions";
 import type { TranscriptHistoryEntry } from "@/history-model";
 
 export const HistoryActionMenu = memo(function HistoryActionMenu({
@@ -133,6 +135,12 @@ export const HistoryActionMenu = memo(function HistoryActionMenu({
                   <FileText />
                   {audioOnly ? "Open recording" : "Open file"}
                 </DropdownMenuItem>
+                {savedLiveSessionActionIdentity(entry) && (
+                  <DropdownMenuItem onSelect={() => void saveRecordingCopy(entry)}>
+                    <Export />
+                    Save WAV copy…
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem onSelect={() => actions.onReveal(entry)}>
                   <FolderOpen />
                   Show in folder

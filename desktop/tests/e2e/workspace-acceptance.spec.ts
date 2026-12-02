@@ -408,6 +408,26 @@ test("a native workspace action dismisses review and retains its correction sour
   await expect(page.getByText("restored.mp3", { exact: true }).first()).toBeVisible();
 });
 
+test("saved audio copies use the catalog recording while transcript and recovery actions stay distinct", async ({ page }) => {
+  await installWorkspaceAcceptanceBridge(page, { maintenance: true });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Review recording live-saved-1" }).click();
+  const reader = page.getByRole("dialog");
+  await reader.getByRole("button", { name: "Save WAV copy…" }).click();
+  await expect(page.getByText("WAV copy saved", { exact: true })).toBeVisible();
+  await expect(reader.getByRole("button", { name: "Export original transcript for live-saved-1" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Actions for live-saved-1" }).click();
+  await page.getByRole("menuitem", { name: "Save WAV copy…" }).click();
+  expect((await calls(page)).filter(call => call.command === "export_saved_recording")).toEqual([
+    { command: "export_saved_recording", args: { sessionId: "saved-1" } },
+    { command: "export_saved_recording", args: { sessionId: "saved-1" } },
+  ]);
+  await page.getByRole("button", { name: "Actions for live-partial-1" }).click();
+  await expect(page.getByRole("menuitem", { name: "Recover", exact: true })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Save WAV copy…" })).toHaveCount(0);
+});
+
 test("partial recovery failures retain the artifact and retry the native identity", async ({ page }) => {
   await installWorkspaceAcceptanceBridge(page, { maintenance: true });
   await page.goto("/");

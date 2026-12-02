@@ -12,6 +12,7 @@ import {
   deleteRecoverableLiveSession,
   deleteSavedLiveSession,
   exportRecoveredRecording,
+  exportSavedRecording,
   recoverLiveSession,
   type SavedLiveSession,
 } from "@/live";
@@ -123,6 +124,16 @@ export async function runDeleteRecoverableHistoryEntry(
     runtime.showSuccess("Partial recording deleted");
   } catch (error) {
     runtime.showError(String(error || "Delete failed"));
+  }
+}
+
+export async function saveRecordingCopy(entry: TranscriptHistoryEntry) {
+  const authority = savedLiveSessionActionIdentity(entry);
+  if (!authority) return;
+  try {
+    if (await exportSavedRecording(authority.sessionId)) toast.success("WAV copy saved");
+  } catch (error) {
+    toast.error(typeof error === "string" ? error : "Couldn’t save the WAV copy. Try again.");
   }
 }
 

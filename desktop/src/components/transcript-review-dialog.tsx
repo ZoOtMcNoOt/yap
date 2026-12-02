@@ -29,6 +29,7 @@ export function TranscriptReviewDialog({
   onExportTimed,
   speakerFailure,
   onOpen,
+  onSaveAudio,
   onOpenChange,
   onOpenHelp,
   onRetry,
@@ -55,6 +56,7 @@ export function TranscriptReviewDialog({
   onExportTimed?: (format: TimedExportFormat) => void;
   speakerFailure?: TranscriptReviewFailure;
   onOpen: (path: string) => void;
+  onSaveAudio?: () => void;
   onOpenChange: (open: boolean) => void;
   onOpenHelp?: () => void;
   onRetry: (id: string) => void;
@@ -95,6 +97,7 @@ export function TranscriptReviewDialog({
             onExport={onExport}
             onExportTimed={onExportTimed}
             speakerFailure={speakerFailure}
+            onSaveAudio={onSaveAudio}
             onOpen={onOpen}
             onOpenHelp={onOpenHelp}
             onRetry={onRetry}
