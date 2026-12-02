@@ -200,12 +200,82 @@ function Read-TranscriptRegion($Region) {
   return ($leaves | ForEach-Object { $_.Current.Name }) -join " "
 }
 
+function Wait-FindState([string]$Description, [scriptblock]$Observe) {
+  $timer = [Diagnostics.Stopwatch]::StartNew()
+  do {
+    if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus while checking $Description." }
+    try { if (& $Observe) { return } } catch [Windows.Automation.ElementNotAvailableException] {}
+    Start-Sleep -Milliseconds 100
+  } while ($timer.Elapsed.TotalSeconds -lt 10)
+  throw "The installed reader did not reach $Description."
+}
+
+function Test-HistoryFind([string]$Recording) {
+  $edit = [Windows.Automation.ControlType]::Edit
+  $button = [Windows.Automation.ControlType]::Button
+  $value = [Windows.Automation.ValuePattern]::Pattern
+  $search = Wait-Control "Search past transcripts" $edit
+  $search.GetCurrentPattern($value).SetValue("portrait")
+  $rowName = "Review recording $Recording"
+  Wait-FindState "the filtered portrait recording" {
+    (Find-Control $rowName $button) -and -not (Find-Control "Review recording meeting.wav" $button)
+  }
+  Press-FocusedEnter (Wait-Control $rowName $button)
+  $find = Wait-Control "Find in transcript" $edit
+  $dialog = $find
+  while ($dialog -and $dialog.Current.Name -cne $Recording) {
+    $dialog = [Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($dialog)
+  }
+  if (-not $dialog) { throw "Find did not open inside the selected recording review." }
+
+  function Wait-Match([string]$Query, [string]$Count) {
+    Wait-FindState "reader query '$Query' with match $Count" {
+      $inputField = Find-Control "Find in transcript" $edit $dialog
+      if (-not $inputField -or $inputField.GetCurrentPattern($value).Current.Value -cne $Query) { return $false }
+      $group = Find-Control "Transcript search matches" ([Windows.Automation.ControlType]::Group) $dialog
+      if (-not $group) { return $false }
+      foreach ($text in @(Read-TranscriptRegion $group)) {
+        if ((($text -replace '\s+', ' ').Trim()) -match ("\b" + [regex]::Escape($Count) + "\b")) { return $true }
+      }
+      return $false
+    }
+  }
+  Wait-Match "portrait" "1 of 1"
+  $close = Wait-Control "Close" $button $dialog
+  $close.SetFocus()
+  Wait-FindState "keyboard focus on the review's Close button" { $close.Current.HasKeyboardFocus }
+  [Windows.Forms.SendKeys]::SendWait("^f")
+  Wait-FindState "Ctrl+F focus in the reader" { $find.Current.HasKeyboardFocus }
+  [Windows.Forms.SendKeys]::SendWait("it")
+  Wait-Match "it" "1 of 3"
+  [Windows.Forms.SendKeys]::SendWait("{ENTER}")
+  Wait-Match "it" "2 of 3"
+  [Windows.Forms.SendKeys]::SendWait("+{ENTER}")
+  Wait-Match "it" "1 of 3"
+  [Windows.Forms.SendKeys]::SendWait("{ESC}")
+  Wait-FindState "Escape to clear the reader and retain find focus" {
+    $inputField = Find-Control "Find in transcript" $edit $dialog
+    $inputField -and $inputField.Current.HasKeyboardFocus -and $inputField.GetCurrentPattern($value).Current.Value -ceq ""
+  }
+  [Windows.Forms.SendKeys]::SendWait("{ESC}")
+  Wait-FindState "focus on the original filtered recording" {
+    $row = Find-Control $rowName $button
+    $retained = Find-Control "Search past transcripts" $edit
+    $row -and $row.Current.HasKeyboardFocus -and $retained -and
+      $retained.GetCurrentPattern($value).Current.Value -ceq "portrait" -and
+      -not (Find-Control "Find in transcript" $edit)
+  }
+  Press-Button "Clear search"
+  Write-Host "Installed library filter 'portrait' seeded the reader. Ctrl+F found three matches for 'it', and Escape restored focus to the filtered recording."
+}
+
 $recording = "live-s-package-dictation"
 $reference = [IO.File]::ReadAllText($ReferenceFile)
 $search = Wait-Control "Search past transcripts" ([Windows.Automation.ControlType]::Edit)
 $search.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue([string][char]0x03A9)
 $null = Wait-Control "No recordings match that search." ([Windows.Automation.ControlType]::Text)
 Press-Button "Clear search"
+if ($Recover -eq "earlier") { Test-HistoryFind $recording }
 Press-Button "Review recording $recording"
 $regionName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, "Transcript text")
 $dialogName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $recording)
