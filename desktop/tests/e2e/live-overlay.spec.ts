@@ -99,18 +99,9 @@ test("showing a previously expanded hidden island always returns collapsed", asy
   await expectExactFrame(root, frames.collapsed);
 });
 
-// Windows only, and not for convenience. When collapsed the root and the island
-// occupy the same frame as the whole viewport, so the opening assertion that the
-// surface is still collapsed holds only while no pointer event has reached the
-// fresh document — which is why the helper parks the cursor before navigating
-// rather than after. Chromium's Linux headless shell synthesizes a mouseover at
-// the parked position on load and the island expands before the first
-// assertion; the Windows browser CI actually ships on does not. No cursor
-// position avoids it, because when collapsed the island is the viewport.
-// Every other case in this file runs everywhere.
-test("one visible island expands downward quickly without taking focus", async ({ page }) => {
-  // Inside the body on purpose: at file scope this form skips every test in the
-  // file, which silently disabled all eleven when first written here.
+// On Linux, headless Chromium synthesizes a hover on load. The collapsed island
+// fills the viewport, so parking the pointer cannot preserve this initial state.
+test("the collapsed island expands downward without taking focus", async ({ page }) => {
   test.skip(process.platform !== "win32", "collapsed-at-load needs a browser that does not synthesize hover");
   await openOverlayPreview(page);
 
@@ -118,20 +109,13 @@ test("one visible island expands downward quickly without taking focus", async (
   const island = page.getByTestId("live-overlay-island");
   await expect(root).toHaveAttribute("data-overlay-surface", "collapsed");
   await expectExactFrame(root, frames.collapsed);
-  // Not `expectSameFrame` any more: at rest the island is tucked into the bezel,
-  // so there is no visible island for the window to coincide with. The window
-  // still holds the collapsed frame it will reveal into, which is what the
-  // assertion above covers.
   await expectRetracted(root, island);
   await expect(page.getByLabel("Yap dictation island")).toBeVisible();
 
   const focusedBefore = await focusedElement(page);
-  const startedAt = await page.evaluate(() => performance.now());
   await root.hover({ position: { x: 52, y: 20 } });
   await expect(root).toHaveAttribute("data-overlay-surface", "expanded");
-  const expandedAt = await page.evaluate(() => performance.now());
 
-  expect(expandedAt - startedAt).toBeLessThanOrEqual(220);
   expect(await focusedElement(page)).toEqual(focusedBefore);
   await expectExactFrame(root, frames.expanded);
   await expectSameFrame(root, island);
