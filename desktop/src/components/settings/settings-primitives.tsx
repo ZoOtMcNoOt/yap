@@ -76,7 +76,7 @@ export function SettingsRow({
         >
           <div className="mt-1 break-words text-sm text-foreground/80">{value}</div>
           {detail
-            ? <div className="mt-1 break-words text-xs text-muted-foreground">{detail}</div>
+            ? <div id={id ? `${id}-detail` : undefined} className="mt-1 break-words text-xs text-muted-foreground">{detail}</div>
             : null}
         </div>
         {error ? (

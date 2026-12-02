@@ -20,6 +20,7 @@ import type { LocalComputeTargetView } from "@/lib/setup-model";
 
 export function SystemSettingsSection({
   busy,
+  fallbackInstallError,
   fallbackLifecycle,
   fallbackLocked,
   liveActive,
@@ -32,6 +33,7 @@ export function SystemSettingsSection({
   languageDetector,
 }: {
   busy: boolean;
+  fallbackInstallError?: string;
   fallbackLifecycle: FallbackLifecycleProjection;
   fallbackLocked: boolean;
   liveActive: boolean;
@@ -109,7 +111,9 @@ export function SystemSettingsSection({
   return (
     <SettingsGroup>
       <SettingsRow
-        detail={`${fallbackLifecycle.detail ?? ""} Local dictation does not require a server or account.`.trim()}
+        detail={fallbackInstallError ? undefined : fallbackLifecycle.detail}
+        error={fallbackInstallError}
+        errorId="settings-model-error"
         id="settings-model"
         label="On-device dictation"
         value={fallbackLifecycle.value}
@@ -117,6 +121,7 @@ export function SystemSettingsSection({
         <div className="flex flex-wrap justify-end gap-2">
           {primaryFallbackAction ? (
             <Button
+              aria-describedby={fallbackInstallError ? "settings-model-error" : fallbackLifecycle.detail ? "settings-model-detail" : undefined}
               disabled={primaryFallbackAction.disabled}
               onClick={() => onFallbackAction(primaryFallbackAction.id)}
               type="button"

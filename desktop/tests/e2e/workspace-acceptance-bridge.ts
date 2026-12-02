@@ -9,7 +9,7 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
   settingsFailOnce?: boolean;
   identityProblem?: "unavailable" | "delayed" | "noProvider";
   retainFirstSignOut?: boolean;
-  modelLifecycle?: boolean;
+  modelLifecycle?: true | "damaged";
 } = {}) {
   await installRecordingJourneyBridge(page, "complete");
   await page.addInitScript((options) => {
@@ -30,7 +30,12 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
     let retainFirstSignOut = options.retainFirstSignOut;
     let identityProblem = options.identityProblem;
     const identityGate = new Promise<void>((resolve) => { releaseIdentity = resolve; });
-    let modelStatus = options.modelLifecycle ? "missing" : "ready";
+    let modelStatus = options.modelLifecycle === "damaged" ? "corrupted" : options.modelLifecycle ? "missing" : "ready";
+    const modelView = () => ({
+      id: "nemotron-3.5-asr-streaming-0.6b-1120ms-int8", label: "Nemotron", modelsDir: "C:\\Yap\\models",
+      status: modelStatus, progressPercent: modelStatus === "downloading" ? 20 : null,
+    });
+    let finishCancelledRepair: (() => void) | undefined;
     let installs = 0;
     let releaseHistory: (() => void) | undefined;
     let historyRead: (() => void) | undefined;
@@ -77,9 +82,24 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
         return { ...setup, engineReady: modelStatus === "ready", engineStatus: modelStatus === "ready" ? "Ready" : "Setup", modelInstalled: modelStatus === "ready" };
       }
       if (options.modelLifecycle && ["fallback_model_status", "fallback_model_install", "fallback_model_cancel_install"].includes(command)) {
-        if (command === "fallback_model_install") modelStatus = ++installs === 3 ? "ready" : "downloading";
-        if (command === "fallback_model_cancel_install") modelStatus = "missing";
-        return { id: "nemotron-3.5-asr-streaming-0.6b-1120ms-int8", label: "Nemotron", modelsDir: "C:\\Yap\\models", status: modelStatus, progressPercent: modelStatus === "downloading" ? 20 : null };
+        if (command === "fallback_model_install") {
+          installs++;
+          if (options.modelLifecycle === "damaged" && installs === 1) {
+            throw { code: "MODEL_MISSING", message: "Could not save to /private/model-cache." };
+          }
+          modelStatus = installs === 3 ? "ready" : "downloading";
+          if (options.modelLifecycle === "damaged" && modelStatus === "downloading") {
+            const native = globalThis as unknown as { __recordingJourney: { emitNativeEvent(name: string, value: unknown): void } };
+            native.__recordingJourney.emitNativeEvent("fallback-model-status", modelView());
+            await new Promise<void>(resolve => { finishCancelledRepair = resolve; });
+            throw { code: "MODEL_INSTALL_CANCELLED", message: "Local fallback install was cancelled." };
+          }
+        }
+        if (command === "fallback_model_cancel_install") {
+          modelStatus = options.modelLifecycle === "damaged" ? "corrupted" : "missing";
+          finishCancelledRepair?.();
+        }
+        return modelView();
       }
       if (command === "history_catalog") {
         const snapshot = structuredClone(sessions);

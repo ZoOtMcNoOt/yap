@@ -45,6 +45,26 @@ export function fallbackModelStatus(): Promise<FallbackModelView> {
   return invoke<FallbackModelView>("fallback_model_status");
 }
 
+// Native messages can include filesystem details. Several transfer and write
+// failures share MODEL_MISSING, so the recovery advice covers both.
+export function fallbackInstallFailure(error: unknown): string | undefined {
+  const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+  switch (code) {
+    case "MODEL_INSTALL_CANCELLED":
+      return undefined;
+    case "MODEL_MISSING":
+      return "Couldn’t download or save the model files. Check your internet connection and free disk space, then try again.";
+    case "MODEL_CORRUPT":
+      return "The replacement files failed verification. Try downloading them again.";
+    case "TIMEOUT":
+      return "The model download timed out. Check your internet connection and try again.";
+    case "BUSY":
+      return "The local model is in use. Try again when dictation has stopped.";
+    default:
+      return "Model setup didn’t finish. Try again.";
+  }
+}
+
 export function installFallbackModel(options: { force?: boolean } = {}): Promise<FallbackModelView> {
   return options.force
     ? invoke<FallbackModelView>("fallback_model_install", { force: true })
