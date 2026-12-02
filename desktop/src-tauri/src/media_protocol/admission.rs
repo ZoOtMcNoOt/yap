@@ -158,6 +158,7 @@ impl MediaRegistry {
 }
 
 pub(super) struct MediaEntry {
+    pub(super) speaker_binding: Option<super::SpeakerPlaybackBinding>,
     created_at: Instant,
     last_used: Mutex<Instant>,
     revoked: Arc<AtomicBool>,
@@ -168,6 +169,7 @@ pub(super) struct MediaEntry {
 impl MediaEntry {
     pub(super) fn new(source: AuthorizedMediaSource, now: Instant) -> Self {
         Self {
+            speaker_binding: None,
             created_at: now,
             last_used: Mutex::new(now),
             revoked: Arc::new(AtomicBool::new(false)),

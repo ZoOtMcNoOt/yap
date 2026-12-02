@@ -39,6 +39,7 @@ pub(crate) fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
         history::history_catalog,
         history::history_speaker_transcript,
         history::history_speaker_playback_timeline,
+        history::history_choose_speaker_playback,
         history::history_hide_native,
         history::history_language_label_review,
         history::history_append_language_label_correction,

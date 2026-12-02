@@ -35,6 +35,19 @@ pub(crate) struct MediaAdmission {
     pub(crate) waveform_eligible: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SpeakerPlaybackBinding {
+    pub(crate) session_id: String,
+    pub(crate) output_path: String,
+    pub(crate) result_sha256: String,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ChosenWavError {
+    Mismatch,
+    Unavailable,
+}
+
 pub(crate) struct MediaOwner {
     inner: Arc<MediaOwnerInner>,
     server: Mutex<Option<MediaServer>>,
@@ -133,6 +146,75 @@ impl MediaOwner {
         })
     }
 
+    pub(crate) fn admit_chosen_wav(
+        &self,
+        path: &Path,
+        binding: SpeakerPlaybackBinding,
+        expected_length: u64,
+        expected_sha256: &str,
+        recheck_result: impl FnOnce() -> bool,
+    ) -> Result<String, ChosenWavError> {
+        if !path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("wav"))
+        {
+            return Err(ChosenWavError::Mismatch);
+        }
+        let source =
+            authorize_playback_source(path, None).map_err(|_| ChosenWavError::Unavailable)?;
+        if source.mime != "audio/wav" || source.byte_length() != expected_length {
+            return Err(ChosenWavError::Mismatch);
+        }
+        let proof =
+            verified::VerifiedWav::inspect(&source.file, expected_length, expected_sha256, || true)
+                .ok_or(ChosenWavError::Mismatch)?;
+        if !source.is_unchanged() || !recheck_result() {
+            return Err(ChosenWavError::Unavailable);
+        }
+        let authority = self
+            .ensure_server()
+            .map_err(|_| ChosenWavError::Unavailable)?;
+        let mut entry = MediaEntry::new(source, self.inner.now());
+        entry.verified = std::sync::OnceLock::from(proof);
+        entry.speaker_binding = Some(binding);
+        let token = self
+            .inner
+            .insert_admission(entry)
+            .map_err(|_| ChosenWavError::Unavailable)?;
+        Ok(format!("http://{authority}/verified-media/{token}"))
+    }
+
+    pub(crate) fn chosen_wav_is_current(
+        &self,
+        url: &str,
+        binding: &SpeakerPlaybackBinding,
+        source_sha256: &str,
+    ) -> bool {
+        let authority = self
+            .server
+            .lock()
+            .ok()
+            .and_then(|server| server.as_ref().map(|s| s.authority().to_owned()));
+        let Some(authority) = authority else {
+            return false;
+        };
+        let Some(token) = token_from_url(url, &authority) else {
+            return false;
+        };
+        if url != format!("http://{authority}/verified-media/{token}") {
+            return false;
+        }
+        self.inner.admission(&token).is_some_and(|entry| {
+            entry.speaker_binding.as_ref() == Some(binding)
+                && entry
+                    .verified
+                    .get()
+                    .is_some_and(|proof| proof.matches(source_sha256))
+                && entry.source_is_unchanged()
+                && self.inner.is_current(&token, &entry)
+        })
+    }
+
     pub(crate) fn verify_wav_timeline(
         &self,
         url: &str,
@@ -144,7 +226,8 @@ impl MediaOwner {
         let authority = self.server.lock().ok()?.as_ref()?.authority().to_owned();
         let token = token_from_url(url, &authority)?;
         let entry = self.inner.admission(&token)?;
-        if entry.mime() != "audio/wav"
+        if entry.speaker_binding.is_some()
+            || entry.mime() != "audio/wav"
             || entry.source_path() != source_path
             || !entry.source_is_unchanged()
             || !matches_manifest(entry.byte_length())

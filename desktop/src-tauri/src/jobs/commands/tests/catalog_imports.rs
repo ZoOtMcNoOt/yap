@@ -452,6 +452,75 @@ fn completed_remote_catalog_revalidates_the_immutable_result_before_history_proj
     let session = &catalog.sessions[0].session_id;
     let output_path = &catalog.sessions[0].output_path;
     let media = MediaOwner::new();
+    let binding = crate::media_protocol::SpeakerPlaybackBinding {
+        session_id: session.to_string(),
+        output_path: output_path.to_string(),
+        result_sha256: expected_result_sha256.clone(),
+    };
+    use super::super::SpeakerPlaybackChoice;
+    assert!(
+        jobs.speaker_transcript_detail(session, output_path)
+            .unwrap()
+            .unwrap()
+            .can_choose_playback_file
+    );
+    assert_eq!(
+        jobs.choose_speaker_playback(binding.clone(), || Ok(None), &media),
+        SpeakerPlaybackChoice::Cancelled
+    );
+    let renamed = dir.join("found original.wav");
+    let original = fs::read(&source_path).unwrap();
+    let mut wrong = original.clone();
+    wrong[44] ^= 1;
+    fs::write(&renamed, wrong).unwrap();
+    assert_eq!(
+        jobs.choose_speaker_playback(binding.clone(), || Ok(Some(renamed.clone())), &media),
+        SpeakerPlaybackChoice::Mismatch
+    );
+    assert_eq!(media.active_admission_count_for_test(), 0);
+    fs::write(&renamed, original).unwrap();
+    let SpeakerPlaybackChoice::Ready { timeline: chosen } =
+        jobs.choose_speaker_playback(binding.clone(), || Ok(Some(renamed.clone())), &media)
+    else {
+        panic!("renamed identical original was rejected")
+    };
+    assert_eq!(chosen.duration_samples, 157);
+    assert_eq!(
+        jobs.speaker_playback_timeline(
+            session,
+            output_path,
+            &binding.result_sha256,
+            &chosen.verified_playback_path,
+            &media
+        )
+        .unwrap()
+        .as_ref(),
+        Some(&chosen)
+    );
+    assert!(media.release(&chosen.verified_playback_path));
+    let stale = crate::media_protocol::SpeakerPlaybackBinding {
+        result_sha256: "0".repeat(64),
+        ..binding.clone()
+    };
+    assert_eq!(
+        jobs.choose_speaker_playback(stale, || panic!("stale result opened chooser"), &media),
+        SpeakerPlaybackChoice::Unavailable
+    );
+    let result_path = output.parent().unwrap().join("result.json");
+    let saved_result = fs::read(&result_path).unwrap();
+    assert_eq!(
+        jobs.choose_speaker_playback(
+            binding,
+            || {
+                fs::write(&result_path, b"{}").unwrap();
+                Ok(Some(renamed))
+            },
+            &media
+        ),
+        SpeakerPlaybackChoice::Unavailable
+    );
+    fs::write(result_path, saved_result).unwrap();
+    assert_eq!(media.active_admission_count_for_test(), 0);
     let playback = media.admit(&source_path, 0).unwrap();
     let timeline = jobs
         .speaker_playback_timeline(
