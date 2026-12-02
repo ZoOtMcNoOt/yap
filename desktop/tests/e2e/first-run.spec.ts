@@ -5,7 +5,9 @@ async function expectNoImplicitSetup(page: import("@playwright/test").Page) {
   const calls = await page.evaluate(() => (globalThis as unknown as {
     __queuedServerBoundaryTest: { calls: string[] };
   }).__queuedServerBoundaryTest.calls);
-  expect(calls).not.toContain("fallback_model_install");
+  for (const command of ["fallback_model_install", "start_live_session", "start_live_overlay_session", "preflight_input_device", "recording_jobs_pick_imports", "sign_in_to_server"]) {
+    expect(calls).not.toContain(command);
+  }
   expect(await serverCalls(page)).toEqual([]);
 }
 
@@ -20,11 +22,11 @@ test("missing model first run has one modal and a usable route to the queue", as
   await page.goto("/");
   const welcome = page.getByTestId("first-run-welcome");
   await expect(page.getByRole("dialog")).toHaveCount(1);
-  await expect(welcome).toContainText("No model is downloaded and no server is connected by this step.");
+  await expect(welcome).toContainText("Step 1 of 2");
   await welcome.getByRole("button", { name: "Confirm language" }).click();
-  await expect(welcome).toContainText("Local fallback model missing");
-  await expect(welcome).toContainText("Install or repair the local model in Settings");
-  await welcome.getByRole("button", { name: "Open Transcribe" }).click();
+  await expect(welcome).toContainText("Step 2 of 2");
+  await expect(welcome.getByRole("button", { name: "Set up local model" })).toBeVisible();
+  await welcome.getByRole("button", { name: "View recording queue" }).click();
   await expect(welcome).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Set up recording imports" })).toBeVisible();
   await expect(page.getByText("Waiting in queue", { exact: true })).toBeVisible();
@@ -43,6 +45,7 @@ test("skip does not confirm a language and offline Settings can complete it late
   await expect(settings.getByRole("combobox", { name: "Primary language" })).toContainText("English");
   await settings.getByRole("button", { name: "Confirm", exact: true }).click();
   await expect(settings).toContainText("Per-recording choices never rewrite it.");
+  await expect(page.getByText("Primary language saved", { exact: true })).toBeVisible();
   expect(await languageCalls(page)).toEqual([{
     command: "confirm_primary_language", args: { catalogRevision: null, languageBcp47: "en-US" },
   }]);
@@ -115,5 +118,78 @@ test("a local-only preference remains selectable beside a server catalog without
   expect((await languageCalls(page))[0]).toMatchObject({
     args: { catalogRevision: null, languageBcp47: "de-DE" },
   });
+  await expectNoImplicitSetup(page);
+});
+
+test("compact first run opens the missing model settings without starting an install", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 480 });
+  await installQueuedServerBridge(page, "offline", { primaryLanguageUnconfirmed: true, localModelStatus: "missing" });
+  await page.goto("/");
+  const welcome = page.getByRole("dialog");
+  await welcome.getByRole("button", { name: "Confirm language" }).click();
+  await expect(welcome.getByRole("heading", { name: "Choose how to transcribe" })).toBeFocused();
+  await expect(welcome).toContainText("Your recording server is offline.");
+  await expect(page.getByText("Primary language saved", { exact: true })).toHaveCount(0);
+  await expect(welcome.getByRole("button", { name: "Browse recording library" })).toBeInViewport();
+  expect(await welcome.evaluate(node => node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight)).toBe(true);
+  await welcome.getByRole("button", { name: "Set up local model" }).press("Enter");
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  const model = settings.getByRole("group", { name: "On-device dictation" });
+  await expect(model).toBeFocused();
+  await expect(model.getByRole("button", { name: "Install", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("heading", { name: "Recording library", exact: true })).toBeFocused();
+  await expectNoImplicitSetup(page);
+});
+
+test("installed model routes directly to microphone controls without requesting capture", async ({ page }) => {
+  await installQueuedServerBridge(page, "not_set", { primaryLanguageUnconfirmed: true });
+  await page.goto("/");
+  const welcome = page.getByRole("dialog");
+  await welcome.getByRole("button", { name: "Confirm language" }).click();
+  await welcome.getByRole("button", { name: "Set up microphone" }).click();
+  const microphone = page.getByRole("group", { name: "Microphone", exact: true });
+  await expect(microphone).toBeFocused();
+  await expect(microphone.getByRole("button", { name: "Check" })).toBeEnabled();
+  await expectNoImplicitSetup(page);
+});
+
+test("access denial directs the user to their organization server without signing in", async ({ page }) => {
+  await installQueuedServerBridge(page, "access_denied", { primaryLanguageUnconfirmed: true });
+  await page.goto("/");
+  const welcome = page.getByRole("dialog");
+  await welcome.getByRole("button", { name: "Confirm language" }).click();
+  await expect(welcome).toContainText("Your account does not have access");
+  await welcome.getByRole("button", { name: "Review server access" }).click();
+  const server = page.getByRole("button", { name: "Organization server" });
+  await expect(server).toBeFocused();
+  await expect(server).toHaveAttribute("aria-expanded", "true");
+  await expectNoImplicitSetup(page);
+});
+
+test("a capable server opens recording import even when the primary language is server only", async ({ page }) => {
+  await installQueuedServerBridge(page, "ready", {
+    primaryLanguageUnconfirmed: true, suggestedLanguage: "fr-FR", localLanguages: ["de-DE"],
+  });
+  await page.goto("/");
+  const welcome = page.getByRole("dialog");
+  await welcome.getByRole("button", { name: "Confirm language" }).click();
+  await expect(welcome.getByRole("button", { name: "Review dictation language" })).toBeVisible();
+  await welcome.getByRole("button", { name: "Import a recording" }).click();
+  await expect(page.getByRole("button", { name: "Choose files" })).toBeEnabled();
+  await expectNoImplicitSetup(page);
+});
+
+test("a connected server without recording jobs offers settings and honors local-language availability", async ({ page }) => {
+  await installQueuedServerBridge(page, "ready", {
+    primaryLanguageUnconfirmed: true, batchJobs: false, suggestedLanguage: "fr-FR", localLanguages: ["de-DE"],
+  });
+  await page.goto("/");
+  const welcome = page.getByRole("dialog");
+  await welcome.getByRole("button", { name: "Confirm language" }).click();
+  await expect(welcome.getByRole("button", { name: "Review server settings" })).toBeEnabled();
+  await expect(welcome.getByRole("button", { name: "Import a recording" })).toHaveCount(0);
+  await welcome.getByRole("button", { name: "Review dictation language" }).click();
+  await expect(page.getByRole("group", { name: "Primary language" })).toBeFocused();
   await expectNoImplicitSetup(page);
 });

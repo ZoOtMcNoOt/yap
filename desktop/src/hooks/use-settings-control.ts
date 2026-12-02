@@ -299,7 +299,6 @@ export function useSettingsControl({
       return false;
     }
     void liveLanguageRouting.load().catch(() => null);
-    toast.success("Primary language saved");
     return true;
   }, [liveLanguageRouting.load, primaryLanguage.confirm]);
 

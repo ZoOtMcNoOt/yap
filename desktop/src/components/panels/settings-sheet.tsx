@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { AboutSettingsSection } from "@/components/settings/about-settings-section";
 import { GeneralSettingsSection } from "@/components/settings/general-settings-section";
@@ -34,6 +34,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
+import type { SettingsTarget } from "@/lib/workspace";
 import type { LiveCaptureMode, LiveSessionView } from "@/lib/live-session";
 import type { AcousticLanguageDetectorControl } from "@/hooks/use-acoustic-language-detector-control";
 import type { LiveLanguageRoutingControl } from "@/hooks/use-live-language-routing";
@@ -77,7 +78,7 @@ export type SettingsSheetProps = {
   onStopLive: () => void;
   onVerifyFallback: () => void;
   open: boolean;
-  openServerSettings?: boolean;
+  settingsTarget?: SettingsTarget;
   serverLabel: string;
   serverSnapshot: ServerConnectionSnapshot;
   status: string;
@@ -120,7 +121,7 @@ export function SettingsSheet({
   onStopLive,
   onVerifyFallback,
   open,
-  openServerSettings = false,
+  settingsTarget,
   serverLabel,
   serverSnapshot,
   status,
@@ -129,7 +130,8 @@ export function SettingsSheet({
   const serverDisclosure = useRef<HTMLButtonElement>(null);
   const fallbackStatus = fallbackModel?.status;
   const languageSetupRequired = shouldRequestPrimaryLanguageSetup(primaryLanguageStatus);
-  const preferredSection = openServerSettings ? "system"
+  const preferredSection = settingsTarget === "server" || settingsTarget === "model" ? "system"
+    : settingsTarget ? "general"
     : languageSetupRequired ? "general"
     : fallbackStatus && fallbackStatus !== "ready" ? "system" : undefined;
   const [section, setSection] = useState<SettingsSection>(preferredSection ?? "general");
@@ -143,7 +145,7 @@ export function SettingsSheet({
     liveStatus: liveView.status,
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (open && preferredSection) setSection(preferredSection);
   }, [open, preferredSection]);
 
@@ -184,9 +186,11 @@ export function SettingsSheet({
         <DialogContent
           className="grid h-[min(720px,calc(100vh-40px))] w-[1120px] gap-0 overflow-hidden rounded-2xl border-0 bg-background p-0 shadow-[0_24px_80px_rgba(0,0,0,0.28)] !max-w-[calc(100vw-40px)]"
           onOpenAutoFocus={(event) => {
-            if (openServerSettings && serverDisclosure.current) {
+            const target = settingsTarget === "server" ? serverDisclosure.current
+              : settingsTarget && document.getElementById(`settings-${settingsTarget}`);
+            if (target) {
               event.preventDefault();
-              serverDisclosure.current.focus();
+              target.focus();
             }
           }}
           showCloseButton
@@ -240,7 +244,7 @@ export function SettingsSheet({
                     onFallbackAction={runFallbackAction}
                     onSetLocalComputeTarget={onSetLocalComputeTarget}
                     server={server}
-                    serverDisclosure={openServerSettings ? serverDisclosure : undefined}
+                    serverDisclosure={settingsTarget === "server" ? serverDisclosure : undefined}
                     sileroVad={sileroVad}
                   />
                 ) : null}

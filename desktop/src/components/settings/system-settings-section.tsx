@@ -110,6 +110,7 @@ export function SystemSettingsSection({
     <SettingsGroup>
       <SettingsRow
         detail={`${fallbackLifecycle.detail ?? ""} Local dictation does not require a server or account.`.trim()}
+        id="settings-model"
         label="On-device dictation"
         value={fallbackLifecycle.value}
       >

@@ -2,9 +2,11 @@ import type { Page } from "@playwright/test";
 
 export async function installQueuedServerBridge(
   page: Page,
-  serverState: "disabled" | "not_set" | "offline",
+  serverState: "disabled" | "not_set" | "offline" | "ready" | "access_denied" | "sign_in_required",
   options: {
     configuredServerUrl?: string;
+    batchJobs?: boolean;
+    localLanguages?: string[];
     fallbackVerifyFails?: boolean;
     localModelStatus?: "missing" | "ready";
     localServerOffer?: boolean;
@@ -20,6 +22,8 @@ export async function installQueuedServerBridge(
   await page.addInitScript(
     ({
       configuredServerUrl,
+      batchJobs,
+      localLanguages,
       fallbackVerifyFails,
       localModelStatus,
       state,
@@ -63,7 +67,7 @@ export async function installQueuedServerBridge(
       let serverSnapshot = {
         apiVersion: null as string | null,
         capabilities: {
-          batchJobs: false,
+          batchJobs,
           jobStatus: false,
           liveStreaming: false,
           transcriptCorrection: false,
@@ -86,8 +90,8 @@ export async function installQueuedServerBridge(
         authentication: null,
         baseUrl:
           configuredServerUrl ??
-          (state === "offline" ? "https://server.example" : null),
-        enabled: state === "offline",
+          (state === "disabled" || state === "not_set" ? null : "https://server.example"),
+        enabled: state !== "disabled" && state !== "not_set",
         schemaVersion: 2,
       };
       const queuedJob = {
@@ -141,7 +145,7 @@ export async function installQueuedServerBridge(
       // only path to a confirmed language is the local dictation catalog.
       let primaryLanguageStatus = primaryLanguageUnconfirmed
         ? {
-            capabilityCatalog: null,
+            capabilityCatalog: state === "ready" ? languageCatalog : null,
             confirmedLanguageAvailable: null,
             confirmedLanguageBcp47: null,
             lastKnownCapabilities: null,
@@ -257,7 +261,7 @@ export async function installQueuedServerBridge(
               return primaryLanguageStatus;
             }
             if (command === "local_dictation_languages") {
-              return ["en-US", "en-GB", "de-DE", "fr-FR", "es-ES"];
+              return localLanguages;
             }
             if (command === "live_language_routing_status")
               return liveLanguageRoutingStatus;
@@ -386,6 +390,8 @@ export async function installQueuedServerBridge(
     },
     {
       configuredServerUrl: options.configuredServerUrl,
+      batchJobs: options.batchJobs ?? serverState === "ready",
+      localLanguages: options.localLanguages ?? ["en-US", "en-GB", "de-DE", "fr-FR", "es-ES"],
       fallbackVerifyFails: options.fallbackVerifyFails ?? false,
       localModelStatus: options.localModelStatus ?? "ready",
       localServerOffer: options.localServerOffer ?? false,
