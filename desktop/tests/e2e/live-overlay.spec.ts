@@ -55,23 +55,7 @@ test("a recording started during overlay subscription exposes the finish control
 
 test("a first-run island already revealed by native opens Home from the screen edge", async ({ page }) => {
   await page.setViewportSize({ width: 180, height: 96 });
-  await page.addInitScript(() => {
-    let nextId = 0;
-    Object.assign(window, {
-      isTauri: true,
-      __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
-      __TAURI_INTERNALS__: {
-        transformCallback: () => ++nextId,
-        async invoke(command: string, args?: { workspace?: string }) {
-          if (command === "plugin:event|listen") return ++nextId;
-          if (command === "live_overlay_status") return {
-            captureMode: "toggle", hasFinalText: false, revealed: true, status: "idle", visibility: "enabled",
-          };
-          if (command === "show_main_workspace") Object.assign(window, { openedWorkspace: args?.workspace });
-        },
-      },
-    });
-  });
+  await installNativeIdleOverlay(page);
   await page.goto("/?window=live-overlay");
   await expect(page.getByTestId("live-overlay-island")).toHaveAttribute("data-overlay-revealed", "true");
   await page.mouse.move(90, 5);
@@ -80,6 +64,33 @@ test("a first-run island already revealed by native opens Home from the screen e
   await scratch.click();
   await expect.poll(() => page.evaluate(() => (window as Window & { openedWorkspace?: string }).openedWorkspace))
     .toBe("home");
+});
+
+test("returning to the editor retracts expanded keyboard controls and restores the resting native frame", async ({ page, context }) => {
+  const editor = await context.newPage();
+  await editor.setContent('<textarea aria-label="Editor" style="width:300px;height:150px"></textarea>');
+  await page.setViewportSize({ width: 180, height: 96 });
+  await installNativeIdleOverlay(page);
+  await page.bringToFront();
+  await page.goto("/?window=live-overlay");
+  const island = page.getByTestId("live-overlay-island");
+  await expect(island).toHaveAttribute("data-overlay-revealed", "true");
+  await page.mouse.move(250, 130);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Start dictating" })).toBeFocused();
+  const surface = () => page.evaluate(() => (window as Window & { requestedSurface?: string }).requestedSurface);
+  await expect.poll(surface).toBe("expanded");
+
+  await editor.bringToFront();
+  await editor.mouse.click(90, 85);
+  await expect(editor.getByRole("textbox")).toBeFocused();
+  // The installed WebView can retain document focus on a control while the
+  // native window loses focus to the editor and updates its reveal snapshot.
+  await page.evaluate(() => (window as Window & { retractNativeOverlay(): void }).retractNativeOverlay());
+  await expect(island).toHaveAttribute("data-overlay-revealed", "false");
+  await expect.poll(surface).toBe("collapsed");
+  await expect(page.getByRole("button", { name: "Start dictating" })).toHaveCount(0);
 });
 
 test("dictation transitions update one persistent screen-reader announcement", async ({ page }) => {
@@ -649,6 +660,40 @@ test("the island settles to the latest recording state after hover and collapse"
   await expectSameFrame(root, island);
   await expect(page.getByRole("button", { name: "Finish recording" })).toBeVisible();
 });
+
+async function installNativeIdleOverlay(page: Page) {
+  await page.addInitScript(() => {
+    let nextId = 0;
+    let revealed = true;
+    let sessionHandler = 0;
+    const callbacks = new Map<number, () => void>();
+    Object.assign(window, {
+      retractNativeOverlay() {
+        revealed = false;
+        callbacks.get(sessionHandler)?.();
+      },
+      isTauri: true,
+      __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
+      __TAURI_INTERNALS__: {
+        transformCallback(callback: () => void) {
+          callbacks.set(++nextId, callback);
+          return nextId;
+        },
+        async invoke(command: string, args?: { event?: string; handler?: number; workspace?: string; surface?: string }) {
+          if (command === "plugin:event|listen") {
+            if (args?.event === "live-overlay-session") sessionHandler = args.handler!;
+            return ++nextId;
+          }
+          if (command === "live_overlay_status") return {
+            captureMode: "toggle", hasFinalText: false, revealed, status: "idle", visibility: "enabled",
+          };
+          if (command === "show_main_workspace") Object.assign(window, { openedWorkspace: args?.workspace });
+          if (command === "set_live_overlay_surface") Object.assign(window, { requestedSurface: args?.surface });
+        },
+      },
+    });
+  });
+}
 
 async function openOverlayPreview(page: Page, query = "") {
   await page.setViewportSize({ height: 140, width: 300 });

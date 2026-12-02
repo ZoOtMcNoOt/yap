@@ -67,11 +67,14 @@ export function useLiveOverlayPresentation(view: LiveOverlayView) {
     setExpanded(false);
   }, [cancelCollapse, model.phase]);
 
+  // Native hit testing uses the last requested frame even after the pill
+  // retracts. Retire the larger controls when native withdraws idle reveal.
+  const retireIdleExpansion = hiddenIdle || (native && !revealed);
   useLayoutEffect(() => {
-    if (!hiddenIdle) return;
+    if (!retireIdleExpansion) return;
     cancelCollapse();
     setExpanded(false);
-  }, [cancelCollapse, hiddenIdle]);
+  }, [cancelCollapse, retireIdleExpansion]);
 
   useEffect(() => {
     const previousStatus = previousStatusRef.current;
