@@ -1,3 +1,13 @@
+import type { ServerConnectionSnapshot } from "@/server";
+
+const retryClock = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" });
+
+export function serverRetryTime({ state, retryAtMs }: Pick<ServerConnectionSnapshot, "state" | "retryAtMs">) {
+  if (state !== "retrying" || retryAtMs == null) return undefined;
+  const time = new Date(retryAtMs);
+  return Number.isFinite(time.getTime()) ? retryClock.format(time) : undefined;
+}
+
 function localDayKey(date: Date) {
   return [
     date.getFullYear(),
