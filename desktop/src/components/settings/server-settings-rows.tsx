@@ -70,7 +70,7 @@ export function ServerSettingsRows({
       <SettingsRow
         detail={providerDisabled
           ? "This desktop has no enabled organization sign-in provider. You can save the registration details and use on-device dictation."
-          : "Use the Entra registration provided by your organization to sign in. On-device dictation can be used independently."}
+          : "Sign in to authorize this server address and registration for your work account. Changing either requires signing in again."}
         error={server.identityError}
         label="Organization sign-in"
         liveStatus
@@ -78,7 +78,7 @@ export function ServerSettingsRows({
           : !server.identity ? "Checking sign-in status…"
           : !server.identity.configured ? "Not configured"
           : providerDisabled ? "Provider unavailable"
-          : server.identity.signedIn ? "Signed in" : "Ready"}
+          : server.identity.signedIn ? "Signed in" : "Sign-in required"}
       >
         <div className="grid w-full max-w-[520px] gap-2">
           <label className="grid gap-1 text-xs font-medium text-muted-foreground">
@@ -121,7 +121,7 @@ export function ServerSettingsRows({
             <Button
               disabled={
                 server.pending || providerDisabled || (!server.identity && !server.identityError) || server.identity?.signedIn ||
-                !server.tenantId.trim() || !server.clientId.trim() || !server.apiScope.trim()
+                !server.url.trim() || !server.tenantId.trim() || !server.clientId.trim() || !server.apiScope.trim()
               }
               onClick={() => void server.signIn()}
               type="button"

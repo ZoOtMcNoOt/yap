@@ -189,7 +189,7 @@ export function SettingsSheet({
               serverDisclosure.current.focus();
             }
           }}
-          showCloseButton
+          closeLabel="Close settings"
         >
           <DialogTitle className="sr-only">Settings</DialogTitle>
           <DialogDescription className="sr-only">Yap settings.</DialogDescription>

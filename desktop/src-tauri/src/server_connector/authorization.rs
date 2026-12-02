@@ -118,7 +118,7 @@ pub(crate) type AccessTokenFuture<'a> = Pin<
 >;
 
 pub(crate) trait ServerAccessTokenSource: Send + Sync {
-    fn access(&self) -> AccessTokenFuture<'_>;
+    fn access(&self, request_origin: Option<String>) -> AccessTokenFuture<'_>;
 }
 
 #[derive(Clone)]
@@ -163,7 +163,7 @@ impl RequestAuthorization {
     async fn pin_current_authority(
         &self,
     ) -> Result<(Self, PinnedRemoteAuthority), RequestAuthorizationError> {
-        let access = self.source.access().await?;
+        let access = self.source.access(None).await?;
         let expected_authority = Some(match &access {
             Some(access) => ExpectedAuthority::Authenticated {
                 account: access.account_binding.clone(),
@@ -216,18 +216,22 @@ impl RequestAuthorization {
         &self,
         request: RequestBuilder,
     ) -> Result<RequestBuilder, RequestAuthorizationError> {
-        let access = self.source.access().await?;
+        let (client, request) = request.build_split();
+        let mut request = request.map_err(|_| RequestAuthorizationError::Unavailable)?;
+        let origin = canonical_authorization_origin(request.url())?;
+        let access = self.source.access(Some(origin)).await?;
         if !self.matches_expected_authority(access.as_ref()) {
             return Err(RequestAuthorizationError::AccountChanged);
         }
         let Some(access) = access else {
-            return Ok(request);
+            return Ok(RequestBuilder::from_parts(client, request));
         };
         let bearer = Zeroizing::new(format!("Bearer {}", access.token.as_str()));
         let mut header = HeaderValue::from_str(bearer.as_str())
             .map_err(|_| RequestAuthorizationError::InvalidToken)?;
         header.set_sensitive(true);
-        Ok(request.header(AUTHORIZATION, header))
+        request.headers_mut().insert(AUTHORIZATION, header);
+        Ok(RequestBuilder::from_parts(client, request))
     }
 
     fn matches_expected_authority(&self, access: Option<&AuthorizedAccess>) -> bool {
@@ -802,7 +806,7 @@ struct NoAccessToken;
 
 #[cfg(test)]
 impl ServerAccessTokenSource for NoAccessToken {
-    fn access(&self) -> AccessTokenFuture<'_> {
+    fn access(&self, _request_origin: Option<String>) -> AccessTokenFuture<'_> {
         Box::pin(async { Ok(None) })
     }
 }
@@ -816,7 +820,7 @@ struct FixedAccessToken {
 
 #[cfg(test)]
 impl ServerAccessTokenSource for FixedAccessToken {
-    fn access(&self) -> AccessTokenFuture<'_> {
+    fn access(&self, _request_origin: Option<String>) -> AccessTokenFuture<'_> {
         Box::pin(async {
             Ok(Some(AuthorizedAccess::new(
                 AccessToken::new(self.token.clone())?,
@@ -849,7 +853,7 @@ mod tests {
     }
 
     impl ServerAccessTokenSource for FixedTokenSource {
-        fn access(&self) -> AccessTokenFuture<'_> {
+        fn access(&self, _request_origin: Option<String>) -> AccessTokenFuture<'_> {
             self.calls.fetch_add(1, Ordering::SeqCst);
             Box::pin(async move {
                 if self.unavailable {
@@ -870,7 +874,7 @@ mod tests {
     }
 
     impl ServerAccessTokenSource for SwitchingAccountSource {
-        fn access(&self) -> AccessTokenFuture<'_> {
+        fn access(&self, _request_origin: Option<String>) -> AccessTokenFuture<'_> {
             let call = self.calls.fetch_add(1, Ordering::SeqCst);
             Box::pin(async move {
                 Ok(Some(AuthorizedAccess::new(

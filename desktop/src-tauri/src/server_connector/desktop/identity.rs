@@ -20,11 +20,12 @@ pub(in crate::server_connector) async fn sign_in(
     window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     connector: tauri::State<'_, ServerConnector>,
+    settings: config::ServerSettings,
 ) -> Result<AccessTokenSessionStatus, String> {
     crate::authorization::ensure_main(&window)?;
     let result = connector
         .access_tokens
-        .sign_in(parent_window_handle(&window)?)
+        .sign_in_for(&settings, parent_window_handle(&window)?)
         .await;
     preserve_identity_result(result, || reset_connection(&app, &connector))?;
     connector.refresh(&app).await;

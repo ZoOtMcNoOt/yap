@@ -185,7 +185,7 @@ export function useServerSettingsDraft(open: boolean): ServerSettingsDraftContro
     setError("");
     setNotice("Opening Microsoft sign-in.");
     try {
-      const status = await signInToServer();
+      const status = await signInToServer(saved);
       if (read !== identityRead.current) return;
       setIdentityError("");
       setIdentity(status);

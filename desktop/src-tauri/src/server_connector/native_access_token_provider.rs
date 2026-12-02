@@ -16,7 +16,7 @@ use super::{
         AuthenticationBinding, AuthorizedAccess, RequestAuthorizationError,
         ServerAccessTokenSource,
     },
-    config::{MicrosoftEntraSettings, ServerSettings},
+    config::{MicrosoftEntraSettings, ServerSettings, SignInReceipt, SignInTarget},
 };
 
 const TOKEN_REFRESH_MARGIN_SECONDS: u64 = 120;
@@ -74,10 +74,11 @@ impl NativeAccessTokenProviderError {
 }
 
 type SettingsLoader = dyn Fn() -> Result<ServerSettings, super::config::ConfigError> + Send + Sync;
+type ReceiptWriter = dyn Fn(Option<&SignInReceipt>) -> Result<(), String> + Send + Sync;
 type Clock = dyn Fn() -> u64 + Send + Sync;
 
 struct CachedAccessToken {
-    configuration: MicrosoftEntraSettings,
+    configuration: SignInTarget,
     value: Zeroizing<String>,
     account_binding: AccountBinding,
     authentication_binding: AuthenticationBinding,
@@ -94,33 +95,17 @@ impl CachedAccessToken {
     }
 }
 
-#[derive(Clone, PartialEq, Eq)]
-struct ActiveSessionBinding {
-    configuration: MicrosoftEntraSettings,
-    account_binding: AccountBinding,
-}
-
-impl ActiveSessionBinding {
-    fn from_cached(cached: &CachedAccessToken) -> Self {
-        Self {
-            configuration: cached.configuration.clone(),
-            account_binding: cached.account_binding.clone(),
-        }
-    }
-}
-
 #[derive(Default)]
 struct AccessTokenState {
-    requires_interactive_sign_in: bool,
+    receipt_clear_pending: bool,
+    receipt: Option<SignInReceipt>,
     cached_token: Option<CachedAccessToken>,
-    active_binding: Option<ActiveSessionBinding>,
-    session_authentication: Option<MicrosoftEntraSettings>,
+    session_authentication: Option<SignInTarget>,
 }
 
 impl AccessTokenState {
     fn clear_session_data(&mut self) {
         self.cached_token = None;
-        self.active_binding = None;
         self.session_authentication = None;
     }
 }
@@ -136,7 +121,7 @@ pub(crate) struct AccessTokenSessionStatus {
 pub(super) struct NativeAccessTokenManager {
     provider: Option<Arc<dyn NativeAccessTokenProvider>>,
     settings_loader: Arc<SettingsLoader>,
-    persist_sign_out: Box<dyn Fn(bool) -> Result<(), String> + Send + Sync>,
+    persist_receipt: Box<ReceiptWriter>,
     state: Mutex<AccessTokenState>,
     lifecycle: Mutex<()>,
     status_changes: watch::Sender<()>,
@@ -187,16 +172,21 @@ impl NativeAccessTokenManager {
         profile: PathBuf,
     ) -> Arc<Self> {
         let preference = profile.join("organization-sign-out.json");
-        let requires_interactive_sign_in = super::config::load_sign_out_preference(&preference);
+        let (receipt, receipt_clear_pending) =
+            match super::config::load_sign_in_receipt(&preference) {
+                Ok(receipt) => (receipt, false),
+                Err(_) => (None, true),
+            };
         Arc::new(Self {
             provider,
             settings_loader,
-            persist_sign_out: Box::new(move |signed_out| {
-                super::config::save_sign_out_preference(&preference, signed_out)
+            persist_receipt: Box::new(move |receipt| {
+                super::config::save_sign_in_receipt(&preference, receipt)
                     .map_err(|_| "Could not save the organization sign-in preference.".to_owned())
             }),
             state: Mutex::new(AccessTokenState {
-                requires_interactive_sign_in,
+                receipt,
+                receipt_clear_pending,
                 ..AccessTokenState::default()
             }),
             lifecycle: Mutex::new(()),
@@ -215,7 +205,10 @@ impl NativeAccessTokenManager {
         self.session.is_open()
     }
 
-    async fn access_token(&self) -> Result<Option<AuthorizedAccess>, RequestAuthorizationError> {
+    async fn access_token(
+        &self,
+        request_origin: Option<String>,
+    ) -> Result<Option<AuthorizedAccess>, RequestAuthorizationError> {
         let configuration = match self.load_configuration() {
             Ok(Some(configuration)) => configuration,
             Err(_) => {
@@ -225,8 +218,7 @@ impl NativeAccessTokenManager {
             }
             Ok(None) => {
                 let mut state = self.state.lock().await;
-                let account_changed =
-                    state.active_binding.is_some() || state.session_authentication.is_some();
+                let account_changed = state.session_authentication.is_some();
                 state.clear_session_data();
                 drop(state);
                 if account_changed {
@@ -238,10 +230,20 @@ impl NativeAccessTokenManager {
         };
 
         let mut state = self.state.lock().await;
-        if state.requires_interactive_sign_in || !self.session.is_open() {
+        state.session_authentication = Some(configuration.clone());
+        let Some(receipt) = state.receipt.as_ref() else {
+            return Err(RequestAuthorizationError::Unavailable);
+        };
+        if receipt.target != configuration {
+            state.clear_session_data();
+            self.session.invalidate_current();
+            return Err(RequestAuthorizationError::AccountChanged);
+        }
+        if !self.session.is_open()
+            || request_origin.is_some_and(|origin| configuration.origin.as_ref() != Some(&origin))
+        {
             return Err(RequestAuthorizationError::Unavailable);
         }
-        state.session_authentication = Some(configuration.clone());
         let now = (self.clock)();
         if let Some(cached) = state.cached_token.as_ref() {
             if cached.configuration == configuration
@@ -252,7 +254,11 @@ impl NativeAccessTokenManager {
         }
 
         state.cached_token = None;
-        let grant = match self.provider()?.acquire_silent(&configuration).await {
+        let grant = match self
+            .provider()?
+            .acquire_silent(&configuration.registration)
+            .await
+        {
             Ok(grant) => grant,
             Err(error) if error == NativeAccessTokenProviderError::INVALID_SESSION => {
                 state.clear_session_data();
@@ -279,11 +285,10 @@ impl NativeAccessTokenManager {
         }
         let accepted_at = (self.clock)();
         let cached = cache_grant(configuration, grant, accepted_at)?;
-        let binding = ActiveSessionBinding::from_cached(&cached);
-        if state
-            .active_binding
+        if !state
+            .receipt
             .as_ref()
-            .is_some_and(|active| active != &binding)
+            .is_some_and(|receipt| receipt.account_binding == cached.account_binding.as_str())
         {
             state.clear_session_data();
             drop(state);
@@ -291,7 +296,6 @@ impl NativeAccessTokenManager {
             return Err(RequestAuthorizationError::AccountChanged);
         }
         let outbound = cached.authorized_access()?;
-        state.active_binding = Some(binding);
         state.cached_token = Some(cached);
         Ok(Some(outbound))
     }
@@ -313,9 +317,8 @@ impl NativeAccessTokenManager {
             Ok(Some(configuration)) => configuration,
             Ok(None) => {
                 let mut state = self.state.lock().await;
-                let had_authenticated_state = state.cached_token.is_some()
-                    || state.active_binding.is_some()
-                    || state.session_authentication.is_some();
+                let had_authenticated_state =
+                    state.cached_token.is_some() || state.session_authentication.is_some();
                 state.clear_session_data();
                 drop(state);
                 if had_authenticated_state || !self.session.is_open() {
@@ -344,7 +347,12 @@ impl NativeAccessTokenManager {
             }));
         };
         let mut state = self.state.lock().await;
-        if state.requires_interactive_sign_in {
+        if !state
+            .receipt
+            .as_ref()
+            .is_some_and(|receipt| receipt.target == configuration)
+        {
+            state.clear_session_data();
             drop(state);
             self.session.invalidate_and_wait().await;
             return Ok(Some(AccessTokenSessionStatus {
@@ -356,7 +364,7 @@ impl NativeAccessTokenManager {
         let result = tokio::select! {
             biased;
             _ = changed.changed() => return Ok(None),
-            result = tokio::time::timeout(STATUS_READ_TIMEOUT, provider.session_status(&configuration)) => {
+            result = tokio::time::timeout(STATUS_READ_TIMEOUT, provider.session_status(&configuration.registration)) => {
                 result.unwrap_or(Err(NativeAccessTokenProviderError::UNAVAILABLE))
             }
         };
@@ -396,21 +404,16 @@ impl NativeAccessTokenManager {
                         return Err("Microsoft Entra returned an invalid account identity.".into());
                     }
                 };
-                let observed = ActiveSessionBinding {
-                    configuration: configuration.clone(),
-                    account_binding: current_binding,
-                };
-                if state
-                    .active_binding
+                if !state
+                    .receipt
                     .as_ref()
-                    .is_some_and(|active| active != &observed)
+                    .is_some_and(|receipt| receipt.account_binding == current_binding.as_str())
                 {
                     state.clear_session_data();
                     drop(state);
                     self.session.invalidate_and_wait().await;
                     return Err("Microsoft Entra account changed during the active session.".into());
                 }
-                state.active_binding = Some(observed);
                 true
             }
             None => {
@@ -479,20 +482,35 @@ impl NativeAccessTokenManager {
         Ok(status)
     }
 
-    pub(super) async fn sign_in(&self, parent_window_handle: Option<u64>) -> Result<(), String> {
+    pub(super) async fn sign_in_for(
+        &self,
+        expected: &ServerSettings,
+        parent_window_handle: Option<u64>,
+    ) -> Result<(), String> {
         self.status_changes.send_replace(());
         let _lifecycle = self.lifecycle.lock().await;
-        self.session.invalidate_and_wait().await;
-        let mut state = self.state.lock().await;
-        state.clear_session_data();
         let configuration = self
             .load_configuration()
             .map_err(|_| "Server identity configuration is unavailable.")?
             .ok_or("Configure Microsoft Entra before signing in.")?;
-
+        if SignInTarget::from_settings(expected).as_ref() != Some(&configuration) {
+            return Err(
+                "Server settings changed. Review the address and registration before signing in."
+                    .into(),
+            );
+        }
+        if configuration.origin.is_none() {
+            return Err("Save a server URL before signing in.".into());
+        }
+        self.session.invalidate_and_wait().await;
+        let mut state = self.state.lock().await;
+        state.clear_session_data();
+        if state.receipt.is_some() || state.receipt_clear_pending {
+            self.clear_receipt(&mut state)?;
+        }
         let grant = self
             .provider_for_ui()?
-            .sign_in_interactively(&configuration, parent_window_handle)
+            .sign_in_interactively(&configuration.registration, parent_window_handle)
             .await
             .map_err(project_provider_error)?;
         if self
@@ -506,12 +524,17 @@ impl NativeAccessTokenManager {
         let accepted_at = (self.clock)();
         let cached = cache_grant(configuration, grant, accepted_at)
             .map_err(|_| "Microsoft Entra returned an invalid sign-in response.")?;
-        if state.requires_interactive_sign_in {
-            (self.persist_sign_out)(false)?;
-            state.requires_interactive_sign_in = false;
+        let receipt = SignInReceipt {
+            target: cached.configuration.clone(),
+            account_binding: cached.account_binding.as_str().to_owned(),
+        };
+        if let Err(error) = (self.persist_receipt)(Some(&receipt)) {
+            // Atomic publication can report an error after the destination became visible.
+            let _ = self.clear_receipt(&mut state);
+            return Err(error);
         }
+        state.receipt = Some(receipt);
         state.session_authentication = Some(cached.configuration.clone());
-        state.active_binding = Some(ActiveSessionBinding::from_cached(&cached));
         state.cached_token = Some(cached);
         drop(state);
         self.session.open_new_generation();
@@ -523,9 +546,8 @@ impl NativeAccessTokenManager {
         let _lifecycle = self.lifecycle.lock().await;
         self.session.invalidate_and_wait().await;
         let mut state = self.state.lock().await;
-        state.requires_interactive_sign_in = true;
         state.clear_session_data();
-        let persisted = (self.persist_sign_out)(true).map_err(|_| {
+        let persisted = self.clear_receipt(&mut state).map_err(|_| {
             "Signed out for this session, but Yap could not save this choice for restart."
                 .to_owned()
         });
@@ -537,6 +559,14 @@ impl NativeAccessTokenManager {
         persisted.and(cleanup)
     }
 
+    fn clear_receipt(&self, state: &mut AccessTokenState) -> Result<Option<SignInReceipt>, String> {
+        let previous = state.receipt.take();
+        state.receipt_clear_pending = true;
+        (self.persist_receipt)(None)?;
+        state.receipt_clear_pending = false;
+        Ok(previous)
+    }
+
     async fn sign_out_of_provider(&self) -> Result<(), String> {
         let Some(configuration) = self
             .load_configuration()
@@ -546,48 +576,64 @@ impl NativeAccessTokenManager {
         };
 
         self.provider_for_ui()?
-            .sign_out(&configuration)
+            .sign_out(&configuration.registration)
             .await
             .map_err(project_provider_error)
     }
 
     pub(super) async fn transition_configuration<T, Publish>(
         &self,
-        previous: Option<&MicrosoftEntraSettings>,
+        candidate: &ServerSettings,
         publish: Publish,
-    ) -> T
+    ) -> Result<T, String>
     where
-        Publish: FnOnce() -> (T, Option<MicrosoftEntraSettings>),
+        Publish: FnOnce() -> (Result<T, String>, ServerSettings),
     {
         self.status_changes.send_replace(());
         let _lifecycle = self.lifecycle.lock().await;
         let was_open = self.session.invalidate_and_wait().await;
-        let (result, effective_authentication) = publish();
-        let registration_changed = previous != effective_authentication.as_ref();
-        if registration_changed {
-            self.state.lock().await.clear_session_data();
-            if let (Some(provider), Some(previous)) = (self.provider.as_ref(), previous) {
-                if provider.sign_out(previous).await.is_err() {
-                    crate::diagnostics::log(
-                        "previous Microsoft Entra session cleanup is unavailable after configuration change",
-                    );
-                }
+        let next_target = SignInTarget::from_settings(candidate);
+        let mut state = self.state.lock().await;
+        let changed_target = state
+            .receipt
+            .as_ref()
+            .is_some_and(|receipt| Some(&receipt.target) != next_target.as_ref());
+        let retired = if state.receipt_clear_pending || changed_target {
+            state.clear_session_data();
+            self.clear_receipt(&mut state)?
+        } else {
+            None
+        };
+        drop(state);
+        let (result, effective_settings) = publish();
+        let effective_target = SignInTarget::from_settings(&effective_settings);
+        if let (Some(retired), Some(provider)) = (retired, &self.provider) {
+            if provider
+                .sign_out(&retired.target.registration)
+                .await
+                .is_err()
+            {
+                crate::diagnostics::log(
+                    "previous Microsoft Entra session cleanup is unavailable after configuration change",
+                );
             }
         }
         let mut state = self.state.lock().await;
-        let can_connect = effective_authentication.is_none()
-            || (!state.requires_interactive_sign_in && (was_open || registration_changed));
-        state.session_authentication = effective_authentication;
+        let can_connect = effective_target.is_none()
+            || (was_open
+                && state
+                    .receipt
+                    .as_ref()
+                    .is_some_and(|receipt| Some(&receipt.target) == effective_target.as_ref()));
+        state.session_authentication = effective_target;
         if can_connect {
             self.session.open_new_generation();
         }
         result
     }
 
-    fn load_configuration(
-        &self,
-    ) -> Result<Option<MicrosoftEntraSettings>, super::config::ConfigError> {
-        (self.settings_loader)().map(|settings| settings.authentication)
+    fn load_configuration(&self) -> Result<Option<SignInTarget>, super::config::ConfigError> {
+        (self.settings_loader)().map(|settings| SignInTarget::from_settings(&settings))
     }
 
     fn provider(&self) -> Result<&Arc<dyn NativeAccessTokenProvider>, RequestAuthorizationError> {
@@ -619,7 +665,7 @@ impl NativeAccessTokenManager {
         Arc::new(Self {
             provider: None,
             settings_loader: Arc::new(move || Ok(settings.lock().unwrap().clone())),
-            persist_sign_out: Box::new(|_| Ok(())),
+            persist_receipt: Box::new(|_| Ok(())),
             state: Mutex::new(AccessTokenState::default()),
             lifecycle: Mutex::new(()),
             status_changes: watch::channel(()).0,
@@ -630,13 +676,13 @@ impl NativeAccessTokenManager {
 }
 
 impl ServerAccessTokenSource for NativeAccessTokenManager {
-    fn access(&self) -> AccessTokenFuture<'_> {
-        Box::pin(self.access_token())
+    fn access(&self, request_origin: Option<String>) -> AccessTokenFuture<'_> {
+        Box::pin(self.access_token(request_origin))
     }
 }
 
 fn cache_grant(
-    configuration: MicrosoftEntraSettings,
+    configuration: SignInTarget,
     grant: NativeAccessTokenGrant,
     now: u64,
 ) -> Result<CachedAccessToken, RequestAuthorizationError> {
@@ -645,7 +691,7 @@ fn cache_grant(
     }
     AccessToken::new(grant.access_token.to_string())?;
     let account_binding = account_binding(&grant.account_id)?;
-    let authentication_binding = authentication_binding(&configuration)?;
+    let authentication_binding = authentication_binding(&configuration.registration)?;
     Ok(CachedAccessToken {
         configuration,
         value: grant.access_token,

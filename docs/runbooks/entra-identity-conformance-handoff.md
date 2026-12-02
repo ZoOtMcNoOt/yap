@@ -134,6 +134,16 @@ against:
 Record the selected adapter in a separately reviewed ADR amendment only after
 the evidence exists.
 
+### Desktop consent and restart behavior
+
+In Settings → System → Organization server, save the server URL and Entra registration and choose **Sign in**. Yap checks that the reviewed origin, tenant, native client and delegated scope still match the saved settings before opening the provider and again when it returns. A successful interactive result authorizes that account for that destination. Signing out or saving a different origin or registration clears the authorization. On-device work remains available.
+
+The desktop profile stores the normalized origin, public registration identifiers and a one-way account binding in `organization-sign-out.json`. Access tokens stay in native memory. Missing, malformed and legacy boolean preferences require explicit sign-in, including an older `false` preference. Starting the app or inspecting such a profile cannot silently establish an organization session. On return to an authorized profile, the provider’s account must match the saved binding. HTTP and WebSocket requests must target the approved origin before Yap can obtain a bearer token for that request.
+
+### macOS and Linux candidates
+
+Microsoft documents MSAL.NET broker support for both platforms. On macOS, interactive broker operation requires main-thread integration, deployment of Company Portal and its SSO extension, and a registered redirect for the app bundle. On Linux, Microsoft documents a separately installed broker and keychain dependencies. Yap’s current Tauri client has a Rust-owned, in-process provider seam and ships neither a managed runtime host nor these platform integrations. Enterprise testing still needs the chosen provider, supported endpoint configuration and approved public-client registration. The native consent and transport tests use synthetic accounts and loopback listeners. [Microsoft macOS broker integration](https://learn.microsoft.com/en-us/entra/msal/dotnet/acquiring-tokens/desktop-mobile/macos-broker-dotnet-sdk) · [Microsoft Linux broker integration](https://learn.microsoft.com/en-us/entra/msal/dotnet/acquiring-tokens/desktop-mobile/linux-dotnet-sdk)
+
 ## Real-provider conformance matrix
 
 Run the following only in the approved environment and retain the results in

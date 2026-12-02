@@ -38,10 +38,9 @@ pub(in crate::server_connector) async fn save(
         None
     };
 
-    let previous_authentication = current.authentication.clone();
     let access_tokens = connector.access_tokens.clone();
     access_tokens
-        .transition_configuration(previous_authentication.as_ref(), || {
+        .transition_configuration(&normalized, || {
             let mut inner = connector.inner.lock().expect("server connector poisoned");
             let generation = connector.invalidate_locked(&mut inner);
 
@@ -62,7 +61,7 @@ pub(in crate::server_connector) async fn save(
                 .unwrap_or_else(|| current.clone());
             inner.apply_server_settings(generation, effective.enabled, effective.base_url.clone());
             emit_transition(&app, &inner.snapshot());
-            (result, effective.authentication)
+            (result, effective)
         })
         .await
 }

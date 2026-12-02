@@ -45,6 +45,7 @@ class ReviewService(BaseHTTPRequestHandler):
         form = parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode())
         if form.get("code") != [self.server.code] or form.get("fixture") != ["alice"]:
             return self.respond(403, {})
+        self.server.token_requests += 1
         self.respond(200, {"access_token": self.server.token})
 
     def do_GET(self):
@@ -113,6 +114,17 @@ def exercise(executable, root, service):
 
         step("press", "Skip for now")
         step("waitGone", "Skip for now")
+        for label in ("Settings", "System", "Organization server"):
+            step("press", label)
+        step("text", "Sign-in required")
+        if service.token_requests:
+            raise ValueError("The provider acquired a token before explicit sign-in")
+        step("press", "Sign in")
+        step("text", "Signed in")
+        if not service.token_requests:
+            raise ValueError("Interactive sign-in did not acquire a fixture token")
+        step("press", "Close settings")
+        step("waitGone", "Close settings")
         for label in ("Knowledge", "Review proposals", "Load saved proposals", "Open saved proposal " + REFERENCE):
             step("press", label)
         step("copyReference", REFERENCE)
@@ -165,6 +177,7 @@ if __name__ == "__main__":
         server.code = secrets.token_urlsafe(24)
         expiry = base64.urlsafe_b64encode(json.dumps({"exp": int(time.time()) + 3600}).encode()).decode().rstrip("=")
         server.token = "fixture." + expiry + "." + secrets.token_urlsafe(32)
+        server.token_requests = 0
         server.reads = 0
         worker = Thread(target=server.serve_forever)
         worker.start()

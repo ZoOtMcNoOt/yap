@@ -149,8 +149,9 @@ pub(crate) async fn sign_in_to_server(
     window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     connector: tauri::State<'_, ServerConnector>,
+    settings: config::ServerSettings,
 ) -> Result<native_access_token_provider::AccessTokenSessionStatus, String> {
-    desktop::sign_in_to_server(window, app, connector).await
+    desktop::sign_in_to_server(window, app, connector, settings).await
 }
 
 #[tauri::command]

@@ -188,7 +188,7 @@ fn settings_publication_waits_for_identity_reconciliation_and_wins_final_state()
     let publication = thread::spawn(move || {
         transition_started_tx.send(()).unwrap();
         tauri::async_runtime::block_on(publishing_access_tokens.transition_configuration(
-            None,
+            &final_settings,
             || {
                 transition_entered_tx.send(()).unwrap();
                 *publishing_settings.lock().unwrap() = final_settings.clone();
@@ -202,9 +202,10 @@ fn settings_publication_waits_for_identity_reconciliation_and_wins_final_state()
                     final_settings.enabled,
                     final_settings.base_url.clone(),
                 );
-                ((), final_settings.authentication)
+                (Ok(()), final_settings.clone())
             },
         ))
+        .unwrap()
     });
     transition_started_rx
         .recv_timeout(Duration::from_secs(2))
@@ -228,5 +229,5 @@ fn settings_publication_waits_for_identity_reconciliation_and_wins_final_state()
         connector.configured_batch_origin().unwrap().as_deref(),
         Some("https://127.0.0.1:18766")
     );
-    assert!(connector.access_tokens.session_is_open());
+    assert!(!connector.access_tokens.session_is_open());
 }
