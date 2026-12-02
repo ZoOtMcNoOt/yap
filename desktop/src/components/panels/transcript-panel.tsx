@@ -49,14 +49,14 @@ import {
 } from "@/lib/speaker-transcript";
 import { cn } from "@/lib/utils";
 
-const recordingPickerMessage = {
-  idle: "Choose the original WAV to listen from a timestamp.",
+const recordingPickerMessage = (format: "flac" | "wav" = "wav") => ({
+  idle: `Choose the original ${format.toUpperCase()} to listen from a timestamp.`,
   pending: "Waiting for the original recording…",
-  mismatch: "That file doesn’t match this transcript. Choose the original WAV.",
+  mismatch: `That file doesn’t match this transcript. Choose the original ${format.toUpperCase()}.`,
   retryable: "Couldn’t open the recording for playback. Try choosing the file again.",
-  lost: "Playback is no longer available. Choose the original WAV again.",
+  lost: `Playback is no longer available. Choose the original ${format.toUpperCase()} again.`,
   unavailable: "Speaker playback is unavailable for this saved transcript.",
-};
+});
 
 const timedExportOptions = [
   {
@@ -376,7 +376,7 @@ export function TranscriptPanel({
             <div className="min-w-0 flex-1 basis-64">
               <h3 className="text-sm font-semibold">Listen to speaker turns</h3>
               <p className="mt-1 text-sm text-muted-foreground" role="status" tabIndex={-1}>
-                {recordingPickerMessage[picker.state.status]}
+                {recordingPickerMessage(pickerSource.playbackFileFormat)[picker.state.status]}
               </p>
             </div>
             {picker.state.status !== "unavailable" && (
@@ -432,13 +432,24 @@ export function TranscriptPanel({
               </div>
             ) : isDone ? (
               transcriptText.state === "ready" ? (
-                <TranscriptReading key={item?.outputPath} isMac={isMac} findVisit={findVisit} searchQuery={searchQuery} singleSpeaker={speakerProjection?.mode === "plain"} text={transcriptText.text}>
-                  {speakerPage && (
+                <TranscriptReading
+                  key={item?.outputPath}
+                  findVisit={findVisit}
+                  isMac={isMac}
+                  onShowSpeakerPage={setSpeakerPageIndex}
+                  searchQuery={searchQuery}
+                  singleSpeaker={speakerProjection?.mode === "plain"}
+                  speakerTurns={speakerTurns}
+                  text={transcriptText.text}
+                >
+                  {speakerPage ? (passage) => (
                     <div className="space-y-5" data-testid="speaker-attributed-transcript">
                       <span className="sr-only" role="status">{turnSeek.notice}</span>
                       {speakerPage.turns.map((turn, index) => (
                         <section
                           key={turn.turnId}
+                          aria-current={passage?.turn === turn || undefined}
+                          className="rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                           ref={index === 0 ? firstTurnRef : undefined}
                           tabIndex={-1}
                         >
@@ -457,7 +468,13 @@ export function TranscriptPanel({
                             {speakerTurnEndLabel(turn)}
                           </p>
                           <p className="whitespace-pre-wrap break-words text-[15px] leading-7 text-foreground">
-                            {turn.text}
+                            {passage?.turn === turn ? (
+                              <>
+                                {turn.text.slice(0, passage.start)}
+                                <mark className="passage-match passage-match-current scroll-mt-14 scroll-mb-3">{turn.text.slice(passage.start, passage.end)}</mark>
+                                {turn.text.slice(passage.end)}
+                              </>
+                            ) : turn.text}
                           </p>
                         </section>
                       ))}
@@ -492,7 +509,7 @@ export function TranscriptPanel({
                         </div>
                       ) : null}
                     </div>
-                  )}
+                  ) : undefined}
                 </TranscriptReading>
               ) : transcriptText.state === "empty" ? (
                 <p className="text-[15px] leading-7 text-muted-foreground">{transcriptText.text}</p>

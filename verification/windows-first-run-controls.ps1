@@ -2,7 +2,7 @@
 #requires -PSEdition Core
 param(
     [Parameter(Mandatory)][int]$AppPid,
-    [Parameter(Mandatory)][ValidateSet('import', 'dictation', 'library', 'queue')][string]$Route
+    [Parameter(Mandatory)][ValidateSet('import', 'dictation', 'library', 'queue', 'recovery')][string]$Route
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
@@ -41,10 +41,11 @@ function Send-Key([string]$Key) {
     if ([FirstRunWindow]::GetForegroundWindow() -ne $window) { throw 'Yap lost foreground keyboard focus.' }
     [Windows.Forms.SendKeys]::SendWait($Key)
 }
-function Wait-Focused([string]$Name) {
+function Wait-Focused([string]$Name, $Type = $null) {
     $null = Wait-For "keyboard focus on '$Name'" {
         $focus = [Windows.Automation.AutomationElement]::FocusedElement
-        [FirstRunWindow]::GetForegroundWindow() -eq $window -and $focus.Current.Name -ceq $Name
+        [FirstRunWindow]::GetForegroundWindow() -eq $window -and $focus.Current.Name -ceq $Name -and
+            (-not $Type -or $focus.Current.ControlType -eq $Type)
     }
 }
 function Test-Heading($Element, [int]$Level) {
@@ -62,6 +63,10 @@ function Test-Heading($Element, [int]$Level) {
         if ($role -is [string] -and $role) { return $role -ceq 'heading' }
     }
     return $Element.Current.ControlType -in [Windows.Automation.ControlType]::Text, [Windows.Automation.ControlType]::Group
+}
+function Test-EmptyLibrary($Focus) {
+    return $Focus.Current.Name -ceq 'Recording library' -and (Test-Heading $Focus 1) -and
+        (Find-Named $workspace 'No recordings yet')
 }
 function Tab-To([string]$Name, $Type) {
     $null = Wait-For "enabled '$Name'" {
@@ -84,6 +89,23 @@ function Tab-To([string]$Name, $Type) {
 
 if ([FirstRunWindow]::GetForegroundWindow() -ne $window) { $null = [FirstRunWindow]::SetForegroundWindow($window) }
 Wait-Focused 'Welcome to Yap'
+if ($Route -eq 'recovery') {
+    Tab-To 'Retry setup check' ([Windows.Automation.ControlType]::Button)
+    $preference = Join-Path $env:YAP_APP_DATA_DIR 'primary-language.json'
+    $bytes = [IO.File]::ReadAllBytes($preference)
+    if ($bytes.Length -ne 1 -or $bytes[0] -ne 255) { throw 'Unexpected language recovery fixture.' }
+    [IO.File]::Delete($preference)
+    Send-Key '{ENTER}'
+    Wait-Focused 'Primary language' ([Windows.Automation.ControlType]::ComboBox)
+    Tab-To 'Skip for now' ([Windows.Automation.ControlType]::Button)
+    Send-Key '{ENTER}'
+    $null = Wait-For 'keyboard focus on the empty recording library heading' {
+        [FirstRunWindow]::GetForegroundWindow() -eq $window -and
+            (Test-EmptyLibrary ([Windows.Automation.AutomationElement]::FocusedElement))
+    }
+    Write-Host 'Installed first run: Retry focused the recovered language selector, and Skip focused the library.'
+    return
+}
 Tab-To 'Primary language' ([Windows.Automation.ControlType]::ComboBox)
 Send-Key '{ENTER}'
 $language = Wait-For 'a focused primary language choice' {
@@ -126,7 +148,7 @@ $null = Wait-For "focus in the '$destination' destination" {
     if ($Route -eq 'queue') {
         return (Test-Heading $focus 2) -and (Find-Named $workspace 'Set up transcription' ([Windows.Automation.ControlType]::Button))
     }
-    return (Test-Heading $focus 1) -and (Find-Named $workspace 'No recordings yet')
+    return (Test-EmptyLibrary $focus)
 }
 Write-Host "Installed first-run route '$Route' confirmed '$language' and moved keyboard focus to '$destination'."
 
