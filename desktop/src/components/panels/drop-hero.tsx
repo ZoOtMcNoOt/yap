@@ -37,6 +37,7 @@ function recordingImportPrompt(
         description: "Your queue is saved on this device. Adding recordings requires a connection.",
         label: "Retry connection",
         action: retryConnection,
+        canCheckServerSettings: true,
       };
     case "connecting":
       return { title: "Connecting to your recording server", description: "Recording languages will load when the server responds." };
@@ -166,7 +167,14 @@ export function DropHero({
               {!canPickFiles && <p className="text-sm text-muted-foreground">Choose a recording language to add files.</p>}
             </>
           )}
-          {prompt?.action && <Button onClick={prompt.action} type="button">{prompt.label}</Button>}
+          {prompt?.action && (
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={prompt.action} type="button">{prompt.label}</Button>
+              {prompt.canCheckServerSettings && (
+                <Button onClick={onOpenSettings} type="button" variant="outline">Check server settings</Button>
+              )}
+            </div>
+          )}
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 border-t px-5 py-2 text-xs text-muted-foreground @2xl/import:px-7">

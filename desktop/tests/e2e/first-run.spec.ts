@@ -142,6 +142,39 @@ test("compact first run opens the missing model settings without starting an ins
   await expectNoImplicitSetup(page);
 });
 
+test("an offline recording import can check its saved server address from the keyboard", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 480 });
+  const url = "https://recordings.example.test";
+  await installQueuedServerBridge(page, "offline", {
+    primaryLanguageUnconfirmed: true, configuredServerUrl: url, localModelStatus: "missing",
+  });
+  await page.goto("/");
+  const welcome = page.getByRole("dialog");
+  await welcome.getByRole("button", { name: "Confirm language" }).press("Enter");
+  await welcome.getByRole("button", { name: "View recording queue" }).press("Enter");
+  await expect(page.getByRole("heading", { name: "Recording server unavailable" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Retry connection" })).toBeFocused();
+  await page.keyboard.press("Enter");
+
+  await page.keyboard.press("Tab");
+  const check = page.getByRole("button", { name: "Check server settings" });
+  await expect(check).toBeFocused();
+  await expect(check).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Enter");
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  const organization = settings.getByRole("button", { name: "Organization server" });
+  await expect(organization).toHaveAttribute("aria-expanded", "true");
+  await expect(organization).toBeFocused();
+  await expect(settings.getByRole("textbox", { name: "Server URL" })).toHaveValue(url);
+
+  await page.keyboard.press("Escape");
+  await expect(settings).toHaveCount(0);
+  await expect(check).toBeFocused();
+  await expect(page.getByRole("button", { name: "Select offline-interview.wav" })).toBeVisible();
+  await expectNoImplicitSetup(page);
+});
+
 test("installed model routes directly to microphone controls without requesting capture", async ({ page }) => {
   await installQueuedServerBridge(page, "not_set", { primaryLanguageUnconfirmed: true });
   await page.goto("/");
