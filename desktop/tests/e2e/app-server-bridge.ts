@@ -45,6 +45,7 @@ export async function installQueuedServerBridge(
       const shortcutCalls: Array<{ args: unknown; command: string }> = [];
       let localServerAvailable = localServerOffer;
       const health = Promise.withResolvers<void>();
+      let languageCheck: PromiseWithResolvers<void> | undefined;
       let serverAvailable = false;
       Object.assign(globalThis, {
         __queuedServerBoundaryTest: {
@@ -58,7 +59,10 @@ export async function installQueuedServerBridge(
           setLocalServerAvailable: (available: boolean) => {
             localServerAvailable = available;
           },
-          setLanguageCheckFails: (fails: boolean) => {
+          holdLanguageCheck() { languageCheck = Promise.withResolvers<void>(); },
+          finishLanguageCheck(fails: boolean) {
+            languageCheck?.resolve();
+            languageCheck = undefined;
             primaryLanguageCheckFails = fails;
           },
           shortcutCalls,
@@ -227,6 +231,7 @@ export async function installQueuedServerBridge(
               throw new Error("simulated local verification failure");
             }
             if (command === "primary_language_status") {
+              if (languageCheck) await languageCheck.promise;
               if (primaryLanguageCheckFails) {
                 throw new Error("Language settings could not be read.");
               }
