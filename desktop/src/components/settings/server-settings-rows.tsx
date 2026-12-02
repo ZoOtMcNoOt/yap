@@ -129,12 +129,12 @@ export function ServerSettingsRows({
               Sign in
             </Button>
             <Button
-              disabled={server.pending || (!server.identity?.signedIn && !server.identityError)}
+              disabled={server.pending || (!server.identity?.signedIn && !server.identityError && !server.canForgetSavedSignIn)}
               onClick={() => void server.signOut()}
               type="button"
               variant="secondary"
             >
-              Sign out
+              {server.canForgetSavedSignIn ? "Forget sign-in on this device" : "Sign out"}
             </Button>
           </div>
         </div>

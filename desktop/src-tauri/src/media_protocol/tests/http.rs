@@ -105,3 +105,48 @@ fn request_headers_have_an_absolute_deadline_across_fragmented_reads() {
     drop(server);
     writer.join().unwrap();
 }
+
+#[test]
+fn accepted_nonblocking_socket_delivers_the_full_range_to_a_delayed_reader() {
+    let directory = TestDirectory::new("slow-media-reader");
+    let path = directory.join("recording.wav");
+    let media = include_bytes!("../../../../../server/tests/fixtures/asr/2086-149220-0033.wav");
+    std::fs::write(&path, media).unwrap();
+    let owner = MediaOwner::new();
+    let admission = owner.admit(&path, 0).unwrap();
+    let (_, resource) = admission
+        .url
+        .strip_prefix("http://")
+        .unwrap()
+        .split_once('/')
+        .unwrap();
+
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let address = listener.local_addr().unwrap();
+    let socket = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None).unwrap();
+    socket.set_recv_buffer_size(8 * 1024).unwrap();
+    socket.connect(&address.into()).unwrap();
+    let mut client: TcpStream = socket.into();
+    client
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    let (server, _) = listener.accept().unwrap();
+    server.set_nonblocking(true).unwrap();
+    socket2::SockRef::from(&server)
+        .set_send_buffer_size(8 * 1024)
+        .unwrap();
+    write!(client, "GET /{resource} HTTP/1.1\r\nHost: {address}\r\nRange: bytes=3-\r\nConnection: close\r\n\r\n").unwrap();
+
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            super::super::server::handle_connection(server, &owner.inner, &address.to_string())
+        });
+        assert_eq!(client.peek(&mut [0]).unwrap(), 1);
+        // Leave the response unread long enough for the bounded socket buffers to fill.
+        std::thread::sleep(Duration::from_millis(100));
+        let response = super::read_response(client);
+        assert_eq!(response.status, 206);
+        assert_eq!(response.body.len(), media.len() - 3);
+        assert!(response.body == media[3..]);
+    });
+}

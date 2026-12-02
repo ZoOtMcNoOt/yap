@@ -1,5 +1,7 @@
 use crate::server_connector::{
-    config, native_access_token_provider::AccessTokenSessionStatus, ServerConnector,
+    config,
+    native_access_token_provider::{AccessTokenSessionStatus, SavedSignInSelection},
+    ServerConnector,
 };
 
 use super::emit_transition;
@@ -39,8 +41,15 @@ pub(in crate::server_connector) async fn sign_out(
     window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     connector: tauri::State<'_, ServerConnector>,
+    saved_sign_in: Option<SavedSignInSelection>,
 ) -> Result<AccessTokenSessionStatus, String> {
     crate::authorization::ensure_main(&window)?;
+    if let Some(selection) = saved_sign_in {
+        return connector
+            .access_tokens
+            .forget_saved_sign_in(selection)
+            .await;
+    }
     let result = connector.access_tokens.sign_out().await;
     preserve_identity_result(result, || reset_connection(&app, &connector))?;
     connector.refresh(&app).await;

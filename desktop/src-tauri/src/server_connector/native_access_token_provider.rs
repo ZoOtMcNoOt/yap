@@ -116,6 +116,14 @@ pub(crate) struct AccessTokenSessionStatus {
     pub(crate) configured: bool,
     pub(crate) provider_enabled: bool,
     pub(crate) signed_in: bool,
+    pub(crate) saved_sign_in_generation: Option<u64>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct SavedSignInSelection {
+    settings: ServerSettings,
+    generation: u64,
 }
 
 pub(super) struct NativeAccessTokenManager {
@@ -231,7 +239,11 @@ impl NativeAccessTokenManager {
 
         let mut state = self.state.lock().await;
         state.session_authentication = Some(configuration.clone());
-        let Some(receipt) = state.receipt.as_ref() else {
+        let Some(receipt) = state
+            .receipt
+            .as_ref()
+            .filter(|_| !state.receipt_clear_pending)
+        else {
             return Err(RequestAuthorizationError::Unavailable);
         };
         if receipt.target != configuration {
@@ -325,6 +337,7 @@ impl NativeAccessTokenManager {
                     self.session.invalidate_and_wait().await;
                 }
                 return Ok(Some(AccessTokenSessionStatus {
+                    saved_sign_in_generation: None,
                     configured: false,
                     provider_enabled: self.provider.is_some(),
                     signed_in: false,
@@ -337,30 +350,27 @@ impl NativeAccessTokenManager {
             }
         };
 
-        let Some(provider) = self.provider.as_ref() else {
-            self.state.lock().await.clear_session_data();
-            self.session.invalidate_and_wait().await;
-            return Ok(Some(AccessTokenSessionStatus {
-                configured: true,
-                provider_enabled: false,
-                signed_in: false,
-            }));
-        };
         let mut state = self.state.lock().await;
-        if !state
+        let saved_sign_in_generation = state
             .receipt
             .as_ref()
-            .is_some_and(|receipt| receipt.target == configuration)
-        {
+            .filter(|receipt| receipt.target == configuration)
+            .map(|_| self.session.last_opened_generation());
+        let provider = self
+            .provider
+            .as_ref()
+            .filter(|_| saved_sign_in_generation.is_some() && !state.receipt_clear_pending);
+        let Some(provider) = provider else {
             state.clear_session_data();
             drop(state);
             self.session.invalidate_and_wait().await;
             return Ok(Some(AccessTokenSessionStatus {
                 configured: true,
-                provider_enabled: true,
+                provider_enabled: self.provider.is_some(),
                 signed_in: false,
+                saved_sign_in_generation,
             }));
-        }
+        };
         let result = tokio::select! {
             biased;
             _ = changed.changed() => return Ok(None),
@@ -424,6 +434,7 @@ impl NativeAccessTokenManager {
                     configured: true,
                     provider_enabled: true,
                     signed_in: false,
+                    saved_sign_in_generation,
                 }));
             }
         };
@@ -432,6 +443,11 @@ impl NativeAccessTokenManager {
             configured: true,
             provider_enabled: true,
             signed_in,
+            saved_sign_in_generation: if self.session.is_open() {
+                None
+            } else {
+                saved_sign_in_generation
+            },
         }))
     }
 
@@ -541,6 +557,34 @@ impl NativeAccessTokenManager {
         Ok(())
     }
 
+    pub(super) async fn forget_saved_sign_in(
+        &self,
+        selection: SavedSignInSelection,
+    ) -> Result<AccessTokenSessionStatus, String> {
+        let _lifecycle = self.lifecycle.lock().await;
+        let configuration = self
+            .load_configuration()
+            .map_err(|_| "Server identity configuration is unavailable.")?;
+        let mut state = self.state.lock().await;
+        let saved_target = state.receipt.as_ref().map(|receipt| &receipt.target);
+        if saved_target.is_none()
+            || configuration.as_ref() != saved_target
+            || SignInTarget::from_settings(&selection.settings).as_ref() != saved_target
+            || self.session.last_opened_generation() != selection.generation
+            || self.session.is_open()
+        {
+            return Err("The saved sign-in changed. Review the current server settings.".into());
+        }
+        state.clear_session_data();
+        self.clear_receipt(&mut state)?;
+        Ok(AccessTokenSessionStatus {
+            configured: true,
+            provider_enabled: self.provider.is_some(),
+            signed_in: false,
+            saved_sign_in_generation: None,
+        })
+    }
+
     pub(super) async fn sign_out(&self) -> Result<(), String> {
         self.status_changes.send_replace(());
         let _lifecycle = self.lifecycle.lock().await;
@@ -560,11 +604,10 @@ impl NativeAccessTokenManager {
     }
 
     fn clear_receipt(&self, state: &mut AccessTokenState) -> Result<Option<SignInReceipt>, String> {
-        let previous = state.receipt.take();
         state.receipt_clear_pending = true;
         (self.persist_receipt)(None)?;
         state.receipt_clear_pending = false;
-        Ok(previous)
+        Ok(state.receipt.take())
     }
 
     async fn sign_out_of_provider(&self) -> Result<(), String> {
@@ -575,7 +618,10 @@ impl NativeAccessTokenManager {
             return Ok(());
         };
 
-        self.provider_for_ui()?
+        let Some(provider) = self.provider.as_ref() else {
+            return Ok(());
+        };
+        provider
             .sign_out(&configuration.registration)
             .await
             .map_err(project_provider_error)
