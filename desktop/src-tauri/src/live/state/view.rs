@@ -136,6 +136,12 @@ impl LiveSessionView {
         self.error.is_some() || self.delivery.is_some()
     }
 
+    pub(crate) fn is_hidden_idle(&self) -> bool {
+        self.visibility == LiveOverlayVisibility::Hidden
+            && self.status == LiveSessionStatus::Idle
+            && !self.has_feedback()
+    }
+
     pub fn from_settings(settings: &LiveSettings) -> Self {
         let hotkey = settings.hotkey.clone().unwrap_or_default();
         let paste_hotkey = settings
