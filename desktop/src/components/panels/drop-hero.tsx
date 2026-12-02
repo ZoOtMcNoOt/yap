@@ -78,6 +78,7 @@ export function DropHero({
   onDragOver,
   onDrop,
   onOpenHelp,
+  onInspectServerSettings,
   onOpenSettings,
   onRetryConnection,
   onReloadLanguages,
@@ -95,6 +96,7 @@ export function DropHero({
   onDragOver: (event: DragEvent<HTMLElement>) => void;
   onDrop: (event: DragEvent<HTMLElement>) => void;
   onOpenHelp?: () => void;
+  onInspectServerSettings: () => void;
   onOpenSettings: () => void;
   onRetryConnection: () => void;
   onReloadLanguages: () => void;
@@ -171,7 +173,7 @@ export function DropHero({
             <div className="flex flex-wrap gap-2">
               <Button onClick={prompt.action} type="button">{prompt.label}</Button>
               {prompt.canCheckServerSettings && (
-                <Button onClick={onOpenSettings} type="button" variant="outline">Check server settings</Button>
+                <Button onClick={onInspectServerSettings} type="button" variant="outline">Check server settings</Button>
               )}
             </div>
           )}
