@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { installQueuedServerBridge } from "./app-server-bridge";
 
+test.use({ timezoneId: "America/New_York", locale: "en-US" });
+
 test("correction and missing recording languages offer direct recovery actions", async ({ page }) => {
   await installQueuedServerBridge(page, "not_set", { primaryLanguageUnconfirmed: true, localModelStatus: "missing" });
   await page.goto("/");
@@ -25,13 +27,28 @@ test("correction and missing recording languages offer direct recovery actions",
 
 for (const recovery of ["delayed", "retry"] as const) {
   test(`Transcribe recovers a configured offline server through ${recovery === "retry" ? "Retry connection" : "a delayed health check"}`, async ({ page }) => {
-    await installQueuedServerBridge(page, "offline", { connectionRecovery: recovery });
+    const state = recovery === "retry" ? "retrying" : "offline";
+    await installQueuedServerBridge(page, state, {
+      connectionRecovery: recovery,
+      retryAtMs: recovery === "retry" ? Date.parse("2032-12-02T12:34:56Z") : undefined,
+      primaryLanguageUnconfirmed: recovery === "retry",
+    });
     await page.goto("/");
-    await page.getByRole("button", { name: "Transcribe", exact: true }).click();
+    if (recovery === "retry") {
+      const welcome = page.getByRole("dialog");
+      await welcome.getByRole("button", { name: "Confirm language" }).press("Enter");
+      await expect(welcome).toContainText("retry the recording server at 7:34:56 AM");
+      await welcome.getByRole("button", { name: "View recording queue" }).press("Enter");
+      await expect(page.getByTestId("server-route-status")).toHaveText("Server retry at 7:34:56 AM");
+      await expect(page.getByTestId("server-route-announcement")).toContainText("Next organization server connection attempt at 7:34:56 AM");
+    } else {
+      await page.getByRole("button", { name: "Transcribe", exact: true }).click();
+      await expect(page.getByTestId("server-route-status")).toHaveText("Server offline");
+    }
     const retry = page.getByRole("button", { name: "Retry connection", exact: true });
     await expect(retry).toBeVisible();
     await expect(page.getByRole("button", { name: "Set up transcription" })).toHaveCount(0);
-    const queued = page.getByRole("button", { name: "Select offline-interview.wav" });
+    const queued = page.getByRole("button", { name: `Select ${state}-interview.wav` });
     await expect(queued).toBeVisible();
     await page.evaluate(() => {
       const fixture = globalThis as unknown as { __queuedServerBoundaryTest: { finishHealthCheck(): void } };
@@ -42,6 +59,8 @@ for (const recovery of ["delayed", "retry"] as const) {
       await page.keyboard.press("Enter");
     }
     await expect(page.getByRole("button", { name: "Choose files" })).toBeEnabled();
+    await expect(page.getByTestId("server-route-status")).toHaveText("Org server");
+    await expect(page.getByTestId("server-route-announcement")).toHaveText("Connected to the org server.");
     await expect(page.getByRole("combobox", { name: "Recording language" })).toContainText("English");
     await expect(queued).toBeVisible();
     await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);

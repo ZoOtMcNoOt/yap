@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { fixedBatchLanguageOptions, type PrimaryLanguageStatus } from "@/language-preference";
+import { serverRetryTime } from "@/lib/display-format";
 import { formatLanguageTag } from "@/lib/language-display";
 import type { FallbackModelView } from "@/lib/setup-model";
 import type { SettingsTarget } from "@/lib/workspace";
@@ -32,8 +33,11 @@ function recordingRoute(server: ServerConnectionSnapshot): TaskRoute {
     case "access_denied":
       return { detail: "Your account does not have access to this recording server.", label: "Review server access", destination: "server" };
     case "offline":
-    case "retrying":
       return { detail: "Your recording server is offline. Retry from Transcribe when you’re ready.", label: "View recording queue", destination: "transcribe" };
+    case "retrying": {
+      const retryTime = serverRetryTime(server);
+      return { detail: retryTime ? `Yap will retry the recording server at ${retryTime}. You can retry sooner from Transcribe.` : "Yap is reconnecting to your recording server. Track the connection in Transcribe.", label: "View recording queue", destination: "transcribe" };
+    }
     case "connecting":
       return { detail: "Yap is checking your recording server. Track the connection in Transcribe.", label: "View recording queue", destination: "transcribe" };
     case "disabled":
