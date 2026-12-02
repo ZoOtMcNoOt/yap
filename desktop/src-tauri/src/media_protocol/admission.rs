@@ -161,6 +161,7 @@ pub(super) struct MediaEntry {
     created_at: Instant,
     last_used: Mutex<Instant>,
     revoked: Arc<AtomicBool>,
+    pub(super) verified: std::sync::OnceLock<super::verified::VerifiedWav>,
     source: AuthorizedMediaSource,
 }
 
@@ -171,6 +172,7 @@ impl MediaEntry {
             last_used: Mutex::new(now),
             revoked: Arc::new(AtomicBool::new(false)),
             source,
+            verified: std::sync::OnceLock::new(),
         }
     }
 
@@ -184,6 +186,10 @@ impl MediaEntry {
 
     pub(super) fn revoked(&self) -> &Arc<AtomicBool> {
         &self.revoked
+    }
+
+    pub(super) fn source_path(&self) -> &std::path::Path {
+        &self.source.path
     }
 
     pub(super) fn source_file(&self) -> &File {
@@ -214,7 +220,9 @@ pub(super) fn token_from_url(url: &str, authority: &str) -> Option<String> {
 }
 
 pub(super) fn token_from_request_path(path: &str) -> Option<&str> {
-    let token = path.strip_prefix("/media/")?;
+    let token = path
+        .strip_prefix("/media/")
+        .or_else(|| path.strip_prefix("/verified-media/"))?;
     if token.len() == TOKEN_HEX_LENGTH && token.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         Some(token)
     } else {

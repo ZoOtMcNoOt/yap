@@ -214,7 +214,7 @@ fn completed_remote_catalog_revalidates_the_immutable_result_before_history_proj
     let database = dir.join("jobs.sqlite3");
     let source_path = dir.join("meeting.wav");
     let remote_jobs = dir.join("remote-jobs");
-    write_pcm_wav(&source_path, &vec![0_u8; 320]);
+    write_pcm_wav(&source_path, &[0_u8; 314]);
     let mut source = fs::File::open(&source_path).unwrap();
     let owner = crate::audio::session::OwnerNamespace::local("i-catalog-test").unwrap();
     let prepared = remote::prepare_imported_pcm_wav(
@@ -451,6 +451,36 @@ fn completed_remote_catalog_revalidates_the_immutable_result_before_history_proj
     use crate::file_actions::export::speaker_transcript as timed_export;
     let session = &catalog.sessions[0].session_id;
     let output_path = &catalog.sessions[0].output_path;
+    let media = MediaOwner::new();
+    let playback = media.admit(&source_path, 0).unwrap();
+    let timeline = jobs
+        .speaker_playback_timeline(
+            session,
+            output_path,
+            &expected_result_sha256,
+            &playback.url,
+            &media,
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(timeline.source_result_sha256, expected_result_sha256);
+    assert_eq!(timeline.duration_samples, 157);
+    assert!(jobs
+        .speaker_playback_timeline(session, output_path, &"0".repeat(64), &playback.url, &media)
+        .unwrap()
+        .is_none());
+    assert!(media.release(&timeline.verified_playback_path));
+    assert!(jobs
+        .speaker_playback_timeline(
+            session,
+            output_path,
+            &expected_result_sha256,
+            &playback.url,
+            &media
+        )
+        .unwrap()
+        .is_none());
+    drop(media);
     let loaded =
         timed_export::load_source(&jobs, output_path, session, &expected_result_sha256).unwrap();
     assert_eq!(loaded, speaker_transcript);

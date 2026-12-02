@@ -9,7 +9,7 @@ use tauri::Manager;
 use crate::jobs::{
     commands::{
         emit_jobs_changed, JobCommandError, PublishedSpeakerTranscript, RecordingJobs,
-        TranscriptResultSummary,
+        SpeakerPlaybackTimeline, TranscriptResultSummary,
     },
     LanguageLabelReview,
 };
@@ -113,6 +113,7 @@ impl SpeakerDetailLoadCoordinator {
 
 pub(crate) struct HistoryCatalogOwner {
     speaker_detail_gate: tokio::sync::Semaphore,
+    playback_proof_gate: std::sync::Arc<tokio::sync::Semaphore>,
     speaker_detail_loads: SpeakerDetailLoadCoordinator,
     visibility: HistoryVisibility,
 }
@@ -121,6 +122,7 @@ impl HistoryCatalogOwner {
     pub(crate) fn open_default() -> Self {
         Self {
             speaker_detail_gate: tokio::sync::Semaphore::new(1),
+            playback_proof_gate: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
             speaker_detail_loads: SpeakerDetailLoadCoordinator::default(),
             visibility: HistoryVisibility::open_default(),
         }
@@ -186,6 +188,45 @@ pub(crate) async fn history_speaker_transcript(
         return Err(stale_history_identity_error());
     }
     Ok(detail)
+}
+
+#[tauri::command]
+pub(crate) async fn history_speaker_playback_timeline(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    owner: tauri::State<'_, HistoryCatalogOwner>,
+    identity: NativeHistoryIdentity,
+    playback_path: String,
+    source_result_sha256: String,
+) -> Result<Option<SpeakerPlaybackTimeline>, JobCommandError> {
+    ensure_history_authorized(&window)?;
+    if !valid_native_identity(&identity)
+        || identity.origin != HistoryOrigin::Remote
+        || source_result_sha256.len() != 64
+        || playback_path.len() > 256
+    {
+        return Ok(None);
+    }
+    let permit = owner
+        .playback_proof_gate
+        .clone()
+        .acquire_owned()
+        .await
+        .map_err(|_| {
+            speaker_transcript_load_error("Speaker playback verification is unavailable.")
+        })?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _permit = permit;
+        app.state::<RecordingJobs>().speaker_playback_timeline(
+            &identity.session_id,
+            &identity.output_path,
+            &source_result_sha256,
+            &playback_path,
+            &app.state::<crate::media_protocol::MediaOwner>(),
+        )
+    })
+    .await
+    .map_err(|_| speaker_transcript_load_error("Speaker playback verification stopped."))?
 }
 
 #[tauri::command]

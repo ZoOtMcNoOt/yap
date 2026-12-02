@@ -97,6 +97,14 @@ pub struct PublishedSpeakerTranscriptTurn {
     pub overlap_group_id: Option<String>,
 }
 
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SpeakerPlaybackTimeline {
+    pub(crate) source_result_sha256: String,
+    pub(crate) duration_samples: u64,
+    pub(crate) verified_playback_path: String,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum TranscriptLanguageStatus {

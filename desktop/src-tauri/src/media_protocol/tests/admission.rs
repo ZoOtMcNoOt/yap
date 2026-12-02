@@ -81,3 +81,66 @@ fn admission_preserves_u64_length_as_decimal_and_fails_closed_for_waveforms() {
     assert_eq!(byte_length, "9007199254740993");
     assert!(!waveform_eligible);
 }
+
+#[test]
+fn verified_ranges_require_the_current_proven_wav_and_share_its_revocation() {
+    use crate::media_protocol::server::STREAM_BUFFER_BYTES;
+    let dir = TestDirectory::new("verified-ranges");
+    let path = dir.join("original.wav");
+    let data: Vec<u8> = (0..STREAM_BUFFER_BYTES + 19)
+        .map(|i| (i % 251) as u8)
+        .collect();
+    std::fs::write(&path, &data).unwrap();
+    let owner = MediaOwner::new();
+    let original = owner.admit(&path, 0).unwrap().url;
+    let verified = original.replace("/media/", "/verified-media/");
+    let digest = crate::server_connector::hex_sha256(&data);
+    assert_eq!(
+        request(&original, "GET", Some("bytes=0-3")).body,
+        &data[..4]
+    );
+    assert_eq!(request(&verified, "HEAD", None).status, 404);
+    assert!(owner
+        .verify_wav_timeline(
+            &original,
+            &dir.join("other.wav"),
+            &digest,
+            |_| true,
+            || true
+        )
+        .is_none());
+    assert!(owner
+        .verify_wav_timeline(&original, &path, &"0".repeat(64), |_| true, || true)
+        .is_none());
+    assert!(owner
+        .verify_wav_timeline(&original, &path, &digest, |_| false, || true)
+        .is_none());
+    assert!(owner
+        .verify_wav_timeline(&original, &path, &digest, |_| true, || false)
+        .is_none());
+    assert_eq!(request(&verified, "GET", None).status, 404);
+    assert_eq!(
+        owner.verify_wav_timeline(
+            &original,
+            &path,
+            &digest,
+            |n| n == data.len() as u64,
+            || true
+        ),
+        Some(verified.clone())
+    );
+    let start = STREAM_BUFFER_BYTES - 3;
+    let partial = request(&verified, "GET", Some(&format!("bytes={start}-")));
+    assert_eq!(partial.status, 206);
+    assert_eq!(partial.body, &data[start..]);
+    assert_eq!(request(&verified, "HEAD", None).status, 200);
+    assert_eq!(
+        owner.verify_wav_timeline(&verified, &path, &digest, |_| true, || true),
+        Some(verified.clone())
+    );
+    assert!(owner.release(&original));
+    assert_eq!(request(&verified, "GET", None).status, 404);
+    assert!(owner
+        .verify_wav_timeline(&verified, &path, &digest, |_| true, || true)
+        .is_none());
+}

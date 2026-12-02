@@ -2,21 +2,22 @@ use super::super::remote;
 use super::{
     ArchivistIngestionSource, JobCommandError, PublishedRemoteTranscriptCatalog,
     PublishedRemoteTranscriptSummary, PublishedSpeakerTranscript, PublishedSpeakerTranscriptTurn,
-    RecordingJobs, TranscriptLanguageStatus, TranscriptResultSummary, TranscriptTimingStatus,
+    RecordingJobs, SpeakerPlaybackTimeline, TranscriptLanguageStatus, TranscriptResultSummary,
+    TranscriptTimingStatus,
 };
 use crate::{
     jobs::{LanguageLabelReview, RecordingJobRecord, RecordingJobStatus, RecordingRoute},
     server_connector::batch::{
         validate_speaker_result_for_recording, validate_transcript_result_for_recording,
         AlignmentStatus, AnonymousSpeakerAttribution, CreateRecordingJobRequest,
-        TranscriptResultRevision,
+        SpeakerResultRevision, TranscriptResultRevision,
     },
 };
 
 struct SourceBoundPublishedResult {
     bundle: remote::PublishedRemoteResultBundle,
     request: CreateRecordingJobRequest,
-    source_path: String,
+    source_path: std::path::PathBuf,
 }
 
 fn summarize_result(
@@ -124,7 +125,7 @@ impl RecordingJobs {
                     recording_id: record.job_id.clone(),
                     session_id: published.bundle.result.session_id,
                     name: record.display_name.clone(),
-                    source_path: published.source_path,
+                    source_path: published.source_path.display().to_string(),
                     output_path: output_path.display().to_string(),
                     created_at_ms: record.updated_at_ms,
                     speaker_transcript_available,
@@ -161,6 +162,43 @@ impl RecordingJobs {
         session_id: &str,
         output_path: &str,
     ) -> Result<Option<PublishedSpeakerTranscript>, JobCommandError> {
+        let Some((published, speaker_result)) =
+            self.load_speaker_source(session_id, output_path)?
+        else {
+            return Ok(None);
+        };
+        let turns = speaker_result
+            .speaker_turns
+            .into_iter()
+            .map(|turn| {
+                let speaker_id = match turn.attribution {
+                    AnonymousSpeakerAttribution::SessionSpeaker { session_speaker_id } => {
+                        Some(session_speaker_id)
+                    }
+                    AnonymousSpeakerAttribution::Unknown => None,
+                };
+                PublishedSpeakerTranscriptTurn {
+                    turn_id: turn.turn_id,
+                    speaker_id,
+                    start_ms: turn.start_ms,
+                    end_ms: turn.end_ms,
+                    text: turn.text,
+                    overlap_group_id: turn.overlap_group_id,
+                }
+            })
+            .collect();
+        Ok(Some(PublishedSpeakerTranscript {
+            session_id: published.bundle.result.session_id,
+            source_result_sha256: published.bundle.result_sha256,
+            turns,
+        }))
+    }
+
+    fn load_speaker_source(
+        &self,
+        session_id: &str,
+        output_path: &str,
+    ) -> Result<Option<(SourceBoundPublishedResult, SpeakerResultRevision)>, JobCommandError> {
         let records = self.ledger().list_jobs()?;
         let Some(record) = records.into_iter().find(|record| {
             matches!(
@@ -205,30 +243,52 @@ impl RecordingJobs {
                 "The saved speaker transcript conflicts with its source recording.",
             )
         })?;
-        let turns = speaker_result
-            .speaker_turns
-            .into_iter()
-            .map(|turn| {
-                let speaker_id = match turn.attribution {
-                    AnonymousSpeakerAttribution::SessionSpeaker { session_speaker_id } => {
-                        Some(session_speaker_id)
-                    }
-                    AnonymousSpeakerAttribution::Unknown => None,
-                };
-                PublishedSpeakerTranscriptTurn {
-                    turn_id: turn.turn_id,
-                    speaker_id,
-                    start_ms: turn.start_ms,
-                    end_ms: turn.end_ms,
-                    text: turn.text,
-                    overlap_group_id: turn.overlap_group_id,
-                }
-            })
-            .collect();
-        Ok(Some(PublishedSpeakerTranscript {
-            session_id: published.bundle.result.session_id,
+        Ok(Some((published, speaker_result)))
+    }
+
+    pub(crate) fn speaker_playback_timeline(
+        &self,
+        session_id: &str,
+        output_path: &str,
+        result_sha256: &str,
+        playback_path: &str,
+        media: &crate::media_protocol::MediaOwner,
+    ) -> Result<Option<SpeakerPlaybackTimeline>, JobCommandError> {
+        let Some((published, _)) = self.load_speaker_source(session_id, output_path)? else {
+            return Ok(None);
+        };
+        if published.bundle.result_sha256 != result_sha256 {
+            return Ok(None);
+        }
+        let request = &published.request;
+        let Some(preprocessing) = request.preprocessing_evidence.as_ref() else {
+            return Ok(None);
+        };
+        let normalization = preprocessing.normalization();
+        if !normalization.is_original_wav() {
+            return Ok(None);
+        }
+        let Some(verified_playback_path) = media.verify_wav_timeline(
+            playback_path,
+            &published.source_path,
+            normalization.stage_input_sha256(),
+            |length| remote::matches_playable_capture_manifest(request, length),
+            || {
+                self.load_speaker_source(session_id, output_path)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|(current, _)| {
+                        current.bundle.result_sha256 == result_sha256
+                            && current.source_path == published.source_path
+                    })
+            },
+        ) else {
+            return Ok(None);
+        };
+        Ok(Some(SpeakerPlaybackTimeline {
             source_result_sha256: published.bundle.result_sha256,
-            turns,
+            duration_samples: normalization.source_sample_count(),
+            verified_playback_path,
         }))
     }
 
@@ -259,7 +319,7 @@ impl RecordingJobs {
         Ok(SourceBoundPublishedResult {
             bundle,
             request,
-            source_path: source_path.display().to_string(),
+            source_path: source_path.to_path_buf(),
         })
     }
 }
