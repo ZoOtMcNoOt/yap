@@ -24,6 +24,12 @@ A single FLAC playback lease can hold temporary audio, bounded by the existing f
 
 The reader keeps the selectable passage, speaker timestamp and single transport together. Mistral’s web transcript places time and playback controls beside each speaker and keeps the recording transport at the bottom. VEED’s web editor leaves its timeline visible behind an explicit source selector. Yap uses the system chooser and verifies the original before returning to the transcript. [Mistral transcript](https://mobbin.com/screens/93863599-531f-447f-abde-03af324bb7bd?utm_source=chatgpt&utm_medium=ai-assistant&utm_source_platform=mcp) · [VEED media selector](https://mobbin.com/screens/c6821147-ceff-4426-a906-a0f6622de817?utm_source=chatgpt&utm_medium=ai-assistant&utm_source_platform=mcp)
 
+## Installed reader and ten-minute recording
+
+The Debian build from `ee78e309f5a0c64ce5c50a3c1970374afaf67855` (package SHA-256 `0dede612f10fad42f62b7745217711decb711ea1b1394aa690bba6cea0b126e9`) accepted a relocated original and rejected a same-length file with a changed tag. Keyboard selection of the second speaker sought to 4 seconds while paused. Seeking to the first speaker during playback kept the transport running. Restart required a fresh choice. Removing a recording’s private PCM left its speaker paragraphs readable. A pre-feature FLAC recording retained text, timestamps, copying and exports. [Reader journeys](../../../desktop/tests/e2e/timed-speaker-export.spec.ts) · [Lease checks](../../../desktop/src-tauri/src/media_protocol/tests/admission.rs)
+
+A fresh import of a ten-minute, 13,072,284-byte FLAC produced 9,600,000 frames in 20 chunks. On the same shared Linux debug build, three reconnects took 2,432, 2,986 and 1,801 ms from activating the chooser’s confirmation to enabling the second speaker timestamp. Each opening held one 19,200,044-byte WAV and released it when the reader closed. The local fixture service still recorded one creation and one submission. This measured reconnect latency with retained audio on one Debian installation. [Original-file verification](../../../desktop/src-tauri/src/media_protocol.rs) · [PCM reconstruction](../../../desktop/src-tauri/src/jobs/remote/speaker_flac.rs)
+
 ## Recreate the three inputs
 
 Run in an empty directory with Python 3 and FFmpeg 7.1.5. Smaller marker amplitudes let the sample comparison distinguish a shifted frame from amplitude rounding.
