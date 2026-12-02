@@ -36,9 +36,9 @@ export function SourceCitation({
           Source {index + 1} details
         </summary>
         <p className="mt-2 break-all">{citation.conceptId}</p>
-        <p className="break-all">
-          {citation.sourceRevision} · characters {citation.charStart}–
-          {citation.charEnd}
+        <p>
+          <span className="wrap-anywhere">{citation.sourceRevision}</span> · characters{" "}
+          <span className="whitespace-nowrap">{citation.charStart}–{citation.charEnd}</span>
         </p>
         {copyable && (
           <>
