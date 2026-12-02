@@ -435,6 +435,50 @@ test("cancellation, failure, absent evidence, and retry retain the search withou
   });
 });
 
+test("copies one reviewed source and recovers a denied Ask citation until the account changes", async ({ context, page }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await installKnowledgeJourneyBridge(page, "pair");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Knowledge", exact: true }).click();
+  await page.getByRole("textbox", { name: "What reviewed information are you looking for?" }).fill("launch");
+  await page.getByRole("button", { name: "Search knowledge" }).click();
+  await setTaskStatus(page, "librarian_query", "complete");
+  const copySecond = page.getByRole("button", { name: "Copy source citation for Source 2" });
+  await copySecond.focus();
+  await page.keyboard.press("Enter");
+  const digest = "b".repeat(64);
+  const second = `Concept: "decisions/launch-approval" · Revision: "reviewed-1" · SHA-256: ${digest} · Characters: [60, 104)`;
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(second);
+
+  await page.getByRole("tab", { name: "Ask a question" }).click();
+  await page.getByRole("textbox", { name: "What do you want to know?" }).fill("When was the launch approved?");
+  await page.getByRole("button", { name: "Ask Analyst" }).click();
+  await setTaskStatus(page, "analyst_answer", "complete");
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", {
+    configurable: true, value: undefined,
+  }));
+  const copyFirst = page.getByRole("button", { name: "Copy source citation for Source 1" });
+  await copyFirst.click();
+  const manual = page.getByRole("textbox", { name: "Source citation" });
+  const first = `Concept: "meetings/launch-review" · Revision: "reviewed-1" · SHA-256: ${digest} · Characters: [0, 44)`;
+  await expect(manual).toHaveValue(first);
+  await expect(manual).toBeFocused();
+  await expect(page.getByText("Use your desktop’s Copy command on the selected text.")).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+c");
+  await page.evaluate(() => Reflect.deleteProperty(navigator, "clipboard"));
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(first);
+
+  await page.evaluate(() => {
+    (globalThis as unknown as {
+      __knowledgeJourney: { recheckConnection: (revision: string) => void };
+    }).__knowledgeJourney.recheckConnection("2");
+  });
+  await expect(manual).toHaveCount(0);
+  await expect(copyFirst).toHaveCount(0);
+  await page.getByRole("tab", { name: "Search sources" }).click();
+  await expect(copySecond).toHaveCount(0);
+});
+
 test("a reviewer can recover the selected proposal reference when clipboard access changes", async ({ context, page }) => {
   await page.setViewportSize({ width: 720, height: 760 });
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);

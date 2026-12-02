@@ -1,15 +1,18 @@
 import type { ReactNode } from "react";
 
+import { CopyReviewValue } from "@/components/knowledge/copy-proposal-reference";
 import type { LibrarianEvidenceItem } from "@/librarian";
 
 export function SourceCitation({
   citation,
   index,
   children,
+  copyable = false,
 }: {
   citation: LibrarianEvidenceItem;
   index: number;
   children?: ReactNode;
+  copyable?: boolean;
 }) {
   const name =
     citation.conceptId.split("/").pop()?.replace(/[-_]+/g, " ") ||
@@ -31,7 +34,20 @@ export function SourceCitation({
           {citation.sourceRevision} · characters {citation.charStart}–
           {citation.charEnd}
         </p>
+        {copyable && <p className="break-all">SHA-256: {citation.contentSha256}</p>}
       </details>
+      {copyable && (
+        <CopyReviewValue
+          label={`Copy source citation for Source ${index + 1}`}
+          name="Source citation"
+          value={[
+            `Concept: ${JSON.stringify(citation.conceptId)}`,
+            `Revision: ${JSON.stringify(citation.sourceRevision)}`,
+            `SHA-256: ${citation.contentSha256}`,
+            `Characters: [${citation.charStart}, ${citation.charEnd})`,
+          ].join(" · ")}
+        />
+      )}
       {children}
     </div>
   );

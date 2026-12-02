@@ -29,7 +29,7 @@ export function LibrarianEvidenceResults({
           key={`${item.conceptId}:${item.sourceRevision}:${item.charStart}:${item.charEnd}`}
         >
           <CardContent className="p-4">
-            <SourceCitation citation={item} index={index}>
+            <SourceCitation citation={item} copyable index={index}>
               {item.conceptId.startsWith("meetings/") && onCreateLearningPrompt ? (
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
