@@ -1,4 +1,5 @@
 import { Copy } from "@phosphor-icons/react/Copy";
+import { memo } from "react";
 
 import type { HistorySearchPassage } from "@/components/history/history-search";
 import { HistoryActionMenu } from "@/components/history/history-action-menu";
@@ -26,14 +27,14 @@ import type { TranscriptHistoryEntry } from "@/history-model";
 import type { HistoryDayGroup } from "@/lib/display-format";
 import { cn } from "@/lib/utils";
 
-function HistoryEntryRow({
+const HistoryEntryRow = memo(function HistoryEntryRow({
   actions,
   entry,
   time,
   loadPreviewText,
   previewText,
   onSelect,
-  selectedOutputPath,
+  selected,
   passage,
 }: {
   actions: HistoryEntryActions;
@@ -42,10 +43,9 @@ function HistoryEntryRow({
   loadPreviewText: (entry: TranscriptHistoryEntry) => Promise<string>;
   previewText?: string;
   onSelect: (entry: TranscriptHistoryEntry) => void;
-  selectedOutputPath?: string;
+  selected: boolean;
   passage?: HistorySearchPassage;
 }) {
-  const selected = entry.outputPath === selectedOutputPath;
   const recoverable = isRecoverableTranscriptHistoryEntry(entry);
   const hideOnly = isUntrustedNativeLiveTranscriptHistoryEntry(entry);
   const audioOnly = isAudioOnlySavedRecording(entry);
@@ -132,7 +132,7 @@ function HistoryEntryRow({
       </TableCell>
     </TableRow>
   );
-}
+});
 
 export function HistoryResults({
   actions,
@@ -199,7 +199,7 @@ export function HistoryResults({
                   loadPreviewText={loadPreviewText}
                   previewText={previewTextByPath[entry.outputPath]}
                   onSelect={onSelect}
-                  selectedOutputPath={selectedOutputPath}
+                  selected={entry.outputPath === selectedOutputPath}
                   passage={matchedPassages.get(entry.outputPath)}
                 />
               ))}
