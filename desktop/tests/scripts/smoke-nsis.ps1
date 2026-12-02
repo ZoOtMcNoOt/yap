@@ -248,6 +248,10 @@ $firstInstall = Test-InstalledWorkspace
 Test-PackageProfile seed
 
 try {
+  if ($env:YAP_CHECK_FIRST_RUN -ceq "true") {
+    & $python (Join-Path $desktopRoot "../verification/test-installed-first-run.py") $appExecutable
+    if ($LASTEXITCODE -ne 0) { throw "Installed first-run check failed." }
+  }
   if ($CheckConnectionReview) {
     & $python (Join-Path $desktopRoot "../verification/test-installed-review.py") $appExecutable
     if ($LASTEXITCODE -ne 0) { throw "Installed connection review check failed." }
