@@ -463,7 +463,7 @@ test("each answer passage is read once beside its own keyboard-accessible citati
   await expect(copyPassage).toBeFocused();
   await page.keyboard.press("Enter");
   const citation = `Concept: "decisions/launch-approval" · Revision: "reviewed-1" · SHA-256: ${"b".repeat(64)} · Characters: [60, ${60 + Array.from(secondPassage).length})`;
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(`${secondPassage}\n\n${citation}`);
+  await expect.poll(() => page.evaluate(async () => (await navigator.clipboard.readText()).replace(/\r\n/g, "\n"))).toBe(`${secondPassage}\n\n${citation}`);
   await page.keyboard.press("Shift+Tab");
   await expect(details).toBeFocused();
   await page.keyboard.press("Enter");
@@ -511,7 +511,7 @@ test("copies one reviewed source and recovers a denied Ask citation until the ac
   await page.getByRole("region", { name: "Permission-safe knowledge evidence" }).getByText("Source 2 details", { exact: true }).click();
   const copyPassage = page.getByRole("button", { name: "Copy passage with citation for Source 2" });
   await copyPassage.click();
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(`${launchEvidenceText}\n\n${second}`);
+  await expect.poll(() => page.evaluate(async () => (await navigator.clipboard.readText()).replace(/\r\n/g, "\n"))).toBe(`${launchEvidenceText}\n\n${second}`);
 
   await page.getByRole("tab", { name: "Ask a question" }).click();
   await page.getByRole("textbox", { name: "What do you want to know?" }).fill("When was the launch approved?");
@@ -540,7 +540,7 @@ test("copies one reviewed source and recovers a denied Ask citation until the ac
   await expect(passageField).toHaveValue(passageWithCitation);
   await page.evaluate(() => Reflect.deleteProperty(navigator, "clipboard"));
   await page.keyboard.press("ControlOrMeta+c");
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(passageWithCitation);
+  await expect.poll(() => page.evaluate(async () => (await navigator.clipboard.readText()).replace(/\r\n/g, "\n"))).toBe(passageWithCitation);
 
   await page.evaluate(() => {
     (globalThis as unknown as {
