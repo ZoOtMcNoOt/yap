@@ -53,7 +53,7 @@ from yap_server.auth import (
     build_request_authenticator,
     build_request_authorization_runtime,
 )
-from yap_server.auth.signing_keys import SigningKeyUnavailable
+from yap_server.auth.oidc_metadata import SigningKeyUnavailable
 from yap_server.config import ServerSettings, ensure_private_application_bind
 from yap_server.jobs.runtime import (
     BatchRuntime,

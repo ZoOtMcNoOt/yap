@@ -667,13 +667,35 @@ test("opening a failed queue row brings its recovery message into view", async (
   await expect(page.getByRole("button", { name: "Retry transcription" })).toBeFocused();
 });
 
+test("rejected imports and queue actions explain the failure and preserve the queued recording", async ({ page }) => {
+  await installRecordingJourneyBridge(page, "failed");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Transcribe", exact: true }).click();
+  const recording = page.getByRole("button", { name: "Select restored.mp3" });
+  await recording.click();
+  await page.evaluate(() => {
+    const bridge = (window as any).__recordingJourney;
+    bridge.emitNativeEvent("tauri://drag-drop", { paths: ["unreadable.wav"], position: { x: 100, y: 100 } });
+    bridge.emitNativeEvent("recording-jobs-import-error", "Audio file could not be read.");
+    bridge.failNextAction("restored-1", "recording_job_retry");
+  });
+  await expect(page.getByText("Could not add recordings: Audio file could not be read.")).toBeVisible();
+  expect(await page.evaluate(() => (window as any).__recordingJourney.mutations)).toEqual([]);
+  await page.getByRole("button", { name: "Retry transcription" }).click();
+  await expect(page.getByText(/Could not retry recording:.*Could not update/)).toBeVisible();
+  await page.evaluate(() => (window as any).__recordingJourney.failNextAction("restored-1", "recording_job_dismiss"));
+  await page.getByRole("button", { name: "Dismiss failed import" }).click();
+  await expect(page.getByText(/Could not remove recording:.*Could not update/)).toBeVisible();
+  await expect(recording).toBeVisible();
+});
+
 test("clearing imports continues after one failure and retries only the remaining recording", async ({ page }) => {
   await installRecordingJourneyBridge(page, "failed");
   await page.goto("/");
   await page.getByRole("button", { name: "Transcribe", exact: true }).click();
   await page.getByRole("button", { name: "Choose files", exact: true }).click();
   await expect(page.getByRole("button", { name: "Select interview.mp3" })).toBeVisible();
-  await page.evaluate(() => (window as any).__recordingJourney.failNextDismissal("restored-1"));
+  await page.evaluate(() => (window as any).__recordingJourney.failNextAction("restored-1", "recording_job_dismiss"));
 
   const clear = page.getByRole("button", { name: "Clear", exact: true });
   const confirm = page.getByRole("button", { name: "Clear queue", exact: true });

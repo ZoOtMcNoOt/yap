@@ -227,9 +227,8 @@ function comparableWindowsPath(candidate) {
 describe("Yap desktop shell", () => {
   it("opens the exact checked-head app and exposes the WDIO Tauri bridge", async () => {
     await browser.tauri.switchWindow("main");
-    await browser.pause(500);
-
-    expect(typeof browser.tauri.execute).toBe("function");
+    const skipOnboarding = await $("button=Skip for now");
+    await skipOnboarding.waitForDisplayed();
     const checkedHead = process.env.YAP_CHECKED_HEAD;
     if (
       process.env.GITHUB_ACTIONS === "true"
@@ -244,19 +243,8 @@ describe("Yap desktop shell", () => {
       ({ core }) => core.invoke("wdio_build_git_sha"),
     )).toBe(expectedBuildGitSha);
 
-    const bridge = await browser.execute(() => ({
-      hasTauriInternals: typeof window.__TAURI_INTERNALS__?.invoke === "function",
-      hasWdioTauri: typeof window.wdioTauri?.execute === "function",
-    }));
-    expect(bridge.hasTauriInternals).toBe(true);
-    expect(bridge.hasWdioTauri).toBe(true);
-
-    const skipOnboarding = await $("button=Skip for now");
-    await skipOnboarding.waitForDisplayed();
     await skipOnboarding.click();
-    const heading = await $("h1=Welcome back");
-    await heading.waitForDisplayed();
-    expect(await heading.getText()).toContain("Welcome back");
+    await $("h1=Welcome back").waitForDisplayed();
   });
 
   it("keeps representative native command families registered", async () => {

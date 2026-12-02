@@ -9,7 +9,6 @@ export type WorkspaceNavigationState = {
   detailsOpen: boolean;
   settingsTarget?: "server";
   helpOpen: boolean;
-  railCollapsed: boolean;
   workspaceView: WorkspaceView;
 };
 
@@ -19,7 +18,6 @@ export type WorkspaceNavigationAction =
   | { type: "openWorkspace"; action: RailAction; settingsTarget?: "server" }
   | { type: "setDetailsOpen"; open: boolean }
   | { type: "setHelpOpen"; open: boolean }
-  | { type: "setRailCollapsed"; collapsed: boolean }
   | { type: "showDetails" };
 
 export type WorkspaceNavigationIntent =
@@ -40,7 +38,6 @@ export const initialWorkspaceNavigationState: WorkspaceNavigationState = {
   activeRail: "home",
   detailsOpen: false,
   helpOpen: false,
-  railCollapsed: false,
   workspaceView: "home",
 };
 
@@ -67,19 +64,24 @@ export function workspaceNavigationStateForAction(
         return { ...state, activeRail: "details", detailsOpen: true, helpOpen: false, settingsTarget: action.settingsTarget };
       }
       if (action.action === "help") {
-        return { ...state, activeRail: "help", detailsOpen: false, helpOpen: true };
+        return { ...state, activeRail: "help", detailsOpen: false, helpOpen: true, settingsTarget: undefined };
       }
-      return { ...state, activeRail: action.action, workspaceView: action.action };
+      return {
+        ...state,
+        activeRail: action.action,
+        workspaceView: action.action,
+        detailsOpen: false,
+        helpOpen: false,
+        settingsTarget: undefined,
+      };
     case "setDetailsOpen":
       return action.open
-        ? { ...state, detailsOpen: true, helpOpen: false }
+        ? { ...state, activeRail: "details", detailsOpen: true, helpOpen: false }
         : workspaceNavigationStateForAction(state, { type: "closeDetails" });
     case "setHelpOpen":
       return action.open
-        ? { ...state, detailsOpen: false, helpOpen: true }
+        ? { ...state, activeRail: "help", detailsOpen: false, helpOpen: true, settingsTarget: undefined }
         : workspaceNavigationStateForAction(state, { type: "closeHelp" });
-    case "setRailCollapsed":
-      return { ...state, railCollapsed: action.collapsed };
     case "showDetails":
       return { ...state, activeRail: "details", detailsOpen: true, helpOpen: false, settingsTarget: undefined };
   }
@@ -140,10 +142,6 @@ export function useWorkspaceNavigation({
     setNavigation((state) => workspaceNavigationStateForAction(state, { type: "setHelpOpen", open }));
   }, []);
 
-  const setRailCollapsed = useCallback((collapsed: boolean) => {
-    setNavigation((state) => workspaceNavigationStateForAction(state, { type: "setRailCollapsed", collapsed }));
-  }, []);
-
   return {
     activeRail: navigation.activeRail,
     closeDetails,
@@ -153,8 +151,6 @@ export function useWorkspaceNavigation({
     onDetailsOpenChange,
     onHelpOpenChange,
     openWorkspace,
-    railCollapsed: navigation.railCollapsed,
-    setRailCollapsed,
     showDetails,
     workspaceView: navigation.workspaceView,
   };

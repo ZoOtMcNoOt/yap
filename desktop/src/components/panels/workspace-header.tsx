@@ -1,7 +1,6 @@
 import { LocalSetupStatus } from "@/components/app/local-setup-status";
 import { ServerRouteStatus } from "@/components/app/server-route-status";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import type { ServerConnectionState } from "@/lib/setup-model";
 
 export function WorkspaceHeader({
@@ -9,7 +8,6 @@ export function WorkspaceHeader({
   description,
   historyCount,
   onOpenDetails,
-  onOpenHelp,
   serverState,
   status,
   title,
@@ -18,7 +16,6 @@ export function WorkspaceHeader({
   description: string;
   historyCount: number;
   onOpenDetails: () => void;
-  onOpenHelp: () => void;
   serverState: ServerConnectionState;
   status: string;
   title: string;
@@ -40,15 +37,6 @@ export function WorkspaceHeader({
             {historyCount} saved
           </Badge>
         ) : null}
-        <Button
-          className="h-auto px-1 text-muted-foreground"
-          onClick={onOpenHelp}
-          size="sm"
-          type="button"
-          variant="link"
-        >
-          Help
-        </Button>
       </div>
     </header>
   );

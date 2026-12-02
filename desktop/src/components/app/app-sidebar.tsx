@@ -1,5 +1,4 @@
-import { type ElementType } from "react";
-import { UserCircle as CircleUserRound } from "@phosphor-icons/react/UserCircle";
+import { useEffect, useState, type ElementType } from "react";
 import { SquaresFour as Grid2X2 } from "@phosphor-icons/react/SquaresFour";
 import { Question as HelpCircle } from "@phosphor-icons/react/Question";
 import { Microphone as Mic } from "@phosphor-icons/react/Microphone";
@@ -8,118 +7,121 @@ import { Sparkle as Sparkles } from "@phosphor-icons/react/Sparkle";
 import { Books } from "@phosphor-icons/react/Books";
 
 import { AppIcon } from "@/components/app/app-icon";
+import { SidebarSimple } from "@phosphor-icons/react/SidebarSimple";
 import { Button } from "@/components/ui/button";
-import {
-  Sidebar,
-  SidebarContent,
-  SidebarFooter,
-  SidebarHeader,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  SidebarSeparator,
-  SidebarTrigger,
-  useSidebar,
-} from "@/components/ui/sidebar";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { RailAction } from "@/lib/workspace";
 
-const mainNav: { action: RailAction; icon: ElementType; label: string }[] = [
+type Destination = { action: RailAction; icon: ElementType; label: string };
+
+type NavigationProps = {
+  active: RailAction;
+  onAction: (action: RailAction) => void;
+};
+
+const mainNav: Destination[] = [
   { action: "home", icon: Grid2X2, label: "Home" },
   { action: "transcribe", icon: Mic, label: "Transcribe" },
   { action: "correct", icon: Sparkles, label: "Correct" },
   { action: "knowledge", icon: Books, label: "Knowledge" },
 ];
 
-const footerNav: { action: RailAction; icon: ElementType; label: string }[] = [
+const footerNav: Destination[] = [
   { action: "details", icon: Settings2, label: "Settings" },
   { action: "help", icon: HelpCircle, label: "Help" },
 ];
 
-export function AppSidebar({
+const compactViewport = "(max-width: 48rem)";
+
+function DestinationMenu({
+  destinations,
   active,
+  collapsed,
   onAction,
-}: {
-  active: RailAction;
-  onAction: (action: RailAction) => void;
-}) {
-  const { state } = useSidebar();
+}: NavigationProps & { destinations: Destination[]; collapsed: boolean }) {
+  return (
+    <ul className="grid gap-1">
+      {destinations.map(({ action, icon: Icon, label }) => {
+        const selected = active === action;
+        const isDialog = action === "details" || action === "help";
+        return (
+          <li key={action}>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  aria-current={!isDialog && selected ? "page" : undefined}
+                  aria-expanded={isDialog ? selected : undefined}
+                  aria-haspopup={isDialog ? "dialog" : undefined}
+                  className="workspace-nav-button"
+                  data-active={selected}
+                  onClick={() => onAction(action)}
+                  type="button"
+                >
+                  <Icon aria-hidden="true" className="size-[18px] shrink-0" weight={selected ? "fill" : "regular"} />
+                  <span className={collapsed ? "sr-only" : undefined}>{label}</span>
+                </button>
+              </TooltipTrigger>
+              <TooltipContent hidden={!collapsed} side="right">{label}</TooltipContent>
+            </Tooltip>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export function AppSidebar(props: NavigationProps) {
+  const [collapsed, setCollapsed] = useState(() => window.matchMedia(compactViewport).matches);
+  useEffect(() => {
+    const viewport = window.matchMedia(compactViewport);
+    function onResize(event: MediaQueryListEvent) {
+      if (event.matches) setCollapsed(true);
+    }
+    function onShortcut(event: KeyboardEvent) {
+      if (event.key === "b" && (event.metaKey || event.ctrlKey)) {
+        event.preventDefault();
+        setCollapsed(current => !current);
+      }
+    }
+    viewport.addEventListener("change", onResize);
+    window.addEventListener("keydown", onShortcut);
+    return () => {
+      viewport.removeEventListener("change", onResize);
+      window.removeEventListener("keydown", onShortcut);
+    };
+  }, []);
 
   return (
-    <Sidebar collapsible="icon">
-      <SidebarHeader className="gap-0 px-3 pb-0 pt-4">
-        <div className="flex flex-col">
-          <div className="flex h-7 items-center gap-2 px-1 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
-            <SidebarTrigger
-              aria-label="Toggle sidebar"
-              className="bg-secondary"
-              size="icon-xs"
-            />
-            <Button
-              aria-label="Account"
-              className="text-muted-foreground group-data-[collapsible=icon]:hidden"
-              onClick={() => onAction("details")}
-              size="icon-xs"
-              type="button"
-              variant="ghost"
-            >
-              <CircleUserRound data-icon="inline-start" />
-            </Button>
-          </div>
-
-          <div className="flex h-[3.75rem] items-center gap-2 overflow-hidden px-1">
-            <div className="size-7 shrink-0">
-              <AppIcon className="size-7" />
-            </div>
-            <span
-              className="brand-wordmark min-w-0 truncate text-xl font-semibold tracking-tight"
-              style={{
-                opacity: state === "collapsed" ? 0 : 1,
-                transform:
-                  state === "collapsed" ? "translateX(-6px)" : "translateX(0)",
-              }}
-            >
-              Yap
-            </span>
-          </div>
+    <aside
+      aria-label="Sidebar"
+      className="workspace-sidebar group flex w-48 shrink-0 flex-col bg-sidebar text-sidebar-foreground data-[collapsed=true]:w-12"
+      data-collapsed={collapsed}
+    >
+      <div className="flex h-20 shrink-0 items-center justify-between px-4 group-data-[collapsed=true]:justify-center group-data-[collapsed=true]:px-1">
+        <div className="flex items-center gap-2 group-data-[collapsed=true]:hidden">
+          <AppIcon className="size-8" />
+          <span className="text-xl font-semibold tracking-tight">Yap</span>
         </div>
-      </SidebarHeader>
-
-      <SidebarContent className="px-2">
-        <SidebarMenu>
-          {mainNav.map(({ action, icon: Icon, label }) => (
-            <SidebarMenuItem key={action}>
-              <SidebarMenuButton
-                isActive={active === action}
-                onClick={() => onAction(action)}
-                tooltip={label}
-                type="button"
-              >
-                <Icon data-icon="inline-start" />
-                <span>{label}</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          ))}
-        </SidebarMenu>
-      </SidebarContent>
-
-      <SidebarFooter className="px-2 pb-3">
-        <SidebarSeparator className="mb-2" />
-        <SidebarMenu>
-          {footerNav.map(({ action, icon: Icon, label }) => (
-            <SidebarMenuItem key={action}>
-              <SidebarMenuButton
-                isActive={active === action}
-                onClick={() => onAction(action)}
-                tooltip={label}
-                type="button"
-              >
-                <Icon data-icon="inline-start" />
-                <span>{label}</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          ))}
-        </SidebarMenu>
-      </SidebarFooter>
-    </Sidebar>
+        <Button
+          aria-expanded={!collapsed}
+          aria-keyshortcuts="Control+B Meta+B"
+          aria-label="Toggle sidebar"
+          className="text-muted-foreground"
+          onClick={() => setCollapsed(current => !current)}
+          size="icon-sm"
+          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          type="button"
+          variant="ghost"
+        >
+          <SidebarSimple aria-hidden="true" />
+        </Button>
+      </div>
+      <nav aria-label="Workspaces" className="min-h-0 flex-1 overflow-y-auto px-2 py-1 group-data-[collapsed=true]:px-1.5">
+        <DestinationMenu destinations={mainNav} collapsed={collapsed} {...props} />
+      </nav>
+      <nav aria-label="Settings and help" className="mx-2 border-t border-sidebar-border py-3 group-data-[collapsed=true]:mx-1.5">
+        <DestinationMenu destinations={footerNav} collapsed={collapsed} {...props} />
+      </nav>
+    </aside>
   );
 }

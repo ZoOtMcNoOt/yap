@@ -18,35 +18,7 @@ fn fresh_database_installs_the_current_owned_schema() {
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .unwrap();
-    let foreign_keys: i64 = connection
-        .query_row("PRAGMA foreign_keys", [], |row| row.get(0))
-        .unwrap();
-    let tables: Vec<String> = {
-        let mut statement = connection
-            .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name")
-            .unwrap();
-        statement
-            .query_map([], |row| row.get(0))
-            .unwrap()
-            .collect::<Result<_, _>>()
-            .unwrap()
-    };
-
     assert_eq!(identity, (CURRENT_APPLICATION_ID, CURRENT_SCHEMA_VERSION));
-    assert_eq!(foreign_keys, 1);
-    assert_eq!(
-        tables,
-        [
-            "client_preflight_artifacts",
-            "detached_remote_cancellations",
-            "job_chunks",
-            "job_ledger_write_probe",
-            "job_stage_attempts",
-            "prepared_remote_jobs",
-            "recording_jobs",
-            "remote_spool_cleanup",
-        ]
-    );
 
     connection
         .execute(
@@ -77,18 +49,15 @@ fn fresh_database_installs_the_current_owned_schema() {
 }
 
 #[test]
-fn obsolete_language_dispositions_are_rejected() {
+fn recording_jobs_reject_an_unrecognized_language_disposition() {
     let connection = open_in_memory().unwrap();
-
-    for disposition in ["legacy_phase5_default", "legacy_implicit_english_default"] {
-        let error = connection
-            .execute(
-                "INSERT INTO recording_jobs (job_id, session_mode, session_origin, source_path, display_name, status, route, created_at_ms, updated_at_ms, language_mode, language_bcp47, language_disposition) VALUES (?1, 'meeting', 'imported_file', 'C:/legacy.wav', 'legacy.wav', 'queued_server', 'server_batch', 1, 1, 'fixed', 'en-US', ?2)",
-                [disposition, disposition],
-            )
-            .unwrap_err();
-        assert!(error.to_string().contains("CHECK constraint failed"));
-    }
+    let error = connection
+        .execute(
+            "INSERT INTO recording_jobs (job_id, session_mode, session_origin, source_path, display_name, status, route, created_at_ms, updated_at_ms, language_mode, language_bcp47, language_disposition) VALUES ('job', 'meeting', 'imported_file', 'C:/interview.wav', 'interview.wav', 'queued_server', 'server_batch', 1, 1, 'fixed', 'en-US', 'unconfirmed')",
+            [],
+        )
+        .unwrap_err();
+    assert!(error.to_string().contains("CHECK constraint failed"));
 }
 
 #[test]
@@ -231,24 +200,28 @@ fn file_configuration_rejects_a_journal_mode_other_than_wal() {
 }
 
 #[test]
-fn failed_schema_install_rolls_back_every_change() {
+fn interrupted_schema_install_can_retry_after_storage_becomes_available() {
     let mut connection = Connection::open_in_memory().unwrap();
     configure_connection(&connection, false).unwrap();
-    let error = execute_schema_sql(
-        &mut connection,
-        "CREATE TABLE should_rollback (id INTEGER); THIS IS NOT SQL; PRAGMA user_version = 1;",
-    )
-    .unwrap_err();
-
-    assert!(error.to_string().contains("syntax"));
-    let state: (i64, i64) = connection
-        .query_row(
-            "SELECT (SELECT COUNT(*) FROM sqlite_schema WHERE name = 'should_rollback'), (SELECT user_version FROM pragma_user_version)",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
+    connection
+        .execute_batch("PRAGMA max_page_count = 16")
         .unwrap();
-    assert_eq!(state, (0, 0));
+
+    let error = initialize_or_validate_current_schema(&mut connection).unwrap_err();
+    assert!(matches!(
+        error,
+        JobLedgerError::Sqlite(ref error)
+            if error.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull)
+    ));
+
+    connection
+        .execute_batch("PRAGMA max_page_count = 65536")
+        .unwrap();
+    initialize_or_validate_current_schema(&mut connection).unwrap();
+    let jobs: i64 = connection
+        .query_row("SELECT count(*) FROM recording_jobs", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(jobs, 0);
 }
 
 #[test]

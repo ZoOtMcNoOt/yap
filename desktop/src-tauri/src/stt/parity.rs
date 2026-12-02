@@ -25,34 +25,6 @@ fn edit_distance(a: &[&str], b: &[&str]) -> usize {
     prev[b.len()]
 }
 
-pub fn parse_verbose_json_has_timestamps(body: &str) -> bool {
-    let value: serde_json::Value = match serde_json::from_str(body) {
-        Ok(value) => value,
-        Err(_) => return false,
-    };
-    let segment_timing = value
-        .get("segments")
-        .and_then(serde_json::Value::as_array)
-        .map(|items| items.iter().any(has_start_end))
-        .unwrap_or(false);
-    let word_timing = value
-        .get("words")
-        .and_then(serde_json::Value::as_array)
-        .map(|items| items.iter().any(has_start_end))
-        .unwrap_or(false);
-    segment_timing || word_timing
-}
-
-fn has_start_end(item: &serde_json::Value) -> bool {
-    item.get("start")
-        .and_then(serde_json::Value::as_f64)
-        .is_some()
-        && item
-            .get("end")
-            .and_then(serde_json::Value::as_f64)
-            .is_some()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -81,21 +53,5 @@ mod tests {
     fn wer_handles_empty_reference() {
         assert_eq!(word_error_rate("", ""), 0.0);
         assert_eq!(word_error_rate("", "extra"), 1.0);
-    }
-
-    #[test]
-    fn verbose_json_detects_segment_and_word_timing() {
-        assert!(parse_verbose_json_has_timestamps(
-            r#"{"text":"hi","segments":[{"start":0.0,"end":1.2,"text":"hi"}]}"#
-        ));
-        assert!(parse_verbose_json_has_timestamps(
-            r#"{"text":"hi","words":[{"word":"hi","start":0.0,"end":0.4}]}"#
-        ));
-    }
-
-    #[test]
-    fn verbose_json_false_without_timing() {
-        assert!(!parse_verbose_json_has_timestamps(r#"{"text":"hi"}"#));
-        assert!(!parse_verbose_json_has_timestamps("not json"));
     }
 }

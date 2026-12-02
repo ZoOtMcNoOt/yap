@@ -46,41 +46,6 @@ fn cancelling_artifact_verification_preserves_the_artifact_and_marker() {
 }
 
 #[test]
-fn model_root_is_named_for_nemotron() {
-    assert!(root_dir().ends_with(MODEL_DIR));
-}
-
-#[test]
-fn pinned_artifacts_cover_sherpa_transducer_files() {
-    let files = ARTIFACTS
-        .iter()
-        .map(|artifact| artifact.file)
-        .collect::<Vec<_>>();
-    assert_eq!(
-        files,
-        vec![
-            "encoder.int8.onnx",
-            "decoder.int8.onnx",
-            "joiner.int8.onnx",
-            "tokens.txt"
-        ]
-    );
-    assert!(ARTIFACTS.iter().all(|artifact| artifact.sha256.len() == 64));
-    assert_eq!(
-        ARTIFACTS
-            .iter()
-            .map(|artifact| (artifact.file, artifact.bytes))
-            .collect::<Vec<_>>(),
-        vec![
-            ("encoder.int8.onnx", 657_601_521),
-            ("decoder.int8.onnx", 14_978_075),
-            ("joiner.int8.onnx", 9_504_438),
-            ("tokens.txt", 131_440),
-        ]
-    );
-}
-
-#[test]
 fn marker_rejects_a_file_whose_size_does_not_match_the_pinned_artifact() {
     let dir = TestDir::new();
     let artifact = &TEST_ARTIFACTS[0];

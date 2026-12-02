@@ -133,10 +133,8 @@ addressed by hashes in the committed manifest. Comparison is **WER-tolerant**,
 never byte-equal (quantized models drift), but sentinel order, job identity,
 language tags, and fail-closed result structure remain exact.
 
-Real sidecar parity tests stay opt-in: set `YAP_PARITY_CLIP` and run the ignored
-Cargo parity tests when a licensed audio clip is available. Normal CI uses
-`desktop/src-tauri/tests/fixtures/parity-contract.verbose.json` to keep
-timestamp-shape coverage without shipping private or unclear audio.
+Hosted desktop CI runs the pinned recognizer on licensed speech and checks the
+transcript against its reference in `verification/test-desktop-dictation.py`.
 
 ---
 

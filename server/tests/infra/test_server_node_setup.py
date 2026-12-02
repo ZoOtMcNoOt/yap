@@ -45,32 +45,28 @@ class ServerNodeSetupTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.script = SETUP_SCRIPT.read_text(encoding="utf-8")
-        cls.env_example = ENV_EXAMPLE.read_text(encoding="utf-8")
 
-    def test_setup_script_is_bash_syntax_valid(self) -> None:
-        completed = _run_bash("-n", SCRIPT_ARGUMENT)
-        self.assertEqual(completed.returncode, 0, completed.stderr)
-
-    def test_destructive_setup_behaviors_are_opt_in(self) -> None:
-        self.assertIn(': "${YAP_FIREWALL_RESET:=0}"', self.script)
-        self.assertIn(': "${YAP_DISABLE_NOISE_SERVICES:=0}"', self.script)
-        self.assertNotIn(': "${YAP_FIREWALL_RESET:=1}"', self.script)
-        self.assertNotIn(': "${YAP_DISABLE_NOISE_SERVICES:=1}"', self.script)
-        self.assertIn("YAP_FIREWALL_RESET=0", self.env_example)
-        self.assertIn("YAP_DISABLE_NOISE_SERVICES=0", self.env_example)
-
-    def test_network_exposure_defaults_are_closed(self) -> None:
-        self.assertIn(': "${YAP_LAN_SSH_CIDR=}"', self.script)
-        self.assertIn(': "${YAP_APP_PORT=}"', self.script)
-        self.assertIn(': "${YAP_APP_CIDR=}"', self.script)
-        self.assertIn("YAP_LAN_SSH_CIDR=\n", self.env_example)
-        self.assertIn("YAP_APP_PORT=\n", self.env_example)
-        self.assertIn("YAP_APP_CIDR=\n", self.env_example)
-
-    def test_server_port_is_tunnel_only_by_default(self) -> None:
-        expected = "3389 5909 11000 11434 18765"
-        self.assertIn(f': "${{YAP_TUNNEL_ONLY_PORTS:={expected}}}"', self.script)
-        self.assertIn(f'YAP_TUNNEL_ONLY_PORTS="{expected}"', self.env_example)
+    def test_default_and_example_configuration_keep_host_changes_opt_in(self) -> None:
+        defaults = {
+            "YAP_FIREWALL_RESET": "0",
+            "YAP_DISABLE_NOISE_SERVICES": "0",
+            "YAP_LAN_SSH_CIDR": "",
+            "YAP_APP_PORT": "",
+            "YAP_APP_CIDR": "",
+            "YAP_TUNNEL_ONLY_PORTS": "3389 5909 11000 11434 18765",
+        }
+        for source in (SETUP_SCRIPT, ENV_EXAMPLE):
+            with self.subTest(source=source.name):
+                completed = _run_bash(
+                    "-c",
+                    'source_file=$1; shift; unset "$@"; source "$source_file"; '
+                    'for key do printf "%s\\n" "${!key?}"; done',
+                    "check-defaults",
+                    source.relative_to(REPO_ROOT).as_posix(),
+                    *defaults,
+                )
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                self.assertEqual(completed.stdout.splitlines(), list(defaults.values()))
 
     def test_validate_only_accepts_closed_defaults_without_root(self) -> None:
         completed = _run_bash(

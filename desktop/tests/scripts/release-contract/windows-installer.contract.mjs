@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -11,17 +11,6 @@ import { readRepoFile, readWorkflow, repoRoot } from "./workflow-access.mjs";
 test("NSIS uses stock Tauri behavior inside a disposable Windows boundary", async () => {
   const config = JSON.parse(await readRepoFile("desktop/src-tauri/tauri.conf.json"));
   const paths = await readRepoFile("desktop/src-tauri/src/paths.rs");
-  const migration = await readRepoFile("desktop/src-tauri/src/paths/legacy_migration.rs");
-  const migrationPlatform = await readRepoFile(
-    "desktop/src-tauri/src/paths/legacy_migration/platform.rs",
-  );
-  const migrationRecovery = await readRepoFile(
-    "desktop/src-tauri/src/paths/legacy_migration/recovery.rs",
-  );
-  const migrationTree = await readRepoFile(
-    "desktop/src-tauri/src/paths/legacy_migration/secure_tree.rs",
-  );
-  const app = await readRepoFile("desktop/src-tauri/src/app.rs");
   const smoke = await readRepoFile("desktop/tests/scripts/smoke-nsis.ps1");
   assert.equal(config.identifier, "com.mcnatg1.yap");
   assert.match(paths, new RegExp(`PRODUCTION_IDENTIFIER: &str = "${config.identifier}"`));
@@ -31,20 +20,6 @@ test("NSIS uses stock Tauri behavior inside a disposable Windows boundary", asyn
     type: "offlineInstaller",
     silent: true,
   });
-  assert.match(migration, /\.legacy-migration\.lock/);
-  assert.match(migration, /MIGRATION_LOCK_TIMEOUT/);
-  assert.match(migration, /try_lock\(\)/);
-  assert.match(migration, /MIGRATION_COMPLETION_FILE/);
-  assert.match(migrationRecovery, /recover_migration_residue/);
-  assert.match(migrationTree, /copy_tree_verified/);
-  assert.match(migrationTree, /output\.sync_all\(\)/);
-  assert.match(migrationTree, /trees_equal/);
-  assert.match(migrationPlatform, /rename_no_replace/);
-  assert.doesNotMatch(migrationPlatform, /MOVEFILE_REPLACE_EXISTING/);
-  assert.match(app, /MessageBoxW/);
-  assert.match(app, /Yap-startup-migration-error/);
-  assert.doesNotMatch(app, /bundled_models|installer-bundled models/);
-  assert.doesNotMatch(JSON.stringify(config), /installerHooks|nsis-hooks\.nsh/);
   assert.doesNotMatch(JSON.stringify(config.bundle.resources ?? {}), /bundled-models/);
   assert.match(smoke, /GITHUB_ACTIONS/);
   assert.match(smoke, /RUNNER_ENVIRONMENT/);
@@ -67,22 +42,6 @@ test("NSIS uses stock Tauri behavior inside a disposable Windows boundary", asyn
   assert.match(smoke, /@\("\/S"\)/);
   assert.match(smoke, /preserved/i);
   assert.doesNotMatch(smoke, /DELETEAPPDATA|RMDir|Remove-Item|YAP_APP_DATA_DIR/);
-  for (const retiredPath of [
-    "desktop/src-tauri/nsis-hooks.nsh",
-    "desktop/src-tauri/tauri.bundled-models.conf.json",
-    "desktop/src-tauri/tauri.test.conf.json",
-    "desktop/src-tauri/src/stt/bundled_models.rs",
-    "desktop/tests/scripts/build-nsis-test.ps1",
-    "desktop/tests/scripts/fetch-bundled-models.mjs",
-    "desktop/tests/scripts/release-contract/bundled-model-pins.contract.mjs",
-    "desktop/tests/scripts/nsis-smoke-helpers.psm1",
-    "desktop/tests/scripts/nsis-smoke-helpers.test.ps1",
-    "desktop/tests/scripts/smoke-nsis-local.ps1",
-    "desktop/tests/scripts/smoke-nsis-production-delete.ps1",
-    "desktop/tests/scripts/smoke-nsis-test-delete.ps1",
-  ]) {
-    await assert.rejects(access(path.join(repoRoot, retiredPath)), /ENOENT/);
-  }
 });
 
 test("the installer receipt checks the registered version and hashes every declared resource", async (t) => {
@@ -261,7 +220,6 @@ test("tracked PowerShell automation declares its reviewed runtime boundary", asy
   assert.match(runCompatibilitySuite.run, /PSEdition -cne "Core"/);
   assert.match(runCompatibilitySuite.run, /PSVersion\.ToString\(\)/);
   assert.match(runCompatibilitySuite.run, /POWERSHELL_74_VERSION/);
-  assert.doesNotMatch(runCompatibilitySuite.run, /nsis-smoke-helpers/);
 
   const smokeScriptPath = path
     .join(repoRoot, "desktop/tests/scripts/smoke-nsis.ps1")

@@ -1,7 +1,9 @@
 import { type DragEvent, type Ref } from "react";
 import { CloudArrowUp as UploadCloud } from "@phosphor-icons/react/CloudArrowUp";
+import { FileAudio } from "@phosphor-icons/react/FileAudio";
+import { HardDrives } from "@phosphor-icons/react/HardDrives";
+import { PlugsConnected } from "@phosphor-icons/react/PlugsConnected";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -109,69 +111,71 @@ export function DropHero({
   return (
     <section
       className={cn(
-        "surface-workspace-inset mt-5 w-full border-2 border-dashed bg-[var(--surface-transcript)] transition-[border-color,background-color,box-shadow] duration-200 motion-reduce:transition-none",
-        dragging && !prompt ? "border-primary bg-[var(--primary-soft)] shadow-sm" : "border-border",
+        "@container/import mt-5 w-full rounded-[28px] border bg-muted transition-colors duration-200 motion-reduce:transition-none",
+        !prompt && "border-dashed border-primary/45 bg-accent/25",
+        dragging && !prompt && "border-primary bg-accent",
       )}
       onDragLeave={onDragLeave}
       onDragOver={onDragOver}
       onDrop={onDrop}
     >
-      <div className="flex min-h-[168px] flex-col items-center justify-center gap-4 px-6 py-8 text-center">
-        <div className="flex size-12 items-center justify-center rounded-full bg-secondary">
-          <UploadCloud className="text-primary" />
+      <div className="grid items-center gap-5 p-5 @2xl/import:grid-cols-[minmax(0,1fr)_minmax(13rem,0.65fr)] @2xl/import:gap-8 @2xl/import:p-7">
+        <div className="min-w-0">
+          <div className="mb-3 flex items-center gap-3">
+            <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-accent text-primary">
+              {prompt ? <PlugsConnected aria-hidden="true" className="size-6" /> : <FileAudio aria-hidden="true" className="size-6" weight="duotone" />}
+            </span>
+            <h2 aria-live="polite" className={cn("text-2xl leading-tight", prompt ? "font-semibold" : "font-serif text-3xl")} ref={headingRef} tabIndex={-1}>
+              {prompt?.title ?? "Drop recordings here"}
+            </h2>
+          </div>
+          {(!prompt || prompt.description) && (
+            <p className="max-w-prose text-sm leading-relaxed text-muted-foreground">
+              {prompt ? prompt.description : `Supported files: ${acceptedFormats}. Dropped files use your primary language.`}
+            </p>
+          )}
         </div>
-        <div aria-live="polite" className="max-w-md">
-          <h2 className="text-lg font-semibold tracking-tight" ref={headingRef} tabIndex={-1}>{prompt?.title ?? "Drop recordings here"}</h2>
-          {(!prompt || prompt.description) && <p className="mt-1.5 text-sm leading-6 text-muted-foreground">
-            {prompt ? prompt.description : `Supported files: ${acceptedFormats}. Dropped files use your primary language.`}
-          </p>}
+        <div className="flex min-w-0 flex-col items-start gap-3">
+          {!prompt && (
+            <>
+              <label className="text-sm font-medium" htmlFor="recording-import-language">Recording language</label>
+              <Select
+                onValueChange={onLanguageChange}
+                value={selectedLanguageOptionId ?? undefined}
+              >
+                <SelectTrigger id="recording-import-language"
+                  className="h-auto min-h-9 w-full min-w-0 bg-card text-left whitespace-normal [&>span]:line-clamp-none">
+                  <SelectValue placeholder="Choose recording language" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {languageOptions.map((option) => (
+                      <SelectItem key={option.id} value={option.id}>
+                        {option.mode === "dynamic"
+                          ? `Auto-detect per segment · ${fixedBatchQualityLabel(option.qualityTier)}`
+                          : `${formatLanguageTag(option.languageBcp47)} · ${fixedBatchQualityLabel(option.qualityTier)}`}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+              <Button disabled={!canPickFiles} onClick={onPickFiles} type="button">
+                <UploadCloud aria-hidden="true" data-icon="inline-start" />
+                Choose files
+              </Button>
+              {!canPickFiles && <p className="text-sm text-muted-foreground">Choose a recording language to add files.</p>}
+            </>
+          )}
+          {prompt?.action && <Button onClick={prompt.action} type="button">{prompt.label}</Button>}
         </div>
-        {languageOptions.length ? <div className="flex w-full max-w-md flex-wrap items-center justify-center gap-2">
-          <Select
-            onValueChange={onLanguageChange}
-            value={selectedLanguageOptionId ?? undefined}
-          >
-            <SelectTrigger aria-label="Recording language" className="min-w-[220px] flex-1">
-              <SelectValue placeholder="Choose recording language" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                {languageOptions.map((option) => (
-                  <SelectItem key={option.id} value={option.id}>
-                    {option.mode === "dynamic"
-                      ? `Auto-detect per segment · ${fixedBatchQualityLabel(option.qualityTier)}`
-                      : `${formatLanguageTag(option.languageBcp47)} · ${fixedBatchQualityLabel(option.qualityTier)}`}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-        </div> : null}
-        {prompt?.action ? <Button onClick={prompt.action} type="button">{prompt.label}</Button> : null}
-        {!prompt && !canPickFiles ? (
-          <p className="text-sm text-muted-foreground">Choose a recording language to add files.</p>
-        ) : null}
-        <div className="flex flex-wrap items-center justify-center gap-3">
-          {languageOptions.length ? <Button disabled={!canPickFiles} onClick={onPickFiles} type="button">
-            <UploadCloud data-icon="inline-start" />
-            Choose files
-          </Button> : null}
-          <Badge className="border-primary/20 bg-[var(--primary-soft)] text-primary hover:bg-[var(--primary-soft)]" variant="outline">
-            <UploadCloud data-icon="inline-start" />
-            Organization server queue
-          </Badge>
-          {onOpenHelp ? (
-            <Button
-              className="h-auto px-0 text-muted-foreground"
-              onClick={onOpenHelp}
-              size="sm"
-              type="button"
-              variant="link"
-            >
-              Recording help
-            </Button>
-          ) : null}
-        </div>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t px-5 py-2 text-xs text-muted-foreground @2xl/import:px-7">
+        <span className="inline-flex items-center gap-2"><HardDrives aria-hidden="true" className="size-4" />Organization server queue</span>
+        {onOpenHelp && (
+          <Button className="text-muted-foreground" onClick={onOpenHelp} size="sm" type="button" variant="link">
+            Recording help
+          </Button>
+        )}
       </div>
     </section>
   );

@@ -185,7 +185,7 @@ export function HistoryResults({
       ) : null}
       {groups.map((group) => (
         <section key={group.key}>
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <h3 className="mb-1 rounded-lg bg-muted px-3 py-2 text-sm font-semibold text-foreground">
             {group.label}
           </h3>
           <Table>

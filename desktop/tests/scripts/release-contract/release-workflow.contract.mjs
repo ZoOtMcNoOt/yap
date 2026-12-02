@@ -1,12 +1,9 @@
 import assert from "node:assert/strict";
-import { access } from "node:fs/promises";
-import path from "node:path";
 import test from "node:test";
 
 import {
   namedStepIndex,
   readWorkflow,
-  repoRoot,
   workflowSteps,
 } from "./workflow-access.mjs";
 import { releaseActionUses, reviewedActions } from "./workflow-policy.mjs";
@@ -139,10 +136,6 @@ test("supported release path binds a default-branch commit to a read-only build 
   assert.doesNotMatch(publish.run, /gh release edit|--draft=false/);
   assert.equal(publish.env.GH_REPO, "${{ github.repository }}");
   assert.equal(publish.env.RELEASE_SHA, "${{ needs.resolve-release.outputs.commit_sha }}");
-  await assert.rejects(
-    access(path.join(repoRoot, ".github/workflows/prepublish-provenance.yml")),
-    /ENOENT/,
-  );
 });
 
 

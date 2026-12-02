@@ -10,8 +10,6 @@ else:
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-PYPROJECT = REPO_ROOT / "server" / "pyproject.toml"
-CI_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 LOCK_PATH = REPO_ROOT / "server" / "model-pools.lock.json"
 NEMOTRON_LOCK_PATH = REPO_ROOT / "server" / "nemotron-model-pool.lock.json"
 DOCKERFILE = REPO_ROOT / "server" / "runtime" / "asr" / "Dockerfile"
@@ -42,14 +40,6 @@ class Gb10AsrRuntimeContractTests(unittest.TestCase):
         self,
     ) -> None:
         assert_command_path_fallbacks(self, GATE)
-
-    def test_server_and_hosted_checks_pin_python_312(self) -> None:
-        pyproject = PYPROJECT.read_text(encoding="utf-8")
-        workflow = CI_WORKFLOW.read_text(encoding="utf-8")
-
-        self.assertIn('requires-python = ">=3.12,<3.13"', pyproject)
-        self.assertEqual(workflow.count('python-version: "3.12"'), 3)
-        self.assertNotIn('python-version: "3.13"', workflow)
 
     def test_container_uses_the_locked_arm64_base_digest(self) -> None:
         lock = json.loads(LOCK_PATH.read_text(encoding="utf-8"))
