@@ -78,6 +78,7 @@ class PurposeAuthorizationTests(unittest.TestCase):
                 self.user,
                 self.user.key,
                 purpose="enrollment",
+                expected_epoch=0,
                 metadata=_metadata(1),
             )
         with self.assertRaisesRegex(AuthorizationDenied, "not authorized"):
@@ -108,6 +109,7 @@ class PurposeAuthorizationTests(unittest.TestCase):
             self.admin,
             self.user.key,
             purpose="enrollment",
+            expected_epoch=0,
             metadata=_metadata(1),
         )
         enrollment = self.service.authorize_enrollment(self.user)
@@ -119,6 +121,7 @@ class PurposeAuthorizationTests(unittest.TestCase):
             self.admin,
             self.user.key,
             purpose="matching",
+            expected_epoch=0,
             metadata=_metadata(2),
         )
         matching = self.service.authorize_matching(self.user)
@@ -133,6 +136,7 @@ class PurposeAuthorizationTests(unittest.TestCase):
             self.admin,
             self.user.key,
             purpose="adaptation",
+            expected_epoch=0,
             metadata=_metadata(3),
         )
         self.assertEqual(
@@ -144,6 +148,8 @@ class PurposeAuthorizationTests(unittest.TestCase):
             self.admin,
             self.user.key,
             purpose="matching",
+            expected_epoch=1,
+            grant_id=_metadata(2).grant_id,
         )
         with self.assertRaises(AuthorizationDenied):
             self.service.authorize_matching(self.user)
@@ -159,6 +165,7 @@ class PurposeAuthorizationTests(unittest.TestCase):
                 self.admin,
                 self.user.key,
                 purpose="enrollment",
+                expected_epoch=0,
                 metadata=_metadata(1),
             )
         finally:
@@ -186,6 +193,7 @@ class PurposeAuthorizationTests(unittest.TestCase):
             self.admin,
             self.user.key,
             purpose="enrollment",
+            expected_epoch=0,
             metadata=_metadata(1),
         )
         self.service.revoke_access(self.admin, self.user.key)
@@ -239,6 +247,7 @@ class PurposeAuthorizationTests(unittest.TestCase):
                 other,
                 self.user.key,
                 purpose="enrollment",
+                expected_epoch=0,
                 metadata=_metadata(1),
             )
         self.assertFalse(self.repository.purpose_is_active(self.user.key, "enrollment"))
