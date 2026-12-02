@@ -214,7 +214,7 @@ pub(crate) fn ensure_surface_for(
     }
 
     let (x, y) = position_for_width(app, width);
-    let window = tauri::WebviewWindowBuilder::new(
+    let builder = tauri::WebviewWindowBuilder::new(
         app,
         WINDOW_LABEL,
         tauri::WebviewUrl::App("index.html?window=live-overlay".into()),
@@ -223,16 +223,19 @@ pub(crate) fn ensure_surface_for(
     .inner_size(width, height)
     .position(x, y)
     .decorations(false)
-    .resizable(false)
+    .resizable(cfg!(target_os = "linux"))
     .closable(false)
     .transparent(true)
     .shadow(false)
     .always_on_top(true)
     .skip_taskbar(true)
     .focused(false)
-    .focusable(true)
-    .build()
-    .map_err(|err| format!("Failed to create live overlay: {err}"))?;
+    .focusable(true);
+    #[cfg(target_os = "linux")]
+    let builder = builder.inner_size_constraints(linux_surface_constraints(width, height));
+    let window = builder
+        .build()
+        .map_err(|err| format!("Failed to create live overlay: {err}"))?;
     window
         .set_focusable(true)
         .map_err(|err| format!("Failed to make live overlay keyboard accessible: {err}"))?;
@@ -399,7 +402,26 @@ pub(crate) fn follow_cursor_if_idle(app: &tauri::AppHandle) {
     let _ = position_on_monitor(&window, &target_monitor, DEFAULT_WIDTH);
 }
 
+// GTK fixes a non-resizable window at its natural size, which can be 200×200
+// for a WebKit view. Keep GTK resizable and lock both bounds to the current
+// logical frame so the window manager gives the editor the space around it.
+#[cfg(target_os = "linux")]
+fn linux_surface_constraints(width: f64, height: f64) -> tauri::WindowSizeConstraints {
+    let width = Some(tauri::LogicalUnit::new(width).into());
+    let height = Some(tauri::LogicalUnit::new(height).into());
+    tauri::WindowSizeConstraints {
+        min_width: width,
+        min_height: height,
+        max_width: width,
+        max_height: height,
+    }
+}
+
 fn ensure_dimensions(window: &tauri::WebviewWindow, width: f64, height: f64) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    window
+        .set_size_constraints(linux_surface_constraints(width, height))
+        .map_err(|err| format!("Failed to constrain live overlay: {err}"))?;
     let scale = window
         .scale_factor()
         .map_err(|err| format!("Failed to read live overlay scale: {err}"))?;
