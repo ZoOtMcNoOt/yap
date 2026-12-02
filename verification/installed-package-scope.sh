@@ -49,11 +49,11 @@ changed first_run \
   verification/macos-review-controls.swift verification/windows-first-run-controls.ps1 \
   verification/windows-installed-brand.ps1 desktop/tests/scripts/smoke-nsis.ps1 \
   desktop/src/App.tsx desktop/src/components/onboarding desktop/src/components/app/app-icon.tsx \
-  desktop/src/components/panels/settings-sheet.tsx desktop/src/components/panels/workspace-header.tsx \
+  desktop/src/components/panels/settings-sheet.tsx desktop/src/components/panels/workspace-header.tsx desktop/src/components/panels/history-panel.tsx \
   desktop/src/components/panels/drop-hero.tsx desktop/src/components/settings/system-settings-section.tsx \
-  desktop/src/components/settings/primary-language-setting.tsx desktop/src/components/settings/settings-primitives.tsx \
+  desktop/src/components/settings/primary-language-setting.tsx desktop/src/components/settings/settings-primitives.tsx desktop/src/components/settings/server-settings-rows.tsx \
   desktop/src/hooks/use-workspace-navigation.ts desktop/src/lib/workspace.ts desktop/src/lib/language-display.ts \
   desktop/src/components/ui/button.tsx desktop/src/components/ui/dialog.tsx desktop/src/components/ui/select.tsx desktop/src/components/ui/use-modal-focus-return.ts \
-  desktop/src-tauri/icons desktop/src-tauri/src/app.rs desktop/src-tauri/src/tray.rs \
+  desktop/src-tauri/icons desktop/src-tauri/src/app.rs desktop/src-tauri/src/tray.rs desktop/src-tauri/src/live/overlay_window.rs \
   desktop/src-tauri/src/language_preferences desktop/src-tauri/src/language/live_catalog.rs \
   ':(glob)desktop/src-tauri/tauri*.conf.json' ':(glob)desktop/tests/e2e/first-run*.spec.ts'
