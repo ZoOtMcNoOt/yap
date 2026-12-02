@@ -130,7 +130,7 @@ pub(super) fn read_text_file_at(path: String) -> Result<String, String> {
     )
 }
 
-pub(super) fn read_text_file_at_from_dir(
+pub(crate) fn read_text_file_at_from_dir(
     path: String,
     owned_dir: &std::path::Path,
 ) -> Result<String, String> {

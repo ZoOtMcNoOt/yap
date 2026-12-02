@@ -108,9 +108,10 @@ pub struct SavedLiveSession {
 }
 
 impl SavedLiveSession {
-    pub(crate) fn has_committed_transcript(&self) -> bool {
-        self.capture_commit_path.is_some()
-            && is_primary_live_transcript_path(Path::new(&self.output_path))
+    pub(crate) fn committed_transcript_path(&self) -> Option<&Path> {
+        let path = Path::new(&self.output_path);
+        (self.capture_commit_path.is_some() && is_primary_live_transcript_path(path))
+            .then_some(path)
     }
 }
 

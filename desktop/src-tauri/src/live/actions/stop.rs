@@ -106,10 +106,11 @@ pub(super) fn finalize_live_runtime_with_mode(
     } else {
         live.snapshot()
     };
+    let mut remembered = None;
     let effects = run_completion_effects_with_mode(
         &before_stop,
         mode,
-        |text| live.remember_completed_transcript(text),
+        |text| remembered = live.remember_completed_transcript(text),
         |text| live::injection::inject_text(&app, injection_target, text),
         || {
             let stop = live_runtime.finish_stop(finish_report);
@@ -121,13 +122,16 @@ pub(super) fn finalize_live_runtime_with_mode(
             )
         },
     );
-    let copyable_from_home = effects
+    let home_path = effects
         .save
         .as_ref()
         .ok()
         .and_then(Option::as_ref)
-        .is_some_and(live::recordings::SavedLiveSession::has_committed_transcript);
-    apply_injection_result(live, effects.injection, copyable_from_home);
+        .and_then(live::recordings::SavedLiveSession::committed_transcript_path);
+    if let (Some(remembered), Some(path)) = (remembered.as_ref(), home_path) {
+        live.remember_home_path(remembered, path);
+    }
+    apply_injection_result(live, effects.injection, home_path.is_some());
     if let Some(message) = completion_error {
         live.update(|view| {
             view.transcription_degraded = true;

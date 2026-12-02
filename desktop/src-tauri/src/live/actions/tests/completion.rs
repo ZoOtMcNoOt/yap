@@ -11,6 +11,97 @@ use crate::live::{
 };
 
 #[test]
+fn paste_retry_requires_the_same_readable_saved_transcript() {
+    use super::super::completion::retry_last_transcript;
+    use crate::audio::{recording::StreamingRecording, session::SessionId};
+    use crate::live::state::LiveCaptureMode;
+    let dir = std::env::temp_dir().join(format!("yap-paste-recovery-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let text = "Saved words.";
+    let path = dir.join("live-s-retry.txt");
+    let mut capture = StreamingRecording::create(&dir, SessionId::new("s-retry").unwrap()).unwrap();
+    capture.append_pcm16(&[1, 0]).unwrap();
+    crate::live::recordings::save_finalized_capture_to_dir_for_test(
+        &dir,
+        text,
+        capture.finalize().unwrap(),
+    )
+    .unwrap();
+    let state = LiveSessionState::new(LiveSettings::default());
+    let failed_copy = |words: &str| {
+        assert_eq!(words, text);
+        Err("Clipboard is busy.".to_owned())
+    };
+    let remember_saved = || {
+        let remembered = state.remember_completed_transcript(text).unwrap();
+        state.remember_home_path(&remembered, &path);
+    };
+    remember_saved();
+    assert_eq!(
+        retry_last_transcript(&state, &dir, failed_copy)
+            .unwrap()
+            .delivery,
+        Some(LiveTranscriptDelivery::COPY_FROM_HOME)
+    );
+    std::fs::write(&path, "Changed words.\n").unwrap();
+    assert_eq!(
+        retry_last_transcript(&state, &dir, failed_copy)
+            .unwrap()
+            .delivery,
+        Some(LiveTranscriptDelivery::UNAVAILABLE)
+    );
+    std::fs::write(&path, format!("{text}\n")).unwrap();
+    assert_eq!(
+        retry_last_transcript(&state, &dir, failed_copy)
+            .unwrap()
+            .delivery,
+        Some(LiveTranscriptDelivery::UNAVAILABLE)
+    );
+
+    remember_saved();
+    state
+        .try_begin_local_start(LiveCaptureMode::Toggle)
+        .unwrap();
+    state.try_begin_saving(false).unwrap();
+    state.finish_saving();
+    // Audio-only completion keeps the paste buffer, without its prior Home proof.
+    assert_eq!(
+        retry_last_transcript(&state, &dir, failed_copy)
+            .unwrap()
+            .delivery,
+        Some(LiveTranscriptDelivery::UNAVAILABLE)
+    );
+    remember_saved();
+    let newer = retry_last_transcript(&state, &dir, |words| {
+        state
+            .try_begin_local_start(LiveCaptureMode::Toggle)
+            .unwrap();
+        state.try_begin_saving(false).unwrap();
+        state.remember_completed_transcript(words).unwrap();
+        state.finish_saving();
+        failed_copy(words)
+    });
+    assert!(newer.is_none());
+    assert_eq!(
+        retry_last_transcript(&state, &dir, failed_copy)
+            .unwrap()
+            .delivery,
+        Some(LiveTranscriptDelivery::UNAVAILABLE)
+    );
+
+    remember_saved();
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(
+        retry_last_transcript(&state, &dir, failed_copy)
+            .unwrap()
+            .delivery,
+        Some(LiveTranscriptDelivery::UNAVAILABLE)
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn saved_final_text_can_be_copied_from_home_after_clipboard_failure() {
     let state = LiveSessionState::new(LiveSettings::default());
     let saved = apply_injection_result(&state, Err("clipboard unavailable".into()), true);

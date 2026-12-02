@@ -60,15 +60,35 @@ pub(crate) fn inject_last_live_transcript(
     target: Option<live::injection::InjectionTarget>,
 ) {
     let live = app.state::<live::LiveSessionState>();
-    let result = match live.last_completed_transcript() {
-        Some(text) => live::injection::inject_text(app, target, &text).map(Some),
-        None => Ok(None),
+    let Some(view) = retry_last_transcript(&live, &live::recordings::recordings_dir(), |text| {
+        live::injection::inject_text(app, target, text)
+    }) else {
+        return;
     };
-    let view = apply_injection_result(&live, result, false);
     if let Err(error) = live::overlay_window::present_completion(app, &view) {
         crate::diagnostics::log(&format!("live paste overlay update failed: {error}"));
     }
     live::events::emit_session(app, &view);
+}
+
+pub(super) fn retry_last_transcript(
+    live: &live::LiveSessionState,
+    recordings_dir: &std::path::Path,
+    inject: impl FnOnce(&str) -> Result<live::injection::InjectionOutcome, String>,
+) -> Option<live::state::LiveSessionView> {
+    let remembered = live.last_completed_transcript()?;
+    let result = inject(&remembered.text);
+    let keep_home = result.is_ok()
+        || remembered.home_path.as_ref().is_some_and(|path| {
+            crate::file_actions::transcripts::read_text_file_at_from_dir(
+                path.to_string_lossy().into_owned(),
+                recordings_dir,
+            )
+            .is_ok_and(|text| text.strip_suffix('\n') == Some(remembered.text.as_ref()))
+        });
+    update_injection_feedback(result.map(Some), keep_home, |delivery| {
+        live.finish_paste_retry(&remembered, keep_home, delivery)
+    })
 }
 
 pub(super) fn apply_injection_result(
@@ -76,6 +96,17 @@ pub(super) fn apply_injection_result(
     result: Result<Option<live::injection::InjectionOutcome>, String>,
     copyable_from_home: bool,
 ) -> live::state::LiveSessionView {
+    update_injection_feedback(result, copyable_from_home, |delivery| {
+        Some(live.update(|view| view.delivery = delivery))
+    })
+    .unwrap_or_else(|| live.snapshot())
+}
+
+fn update_injection_feedback(
+    result: Result<Option<live::injection::InjectionOutcome>, String>,
+    copyable_from_home: bool,
+    update: impl FnOnce(Option<LiveTranscriptDelivery>) -> Option<live::state::LiveSessionView>,
+) -> Option<live::state::LiveSessionView> {
     let delivery = match result {
         Ok(Some(live::injection::InjectionOutcome::Injected)) => None,
         Ok(Some(live::injection::InjectionOutcome::CopiedOnly(reason))) => {
@@ -83,7 +114,7 @@ pub(super) fn apply_injection_result(
             Some(LiveTranscriptDelivery::COPIED)
         }
         Ok(Some(live::injection::InjectionOutcome::Ignored)) | Ok(None) => {
-            return live.snapshot();
+            return None;
         }
         Err(error) => {
             crate::diagnostics::log(&format!("live transcript injection failed: {error}"));
@@ -94,5 +125,5 @@ pub(super) fn apply_injection_result(
             })
         }
     };
-    live.update(|view| view.delivery = delivery)
+    update(delivery)
 }
