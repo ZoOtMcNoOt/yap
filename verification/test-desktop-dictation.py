@@ -22,6 +22,8 @@ from yap_server.transcript_metrics import word_error_rate
 
 MODEL_ID = "nemotron-3.5-asr-streaming-0.6b-1120ms-int8"
 RELEASE = f"sherpa-onnx-{MODEL_ID}-2026-06-11"
+MODEL_REVISION = "d2f58fb3c1ae44829133de74c1b5aa6e3e6dda04"
+MODEL_FILES = ("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt")
 ARCHIVE_SHA256 = "adbdd5e9fef87300c37cebfcfc4f1ebe56845c860c8a760af0a1dd65ce9beed3"
 
 
@@ -52,6 +54,19 @@ def open_model_archive(archive):
 
 
 def stage_model(directory):
+    model = directory / "models" / MODEL_ID
+    model.mkdir(parents=True)
+    if os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted":
+        # The desktop verifier checks every file against the Rust catalog before inference.
+        source = f"https://huggingface.co/csukuangfj2/{RELEASE}/resolve/{MODEL_REVISION}"
+        command = ["curl", "--fail-early", "--parallel", "-fsSL", "--connect-timeout", "15",
+                   "--retry", "2", "--retry-max-time", "60", "--max-time", "150"]
+        for name in MODEL_FILES:
+            command.extend(["-o", str(model / name), f"{source}/{name}"])
+        subprocess.run(command, check=True)
+        print("Downloaded all four files from the pinned desktop model revision.", flush=True)
+        return
+
     archive = directory / "model.tar.bz2"
     url = f"https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/{RELEASE}.tar.bz2"
     subprocess.run(["curl", "-fsSL", "--connect-timeout", "15", "--retry", "5", "--retry-all-errors",
@@ -59,10 +74,7 @@ def stage_model(directory):
     with archive.open("rb") as stream:
         if hashlib.file_digest(stream, "sha256").hexdigest() != ARCHIVE_SHA256:
             raise ValueError("The Nemotron release archive does not match its SHA-256")
-    model = directory / "models" / MODEL_ID
-    model.mkdir(parents=True)
-    names = ("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt")
-    files = {f"{RELEASE}/{name}": model / name for name in names}
+    files = {f"{RELEASE}/{name}": model / name for name in MODEL_FILES}
     started = time.monotonic()
     with open_model_archive(archive) as package:
         for member in package:
@@ -107,7 +119,7 @@ def main():
         help="Use an existing Yap models directory for an offline run",
     )
     model_source.add_argument("--prepare-installed-model", type=Path,
-                              help="Stage verified model files for the installed application")
+                              help="Stage the pinned files for verification by the installed-app check")
     args = parser.parse_args()
     if args.prepare_installed_model:
         args.prepare_installed_model.mkdir(mode=0o700)
