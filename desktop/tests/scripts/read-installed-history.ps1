@@ -211,6 +211,30 @@ function Wait-FindState([string]$Description, [scriptblock]$Observe) {
   throw "The installed reader did not reach $Description."
 }
 
+function Get-RecordingReader([string]$Recording) {
+  $dialog = Wait-Control "Copy transcript for $Recording" ([Windows.Automation.ControlType]::Button)
+  while ($dialog -and $dialog.Current.Name -cne $Recording) {
+    $dialog = [Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($dialog)
+  }
+  if (-not $dialog) { throw "Could not locate the reader for '$Recording'." }
+  return $dialog
+}
+
+function Wait-ReaderMatch($Dialog, [string]$Query, [string]$Count) {
+  $edit = [Windows.Automation.ControlType]::Edit
+  $value = [Windows.Automation.ValuePattern]::Pattern
+  Wait-FindState "reader query '$Query' with match $Count" {
+    $inputField = Find-Control "Find in transcript" $edit $dialog
+    if (-not $inputField -or $inputField.GetCurrentPattern($value).Current.Value -cne $Query) { return $false }
+    $group = Find-Control "Transcript search matches" ([Windows.Automation.ControlType]::Group) $dialog
+    if (-not $group) { return $false }
+    foreach ($text in @(Read-TranscriptRegion $group)) {
+      if ((($text -replace '\s+', ' ').Trim()) -match ("\b" + [regex]::Escape($Count) + "\b")) { return $true }
+    }
+    return $false
+  }
+}
+
 function Test-TimedOriginal([string]$FixtureDirectory) {
   $choose = "Choose original recording"
   $button = [Windows.Automation.ControlType]::Button
@@ -261,6 +285,29 @@ function Test-TimedOriginal([string]$FixtureDirectory) {
   Write-Host "Cancel preserved the saved passages and chooser focus. The original 10 ms WAV opened with Play, and Enter on speaker 2 confirmed the 5 ms seek."
 }
 
+function Test-CorrectionReaderReturn([string]$Reference) {
+  $button = [Windows.Automation.ControlType]::Button
+  $original = "tone-mono-vorbis.webm"
+  Press-FocusedEnter (Wait-Control "Read original transcript" $button)
+  $dialog = Get-RecordingReader $original
+  Wait-ReaderMatch $dialog "o" "2 of 2"
+  $copy = Wait-Control "Copy transcript for $original" $button $dialog
+  $expected = [IO.File]::ReadAllText($Reference).Replace("`r`n", "`n")
+  $before = [HistoryDesktop]::GetClipboardSequenceNumber()
+  Press-FocusedEnter $copy
+  Wait-FindState "Copy to return the exact original text" {
+    $copied = [Windows.Forms.Clipboard]::GetText([Windows.Forms.TextDataFormat]::UnicodeText)
+    [HistoryDesktop]::GetClipboardSequenceNumber() -ne $before -and $expected.Equals($copied.Replace("`r`n", "`n"), [StringComparison]::Ordinal)
+  }
+  [Windows.Forms.SendKeys]::SendWait("{ESC}")
+  Wait-FindState "Escape to restore Read original transcript and accepted revision 1" {
+    $opener = Find-Control "Read original transcript" $button
+    $revision = Find-Control "Saved accepted revision 1" ([Windows.Automation.ControlType]::Text)
+    $opener -and $opener.Current.HasKeyboardFocus -and $revision
+  }
+  Write-Host "Revision 1 reopened its original at the second Find occurrence. Copy matched the saved source and Escape restored focus to Read original transcript."
+}
+
 function Test-HistoryFind([string]$Recording) {
   $edit = [Windows.Automation.ControlType]::Edit
   $button = [Windows.Automation.ControlType]::Button
@@ -273,37 +320,21 @@ function Test-HistoryFind([string]$Recording) {
     (Find-Control $rowName $button) -and -not (Find-Control "Review recording meeting.wav" $button)
   }
   Press-FocusedEnter (Wait-Control $rowName $button)
-  $find = Wait-Control "Find in transcript" $edit
-  $dialog = $find
-  while ($dialog -and $dialog.Current.Name -cne $Recording) {
-    $dialog = [Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($dialog)
-  }
-  if (-not $dialog) { throw "Find did not open inside the selected recording review." }
+  $dialog = Get-RecordingReader $Recording
+  $find = Wait-Control "Find in transcript" $edit $dialog
 
-  function Wait-Match([string]$Query, [string]$Count) {
-    Wait-FindState "reader query '$Query' with match $Count" {
-      $inputField = Find-Control "Find in transcript" $edit $dialog
-      if (-not $inputField -or $inputField.GetCurrentPattern($value).Current.Value -cne $Query) { return $false }
-      $group = Find-Control "Transcript search matches" ([Windows.Automation.ControlType]::Group) $dialog
-      if (-not $group) { return $false }
-      foreach ($text in @(Read-TranscriptRegion $group)) {
-        if ((($text -replace '\s+', ' ').Trim()) -match ("\b" + [regex]::Escape($Count) + "\b")) { return $true }
-      }
-      return $false
-    }
-  }
-  Wait-Match "portrait" "1 of 1"
+  Wait-ReaderMatch $dialog "portrait" "1 of 1"
   $close = Wait-Control "Close" $button $dialog
   $close.SetFocus()
   Wait-FindState "keyboard focus on the review's Close button" { $close.Current.HasKeyboardFocus }
   [Windows.Forms.SendKeys]::SendWait("^f")
   Wait-FindState "Ctrl+F focus in the reader" { $find.Current.HasKeyboardFocus }
   [Windows.Forms.SendKeys]::SendWait("it")
-  Wait-Match "it" "1 of 3"
+  Wait-ReaderMatch $dialog "it" "1 of 3"
   [Windows.Forms.SendKeys]::SendWait("{ENTER}")
-  Wait-Match "it" "2 of 3"
+  Wait-ReaderMatch $dialog "it" "2 of 3"
   [Windows.Forms.SendKeys]::SendWait("+{ENTER}")
-  Wait-Match "it" "1 of 3"
+  Wait-ReaderMatch $dialog "it" "1 of 3"
   [Windows.Forms.SendKeys]::SendWait("{ESC}")
   Wait-FindState "Escape to clear the reader and retain find focus" {
     $inputField = Find-Control "Find in transcript" $edit $dialog
@@ -403,6 +434,16 @@ Test-HistoryExport "Export timed speaker transcript for meeting.wav" "Export tim
 if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The meeting review lost focus before closing." }
 [Windows.Forms.SendKeys]::SendWait("{ESC}")
 Press-Button "Review recording tone-mono-vorbis.webm"
+if ($Recover -eq "earlier") {
+  $dialog = Get-RecordingReader "tone-mono-vorbis.webm"
+  $find = Wait-Control "Find in transcript" ([Windows.Automation.ControlType]::Edit) $dialog
+  $find.SetFocus()
+  Wait-FindState "focus in the correction source's Find field" { $find.Current.HasKeyboardFocus }
+  [Windows.Forms.SendKeys]::SendWait("o")
+  Wait-ReaderMatch $dialog "o" "1 of 2"
+  [Windows.Forms.SendKeys]::SendWait("{ENTER}")
+  Wait-ReaderMatch $dialog "o" "2 of 2"
+}
 Press-Button "Review corrections"
 $revisions = Join-Path $PSScriptRoot "../../src-tauri/tests/fixtures/accepted-word-timings/transcript-corrections"
 $missing = if ($Recover -eq "both") { 2, 1 } else { 1 }
@@ -453,6 +494,10 @@ foreach ($number in 2, 1) {
     $option.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
   }
   $null = Wait-Control "Saved accepted revision $number" ([Windows.Automation.ControlType]::Text)
+  if ($number -eq 1 -and $Recover -eq "earlier") {
+    $originalFile = Join-Path (Split-Path $revisions -Parent) "result-00000000000000000001/transcript.txt"
+    Test-CorrectionReaderReturn $originalFile
+  }
   $file = Join-Path $revisions ("correction-{0:D20}.json" -f $number)
   if ($Recover -eq "earlier") {
     Test-HistoryExport "Back up saved revision" "Back up saved revision" ([IO.Path]::GetFileName($file)) ([IO.File]::ReadAllBytes($file)) $BackupDirectory

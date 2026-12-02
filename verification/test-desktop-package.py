@@ -360,8 +360,28 @@ def verify_debian_history(pid: int, reference: Path, destination: Path, revision
             selector = wait_for("revision selector", lambda n: n.getRoleName() == "combo box" and n.name == "Accepted revision")
             if not selector.queryComponent().grabFocus():
                 raise RuntimeError("Could not focus the accepted revisions")
-            subprocess.run(["xdotool", "key", "End", "Return"], check=True, timeout=5)
+            # End selects the oldest revision. Return here would reopen the native popup.
+            subprocess.run(["xdotool", "key", "End"], check=True, timeout=5)
         wait_for(f"accepted revision {number}", lambda n: has_text(n, f"Saved accepted revision {number}"))
+        if number == 1:
+            opener = "Read original transcript"
+            button = wait_for(opener, lambda n: is_button(n, opener))
+            if not button.queryComponent().grabFocus():
+                raise RuntimeError("Could not focus Read original transcript")
+            wait_for("reader button keyboard focus",
+                     lambda n: is_button(n, opener) and n.getState().contains(pyatspi.STATE_FOCUSED))
+            subprocess.run(["xdotool", "key", "Return"], check=True, timeout=5)
+            original = (revisions.parent / "result-00000000000000000001/transcript.txt").read_text(encoding="utf-8")
+            wait_for("original WebM transcript in its reader", lambda n:
+                     n.getRoleName() == "dialog" and n.name == "tone-mono-vorbis.webm"
+                     and any(child.name == "Transcript text" and has_text(child, original) for child in descendants(n)))
+            subprocess.run(["xdotool", "key", "Escape"], check=True, timeout=5)
+            wait_for("focus returned to Read original transcript",
+                     lambda n: is_button(n, opener) and n.getState().contains(pyatspi.STATE_FOCUSED))
+            wait_for("restored revision 1", lambda n: has_text(n, "Saved accepted revision 1"))
+            revision = json.loads((revisions / f"correction-{number:020d}.json").read_bytes())
+            wait_for("restored revision 1 text", lambda n: has_text(n, revision["correctedText"]))
+            print("Installed Debian opened the original transcript and returned focus to the reader button on saved revision 1.", flush=True)
         if not recover_both:
             verify_gtk_export("Back up saved revision", "Back up saved revision", backups / f"correction-{number:020d}.json",
                               "Revision backup cancelled", f"Revision {number} backed up")

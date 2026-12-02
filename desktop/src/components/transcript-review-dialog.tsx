@@ -21,6 +21,8 @@ export function TranscriptReviewDialog({
   knowledgeStaging,
   languageLabelReview,
   searchQuery,
+  findVisit,
+  returnFocusTo,
   onCopy,
   onCorrect,
   onExport,
@@ -45,6 +47,8 @@ export function TranscriptReviewDialog({
   knowledgeStaging?: ComponentProps<typeof TranscriptPanel>["knowledgeStaging"];
   languageLabelReview?: ReactNode;
   searchQuery?: string;
+  findVisit?: ComponentProps<typeof TranscriptPanel>["findVisit"];
+  returnFocusTo?: HTMLButtonElement;
   onCopy: (item: RecordingJobView) => void;
   onCorrect?: () => void;
   onExport?: (item: RecordingJobView) => void;
@@ -65,6 +69,7 @@ export function TranscriptReviewDialog({
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent
+        returnFocusTo={returnFocusTo}
         className="h-[min(720px,calc(100vh-40px))] w-[1120px] !max-w-[calc(100vw-40px)] gap-0 overflow-hidden rounded-2xl border-0 bg-card p-0 shadow-[0_24px_80px_rgba(0,0,0,0.22)] duration-150 data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100 motion-reduce:animate-none"
         onEscapeKeyDown={(event) => {
           const field = event.target;
@@ -97,6 +102,7 @@ export function TranscriptReviewDialog({
             onReveal={onReveal}
             running={running}
             searchQuery={searchQuery}
+            findVisit={findVisit}
             speakerTranscript={speakerTranscript}
             text={text}
             textError={textError}

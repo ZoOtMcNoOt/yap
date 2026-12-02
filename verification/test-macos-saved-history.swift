@@ -16,10 +16,10 @@ func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
     return value
 }
 
-func find(_ root: AXUIElement, role: String, label: String, enabledOnly: Bool = false) -> AXUIElement? {
+func find(_ root: AXUIElement, role: String? = nil, label: String, enabledOnly: Bool = false) -> AXUIElement? {
     var pending = [root]
     while let element = pending.popLast() {
-        if attribute(element, kAXRoleAttribute) as? String == role,
+        if role == nil || attribute(element, kAXRoleAttribute) as? String == role,
            !enabledOnly || attribute(element, kAXEnabledAttribute) as? Bool == true {
             for name in [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute] {
                 if let text = attribute(element, name) as? String,
@@ -137,6 +137,18 @@ func waitForReaderMatch(_ query: String, position: String) throws {
     }
 }
 
+func verifyCopiedTranscript(_ recording: String, reference: String, activate: (String) throws -> Void = clickButton) throws {
+    let pasteboard = NSPasteboard.general
+    let before = pasteboard.changeCount
+    try activate("Copy transcript for \(recording)")
+    try waitFor("the complete saved transcript on the pasteboard") {
+        guard pasteboard.changeCount != before, let copied = pasteboard.string(forType: .string) else {
+            return false
+        }
+        return copied.utf8.elementsEqual(reference.utf8)
+    }
+}
+
 func focusReaderFind() throws {
     try key(3, flags: [.maskCommand])
     try waitFor("Command-F to focus Find in transcript") {
@@ -223,20 +235,21 @@ func selectOpenFile(_ file: URL, completion: String, ready: () throws -> Bool) t
     try waitFor(completion, ready)
 }
 
+func focusButton(_ label: String, in root: AXUIElement = app) throws {
+    try waitFor("keyboard focus on \(label)") {
+        guard let button = find(root, role: kAXButtonRole, label: label, enabledOnly: true) else { return false }
+        if attribute(button, kAXFocusedAttribute) as? Bool == true { return true }
+        _ = AXUIElementSetAttributeValue(button, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+        return false
+    }
+}
+
 func exerciseOriginalRecording(_ file: URL) throws {
     let choose = "Choose original recording"
     let play = "Play recording meeting.wav"
     let seek = "Seek to Speaker 2 at 0:00.005"
     func savedTurns() -> Bool {
         ["Catalog", "result."].allSatisfy { find(app, role: kAXStaticTextRole, label: $0) != nil }
-    }
-    func focusButton(_ label: String) throws {
-        try waitFor("keyboard focus on \(label)") {
-            guard let button = find(app, role: kAXButtonRole, label: label, enabledOnly: true) else { return false }
-            if attribute(button, kAXFocusedAttribute) as? Bool == true { return true }
-            _ = AXUIElementSetAttributeValue(button, kAXFocusedAttribute as CFString, kCFBooleanTrue)
-            return false
-        }
     }
     try focusButton(choose)
     try key(36)
@@ -409,15 +422,7 @@ default:
         }
     }
     if exporting {
-        let pasteboard = NSPasteboard.general
-        let before = pasteboard.changeCount
-        try clickButton("Copy transcript for \(recording)")
-        try waitFor("the complete saved transcript on the pasteboard") {
-            guard pasteboard.changeCount != before, let copied = pasteboard.string(forType: .string) else {
-                return false
-            }
-            return copied.utf8.elementsEqual(reference.utf8)
-        }
+        try verifyCopiedTranscript(recording, reference: reference)
         print("Copy in installed History wrote the full transcript to the Mac pasteboard.")
 
         let directory = CommandLine.arguments[5]
@@ -520,6 +525,47 @@ default:
             }
             try waitFor("accepted revision \(number)") {
                 find(app, role: kAXStaticTextRole, label: "Saved accepted revision \(number)") != nil
+            }
+            if both && number == 1 {
+                let read = "Read original transcript"
+                let name = "tone-mono-vorbis.webm"
+                let original = URL(fileURLWithPath: CommandLine.arguments[6]).deletingLastPathComponent()
+                    .appendingPathComponent("result-00000000000000000001/transcript.txt")
+                try focusButton(read)
+                try key(36)
+                // The correction workspace also has a Find field. Only the modal exposes this region.
+                func reviewContent() -> AXUIElement? { find(app, label: "Recording review content") }
+                func openerFocused() -> Bool {
+                    guard let opener = find(app, role: kAXButtonRole, label: read, enabledOnly: true) else { return false }
+                    return attribute(opener, kAXFocusedAttribute) as? Bool == true
+                }
+                func earlierRevisionVisible() -> Bool {
+                    find(app, role: kAXStaticTextRole, label: "Saved accepted revision 1") != nil
+                }
+                func returnState() -> String {
+                    "modal=\(reviewContent() != nil), openerFocused=\(openerFocused()), revision1=\(earlierRevisionVisible()), \(readerDiagnostics())"
+                }
+                try waitFor("original reader for \(name) (\(returnState()))") {
+                    guard let content = reviewContent() else { return false }
+                    return find(content, role: kAXTextFieldRole, label: "Find in transcript") != nil
+                }
+                // Copy is in the card header, alongside the modal's named content region.
+                var dialog = reviewContent()
+                while let element = dialog, attribute(element, kAXSubroleAttribute) as? String != "AXApplicationDialog" {
+                    guard let parent = attribute(element, kAXParentAttribute),
+                          CFGetTypeID(parent) == AXUIElementGetTypeID() else { dialog = nil; break }
+                    dialog = (parent as! AXUIElement)
+                }
+                guard let dialog else { throw HistoryFailure("Recording review content has no enclosing dialog (\(returnState()))") }
+                try verifyCopiedTranscript(name, reference: String(contentsOf: original, encoding: .utf8)) { copy in
+                    try focusButton(copy, in: dialog)
+                    try key(36)
+                }
+                try key(53)
+                try waitFor("Escape to restore focus to Read original transcript at saved revision 1 (\(returnState()))") {
+                    reviewContent() == nil && openerFocused() && earlierRevisionVisible()
+                }
+                print("Reopened the original recording transcript from saved revision 1, copied its exact UTF-8, and returned by Escape to the same revision and focused reader button.")
             }
             if !both {
                 try exerciseExport("Back up saved revision", directory: backups,

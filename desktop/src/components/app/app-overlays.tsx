@@ -9,6 +9,7 @@ import { SettingsSheet } from "@/components/panels/settings-sheet";
 import { TranscriptPreviewDialog } from "@/components/transcript-preview-dialog";
 import { TranscriptReviewDialog } from "@/components/transcript-review-dialog";
 import type { useSettingsControl } from "@/hooks/use-settings-control";
+import { historyCatalogEntryKey } from "@/history-catalog";
 import type { TranscriptHistoryEntry } from "@/history-model";
 import type { RecordingJobView } from "@/lib/recording-job";
 import type { SpeakerTranscriptDetailState } from "@/lib/speaker-transcript";
@@ -31,6 +32,8 @@ type AppOverlaysProps = {
   helpOpen: boolean;
   historyJob: (entry: TranscriptHistoryEntry) => RecordingJobView;
   historyReviewOpen: boolean;
+  onReviewCorrections?: () => void;
+  originalReaderOpener?: HTMLButtonElement;
   languageOptions: FixedBatchLanguageOption[];
   onDetailsOpenChange: (open: boolean) => void;
   onHelpOpenChange: (open: boolean) => void;
@@ -42,6 +45,7 @@ type AppOverlaysProps = {
   previewText?: string;
   revealPath: (path: string) => unknown;
   reviewSearchQuery?: string;
+  findVisit?: ComponentProps<typeof TranscriptReviewDialog>["findVisit"];
   knowledgeStaging?: ComponentProps<typeof TranscriptReviewDialog>["knowledgeStaging"];
   selectedHistoryItem?: RecordingJobView;
   selectedHistoryEntry?: TranscriptHistoryEntry;
@@ -67,6 +71,8 @@ export function AppOverlays({
   helpOpen,
   historyJob,
   historyReviewOpen,
+  onReviewCorrections,
+  originalReaderOpener,
   languageOptions,
   onDetailsOpenChange,
   onHelpOpenChange,
@@ -78,6 +84,7 @@ export function AppOverlays({
   previewText,
   revealPath,
   reviewSearchQuery,
+  findVisit,
   knowledgeStaging,
   selectedHistoryItem,
   selectedHistoryEntry,
@@ -136,6 +143,7 @@ export function AppOverlays({
       />
       <HelpSheet onOpenChange={onHelpOpenChange} onOpenSettings={() => openWorkspace("details")} open={helpOpen} />
       <TranscriptReviewDialog
+        key={JSON.stringify([settings.serverSnapshot.authorityRevision, selectedHistoryEntry && historyCatalogEntryKey(selectedHistoryEntry)])}
         knowledgeStaging={knowledgeStaging}
         onExportTimed={onExportTimed}
         speakerFailure={speakerFailure}
@@ -153,11 +161,10 @@ export function AppOverlays({
             />
           ) : undefined}
         searchQuery={reviewSearchQuery}
+        findVisit={findVisit}
         onCopy={copyTranscript}
-        onCorrect={() => {
-          closeHistoryReview();
-          openWorkspace("correct");
-        }}
+        onCorrect={onReviewCorrections}
+        returnFocusTo={originalReaderOpener}
         onOpen={(path) => void openAppPath(path)}
         onOpenChange={(open) => {
           if (!open) closeHistoryReview();
