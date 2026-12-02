@@ -61,7 +61,7 @@ class DevelopmentBatchServerContractTests(unittest.TestCase):
         self.python.write_text("""#!/bin/sh
 if [ "$1" = -c ]; then echo 3.12; exit; fi
 printf '%s\\n' "$@" >"$TEST_SERVER_ARGUMENTS"
-env >"$TEST_SERVER_ENVIRONMENT"
+TEST_SERVER_PID=$$ env >"$TEST_SERVER_ENVIRONMENT"
 exit 23
 """)
         self.python.chmod(0o700)
@@ -102,28 +102,42 @@ cp "$TEST_PYTHON" "$TEST_SERVER/bin/python"
             text=True,
         ).strip()
 
-    def launch(self, environment: dict[str, str]) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
+    def launch(
+        self, environment: dict[str, str]
+    ) -> tuple[int, subprocess.CompletedProcess[str]]:
+        with subprocess.Popen(
             [self.launcher],
             env=environment,
             cwd=self.private,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
-            timeout=10,
-        )
+        ) as process:
+            try:
+                stdout, stderr = process.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.communicate()
+                raise
+            result = subprocess.CompletedProcess(
+                process.args, process.returncode, stdout, stderr
+            )
+            return process.pid, result
 
     @staticmethod
     def environment_at(path: Path) -> dict[str, str]:
         return dict(line.split("=", 1) for line in path.read_text().splitlines())
 
     def assert_started(self, environment: dict[str, str]) -> dict[str, str]:
-        result = self.launch(environment)
+        launcher_pid, result = self.launch(environment)
         self.assertEqual(result.returncode, 23, result.stderr)
         self.assertEqual(self.launched.read_text().splitlines(), ["-m", "yap_server"])
-        return self.environment_at(self.server_env)
+        received = self.environment_at(self.server_env)
+        self.assertEqual(received["TEST_SERVER_PID"], str(launcher_pid))
+        return received
 
     def assert_refused(self, environment: dict[str, str], reason: str) -> None:
-        result = self.launch(environment)
+        _, result = self.launch(environment)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(reason, result.stderr)
         self.assertFalse(self.synced.exists())
@@ -200,6 +214,12 @@ cp "$TEST_PYTHON" "$TEST_SERVER/bin/python"
     def test_unchecked_worktree_and_shared_job_storage_are_refused_before_launch(
         self,
     ) -> None:
+        for key in ("YAP_CHECKED_HEAD", "YAP_ASR_MODEL_DIR", "YAP_COHERE_VLLM_API_KEY"):
+            with self.subTest(key=key):
+                environment = self.env.copy()
+                del environment[key]
+                self.assert_refused(environment, key)
+        self.assertFalse(self.storage.exists())
         self.assert_refused(self.env | {"YAP_CHECKED_HEAD": "a" * 40}, "does not match")
         untracked = self.repo / "untracked"
         untracked.touch()
@@ -212,6 +232,9 @@ cp "$TEST_PYTHON" "$TEST_SERVER/bin/python"
     def test_optional_providers_require_explicit_inputs_and_external_candidate_catalog(
         self,
     ) -> None:
+        self.assert_refused(
+            self.env | {"YAP_LANGUAGE_DETECTION_ENABLED": "2"}, "must be 0 or 1"
+        )
         external = self.private / "candidate.json"
         external.touch()
         settings = {
