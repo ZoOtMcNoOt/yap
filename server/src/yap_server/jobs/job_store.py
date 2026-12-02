@@ -9,6 +9,7 @@ import re
 import stat
 from typing import Callable, Mapping, Sequence
 
+from yap_server.alignment_contract import UnsupportedWordTiming
 from yap_server.auth import PrincipalKey
 from yap_server.pools.batch_contract import DurableAsrRouting
 
@@ -56,7 +57,8 @@ _MAX_JOB_STORAGE_ENTRIES = MAX_STORED_JOBS * 2
 class DurableJobState:
     jobs: dict[str, dict[str, object]] = field(default_factory=dict)
     requests: dict[str, dict[str, object]] = field(default_factory=dict)
-    results: dict[str, dict[str, object]] = field(default_factory=dict)
+    # None marks an intact historical publication whose timing cannot be disclosed.
+    results: dict[str, dict[str, object] | None] = field(default_factory=dict)
     speaker_results: dict[str, dict[str, object]] = field(default_factory=dict)
     receipts: dict[tuple[object, ...], dict[str, object]] = field(default_factory=dict)
     cancelled: set[str] = field(default_factory=set)
@@ -664,11 +666,16 @@ class RecordingJobStore:
         if status not in {"server_processing", "complete", "partial"}:
             raise ValueError("non-processing job has an unexpected result")
         result = dict(read_json_file(result_path))
-        validate_result_revision(
-            result,
-            projection,
-            maximum_end_ms=capture_duration_ms(state.requests[job_id]),
-        )
+        try:
+            validate_result_revision(
+                result,
+                projection,
+                maximum_end_ms=capture_duration_ms(state.requests[job_id]),
+                route=None if routing is None else routing.route,
+            )
+            readable_result = result
+        except UnsupportedWordTiming:
+            readable_result = None
         declares_speaker_result = "speakerResultSha256" in result
         has_speaker_result = speaker_result_path.exists()
         if declares_speaker_result != has_speaker_result:
@@ -691,9 +698,9 @@ class RecordingJobStore:
                 route=routing.route,
                 maximum_end_ms=capture_duration_ms(state.requests[job_id]),
             )
-        if speaker_result is not None:
+        if speaker_result is not None and readable_result is not None:
             state.speaker_results[job_id] = speaker_result
-        state.results[job_id] = result
+        state.results[job_id] = readable_result
         if status == "server_processing":
             self._reconcile_published_result_stage(
                 state,
