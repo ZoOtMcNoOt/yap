@@ -240,6 +240,9 @@ backup, deletion, audit-retention, and administrator-access policy. The current
 SQLite adapter is for executable development/restart evidence; it is not the
 approved production database or audit sink.
 
+For operator commands to inspect, grant or withdraw one purpose, see
+[Organization purpose grants](organization-purpose-grants.md).
+
 The mock-OIDC dependency is digest-pinned in
 [`verification/mock-oidc-provider.lock.json`](../../verification/mock-oidc-provider.lock.json),
 and its bounded owner-flow harness is
