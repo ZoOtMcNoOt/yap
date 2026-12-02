@@ -355,9 +355,9 @@ test("search completes across task switches and exposes exact citations behind s
   await expect(
     evidence.getByText("meetings/launch-review", { exact: true }),
   ).toBeVisible();
-  await expect(evidence).toContainText(
-    `characters 0–${launchEvidenceText.length}`,
-  );
+  await expect(
+    evidence.getByText("reviewed-1 · characters 0–44", { exact: true }),
+  ).toBeVisible();
   await expect(
     page.getByRole("textbox", {
       name: "What reviewed information are you looking for?",
@@ -480,12 +480,12 @@ test("each answer passage is read once beside its own keyboard-accessible citati
   await details.focus();
   await page.keyboard.press("Enter");
   await expect(second.getByText("decisions/launch-approval", { exact: true })).toBeVisible();
-  await expect(second.getByText(`reviewed-1 · characters 60–${60 + Array.from(secondPassage).length}`)).toBeVisible();
+  await expect(second.getByText("reviewed-1 · characters 60–112", { exact: true })).toBeVisible();
   await page.keyboard.press("Tab");
   const copyPassage = second.getByRole("button", { name: "Copy passage with citation for Source 2" });
   await expect(copyPassage).toBeFocused();
   await page.keyboard.press("Enter");
-  const citation = `Concept: "decisions/launch-approval" · Revision: "reviewed-1" · SHA-256: ${"b".repeat(64)} · Characters: [60, ${60 + Array.from(secondPassage).length})`;
+  const citation = `Concept: "decisions/launch-approval" · Revision: "reviewed-1" · SHA-256: ${"b".repeat(64)} · Characters: [60, 112)`;
   await expect.poll(() => page.evaluate(async () => (await navigator.clipboard.readText()).replace(/\r\n/g, "\n"))).toBe(`${secondPassage}\n\n${citation}`);
   await page.keyboard.press("Shift+Tab");
   await expect(details).toBeFocused();
