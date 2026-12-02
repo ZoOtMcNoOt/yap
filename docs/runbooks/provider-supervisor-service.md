@@ -253,11 +253,21 @@ it can retire its container, private proxy and readiness client. The existing
 bounded process-group fallback handles a launcher that fails to exit. The
 batch worker still owns request reconciliation and transcription admission.
 
-The Linux CLI fixture used the exact checked serving lock and the production
-readiness checker with separate local sockets for the exposed health check and
-the private model service. Missing or changed lock bytes prevented the first
-launcher from starting. In a separate stock-launcher rehearsal a test build
-pinned and hashed a small synthetic model. Losing the proxy and then losing
-the expected model each yielded a new Ready generation. TERM retired the
-fixture container, listener and recovery files. Deployment-node qualification
-still requires the approved model, runtime image, GPU and a real batch request.
+The Linux CLI fixture used the approved serving lock and the production
+checker on separate local sockets. A missing or changed lock prevented the
+first launcher from starting. A wrong version or model kept it in Starting.
+The documented manual entry made zero Docker calls with missing or changed
+model bytes and started one provider with nine verified synthetic files.
+[CLI fixture](../../server/orchestrator/tests/fixtures/cohere_lifecycle.py) ·
+[Launcher preflight](../../server/tests/infra/test_cohere_vllm_server.py) ·
+[Manual entry](yap-server-node-setup.md)
+
+Four isolated stock-launcher rehearsals pinned a small synthetic model in a test
+build and used a disposable Docker CLI and HTTP provider. After the listener
+exited, the second generation reached Ready in 2.23–3.07 seconds. After the
+provider reported a different model, the third generation reached Ready in
+6.43–7.03 seconds. Each TERM retired the fixture container, listener and
+recovery files. On the integrated tree `e4969d3e`, 56 orchestrator tests and
+80 Python model, operator and owner-retry checks passed. Deployment qualification
+still requires the approved weights, ARM64 GPU image and a real batch request
+under the intended workload.
