@@ -101,6 +101,7 @@ export function AppOverlays({
         auth={settings.auth}
         busy={settings.busy}
         fallbackActionPending={settings.fallback.actionPending}
+        fallbackInstallError={settings.fallback.installError}
         fallbackModel={settings.fallback.model}
         liveBusy={settings.live.busy}
         liveStartPending={settings.live.startPending}

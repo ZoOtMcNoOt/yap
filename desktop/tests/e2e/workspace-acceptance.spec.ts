@@ -510,7 +510,7 @@ test("keyboard review/navigation and modal focus remain usable through repeated 
 });
 
 test("local model install failure/retry/cancel and ready projection stay independent of server access", async ({ page }) => {
-  await installWorkspaceAcceptanceBridge(page, { serverState: "access_denied", modelLifecycle: true });
+  await installWorkspaceAcceptanceBridge(page, { serverState: "access_denied", modelLifecycle: "missing" });
   await page.goto("/");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const settings = page.getByRole("dialog", { name: "Settings", exact: true });
@@ -527,6 +527,105 @@ test("local model install failure/retry/cancel and ready projection stay indepen
   await expect(page.getByRole("button", { name: "Local ready", exact: true })).toBeVisible();
   expect((await calls(page)).filter((entry) => entry.command === "fallback_model_install")).toHaveLength(3);
   expect((await calls(page)).some((entry) => entry.command === "sign_in_to_server")).toBe(false);
+});
+
+test("a damaged local model keeps repair guidance with the retry and leaves saved transcripts readable", async ({ page }) => {
+  await installWorkspaceAcceptanceBridge(page, { serverState: "offline", modelLifecycle: "damaged" });
+  await page.goto("/");
+  const settings = page.getByRole("button", { name: "Settings", exact: true });
+  await settings.click();
+  const model = page.getByRole("group", { name: "On-device dictation" });
+  const repair = model.getByRole("button", { name: "Repair", exact: true });
+  await expect(repair).toHaveAccessibleDescription(/may download replacement files/);
+  expect((await calls(page)).some(call => call.command === "fallback_model_install")).toBe(false);
+
+  await repair.focus();
+  await repair.press("Enter");
+  const error = model.getByRole("alert");
+  await expect(error).toHaveText(/Couldn’t download or save the model files/);
+  await expect(repair).toHaveAccessibleDescription(await error.innerText());
+  await expect(page.locator("body")).not.toContainText(/private\/model-cache|\[object Object\]/);
+  await expect(repair).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(error).toHaveCount(0);
+  await model.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(repair).toBeEnabled();
+  await expect(error).toHaveCount(0);
+
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Review recording restored.mp3" }).click();
+  await expect(page.getByRole("dialog", { name: "restored.mp3" }).locator("pre")).toHaveText(journeyTranscript);
+  await page.keyboard.press("Escape");
+  await settings.click();
+  await repair.click();
+  await expect(model.getByText("Ready", { exact: true })).toBeVisible();
+  await expect(model.getByRole("button", { name: "Verify", exact: true })).toBeEnabled();
+  await expect(error).toHaveCount(0);
+  expect((await calls(page)).filter(call => call.command === "fallback_model_install")).toHaveLength(3);
+});
+
+for (const leave of ["tab to another setting", "close and reopen Settings"] as const) {
+  test(`a late repair failure keeps keyboard focus when users ${leave}`, async ({ page }) => {
+    await installWorkspaceAcceptanceBridge(page, { modelLifecycle: "damaged", holdRepair: true });
+    await page.goto("/");
+    const settings = page.getByRole("button", { name: "Settings", exact: true });
+    await settings.click();
+    const model = page.getByRole("group", { name: "On-device dictation" });
+    const repair = model.getByRole("button", { name: "Repair", exact: true });
+    await repair.focus();
+    await page.keyboard.press("Enter");
+    await expect(repair).toBeDisabled();
+    await expect(model).toBeFocused();
+
+    if (leave === "close and reopen Settings") {
+      await page.keyboard.press("Escape");
+      await expect(settings).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(model).toBeVisible();
+    } else {
+      await page.keyboard.press("Tab");
+      await expect(model.getByRole("button", { name: "Open folder" })).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(page.getByRole("button", { name: "Organization server" })).toBeFocused();
+    }
+    const focusBeforeFailure = await page.evaluateHandle(() => document.activeElement);
+    await page.evaluate(() => (globalThis as unknown as { __workspaceAcceptance: { releaseRepair: () => void } }).__workspaceAcceptance.releaseRepair());
+    await expect(model.getByRole("alert")).toBeVisible();
+    await expect(repair).toBeEnabled();
+    expect(await focusBeforeFailure.evaluate(element => element === document.activeElement)).toBe(true);
+  });
+}
+
+test("a failed reinstall preserves the working model and a later repair overrides an older health read", async ({ page }) => {
+  await installWorkspaceAcceptanceBridge(page, { modelLifecycle: "installed" });
+  await page.goto("/");
+  const settings = page.getByRole("button", { name: "Settings", exact: true });
+  await settings.click();
+  await page.getByRole("button", { name: "System", exact: true }).click();
+  const model = page.getByRole("group", { name: "On-device dictation" });
+  const reinstall = model.getByRole("button", { name: "Reinstall", exact: true });
+  const error = model.getByRole("alert");
+  await reinstall.click();
+  await expect(reinstall).toBeEnabled();
+  await expect(model.getByText("Ready", { exact: true })).toBeVisible();
+  await expect(error).toContainText("Reinstall failed. Couldn’t download or save");
+  expect((await calls(page)).find(call => call.command === "fallback_model_install")?.args).toEqual({ force: true });
+  await page.keyboard.press("Escape");
+
+  type ModelProbe = { __workspaceAcceptance: {
+    holdNextModelRead(): void; modelReadPending(): boolean; releaseModelRead(): void; damageModel(): void;
+  } };
+  await page.evaluate(() => (globalThis as unknown as ModelProbe).__workspaceAcceptance.holdNextModelRead());
+  await settings.click();
+  await expect.poll(() => page.evaluate(() => (globalThis as unknown as ModelProbe).__workspaceAcceptance.modelReadPending())).toBe(true);
+  await page.evaluate(() => (globalThis as unknown as ModelProbe).__workspaceAcceptance.damageModel());
+  const repair = model.getByRole("button", { name: "Repair", exact: true });
+  await repair.click();
+  await expect(error).toHaveText(/^(Couldn’t download or save)/);
+  await page.evaluate(() => (globalThis as unknown as ModelProbe).__workspaceAcceptance.releaseModelRead());
+  await expect(model.getByText("Files failed verification.", { exact: true })).toBeVisible();
+  await expect(repair).toBeEnabled();
+  await expect(error).toHaveText(/^(Couldn’t download or save)/);
 });
 
 test("Settings can stop capture while local model startup is pending", async ({ page }) => {

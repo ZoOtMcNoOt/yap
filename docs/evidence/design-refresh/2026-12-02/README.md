@@ -15,6 +15,8 @@ Titles use the bundled Katagami Sans v1.9.1 with its original OFL. Times prefer 
 
 ## Reference inventory
 
+The [model repair comparison](../../model-lifecycle/2026-12-02-installed-repair.md#what-settings-shows-when-repair-cannot-finish) follows a damaged offline dictation model through Settings, a failed transfer, a return to saved work and recovery. It includes the compact layout comparison and the Canva and Bonsai references used for that interaction.
+
 The linked notes summarize each identified skill, command or companion reference and explain where its guidance fits. The product and verification paragraphs above identify what was implemented. Other suggestions in the notes are alternatives considered during review. Source code, images, premium components and full playbook texts belong to their publishers.
 
 | Sources | Coverage |
