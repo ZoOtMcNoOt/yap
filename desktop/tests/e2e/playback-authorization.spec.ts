@@ -10,8 +10,9 @@ async function installPlaybackBridge(
   restoreDelayMs = 0,
   durationSeconds = mediaDuration,
   transcript = "",
+  toneDurationMs = 100,
 ) {
-  const playbackWav = Buffer.from(makeTestToneWav({ durationMs: 100 }));
+  const playbackWav = Buffer.from(makeTestToneWav({ durationMs: toneDurationMs }));
   await page.route("http://127.0.0.1:43123/media/**", (route) => route.fulfill({
     body: playbackWav,
     contentType: "audio/wav",
@@ -228,6 +229,8 @@ test("an unavailable recording can play again from its existing authorized sourc
   await expect.poll(() => audio.evaluate((element) => element.error !== null)).toBe(true);
   const retry = player.getByRole("button", { name: "Retry playback of interview.wav" });
   await expect(retry).toBeEnabled();
+  await expect(player.getByText("Playback unavailable", { exact: true })).toBeVisible();
+  await expect(page.getByText("Waiting in queue", { exact: true })).toBeVisible();
 
   available = true;
   const pending = Promise.withResolvers<void>();
@@ -236,12 +239,14 @@ test("an unavailable recording can play again from its existing authorized sourc
     await retry.focus();
     await page.keyboard.press("Enter");
     await expect(retry).toHaveCount(0);
+    await expect(player.getByText("Loading audio", { exact: true })).toBeVisible();
     await expect(slider).toHaveAttribute("aria-disabled", "true");
   } finally {
     pending.resolve();
   }
   await expect.poll(() => audio.evaluate((element) => element.ended)).toBe(true);
   await expect(player.getByRole("button", { name: "Play recording interview.wav" })).toBeFocused();
+  await expect(player.getByText("Finished", { exact: true })).toBeVisible();
   await expect(slider).toHaveAttribute("aria-disabled", "false");
   expect([...requested]).toEqual([await audio.getAttribute("src")]);
   expect(await page.evaluate(() =>
@@ -250,7 +255,7 @@ test("an unavailable recording can play again from its existing authorized sourc
 });
 
 test("pausing before audio arrives leaves playback ready to resume", async ({ page }) => {
-  await installPlaybackBridge(page, ["C:\\interview.wav"]);
+  await installPlaybackBridge(page, ["C:\\interview.wav"], 0, 3, "", 3000);
   const { promise, resolve } = Promise.withResolvers<void>();
   await page.route("http://127.0.0.1:43123/media/**", async (route) => {
     await promise;
@@ -268,7 +273,10 @@ test("pausing before audio arrives leaves playback ready to resume", async ({ pa
     resolve();
   }
   await play.click();
-  await expect.poll(() => player.locator("audio").evaluate((audio) => audio.ended)).toBe(true);
+  await expect(player.getByText("Playing", { exact: true })).toBeVisible();
+  await player.getByRole("button", { name: "Pause recording interview.wav" }).click();
+  await expect(player.getByText("Paused", { exact: true })).toBeVisible();
+  await expect.poll(() => player.locator("audio").evaluate((audio) => audio.paused)).toBe(true);
 });
 
 test("lightweight seeking uses visible bounds, exact endpoints, ARIA, and release", async ({ page }) => {
@@ -359,6 +367,8 @@ test("History can scroll to the end of a transcript with playback at minimum win
   const player = dialog.getByRole("region", { name: "Recording playback" });
   await expect(player).toBeInViewport();
   await expect(text).toHaveText(transcript);
+  await expect(player.getByText("Paused", { exact: true })).toBeVisible();
+  await expect(dialog.getByText(/Saved locally/)).toBeVisible();
   const dialogBounds = (await dialog.boundingBox())!;
   const bottom = dialogBounds.y + dialogBounds.height;
   const textBottom = async () => {
@@ -375,4 +385,14 @@ test("History can scroll to the end of a transcript with playback at minimum win
   await page.keyboard.press("Control+End");
   await expect.poll(textBottom).toBeLessThanOrEqual(bottom);
   await expect(dialog.getByRole("button", { name: "Copy transcript for history-0" })).toBeInViewport();
+
+  await page.keyboard.press("Control+Home");
+  const audio = player.locator("audio");
+  const path = await audio.evaluate(element => element.currentSrc);
+  await page.route(path, route => route.fulfill({ status: 410, body: "" }));
+  await audio.evaluate(element => element.load());
+  await expect(player.getByText("Playback unavailable", { exact: true })).toBeVisible();
+  await expect(dialog.getByText(/Saved locally/)).toBeVisible();
+  await expect(player.getByRole("button", { name: "Open recording history-0" })).toBeEnabled();
+  await expect(player.getByRole("button", { name: "Reveal recording history-0" })).toBeEnabled();
 });
