@@ -85,9 +85,7 @@ export function CoordinatorBundleComposer({ available, authorityRevision }: { av
 
         {coordinator.error ? (
           <Alert variant="destructive">
-            <AlertDescription>
-              {coordinator.error} Knowledge search and local controls are unchanged.
-            </AlertDescription>
+            <AlertDescription>{coordinator.error}</AlertDescription>
           </Alert>
         ) : null}
 
