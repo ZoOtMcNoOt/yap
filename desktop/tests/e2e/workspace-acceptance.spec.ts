@@ -278,6 +278,35 @@ test("organization registration can be saved without an enabled sign-in provider
   expect(commands).not.toContain("refresh_server_connection");
 });
 
+test("forgetting a saved sign-in without a provider applies to the displayed registration", async ({ page }) => {
+  await installWorkspaceAcceptanceBridge(page, { identityProblem: "savedWithoutProvider" });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("button", { name: "System", exact: true }).click();
+  await settings.getByRole("button", { name: "Organization server", exact: true }).click();
+  const forget = settings.getByRole("button", { name: "Forget sign-in on this device" });
+  await expect(forget).toBeEnabled();
+  const tenant = settings.getByLabel("Microsoft Entra tenant ID");
+  const original = await tenant.inputValue();
+  await tenant.fill("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+  await expect(forget).toHaveCount(0);
+  await tenant.fill(original);
+  await forget.click();
+  await expect(settings.getByText("Forgot the saved sign-in on this device.")).toBeVisible();
+  await expect(forget).toHaveCount(0);
+  await expect(settings.getByRole("button", { name: "Sign in", exact: true })).toBeDisabled();
+  expect((await calls(page)).filter(call => call.command === "sign_out_of_server")).toEqual([{
+    command: "sign_out_of_server",
+    args: { savedSignIn: { generation: 7, settings: {
+      schemaVersion: 2, enabled: true, baseUrl: "https://work.example", authentication: {
+        tenantId: original, clientId: "22222222-2222-2222-2222-222222222222",
+        apiScope: "api://33333333-3333-3333-3333-333333333333/access_as_user",
+      },
+    } } },
+  }]);
+});
+
 test("a user can sign out during a provider outage", async ({ page }) => {
   await installWorkspaceAcceptanceBridge(page, { identityProblem: "unavailable" });
   await page.goto("/");

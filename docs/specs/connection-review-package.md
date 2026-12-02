@@ -49,7 +49,11 @@ For the original checker or a package without an independent checksum, omit `--e
 
 ## Review and later publication
 
-Review the proposed direction and relationship against both citations at the original revision. Obtain fresh evidence if the sources changed. After independent Git approval, a `knowledge.curator` stages the approved successor in **Knowledge → Rebuild**, prepares embeddings and publishes the generation. Reopen the connection and check its target and citation. [Rebuild workflow](knowledge-rebuild.md#product-workflow) · [Publication decision](../adr/0022-google-okf-permission-safe-projections.md)
+Review the proposed direction and relationship against both citations at the original revision. To compare the change in a second trusted checkout, append `--compare-bundle "SECOND_BUNDLE_ROOT" "SECOND_REVISION"` to the source checker command above. Use the same tenant. The checker verifies that both concepts still contain the cited passages at their original Unicode offsets and that the second bundle contains a canonical relationship with the proposed source, target and type. A missing or moved passage needs fresh evidence. A reversed edge, another relationship type or an agent suggestion alone fails the comparison.
+
+The receipt adds `comparedGenerationSha256` and `relationshipAuthorities`. The latter lists the distinct authorities recorded for the matching edge, such as `asserted` or `human_confirmed`. Reviewers establish Git ancestry, meaning, permissions and approval separately. The comparison works offline and leaves both checkouts untouched.
+
+After independent Git approval, a `knowledge.curator` opens **Knowledge → Rebuild** and inspects the deployed source. Compare its generation SHA-256 with `comparedGenerationSha256` before staging. Prepare embeddings, publish the inspected generation and reopen the connection to check its target and citation. [Rebuild workflow](knowledge-rebuild.md#product-workflow) · [Publication decision](../adr/0022-google-okf-permission-safe-projections.md)
 
 ## Implementation and verification
 

@@ -1,0 +1,71 @@
+{
+  "postgres": "17.11 (Debian 17.11-1.pgdg12+2)",
+  "pgvector": "0.8.7",
+  "originalCommit": "0014bfd91cf26092e00ef47b95951cc1f3529356",
+  "successorCommit": "842a7b1d4562c651755143af39b18bee1f124ab6",
+  "originalGeneration": "712b1d4c6d19cd892680f101e766269b2e8ee1401cddc3163b2d9199d103a526",
+  "successorGeneration": "18ef2a5e44abc056d9224725ac85b0a7d02e348bacb84876309064251ea98eff",
+  "proposalId": "a60636e7286cf88907f453870f586486fc2340597e59656e27de0cd4907b9c6e",
+  "sourceCount": 2,
+  "packageSha256": "3090f406accccb62153ea6dc1353e4948f19ee187c4d16d714e1681835eb0f36",
+  "cliOriginal": {
+    "generationSha256": "712b1d4c6d19cd892680f101e766269b2e8ee1401cddc3163b2d9199d103a526",
+    "kind": "connection-review-validation",
+    "packageSha256": "3090f406accccb62153ea6dc1353e4948f19ee187c4d16d714e1681835eb0f36",
+    "proposalId": "a60636e7286cf88907f453870f586486fc2340597e59656e27de0cd4907b9c6e",
+    "schemaVersion": 1,
+    "sourceCount": 2,
+    "status": "export-and-source-matched"
+  },
+  "cliSuccessor": {
+    "comparedGenerationSha256": "18ef2a5e44abc056d9224725ac85b0a7d02e348bacb84876309064251ea98eff",
+    "generationSha256": "712b1d4c6d19cd892680f101e766269b2e8ee1401cddc3163b2d9199d103a526",
+    "kind": "connection-review-validation",
+    "packageSha256": "3090f406accccb62153ea6dc1353e4948f19ee187c4d16d714e1681835eb0f36",
+    "proposalId": "a60636e7286cf88907f453870f586486fc2340597e59656e27de0cd4907b9c6e",
+    "relationshipAuthorities": [
+      "human_confirmed"
+    ],
+    "schemaVersion": 1,
+    "sourceCount": 2,
+    "status": "export-and-source-matched"
+  },
+  "cliNoDbOrGitMutation": true,
+  "proposalForeignRead": 404,
+  "noncuratorStage": 403,
+  "noncuratorEmbed": 403,
+  "noncuratorPublish": 403,
+  "stageGeneration": "18ef2a5e44abc056d9224725ac85b0a7d02e348bacb84876309064251ea98eff",
+  "prematurePublication": 409,
+  "embeddingRequestCount": 1,
+  "embeddingModel": "fixture-embedding",
+  "embeddingModelRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "stagedAfterEmbeddings": true,
+  "publicationStatus": 200,
+  "graphEdge": {
+    "relationshipId": "ea70b4ca0c5ffc9b6c88440bd729fa57967c0ac98e0ea85292049dd7f9d55338",
+    "sourceConceptId": "projects/voiceos",
+    "targetConceptId": "decisions/release",
+    "type": "supports",
+    "authority": "human_confirmed",
+    "citation": {
+      "sourcePath": "projects/voiceos.md",
+      "sourceRevision": "842a7b1d4562c651755143af39b18bee1f124ab6",
+      "contentSha256": "abba52e4c2bb1bb997c55f7c0bcfdd4c8835e3cf89d1aab3da934fb4b0f8853f",
+      "charStart": null,
+      "charEnd": null
+    }
+  },
+  "graphNodeGitRevisions": [
+    "842a7b1d4562c651755143af39b18bee1f124ab6"
+  ],
+  "foreignGraphStatus": 404,
+  "foreignVisibleConcepts": 0,
+  "rollbackStatus": 200,
+  "restoredOriginalGeneration": "712b1d4c6d19cd892680f101e766269b2e8ee1401cddc3163b2d9199d103a526",
+  "newRelationshipAfterRollback": false,
+  "tenant": "publication-api-d99e77802a3347de87d2b4598c6ef9a0",
+  "snapshotCliGeneration": "18ef2a5e44abc056d9224725ac85b0a7d02e348bacb84876309064251ea98eff",
+  "successorMissingFromOriginalGraph": true,
+  "sourceSnapshotRevision": "842a7b1d4562c651755143af39b18bee1f124ab6"
+}

@@ -372,6 +372,10 @@ impl AuthenticatedSession {
         was_open
     }
 
+    pub(super) fn last_opened_generation(&self) -> u64 {
+        self.next_generation.load(Ordering::Acquire)
+    }
+
     pub(super) fn open_new_generation(&self) {
         let id = self.next_generation.fetch_add(1, Ordering::AcqRel) + 1;
         let replacement = Arc::new(SessionGeneration::new(id));

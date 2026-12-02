@@ -15,6 +15,7 @@ from yap_server.alignment_contract import (
     available_alignment,
     unavailable_alignment,
 )
+from yap_server.auth import PrincipalKey
 from yap_server.jobs import JobServiceError, RecordingJobService
 from yap_server.jobs.stage_attempts import canonical_json_sha256
 from yap_server.language_span_contract import (
@@ -629,7 +630,7 @@ class RecordingJobProcessingTests(unittest.TestCase):
             self.assertEqual(restarted.get_stages(created["jobId"]), stages)
             self.assertEqual(len(list((job_root / "chunks").iterdir())), 1)
 
-    def test_provider_backpressure_remains_a_retryable_capacity_failure(self) -> None:
+    def test_provider_backpressure_remains_retryable_by_the_owner_after_restart(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             processor = _ControlledProcessor()
             service = RecordingJobService(
@@ -637,6 +638,13 @@ class RecordingJobProcessingTests(unittest.TestCase):
                 processor=processor,
                 supported_languages=("en",),
                 now=lambda: "2026-07-14T21:06:00Z",
+            )
+            other_owner = PrincipalKey(
+                tenant_id="11111111-1111-4111-8111-111111111111",
+                subject_id="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            )
+            neighbor = service.for_principal(other_owner).create(
+                _create_request(session_id="s-neighbor")
             )
             request = _create_request()
             created = service.create(request)
@@ -674,10 +682,43 @@ class RecordingJobProcessingTests(unittest.TestCase):
                     "requestId": f"job-{created['jobId']}",
                 },
             )
-            self.assertEqual(
-                service.get_stages(created["jobId"])["stages"][0]["reason"],
-                "SERVER_BUSY",
+            stages = service.get_stages(created["jobId"])
+            self.assertEqual(stages["stages"][0]["reason"], "SERVER_BUSY")
+
+            retry_processor = _ControlledProcessor()
+            reopened = RecordingJobService(
+                Path(temporary),
+                processor=retry_processor,
+                supported_languages=("en",),
+                now=lambda: "2026-07-14T21:06:01Z",
             )
+            self.assertEqual(reopened.get(created["jobId"]), failed)
+            self.assertEqual(reopened.get_stages(created["jobId"]), stages)
+            neighbor_owner = reopened.for_principal(other_owner)
+            self.assertEqual(neighbor_owner.get(neighbor["jobId"]), neighbor)
+            retry = {
+                "stage": "asr",
+                "attempt": 1,
+                "projectionRevision": stages["projectionRevision"],
+                "captureManifestSha256": request["captureManifest"]["sha256"],
+            }
+            with self.assertRaises(JobServiceError) as denied:
+                neighbor_owner.retry_stage(created["jobId"], "asr", retry)
+            self.assertEqual(denied.exception.code, "JOB_NOT_FOUND")
+
+            reopened.retry_stage(created["jobId"], "asr", retry)
+            self.assertEqual(
+                retry_processor.jobs[0].input_sha256, processor.jobs[0].input_sha256
+            )
+            retry_processor.future.set_result(
+                {
+                    "model": {"id": "private-asr", "revision": "fixture-model"},
+                    "transcript": {
+                        "text": "Recovered after capacity became available."
+                    },
+                }
+            )
+            self.assertEqual(reopened.get(created["jobId"])["status"], "complete")
 
     def test_commit_backpressure_is_retryable_without_losing_uploaded_state(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

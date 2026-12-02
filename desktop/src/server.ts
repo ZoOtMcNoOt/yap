@@ -22,6 +22,7 @@ export type ServerIdentityStatus = {
   configured: boolean;
   providerEnabled: boolean;
   signedIn: boolean;
+  savedSignInGeneration: number | null;
 };
 
 export type ServerCapabilities = {
@@ -166,8 +167,10 @@ export function signInToServer(settings: ServerSettings): Promise<ServerIdentity
   return invoke<ServerIdentityStatus>("sign_in_to_server", { settings });
 }
 
-export function signOutOfServer(): Promise<ServerIdentityStatus> {
-  return invoke<ServerIdentityStatus>("sign_out_of_server");
+export function signOutOfServer(savedSignIn?: { settings: ServerSettings; generation: number }): Promise<ServerIdentityStatus> {
+  return savedSignIn
+    ? invoke<ServerIdentityStatus>("sign_out_of_server", { savedSignIn })
+    : invoke<ServerIdentityStatus>("sign_out_of_server");
 }
 
 export async function testServerConnection(): Promise<ServerConnectionState> {
