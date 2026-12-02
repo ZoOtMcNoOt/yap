@@ -82,6 +82,7 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
         nativeEvents.emitNativeEvent("fallback-model-status", modelView());
       },
       setHistoryFails: (fails: boolean) => { historyFails = fails; },
+      delayIdentity: () => { identityProblem = "delayed"; },
       restoreIdentity: () => { identityProblem = undefined; releaseIdentity?.(); },
       allowSettingsLoad: () => { settingsLoadFails = false; },
       failModelInstall: () => {

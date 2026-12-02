@@ -1,3 +1,5 @@
+import { useLayoutEffect, useRef } from "react";
+
 import { SettingsRow } from "@/components/settings/settings-primitives";
 import type { ServerSettingsDraftController } from "@/components/settings/use-server-settings-draft";
 import { Button } from "@/components/ui/button";
@@ -8,6 +10,28 @@ export function ServerSettingsRows({
 }: {
   server: ServerSettingsDraftController;
 }) {
+  const recoveryRow = useRef<HTMLElement | null>(null);
+  const retryButton = useRef<HTMLButtonElement>(null);
+  const signInButton = useRef<HTMLButtonElement>(null);
+
+  // The initiating button can disappear or become disabled during the native call.
+  // Keep keyboard focus in the sign-in row until its available actions are known.
+  function retainRecoveryFocus(button: HTMLButtonElement) {
+    if (document.activeElement !== button) return;
+    const row = button.closest<HTMLElement>('[role="group"]');
+    recoveryRow.current = row;
+    row?.focus({ preventScroll: true });
+  }
+
+  useLayoutEffect(() => {
+    const row = recoveryRow.current;
+    if (!row || server.pending || (!server.identity && !server.identityError)) return;
+    recoveryRow.current = null;
+    if (document.activeElement !== row) return;
+    const next = retryButton.current ?? signInButton.current;
+    if (next && !next.disabled) next.focus();
+  });
+
   if (server.loadState !== "ready") {
     return server.loadState === "loading" ? (
       <p className="py-3 text-sm text-muted-foreground" role="status">Loading server settings…</p>
@@ -75,6 +99,7 @@ export function ServerSettingsRows({
           ? "This desktop has no enabled organization sign-in provider. You can save the registration details and use on-device dictation."
           : "Sign in to authorize this server address and registration for your work account. Changing either requires signing in again."}
         error={server.identityError}
+        id="settings-organization-sign-in"
         label="Organization sign-in"
         liveStatus
         value={server.identityError ? "Status unavailable"
@@ -118,7 +143,10 @@ export function ServerSettingsRows({
           </label>
           <div className="flex flex-wrap justify-end gap-2">
             {server.identityError && (
-              <Button disabled={server.pending} onClick={server.retryIdentity} type="button" variant="outline">
+              <Button disabled={server.pending} onClick={(event) => {
+                retainRecoveryFocus(event.currentTarget);
+                server.retryIdentity();
+              }} ref={retryButton} type="button" variant="outline">
                 Retry sign-in status
               </Button>
             )}
@@ -128,13 +156,17 @@ export function ServerSettingsRows({
                 !server.url.trim() || !server.tenantId.trim() || !server.clientId.trim() || !server.apiScope.trim()
               }
               onClick={() => void server.signIn()}
+              ref={signInButton}
               type="button"
             >
               Sign in
             </Button>
             <Button
               disabled={server.pending || !canSignOut}
-              onClick={() => void server.signOut()}
+              onClick={(event) => {
+                if (server.canForgetSavedSignIn) retainRecoveryFocus(event.currentTarget);
+                void server.signOut();
+              }}
               type="button"
               variant="secondary"
             >

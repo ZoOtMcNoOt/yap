@@ -229,10 +229,21 @@ for (const identityProblem of ["unavailable", "delayed"] as const) {
       await settings.getByRole("button", { name: "Save", exact: true }).click();
       await expect(settings.getByText("Signed in", { exact: true })).toBeVisible();
     }
+    if (identityProblem === "unavailable") {
+      await page.evaluate(() => (globalThis as unknown as {
+        __workspaceAcceptance: { delayIdentity: () => void };
+      }).__workspaceAcceptance.delayIdentity());
+      await settings.getByRole("button", { name: "Retry sign-in status" }).click();
+      await expect(settings.getByText("Checking sign-in status…", { exact: true })).toBeVisible();
+      await url.focus();
+    }
     await page.evaluate(() => (globalThis as unknown as {
       __workspaceAcceptance: { restoreIdentity: () => void };
     }).__workspaceAcceptance.restoreIdentity());
     if (identityProblem === "unavailable") {
+      // The delayed failure must not move focus back from an edited field.
+      await expect(settings.getByRole("button", { name: "Retry sign-in status" })).toBeVisible();
+      await expect(url).toBeFocused();
       await settings.getByRole("button", { name: "Retry sign-in status" }).click();
     }
     await expect(settings.getByText("Signed in", { exact: true })).toBeVisible();
@@ -292,7 +303,12 @@ for (const [identityProblem, reason] of [["savedWithoutProvider", "Provider unav
     await expect(forget).toBeEnabled();
     if (identityProblem === "savedUnavailableProvider") {
       await expect(settings.getByText("Approved native sign-in provider is unavailable.")).toBeVisible();
-      await expect(settings.getByRole("button", { name: "Retry sign-in status" })).toBeEnabled();
+      const retry = settings.getByRole("button", { name: "Retry sign-in status" });
+      await retry.focus();
+      const before = (await calls(page)).length;
+      await page.keyboard.press("Enter");
+      await expect.poll(async () => (await calls(page)).slice(before).map(call => call.command)).toEqual(["server_identity_status"]);
+      await expect(retry).toBeFocused();
     }
     const tenant = settings.getByLabel("Microsoft Entra tenant ID");
     const original = await tenant.inputValue();
@@ -305,6 +321,10 @@ for (const [identityProblem, reason] of [["savedWithoutProvider", "Provider unav
     await expect(settings.getByText("Forgot the saved sign-in on this device.")).toBeVisible();
     await expect(forget).toHaveCount(0);
     await expect(settings.getByRole("button", { name: "Sign in", exact: true })).toBeEnabled({ enabled: identityProblem !== "savedWithoutProvider" });
+    const next = identityProblem === "savedWithoutProvider"
+      ? settings.getByRole("group", { name: "Organization sign-in" })
+      : settings.getByRole("button", { name: "Sign in", exact: true });
+    await expect(next).toBeFocused();
     expect((await calls(page)).filter(call => call.command === "sign_out_of_server")).toEqual([{
       command: "sign_out_of_server",
       args: { savedSignIn: { generation: 7, settings: {
