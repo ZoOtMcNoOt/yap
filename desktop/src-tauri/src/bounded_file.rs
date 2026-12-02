@@ -159,6 +159,45 @@ pub(crate) fn same_file_identity(_left: &File, _right: &File) -> io::Result<bool
     Ok(false)
 }
 
+pub(crate) fn sha256_reader(
+    file: &mut File,
+    expected_bytes: u64,
+    ensure_active: &mut impl FnMut() -> Result<(), String>,
+) -> Result<String, String> {
+    file.seek(SeekFrom::Start(0))
+        .map_err(|error| format!("failed to seek imported recording: {error}"))?;
+    let mut digest = Sha256::new();
+    let mut buffer = [0_u8; 64 * 1024];
+    let mut remaining = expected_bytes;
+    while remaining > 0 {
+        ensure_active()?;
+        let requested = usize::try_from(remaining.min(buffer.len() as u64))
+            .map_err(|_| "imported recording hash length is out of range")?;
+        let read = file
+            .read(&mut buffer[..requested])
+            .map_err(|error| format!("failed to hash imported recording: {error}"))?;
+        if read == 0 {
+            return Err("imported recording changed while it was being hashed".into());
+        }
+        digest.update(&buffer[..read]);
+        remaining -= read as u64;
+    }
+    ensure_active()?;
+    let mut trailing = [0_u8; 1];
+    if file
+        .read(&mut trailing)
+        .map_err(|error| format!("failed to verify imported recording length: {error}"))?
+        != 0
+    {
+        return Err("imported recording changed while it was being hashed".into());
+    }
+    Ok(format_digest(digest.finalize().as_slice()))
+}
+
+pub(crate) fn format_digest(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -301,43 +340,4 @@ mod tests {
         }
         std::fs::remove_dir_all(dir).unwrap();
     }
-}
-
-pub(crate) fn sha256_reader(
-    file: &mut File,
-    expected_bytes: u64,
-    ensure_active: &mut impl FnMut() -> Result<(), String>,
-) -> Result<String, String> {
-    file.seek(SeekFrom::Start(0))
-        .map_err(|error| format!("failed to seek imported recording: {error}"))?;
-    let mut digest = Sha256::new();
-    let mut buffer = [0_u8; 64 * 1024];
-    let mut remaining = expected_bytes;
-    while remaining > 0 {
-        ensure_active()?;
-        let requested = usize::try_from(remaining.min(buffer.len() as u64))
-            .map_err(|_| "imported recording hash length is out of range")?;
-        let read = file
-            .read(&mut buffer[..requested])
-            .map_err(|error| format!("failed to hash imported recording: {error}"))?;
-        if read == 0 {
-            return Err("imported recording changed while it was being hashed".into());
-        }
-        digest.update(&buffer[..read]);
-        remaining -= read as u64;
-    }
-    ensure_active()?;
-    let mut trailing = [0_u8; 1];
-    if file
-        .read(&mut trailing)
-        .map_err(|error| format!("failed to verify imported recording length: {error}"))?
-        != 0
-    {
-        return Err("imported recording changed while it was being hashed".into());
-    }
-    Ok(format_digest(digest.finalize().as_slice()))
-}
-
-pub(crate) fn format_digest(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
