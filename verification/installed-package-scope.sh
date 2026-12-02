@@ -43,6 +43,7 @@ if [[ "${GITHUB_JOB:-}" == linux ]]; then
     .github/workflows/desktop-packages.yml verification/installed-package-scope.sh \
     verification/test-installed-model-repair.py verification/test-desktop-dictation.py verification/desktop_accessibility.py \
     verification/package-profile.py verification/fixtures/package-profile/local-dictation \
+    desktop/src-tauri/tauri.linux.conf.json desktop/src-tauri/Cargo.toml desktop/src-tauri/Cargo.lock \
     desktop/src-tauri/src/commands/setup.rs desktop/src-tauri/src/stt/fallback_model.rs desktop/src-tauri/src/stt/model.rs desktop/src-tauri/src/stt/nemotron.rs \
     desktop/src-tauri/src/stt/fallback_model desktop/src-tauri/src/stt/model desktop/src-tauri/src/stt/nemotron \
     desktop/src/components/panels/settings-sheet.tsx desktop/src/components/settings/settings-primitives.tsx \
