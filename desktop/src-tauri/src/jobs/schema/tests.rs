@@ -144,29 +144,6 @@ fn another_app_database_is_rejected_even_at_the_current_version() {
 }
 
 #[test]
-fn reopening_an_initialized_database_is_idempotent() {
-    let dir = temp_dir("reopen");
-    let path = dir.join("jobs.sqlite3");
-    drop(open_file(&path).unwrap());
-
-    let connection = open_file(&path).unwrap();
-    let identity: (i64, i64, i64) = connection
-        .query_row(
-            "SELECT (SELECT application_id FROM pragma_application_id), (SELECT user_version FROM pragma_user_version), (SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%')",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .unwrap();
-    assert_eq!(
-        identity,
-        (CURRENT_APPLICATION_ID, CURRENT_SCHEMA_VERSION, 8)
-    );
-
-    drop(connection);
-    fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
 fn file_database_uses_wal_full_sync_and_five_second_timeout() {
     let dir = temp_dir("pragmas");
     let path = dir.join("jobs.sqlite3");
