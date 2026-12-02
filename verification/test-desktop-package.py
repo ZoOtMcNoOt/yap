@@ -64,6 +64,9 @@ def main() -> None:
             env.update(NO_AT_BRIDGE="0", GTK_MODULES="gail:atk-bridge")
         log = profile / "logs/yap.log"
         previous_starts = log.read_text().count(" app start") if log.exists() else 0
+        check_idle_overlay = sys.platform == "linux" and not args.recover and previous_starts == 0
+        if check_idle_overlay:
+            env["GDK_SCALE"] = "1"
         command = [executable]
         if args.macos_app and args.recover:
             command = [*macos_offline_prefix(), executable]
@@ -100,6 +103,8 @@ def main() -> None:
             time.sleep(3)
             if process.poll() is not None:
                 raise RuntimeError("Packaged app exited immediately after startup")
+            if check_idle_overlay:
+                verify_linux_live_overlay(process.pid)
             if args.recover:
                 checks = Path(__file__).resolve().parent
                 reference = checks / "fixtures/package-profile/local-dictation/live-s-package-dictation.txt"
@@ -395,6 +400,33 @@ def verify_gtk_export(label: str, title: str, destination: Path, cancelled: str,
             if set(destination.parent.iterdir()) != existing:
                 raise RuntimeError("Cancelling export created a file")
     wait_for("saved export", lambda n: has_text(n, saved))
+
+
+def verify_linux_live_overlay(pid: int) -> None:
+    window = subprocess.check_output(
+        ["xdotool", "search", "--all", "--onlyvisible", "--sync", "--limit", "1",
+         "--pid", str(pid), "--name", "^Yap Live$"],
+        text=True, timeout=8,
+    ).strip()
+
+    def wait_size(width: int, height: int) -> None:
+        deadline = time.monotonic() + 4
+        while True:
+            geometry = subprocess.check_output(
+                ["xdotool", "getwindowgeometry", "--shell", window], text=True, timeout=3,
+            )
+            fields = dict(line.split("=", 1) for line in geometry.splitlines())
+            actual = (int(fields["WIDTH"]), int(fields["HEIGHT"]))
+            if actual == (width, height):
+                return
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"Visible Yap Live X11 surface is {actual}, expected {(width, height)} at 1×")
+            time.sleep(0.1)
+
+    wait_size(92, 38)
+    subprocess.run(["xdotool", "mousemove", "--window", window, "46", "19"], check=True, timeout=3)
+    wait_size(180, 96)
+    print("Installed Yap Live occupies 92×38 at rest and expands to 180×96 on pointer hover.")
 
 
 def linux_window_is_visible() -> bool:
