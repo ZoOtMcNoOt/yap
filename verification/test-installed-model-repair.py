@@ -9,9 +9,7 @@ import subprocess
 from pathlib import Path
 
 import pyatspi
-
 from desktop_accessibility import has_text, wait_for
-
 
 TOKEN_PREFIX_BYTES = 32 * 1024
 
