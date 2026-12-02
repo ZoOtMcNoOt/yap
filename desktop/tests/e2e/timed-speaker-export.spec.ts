@@ -632,15 +632,15 @@ async function releaseDelayedSeek(page: Page) {
   });
 }
 
-test("chooses a matching original for this review after cancellation or mismatch", async ({ page }) => {
+test("chooses a matching FLAC original for this review after cancellation or mismatch", async ({ page }) => {
   await install(page);
-  await installSpeakerPicker(page);
+  await installSpeakerPicker(page, "flac");
   const requests: string[] = [];
   page.on("request", request => {
     if (request.url().startsWith("http://127.0.0.1:43123/")) requests.push(request.url());
   });
   await page.goto("/");
-  const dialog = await review(page, "restored.wav");
+  const dialog = await review(page, "restored.flac");
   const choose = dialog.getByRole("button", { name: "Choose original recording" });
   const first = dialog.getByRole("button", { name: "Seek to Speaker 1 at 0:00.017" });
   const transcript = dialog.getByText("Café — 日本語", { exact: true });
@@ -655,14 +655,14 @@ test("chooses a matching original for this review after cancellation or mismatch
   await expect(choose).toBeFocused();
   await page.evaluate(() => { window.speakerPickerFixture.result = "mismatch"; });
   await page.keyboard.press("Enter");
-  await expect(dialog.getByText("That file doesn’t match this transcript. Choose the original WAV.")).toBeVisible();
+  await expect(dialog.getByText("That file doesn’t match this transcript. Choose the original FLAC.")).toBeVisible();
   await expect(choose).toBeFocused();
   await expect(transcript).toBeVisible();
   expect(requests).toEqual([]);
 
   await page.evaluate(() => { window.speakerPickerFixture.result = "ready"; });
   await page.keyboard.press("Enter");
-  const play = dialog.getByRole("button", { name: "Play recording restored.wav" });
+  const play = dialog.getByRole("button", { name: "Play recording restored.flac" });
   const audio = dialog.locator("audio");
   await expect(play).toBeFocused();
   await expect(first).toBeEnabled();
@@ -683,7 +683,7 @@ test("chooses a matching original for this review after cancellation or mismatch
   await page.evaluate(() => { window.speakerPickerFixture.expired = true; });
   await page.keyboard.press("Enter");
   await expect(choose).toBeEnabled();
-  await expect(dialog.getByText("Playback is no longer available. Choose the original WAV again.")).toBeVisible();
+  await expect(dialog.getByText("Playback is no longer available. Choose the original FLAC again.")).toBeVisible();
   await expect(first).toHaveCount(0);
   await expect(transcript).toBeVisible();
   expect(await page.evaluate(() => window.speakerPickerFixture.releases)).toEqual([path]);

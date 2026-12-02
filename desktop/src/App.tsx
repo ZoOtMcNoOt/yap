@@ -116,6 +116,7 @@ export default function App() {
     onDetailsOpenChange,
     onHelpOpenChange,
     openWorkspace,
+    showDetails,
     workspaceView,
   } = useWorkspaceNavigation({
     onOpenDetails: () => void settingsRefreshRef.current(),
@@ -479,6 +480,7 @@ export default function App() {
           onLanguageChange={setRecordingLanguageOptionId}
           onOpenHelp={() => openWorkspace("help")}
           onPickFiles={() => void pickFiles()}
+          onInspectServerSettings={() => showDetails("server")}
           onOpenSettings={() => openWorkspace("details", "server")}
           serverState={settings.serverState}
           loadingLanguages={settings.language.pending}

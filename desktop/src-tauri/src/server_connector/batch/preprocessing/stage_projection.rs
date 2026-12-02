@@ -13,6 +13,15 @@ impl VadComponentEvidence {
 }
 
 impl NormalizationEvidence {
+    pub(crate) fn has_identity_decoded_timeline(&self) -> bool {
+        self.method == "decoded_to_canonical_pcm16"
+            && self.decoded_from.as_ref().is_some_and(|d| {
+                d.sample_rate_hz == 16_000
+                    && d.channels == 1
+                    && d.frame_count == self.source_sample_count
+            })
+    }
+
     pub(crate) fn is_original_wav(&self) -> bool {
         self.method == "canonical_pcm16_identity" && self.decoded_from.is_none()
     }

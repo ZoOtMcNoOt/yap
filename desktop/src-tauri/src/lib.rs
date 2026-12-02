@@ -22,6 +22,7 @@ pub mod language_preferences;
 mod librarian_query;
 pub mod live;
 pub(crate) mod media_protocol;
+mod native_file_dialog;
 mod paths;
 #[cfg(test)]
 mod private_evidence;

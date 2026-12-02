@@ -1,9 +1,10 @@
 import { isTauri } from "@tauri-apps/api/core";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import type {
   AuxiliaryModelDownloadProgress,
+  AuxiliaryModelInstallResult,
   AuxiliaryModelView,
 } from "@/lib/setup-model";
 
@@ -21,7 +22,7 @@ export type AuxiliaryModelControl<View extends AuxiliaryModelView = AuxiliaryMod
 
 type AuxiliaryModelPort<View extends AuxiliaryModelView> = {
   cancelInstall: () => Promise<View>;
-  install: () => Promise<View>;
+  install: () => Promise<AuxiliaryModelInstallResult<View>>;
   listenProgress?: (
     onProgress: (progress: AuxiliaryModelDownloadProgress) => void,
   ) => Promise<() => void>;
@@ -31,7 +32,7 @@ type AuxiliaryModelPort<View extends AuxiliaryModelView> = {
 };
 
 type AuxiliaryModelCopy = {
-  installFailure: string;
+  installFailure: (error: unknown) => string | null;
   installed: string;
   noun: string;
   removeFailure: string;
@@ -48,16 +49,25 @@ export function useAuxiliaryModelControl<View extends AuxiliaryModelView>(
   const [progress, setProgress] = useState<AuxiliaryModelDownloadProgress | null>(null);
   const [view, setView] = useState<View | null>(null);
 
-  const refresh = useCallback(async () => {
+  const viewRevision = useRef(0);
+
+  const refresh = useCallback(async (reportFailure = false) => {
     if (!isTauri()) return;
-    setView(await port.status());
-  }, [port]);
+    const revision = ++viewRevision.current;
+    try {
+      const next = await port.status();
+      if (revision === viewRevision.current) setView(next);
+    } catch (error) {
+      if (reportFailure && revision === viewRevision.current) {
+        toast.error(`${copy.noun} check failed: ${String(error)}`);
+      }
+    }
+  }, [copy, port]);
 
   useEffect(() => {
-    void refresh().catch((error) => {
-      toast.error(`${copy.noun} check failed: ${String(error)}`);
-    });
-  }, [copy, refresh]);
+    void refresh(true);
+    return () => { viewRevision.current++; };
+  }, [refresh]);
 
   useEffect(() => {
     if (!isTauri() || !port.listenProgress) return;
@@ -84,40 +94,46 @@ export function useAuxiliaryModelControl<View extends AuxiliaryModelView>(
 
   const install = useCallback(async () => {
     if (!isTauri() || action !== null) return;
+    viewRevision.current++;
     setAction("install");
     setProgress(null);
-    setView((current) => current ? { ...current, installActive: true } : current);
     try {
-      setView(await port.install());
-      toast.success(copy.installed);
+      const result = await port.install();
+      if (result.outcome === "installed") {
+        setView(result.view);
+        toast.success(copy.installed);
+      }
     } catch (error) {
-      toast.error(`${copy.installFailure}: ${String(error)}`);
+      const message = copy.installFailure(error);
+      if (message) toast.error(message);
     } finally {
       setAction(null);
       setProgress(null);
-      await refresh().catch(() => undefined);
+      void refresh();
     }
   }, [action, copy, port, refresh]);
 
   const cancelInstall = useCallback(async () => {
     if (!isTauri() || action !== "install") return;
+    const revision = viewRevision.current;
     try {
-      setView(await port.cancelInstall());
-      toast.info(`${copy.noun} cancellation requested`);
+      await port.cancelInstall();
+      if (revision === viewRevision.current) toast.info(`${copy.noun} cancellation requested`);
     } catch (error) {
-      toast.error(`Cancel failed: ${String(error)}`);
+      if (revision === viewRevision.current) toast.error(`Cancel failed: ${String(error)}`);
     }
   }, [action, copy, port]);
 
   const verify = useCallback(async () => {
     if (!isTauri() || action !== null) return;
+    viewRevision.current++;
     setAction("verify");
     try {
       setView(await port.verify());
       toast.success(copy.verified);
     } catch (error) {
       toast.error(`${copy.verificationFailure}: ${String(error)}`);
-      await refresh().catch(() => undefined);
+      void refresh();
     } finally {
       setAction(null);
     }
@@ -125,13 +141,14 @@ export function useAuxiliaryModelControl<View extends AuxiliaryModelView>(
 
   const remove = useCallback(async () => {
     if (!isTauri() || action !== null) return;
+    viewRevision.current++;
     setAction("remove");
     try {
       setView(await port.remove());
       toast.success(copy.removed);
     } catch (error) {
       toast.error(`${copy.removeFailure}: ${String(error)}`);
-      await refresh().catch(() => undefined);
+      void refresh();
     } finally {
       setAction(null);
     }

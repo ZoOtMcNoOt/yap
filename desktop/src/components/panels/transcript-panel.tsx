@@ -49,14 +49,14 @@ import {
 } from "@/lib/speaker-transcript";
 import { cn } from "@/lib/utils";
 
-const recordingPickerMessage = {
-  idle: "Choose the original WAV to listen from a timestamp.",
+const recordingPickerMessage = (format: "flac" | "wav" = "wav") => ({
+  idle: `Choose the original ${format.toUpperCase()} to listen from a timestamp.`,
   pending: "Waiting for the original recording…",
-  mismatch: "That file doesn’t match this transcript. Choose the original WAV.",
+  mismatch: `That file doesn’t match this transcript. Choose the original ${format.toUpperCase()}.`,
   retryable: "Couldn’t open the recording for playback. Try choosing the file again.",
-  lost: "Playback is no longer available. Choose the original WAV again.",
+  lost: `Playback is no longer available. Choose the original ${format.toUpperCase()} again.`,
   unavailable: "Speaker playback is unavailable for this saved transcript.",
-};
+});
 
 const timedExportOptions = [
   {
@@ -376,7 +376,7 @@ export function TranscriptPanel({
             <div className="min-w-0 flex-1 basis-64">
               <h3 className="text-sm font-semibold">Listen to speaker turns</h3>
               <p className="mt-1 text-sm text-muted-foreground" role="status" tabIndex={-1}>
-                {recordingPickerMessage[picker.state.status]}
+                {recordingPickerMessage(pickerSource.playbackFileFormat)[picker.state.status]}
               </p>
             </div>
             {picker.state.status !== "unavailable" && (
