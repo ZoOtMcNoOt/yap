@@ -183,6 +183,54 @@ else:
     return prefix
 
 
+def verify_debian_passage(review: str) -> None:
+    import pyatspi
+    from desktop_accessibility import has_text, wait_for
+
+    def key(*keys):
+        subprocess.run(["xdotool", "key", *keys], check=True, timeout=5)
+
+    def type_text(text):
+        subprocess.run(["xdotool", "type", "--clearmodifiers", text], check=True, timeout=5)
+
+    def focused(node):
+        return node.getState().contains(pyatspi.STATE_FOCUSED)
+
+    def focus(node):
+        if not node.queryComponent().grabFocus():
+            raise RuntimeError(f"Could not focus {node.name}")
+
+    def match(ordinal):
+        wait_for(f"match {ordinal}", lambda n: n.getRoleName() == "status bar" and has_text(n, f"Match {ordinal}"))
+
+    search = wait_for("library search", lambda n: n.name == "Search past transcripts" and n.getRoleName() == "entry")
+    focus(search)
+    type_text("portrait")
+    wait_for("filtered transcript snippet", lambda n: has_text(n, "portrait"))
+    row = wait_for(review, lambda n: n.name == review and n.getRoleName() == "button")
+    focus(row)
+    key("Return")
+    wait_for("inherited passage search", lambda n: n.name == "Find in transcript" and has_text(n, "portrait"))
+    match("1 of 1")
+    key("ctrl+f")
+    wait_for("focused in-recording find", lambda n: n.name == "Find in transcript" and focused(n))
+    type_text("it")
+    match("1 of 3")
+    key("Return")
+    match("2 of 3")
+    key("shift+Return")
+    match("1 of 3")
+    key("Escape")
+    wait_for("empty in-recording find", lambda n: n.name == "Find in transcript" and focused(n) and has_text(n, ""))
+    key("Escape")
+    wait_for("focus returned to the recording", lambda n: n.name == review and focused(n))
+    search = wait_for("original library filter", lambda n: n.name == "Search past transcripts" and has_text(n, "portrait"))
+    focus(search)
+    key("ctrl+a", "BackSpace")
+    wait_for("unfiltered recording library", lambda n: n.name == "Search past transcripts" and has_text(n, ""))
+    print("Installed Debian History opened the searched passage, moved between matches by keyboard and restored the original filter and focus.", flush=True)
+
+
 def verify_debian_history(pid: int, reference: Path, destination: Path, revisions: Path,
                         backups: Path, profile: Path, recover_both: bool) -> None:
     import pyatspi
@@ -214,6 +262,8 @@ def verify_debian_history(pid: int, reference: Path, destination: Path, revision
     clear = wait_for("Clear search", lambda n: is_button(n, "Clear search"))
     if not clear.queryAction().doAction(0):
         raise RuntimeError("Could not clear the History filter")
+    if not recover_both:
+        verify_debian_passage(review)
     button = wait_for(review, lambda n: is_button(n, review))
     if not button.queryAction().doAction(0):
         raise RuntimeError("Could not open the saved recording from History")

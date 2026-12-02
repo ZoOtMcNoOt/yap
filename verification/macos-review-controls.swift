@@ -8,16 +8,84 @@ struct ReviewFailure: LocalizedError {
     init(_ reason: String) { self.reason = reason }
 }
 
+func launchInstalledBundle(_ executable: String) throws -> NSRunningApplication {
+    let executableURL = URL(fileURLWithPath: executable).resolvingSymlinksInPath()
+    let bundleURL = executableURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    guard let bundle = Bundle(url: bundleURL), bundle.executableURL?.resolvingSymlinksInPath() == executableURL,
+          let identity = bundle.bundleIdentifier else { throw ReviewFailure("Expected the installed Yap bundle executable") }
+    func instance() -> NSRunningApplication? {
+        NSRunningApplication.runningApplications(withBundleIdentifier: identity).first {
+            $0.bundleURL?.resolvingSymlinksInPath().path == bundleURL.path
+        }
+    }
+    guard instance() == nil else { throw ReviewFailure("The previous installed Yap process is still running") }
+    let opener = Process()
+    opener.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+    var arguments = ["-n", "-a", bundleURL.path]
+    for variable in ["YAP_APP_DATA_DIR", "YAP_MODELS_DIR"] {
+        guard let path = ProcessInfo.processInfo.environment[variable], !path.isEmpty else {
+            throw ReviewFailure("Missing isolated \(variable)")
+        }
+        arguments += ["--env", "\(variable)=\(path)"]
+    }
+    opener.arguments = arguments
+    try opener.run()
+    opener.waitUntilExit()
+    guard opener.terminationStatus == 0 else { throw ReviewFailure("LaunchServices could not open the installed Yap bundle") }
+    // LaunchServices can register the process before AppKit finishes activating it.
+    // NSRunningApplication and NSWorkspace refresh their state on the main run loop.
+    let end = ProcessInfo.processInfo.systemUptime + 22
+    repeat {
+        if let running = instance(), running.isFinishedLaunching,
+           NSWorkspace.shared.frontmostApplication?.processIdentifier == running.processIdentifier {
+            print("LaunchServices cold-started the foreground installed workspace (PID \(running.processIdentifier)).")
+            return running
+        }
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
+    } while ProcessInfo.processInfo.systemUptime < end
+    let running = instance()
+    let foreground = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "(none)"
+    let state = "installedPID=\(running?.processIdentifier ?? -1) finished=\(running?.isFinishedLaunching ?? false) foreground=\(foreground)"
+    if let running { try stopInstalledBundle(running) }
+    throw ReviewFailure("LaunchServices did not activate the newly launched Yap bundle: \(state)")
+}
+
+func stopInstalledBundle(_ running: NSRunningApplication) throws {
+    for request in [{ running.terminate() }, { running.forceTerminate() }] {
+        if running.isTerminated { return }
+        _ = request()
+        let end = ProcessInfo.processInfo.systemUptime + 5
+        while !running.isTerminated && ProcessInfo.processInfo.systemUptime < end {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
+        }
+    }
+    guard running.isTerminated else { throw ReviewFailure("Installed Yap did not exit before the next fresh profile") }
+}
+
 let args = CommandLine.arguments
-guard args.count == 4, let pid = Int32(args[1]) else { throw ReviewFailure("Invalid workspace arguments") }
+guard args.count == 4 else { throw ReviewFailure("Invalid workspace arguments") }
 guard AXIsProcessTrusted() else { throw ReviewFailure("Accessibility access is unavailable to the test runner") }
-let app = AXUIElementCreateApplication(pid)
 let action = args[2], value = args[3]
+let launched = action == "firstRun" ? try launchInstalledBundle(args[1]) : nil
+guard let pid = launched?.processIdentifier ?? Int32(args[1]) else { throw ReviewFailure("Expected the installed process ID") }
+let app = AXUIElementCreateApplication(pid)
 
 func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
     var result: CFTypeRef?
     AXUIElementCopyAttributeValue(element, name as CFString, &result)
     return result
+}
+
+func controlNames(_ element: AXUIElement) -> [String] {
+    var names = [kAXDescriptionAttribute, kAXTitleAttribute].compactMap {
+        attribute(element, $0) as? String
+    }.filter { !$0.isEmpty }
+    if let title = attribute(element, kAXTitleUIElementAttribute),
+       CFGetTypeID(title) == AXUIElementGetTypeID(),
+       let titleText = attribute(title as! AXUIElement, kAXValueAttribute) as? String {
+        names.append(titleText)
+    }
+    return names
 }
 
 var observedControls = Set<String>()
@@ -26,14 +94,7 @@ func find(_ label: String, roles: [String] = [], pressable: Bool = false) -> AXU
     var pending = [app]
     while let element = pending.popLast() {
         let role = attribute(element, kAXRoleAttribute) as? String ?? ""
-        var names = [kAXDescriptionAttribute, kAXTitleAttribute].compactMap {
-            attribute(element, $0) as? String
-        }.filter { !$0.isEmpty }
-        if let title = attribute(element, kAXTitleUIElementAttribute),
-           CFGetTypeID(title) == AXUIElementGetTypeID(),
-           let titleText = attribute(title as! AXUIElement, kAXValueAttribute) as? String {
-            names.append(titleText)
-        }
+        var names = controlNames(element)
         if [kAXTextFieldRole, kAXTextAreaRole, kAXDisclosureTriangleRole, kAXComboBoxRole].contains(role) {
             let expanded = (attribute(element, kAXExpandedAttribute) as? Bool).map { " expanded=\($0)" } ?? ""
             observedControls.insert("\(role) \(names.first ?? "(unnamed)")\(expanded)")
@@ -111,6 +172,155 @@ func clickPickerButton(_ label: String) throws {
         event.setIntegerValueField(.mouseEventClickState, value: 1)
         event.post(tap: .cghidEventTap)
     }
+}
+
+func focusedElement() -> AXUIElement? {
+    guard let focused = attribute(app, kAXFocusedUIElementAttribute),
+          CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
+    return (focused as! AXUIElement)
+}
+
+func hasFocus(_ label: String, roles: [String]) -> Bool {
+    guard let element = focusedElement(), let role = attribute(element, kAXRoleAttribute) as? String,
+          roles.contains(role) else { return false }
+    if controlNames(element).contains(label) || attribute(element, kAXValueAttribute) as? String == label { return true }
+    // WebKit can expose a heading's visible text on its static-text child.
+    if role == "AXHeading", let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] {
+        return children.contains {
+            attribute($0, kAXRoleAttribute) as? String == kAXStaticTextRole &&
+                attribute($0, kAXValueAttribute) as? String == label
+        }
+    }
+    return false
+}
+
+func waitForFocus(_ label: String, roles: [String]) throws {
+    do {
+        try wait("focus on \(label)") { hasFocus(label, roles: roles) }
+    } catch {
+        let focused = focusedElement()
+        let role = focused.flatMap { attribute($0, kAXRoleAttribute) as? String } ?? "(none)"
+        let name = focused.flatMap { controlNames($0).first } ?? "(unnamed)"
+        throw ReviewFailure("Expected focus on \(label); observed \(role) \(name.prefix(100)).")
+    }
+}
+
+func activateByKeyboard(_ label: String) throws {
+    try wait("enabled \(label)") {
+        guard let button = find(label, roles: [kAXButtonRole]) else { return false }
+        return attribute(button, kAXEnabledAttribute) as? Bool == true
+    }
+    // macOS keyboard navigation settings determine which controls Tab includes.
+    // Option-Tab uses the alternate WebKit tab order. Stop at a repeated focus.
+    for flags: CGEventFlags in [[], .maskAlternate] {
+        var visited = [AXUIElement]()
+        let end = ProcessInfo.processInfo.systemUptime + 8
+        while let before = focusedElement(), ProcessInfo.processInfo.systemUptime < end {
+            if hasFocus(label, roles: [kAXButtonRole]) {
+                print("Keyboard activated \(label)")
+                try key(36)
+                return
+            }
+            if visited.contains(where: { CFEqual($0, before) }) { break }
+            visited.append(before)
+            try key(48, flags)
+            let changeDeadline = ProcessInfo.processInfo.systemUptime + 1
+            repeat {
+                Thread.sleep(forTimeInterval: 0.04)
+                if let after = focusedElement(), !CFEqual(before, after) { break }
+            } while ProcessInfo.processInfo.systemUptime < changeDeadline
+        }
+    }
+    throw ReviewFailure("Keyboard navigation did not focus \(label)")
+}
+
+func firstRun(_ route: String) throws {
+    let button: String, destination: String, roles: [String]
+    switch route {
+    case "import":
+        (button, destination, roles) = ("Set up recording imports", "Organization server", [kAXButtonRole, kAXDisclosureTriangleRole])
+    case "dictation":
+        (button, destination, roles) = ("Set up local model", "On-device dictation", [kAXGroupRole])
+    case "library":
+        (button, destination, roles) = ("Browse recording library", "Recording library", ["AXHeading"])
+    case "queue":
+        (button, destination, roles) = ("View recording queue", "Set up recording imports", ["AXHeading"])
+    default: throw ReviewFailure("Unknown first-run route \(route)")
+    }
+    try wait("first-run language confirmation") { find("Confirm language", roles: [kAXButtonRole]) != nil }
+    try waitForFocus("Welcome to Yap", roles: ["AXHeading"])
+    try activateByKeyboard("Confirm language")
+    try waitForFocus("Choose how to transcribe", roles: ["AXHeading"])
+    try activateByKeyboard(button)
+    try waitForFocus(destination, roles: roles)
+    print("Installed first run: \(route) reached focused \(destination)")
+}
+
+func iconPixels(_ image: NSImage) throws -> [UInt8] {
+    let size = 32
+    let canvas = CGRect(x: 0, y: 0, width: CGFloat(size), height: CGFloat(size))
+    var bounds = canvas
+    guard let cgImage = image.cgImage(forProposedRect: &bounds, context: nil, hints: nil),
+          let space = CGColorSpace(name: CGColorSpace.sRGB),
+          let bitmap = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8,
+                                 bytesPerRow: size * 4, space: space,
+                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+          let bytes = bitmap.data else { throw ReviewFailure("Cannot read the installed launcher icon") }
+    bitmap.interpolationQuality = .high
+    bitmap.draw(cgImage, in: canvas)
+    return Array(UnsafeBufferPointer(start: bytes.assumingMemoryBound(to: UInt8.self), count: size * size * 4))
+}
+
+func installedBrand(_ executable: String) throws {
+    let expectedExecutable = URL(fileURLWithPath: executable).resolvingSymlinksInPath()
+    guard let running = NSRunningApplication(processIdentifier: pid),
+          let bundleURL = running.bundleURL, let bundle = Bundle(url: bundleURL),
+          bundle.executableURL?.resolvingSymlinksInPath() == expectedExecutable,
+          let iconName = bundle.object(forInfoDictionaryKey: "CFBundleIconFile") as? String,
+          let resources = bundle.resourceURL else { throw ReviewFailure("Cannot resolve the running Yap bundle's declared icon") }
+    let icon = resources.appendingPathComponent(iconName.hasSuffix(".icns") ? iconName : iconName + ".icns")
+    let master = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("desktop/src-tauri/icons/icon.icns")
+    guard try Data(contentsOf: icon) == Data(contentsOf: master),
+          let expected = NSImage(contentsOf: master) else { throw ReviewFailure("Bundled ICNS differs from the checked-in launcher icon") }
+    let rendered = try iconPixels(NSWorkspace.shared.icon(forFile: bundleURL.path))
+    let reference = try iconPixels(expected)
+    // Check each voice contour independently. The 16 px ICNS rendition scaled up
+    // to 32 px differs by about 10 levels per channel; a blank tile differs by 27–35.
+    for rows in [5..<16, 16..<25] {
+        var difference = 0
+        for y in rows {
+            let row = y * 32 * 4
+            for index in (row + 4 * 4)..<(row + 28 * 4) {
+                difference += abs(Int(rendered[index]) - Int(reference[index]))
+            }
+        }
+        let mean = Double(difference) / Double(rows.count * 24 * 4)
+        guard mean <= 14 else { throw ReviewFailure("LaunchServices icon differs at rows \(rows), mean RGBA difference \(mean)/255") }
+        print("LaunchServices icon, rows \(rows): mean RGBA difference \(mean)/255.")
+    }
+    print("The running bundle's declared ICNS matches the canonical launcher icon byte-for-byte.")
+    if let extras = attribute(app, kAXExtrasMenuBarAttribute), CFGetTypeID(extras) == AXUIElementGetTypeID(),
+       let items = attribute(extras as! AXUIElement, kAXChildrenAttribute) as? [AXUIElement],
+       items.contains(where: { item in
+           attribute(item, kAXRoleAttribute) as? String == kAXMenuBarItemRole &&
+               (controlNames(item).contains("Yap") || attribute(item, kAXHelpAttribute) as? String == "Yap")
+       }) {
+        print("The installed process exposes its Yap menu-bar item through Accessibility. Displayed tray pixels were not sampled.")
+    } else {
+        print("The runner did not expose a named Yap menu-bar item. Displayed tray pixels are unverified.")
+    }
+}
+
+if let launched {
+    // Observe its natural workspace focus without activating the app or raising a window.
+    let result = Result<Void, Error> {
+        if value == "import" { try installedBrand(args[1]) }
+        try firstRun(value)
+    }
+    try stopInstalledBundle(launched)
+    try result.get()
+    exit(EXIT_SUCCESS)
 }
 
 try wait("installed Yap application to launch") {
