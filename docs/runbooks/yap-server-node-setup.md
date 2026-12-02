@@ -461,10 +461,15 @@ immutable IDs must
 come from the same receipt bytes in every shell. Do not persist either API key
 in a shell file. Set one private printable-ASCII Cohere API key in both the
 Cohere and Yap foreground shells without writing it to a file or command
-argument. Start the model server first:
+argument. The manual start checks the nine local model files against the serving
+lock before invoking Docker. Allow one full read of the 4.13 GB model directory
+each time you run this command. The check needs no network access.
 
 ```bash
-cd "$release_root"
+cd "$release_root" &&
+PYTHONPATH="$release_root/server/src" python3.12 -B -P -S -m yap_server.pools.model_assets \
+  --lock "$release_root/server/cohere-vllm-serving.lock.json" \
+  --model-dir "$model_dir" --verify-only &&
 YAP_CHECKED_HEAD="$checked_head" \
 YAP_COHERE_VLLM_IMAGE="$vllm_image" \
 YAP_COHERE_MODEL_DIR="$model_dir" \

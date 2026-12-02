@@ -23,6 +23,7 @@ import {
   useOverlayTimeline,
 } from "@/components/live/live-waveform";
 import { Button } from "@/components/ui/button";
+import { liveFeedbackMessage } from "@/lib/live-session";
 import { cn } from "@/lib/utils";
 
 // Geometry and status presentation derive from FreeFlow's RecordingOverlay.swift
@@ -37,7 +38,7 @@ const trailingAccessoryWidth = 32;
 
 export function LiveOverlayContent({
   model,
-  onOpenScratch,
+  onOpenHome,
   onOpenTransform,
   onRetry,
   onStart,
@@ -46,7 +47,7 @@ export function LiveOverlayContent({
   surface,
 }: {
   model: OverlayModel;
-  onOpenScratch?: () => void;
+  onOpenHome: (noticeId?: string) => Promise<void>;
   onOpenTransform?: () => void;
   onRetry?: () => void;
   onStart?: () => void;
@@ -66,16 +67,17 @@ export function LiveOverlayContent({
         <CollapsedOverlayView />
       ) : surface === "expanded" ? (
         <ExpandedOverlayView
-          onOpenScratch={onOpenScratch}
+          onOpenScratch={() => onOpenHome()}
           onOpenTransform={onOpenTransform}
           onStart={onStart}
         />
       ) : surface === "success" ? (
         <SuccessOverlayView />
+      ) : surface === "feedback" ? (
+        <FeedbackOverlayView model={model} onOpenHome={onOpenHome} onRetry={onRetry} />
       ) : (
         <RecordingOverlayView
           model={model}
-          onRetry={onRetry}
           onStop={onStop}
           prefersReducedMotion={prefersReducedMotion}
         />
@@ -94,7 +96,9 @@ function OverlayStatusAnnouncement({
   model: OverlayModel;
   surface: OverlaySurface;
 }) {
-  const failed = model.phase === "feedback";
+  const failed = model.phase === "feedback" && (
+    model.retryCapture || model.errorMessage || model.delivery?.status === "unavailable"
+  );
   const message = overlayStatusMessage(model, surface);
   return (
     <div
@@ -113,8 +117,12 @@ function overlayStatusMessage(
   model: OverlayModel,
   surface: OverlaySurface,
 ): string {
-  if (surface === "success") return "Dictation finished. Transcript inserted.";
+  if (surface === "success") return "Dictation finished.";
   if (model.phase === "feedback") {
+    if (model.delivery) {
+      const error = model.errorMessage ?? (model.retryCapture ? "Dictation failed." : "");
+      return liveFeedbackMessage(error, model.delivery);
+    }
     return model.errorMessage
       ? `Dictation failed. ${model.errorMessage}`
       : "Dictation failed.";
@@ -181,10 +189,10 @@ function ExpandedOverlayView({
         <IslandInlineButton label="Start dictating" onClick={onStart}>
           <Microphone className="size-[18px]" weight="bold" />
         </IslandInlineButton>
-        <IslandInlineButton label="Open scratch" onClick={onOpenScratch}>
+        <IslandInlineButton label="Open recording library" onClick={onOpenScratch}>
           <ChatText className="size-4" weight="bold" />
         </IslandInlineButton>
-        <IslandInlineButton label="Open transform" onClick={onOpenTransform}>
+        <IslandInlineButton label="Open transcript correction" onClick={onOpenTransform}>
           <Sparkle className="size-4" weight="bold" />
         </IslandInlineButton>
       </div>
@@ -194,24 +202,16 @@ function ExpandedOverlayView({
 
 function RecordingOverlayView({
   model,
-  onRetry,
   onStop,
   prefersReducedMotion,
 }: {
   model: OverlayModel;
-  onRetry?: () => void;
   onStop?: () => void;
   prefersReducedMotion: boolean;
 }) {
   const showsLiveRecordingContent = model.phase === "recording";
   const showsStopButton =
     showsLiveRecordingContent && model.recordingTriggerMode === "toggle";
-
-  if (model.phase === "feedback" && model.errorMessage) {
-    return <ErrorOverlayView message={model.errorMessage} onRetry={onRetry} />;
-  }
-  if (model.phase === "feedback")
-    return <FailureIndicatorView onRetry={onRetry} />;
 
   return (
     <div
@@ -481,7 +481,7 @@ function SuccessOverlayView() {
         style={{ color: chromeWhite }}
         weight="bold"
       />
-      <PillLabel>Saved</PillLabel>
+      <PillLabel>Finished</PillLabel>
     </div>
   );
 }
@@ -510,34 +510,74 @@ function FailureIndicatorView({ onRetry }: { onRetry?: () => void }) {
   );
 }
 
-// upstream `ErrorOverlayView`: 13pt filled exclamation in red, 6pt gap, 12pt
-// medium message clipped to one line with a tail ellipsis. The message is full
-// white rather than 0.92 -- upstream draws it brighter than its own chrome.
-function ErrorOverlayView({
-  message,
+function FeedbackOverlayView({
+  model,
+  onOpenHome,
   onRetry,
 }: {
-  message: string;
+  model: OverlayModel;
+  onOpenHome: (noticeId: string) => Promise<void>;
   onRetry?: () => void;
 }) {
+  const { errorMessage, delivery, retryCapture } = model;
+  if (!errorMessage && !delivery) return <FailureIndicatorView onRetry={onRetry} />;
   return (
-    <div
-      className={cn(
-        "flex h-full w-full items-center justify-center gap-1.5",
-        pillPaddingClass,
+    <div className="flex h-full w-full items-center justify-center gap-1.5 px-2">
+      {(errorMessage || retryCapture || delivery?.status === "unavailable") && (
+        <WarningCircle aria-hidden="true" className="size-[13px] shrink-0" style={{ color: upstreamRed }} weight="fill" />
       )}
-    >
-      <WarningCircle
-        className="size-[13px] shrink-0"
-        style={{ color: upstreamRed }}
-        weight="fill"
-      />
-      <span className="min-w-0 truncate text-[12px] font-medium leading-none text-white">
-        {message}
-      </span>
-      <NeutralIconButton label="Retry dictation" onClick={onRetry}>
-        <ArrowCounterClockwise className="size-3.5" weight="bold" />
-      </NeutralIconButton>
+      <div className="min-w-0 text-[12px] font-medium leading-[15px] text-white">
+        {errorMessage && <p className="truncate" title={errorMessage}>{errorMessage}</p>}
+        {delivery && (
+          <p className={errorMessage ? "truncate" : "line-clamp-2 text-balance"} title={delivery.message}>
+            {delivery.message}
+          </p>
+        )}
+      </div>
+      {delivery?.status === "copyFromHome" && (
+        <OpenSavedHome key={delivery.noticeId} onOpen={() => onOpenHome(delivery.noticeId)} />
+      )}
+      {retryCapture && (
+        <NeutralIconButton label="Retry dictation" onClick={onRetry}>
+          <ArrowCounterClockwise className="size-3.5" weight="bold" />
+        </NeutralIconButton>
+      )}
+    </div>
+  );
+}
+
+function OpenSavedHome({ onOpen }: { onOpen: () => Promise<void> }) {
+  const [state, setState] = useState<"ready" | "pending" | "failed">("ready");
+  const failed = state === "failed";
+  async function open() {
+    if (state === "pending") return;
+    setState("pending");
+    try {
+      await onOpen();
+      setState("ready");
+    } catch {
+      setState("failed");
+    }
+  }
+
+  return (
+    <div className="flex shrink-0 flex-col items-center">
+      {failed && (
+        <span className="text-[11px] leading-[13px] text-white" role="alert">
+          Couldn’t open Home.<span className="sr-only"> Try again.</span>
+        </span>
+      )}
+      <button
+        aria-label={failed ? "Try again to open Home" : undefined}
+        className={cn(
+          "rounded-full bg-white/10 px-1.5 text-[11px] font-semibold text-white hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-white",
+          failed ? "h-6 focus-visible:-outline-offset-2" : "h-8",
+        )}
+        onClick={open}
+        type="button"
+      >
+        {failed ? "Try again" : "Open Home"}
+      </button>
     </div>
   );
 }

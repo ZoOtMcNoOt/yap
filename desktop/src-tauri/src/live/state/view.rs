@@ -45,6 +45,36 @@ pub struct LiveInputDeviceView {
     pub matches_preference: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveTranscriptDelivery {
+    status: &'static str,
+    pub(crate) message: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) notice_id: Option<String>,
+}
+
+impl LiveTranscriptDelivery {
+    pub(crate) const COPIED: Self = Self {
+        status: "copied",
+        message: "Transcript copied. Press Ctrl+V to paste.",
+        notice_id: None,
+    };
+    pub(crate) const UNAVAILABLE: Self = Self {
+        status: "unavailable",
+        message: "Couldn't copy this transcript.",
+        notice_id: None,
+    };
+
+    pub(crate) fn copy_from_home(notice_id: u64) -> Self {
+        Self {
+            status: "copyFromHome",
+            message: "Transcript saved. Copy it from Home.",
+            notice_id: Some(notice_id.to_string()),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LiveSessionView {
@@ -64,24 +94,28 @@ pub struct LiveSessionView {
     pub final_text: Option<String>,
     pub transcription_degraded: bool,
     pub error: Option<String>,
+    pub delivery: Option<LiveTranscriptDelivery>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LiveOverlayView {
     pub visibility: LiveOverlayVisibility,
+    pub revealed: bool,
     pub status: LiveSessionStatus,
     pub capture_mode: LiveCaptureMode,
     pub active_capture_mode: Option<LiveCaptureMode>,
     pub level: Option<f32>,
     pub has_final_text: bool,
     pub error: Option<String>,
+    pub delivery: Option<LiveTranscriptDelivery>,
 }
 
 impl From<&LiveSessionView> for LiveOverlayView {
     fn from(view: &LiveSessionView) -> Self {
         Self {
             visibility: view.visibility,
+            revealed: crate::live::overlay_window::is_revealed(),
             status: view.status,
             capture_mode: view.capture_mode,
             active_capture_mode: view.active_capture_mode,
@@ -91,6 +125,7 @@ impl From<&LiveSessionView> for LiveOverlayView {
                 .as_deref()
                 .is_some_and(|text| !text.trim().is_empty()),
             error: view.error.clone(),
+            delivery: view.delivery.clone(),
         }
     }
 }
@@ -108,6 +143,16 @@ impl From<&LiveSessionView> for LiveLevelView {
 }
 
 impl LiveSessionView {
+    pub(crate) fn has_feedback(&self) -> bool {
+        self.error.is_some() || self.delivery.is_some()
+    }
+
+    pub(crate) fn is_hidden_idle(&self) -> bool {
+        self.visibility == LiveOverlayVisibility::Hidden
+            && self.status == LiveSessionStatus::Idle
+            && !self.has_feedback()
+    }
+
     pub fn from_settings(settings: &LiveSettings) -> Self {
         let hotkey = settings.hotkey.clone().unwrap_or_default();
         let paste_hotkey = settings
@@ -140,6 +185,7 @@ impl LiveSessionView {
             final_text: None,
             transcription_degraded: false,
             error: None,
+            delivery: None,
         }
     }
 }
