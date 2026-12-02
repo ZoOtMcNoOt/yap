@@ -141,7 +141,8 @@ fn verified_ranges_require_the_current_proven_wav_and_share_its_revocation() {
     let start = STREAM_BUFFER_BYTES - 3;
     let partial = request(&verified, "GET", Some(&format!("bytes={start}-")));
     assert_eq!(partial.status, 206);
-    assert_eq!(partial.body, &data[start..]);
+    assert_eq!(partial.body.len(), data.len() - start);
+    assert!(partial.body == data[start..], "verified range bytes differ");
     assert_eq!(request(&verified, "HEAD", None).status, 200);
     assert_eq!(
         owner.verify_wav_timeline(&verified, &path, &digest, samples, |_| true, || true),
