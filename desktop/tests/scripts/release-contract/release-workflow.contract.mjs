@@ -141,7 +141,7 @@ test("supported release path binds a default-branch commit to a read-only build 
 
 test("Windows packages verify the native speech archive before compiling the linked runtime", async () => {
   const workflow = await readWorkflow(".github/workflows/desktop-packages.yml");
-  const { steps } = workflowSteps(workflow, "package");
+  const { steps } = workflowSteps(workflow, "windows");
   const staged = namedStepIndex(steps, "Stage verified Windows speech runtime");
   const linked = namedStepIndex(steps, "Run the linked ONNX dependency regression");
   const installer = namedStepIndex(steps, "Build Windows NSIS debug package");

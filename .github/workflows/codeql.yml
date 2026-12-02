@@ -8,6 +8,10 @@ on:
     - cron: '32 1 * * 2'
   workflow_dispatch:
 
+concurrency:
+  group: codeql-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -46,7 +50,7 @@ jobs:
 
   analyze:
     name: Analyze (${{ matrix.language }})
-    runs-on: ${{ matrix.language == 'swift' && 'macos-latest' || 'ubuntu-latest' }}
+    runs-on: ${{ matrix.language == 'swift' && 'macos-15-intel' || 'ubuntu-latest' }}
     permissions: &scan-permissions
       contents: read
       security-events: write
@@ -60,7 +64,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
+      - name: Prepare Apple SDK modules
+        if: env.SCAN_LANGUAGE == 'swift'
+        shell: bash
+        run: |
+          # Only SDK imports are built before tracing. Compile every repository source below.
+          cat > "$RUNNER_TEMP/AppleSDK.swift" <<'SWIFT'
+          import AppKit
+          import ApplicationServices
+          import CoreGraphics
+          import Foundation
+          SWIFT
+          swiftc -c -module-cache-path "$RUNNER_TEMP/swift-module-cache" \
+            "$RUNNER_TEMP/AppleSDK.swift" -o "$RUNNER_TEMP/AppleSDK.o"
+      - id: init
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           languages: ${{ env.SCAN_LANGUAGE }}
           build-mode: ${{ env.SCAN_LANGUAGE == 'swift' && 'manual' || 'none' }}
@@ -68,12 +86,43 @@ jobs:
         if: env.SCAN_LANGUAGE == 'swift'
         shell: bash
         run: |
-          for source in verification/*.swift; do
-            swiftc "$source" -o "$RUNNER_TEMP/$(basename "$source" .swift)"
-          done
-      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
+          printf '%s\0' verification/*.swift | xargs -0 -n 1 -P 3 bash -ec '
+            echo "Compiling $1"
+            time swiftc -c -module-cache-path "$RUNNER_TEMP/swift-module-cache" \
+              "$1" -o "$RUNNER_TEMP/$(basename "$1" .swift).o"
+          ' _
+      - id: analyze
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           category: /language:${{ env.SCAN_LANGUAGE }}
+      - name: Verify Swift file coverage
+        if: env.SCAN_LANGUAGE == 'swift'
+        shell: bash
+        env:
+          CODEQL_CLI: ${{ steps.init.outputs.codeql-path }}
+          SWIFT_DATABASE: ${{ fromJSON(steps.analyze.outputs.db-locations || '{}').swift }}
+        run: |
+          python3 - <<'PYTHON'
+          import csv
+          import io
+          import os
+          import subprocess
+          from pathlib import Path
+
+          results = Path(os.environ["SWIFT_DATABASE"]) / "results"
+          diagnostic, = results.rglob("diagnostics/ExtractedFiles.bqrs")
+          rows = subprocess.check_output([
+              os.environ["CODEQL_CLI"], "bqrs", "decode", "--format=csv", "--no-titles",
+              "--entities=string", str(diagnostic),
+          ], encoding="utf-8")
+          extracted = {Path(row[0]).resolve() for row in csv.reader(io.StringIO(rows))}
+          paths = subprocess.check_output(["git", "ls-files", "-z", "--", "*.swift"])
+          expected = {Path(os.fsdecode(p)).resolve() for p in paths.split(b"\0") if p}
+          missing = expected - extracted
+          if missing:
+              raise SystemExit("Missing from Swift CodeQL analysis: " + ", ".join(map(str, sorted(missing))))
+          print(f"Verified CodeQL extraction of all {len(expected)} tracked Swift sources.")
+          PYTHON
 
   analyze-rust:
     name: Analyze (rust)
