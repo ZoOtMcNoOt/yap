@@ -2,6 +2,40 @@
 
 Of the three workflows measured, Rust CodeQL finished last on 12 of 15 PR heads. Fourteen full Rust jobs ran. The fastest took **10m28s**, the median was **16m40.5s**, and the slowest took 19m38s. Even the fastest would need to save 2m28s to reach eight minutes. On the 12 heads where Rust finished last, it followed the next job by a median **6m26s** (range 36s–9m39s).
 
+## Rust runner time across 17 completed scans
+
+A separate sample of 17 successful jobs measures total runner work in minutes and seconds. Totals are rounded after summing the original timestamps. Job duration uses GitHub’s start and completion times. The extractor, database finalization and query intervals use consecutive log markers through the start of SARIF interpretation. The job total also includes setup, reporting and cleanup. The PR jobs used the default diff ranges.
+
+| Event | Jobs | Job duration | Extraction | Finalization | Queries |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Main push | 8 | 123:51 | 47:52 | 9:03 | 56:25 |
+| Pull request | 9 | 136:42 | 55:21 | 10:35 | 66:18 |
+
+<details>
+<summary>Individual jobs and phase times (minutes:seconds)</summary>
+
+| Event | Hosted Rust job | Job duration | Extraction | Finalization | Queries |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Main push | [`eac460ca`](https://github.com/ZoOtMcNoOt/yap/actions/runs/46972764906/job/143791758362) | 15:00 | 5:41 | 1:05 | 6:54 |
+| Main push | [`b8c408e7`](https://github.com/ZoOtMcNoOt/yap/actions/runs/46969613142/job/143780245812) | 13:33 | 5:21 | 0:55 | 6:06 |
+| Main push | [`1d7c16df`](https://github.com/ZoOtMcNoOt/yap/actions/runs/46962938473/job/143755780866) | 17:58 | 6:56 | 1:22 | 8:24 |
+| Main push | [`98efb299`](https://github.com/ZoOtMcNoOt/yap/actions/runs/46962106911/job/143752748806) | 18:23 | 7:12 | 1:24 | 8:14 |
+| Main push | [`1f4bca50`](https://github.com/ZoOtMcNoOt/yap/actions/runs/46959976198/job/143744919425) | 14:38 | 5:38 | 1:04 | 6:40 |
+| Main push | [`6f8de9ea`](https://github.com/ZoOtMcNoOt/yap/actions/runs/46956004020/job/143730362884) | 14:23 | 5:20 | 1:04 | 6:41 |
+| Main push | [`1b27a39f`](https://github.com/ZoOtMcNoOt/yap/actions/runs/46955869976/job/143729873390) | 17:36 | 7:01 | 1:17 | 8:04 |
+| Main push | [`b6e51d3b`](https://github.com/ZoOtMcNoOt/yap/actions/runs/46955717503/job/143729305644) | 12:20 | 4:44 | 0:53 | 5:22 |
+| Pull request | [`34a22e51`](https://github.com/ZoOtMcNoOt/yap/actions/runs/46974147310/job/143796992788) | 16:56 | 6:58 | 1:21 | 8:08 |
+| Pull request | [`ed1d4ddc`](https://github.com/ZoOtMcNoOt/yap/actions/runs/46974136200/job/143796837350) | 14:08 | 5:47 | 1:06 | 6:48 |
+| Pull request | [`9420622d`](https://github.com/ZoOtMcNoOt/yap/actions/runs/46974133312/job/143796836506) | 14:05 | 5:29 | 1:05 | 6:55 |
+| Pull request | [`ecf6576b`](https://github.com/ZoOtMcNoOt/yap/actions/runs/46972659570/job/143791472450) | 13:46 | 5:33 | 1:05 | 6:39 |
+| Pull request | [`7255407f`](https://github.com/ZoOtMcNoOt/yap/actions/runs/46970280368/job/143782786525) | 16:59 | 6:56 | 1:17 | 8:19 |
+| Pull request | [`b950362a`](https://github.com/ZoOtMcNoOt/yap/actions/runs/46969003933/job/143778115253) | 16:59 | 6:54 | 1:21 | 8:16 |
+| Pull request | [`b621d75a`](https://github.com/ZoOtMcNoOt/yap/actions/runs/46968669227/job/143776872823) | 12:50 | 5:20 | 0:55 | 6:03 |
+| Pull request | [`006dd877`](https://github.com/ZoOtMcNoOt/yap/actions/runs/46967096399/job/143771117092) | 17:17 | 7:02 | 1:21 | 8:25 |
+| Pull request | [`37ee4914`](https://github.com/ZoOtMcNoOt/yap/actions/runs/46965874314/job/143766663474) | 13:42 | 5:23 | 1:05 | 6:44 |
+
+</details>
+
 ## Sample and clock
 
 From the latest 45 PR runs of each of CI, Desktop package smoke and CodeQL at sampling time, we selected the 15 most recent common heads on which all three succeeded on attempt one. The GitHub Actions attempt-one jobs API returned 417 successful jobs across those 45 selected runs. We ranked them by completion timestamp within each head. The margin is the time between the final two finishes, including platform aggregates where applicable. Rust duration runs from job start to completion and includes any in-job wait for GitHub to process results. The finish order reflects runner queues and delayed starts. Other workflows, including the earlier standalone installed review, are outside this comparison. Retries, time before workflow creation, review time and the separate GitHub code-scanning service check are also excluded. [CI workflow](../../../.github/workflows/ci.yml) · [Package workflow](../../../.github/workflows/desktop-packages.yml) · [CodeQL workflow and Rust input gate](../../../.github/workflows/codeql.yml)
