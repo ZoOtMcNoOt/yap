@@ -154,6 +154,7 @@ fn validate_committed_capture(
     sidecar.validate(&manifest)?;
     Ok(CommittedCapture {
         has_capture_gaps: !sidecar.timeline_gaps.is_empty(),
+        has_asr_drops: sidecar.asr_dropped_frames.is_some(),
         manifest,
         directory: directory.to_path_buf(),
     })
