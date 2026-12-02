@@ -72,15 +72,18 @@ function Press-Button([string]$Label, [switch]$Expand) {
   }
   Press-FocusedEnter $button
 }
-function Press-FocusedEnter($Button) {
-  $Button.SetFocus()
+function Set-HistoryControlFocus($Control) {
+  $Control.SetFocus()
   $timer = [Diagnostics.Stopwatch]::StartNew()
-  while (-not $Button.Current.HasKeyboardFocus -and $timer.Elapsed.TotalSeconds -lt 5) {
+  while (-not $Control.Current.HasKeyboardFocus -and $timer.Elapsed.TotalSeconds -lt 5) {
     Start-Sleep -Milliseconds 100
   }
-  if (-not $Button.Current.HasKeyboardFocus -or [HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) {
-    throw "The installed workspace did not give '$($Button.Current.Name)' keyboard focus."
+  if (-not $Control.Current.HasKeyboardFocus -or [HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) {
+    throw "The installed workspace did not give '$($Control.Current.Name)' keyboard focus."
   }
+}
+function Press-FocusedEnter($Button) {
+  Set-HistoryControlFocus $Button
   [Windows.Forms.SendKeys]::SendWait("{ENTER}")
 }
 function Open-HistoryDialog([string]$Label, [string]$ExpectedTitle, [switch]$Keyboard) {
@@ -338,7 +341,22 @@ function Test-CorrectionReaderReturn([string]$Reference) {
   $button = [Windows.Automation.ControlType]::Button
   $original = "tone-mono-vorbis.webm"
   Press-FocusedEnter (Wait-Control "Read original transcript" $button)
-  $dialog = Get-RecordingReader $original
+  try {
+    $dialog = Get-RecordingReader $original
+  } catch {
+    $opener = Find-Control "Read original transcript" $button
+    $named = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $original)
+    $candidates = $workspace.FindAll([Windows.Automation.TreeScope]::Descendants, $named)
+    $states = foreach ($candidate in $candidates) {
+      try {
+        $copy = Find-Control "Copy transcript for $original" $button $candidate
+        $find = Find-Control "Find in transcript" ([Windows.Automation.ControlType]::Edit) $candidate
+        "visible=$(-not $candidate.Current.IsOffscreen), enabled=$($candidate.Current.IsEnabled), copy=$([bool]$copy), copyVisible=$($copy -and -not $copy.Current.IsOffscreen), find=$([bool]$find), findVisible=$($find -and -not $find.Current.IsOffscreen)"
+      } catch [Windows.Automation.ElementNotAvailableException] { "disappeared" }
+    }
+    Write-Host "After Enter on Read original transcript: openerFocused=$($opener -and $opener.Current.HasKeyboardFocus), namedCandidates=$($candidates.Count), states=$($states -join '; ')."
+    throw
+  }
   Wait-ReaderMatch $dialog "o" "2 of 2"
   Test-ReaderCopy $dialog $original ([IO.File]::ReadAllText($Reference))
   [Windows.Forms.SendKeys]::SendWait("{ESC}")
@@ -509,13 +527,23 @@ foreach ($number in $missing) {
 foreach ($number in 2, 1) {
   if ($number -eq 1) {
     $selector = Wait-Control "Accepted revision" ([Windows.Automation.ControlType]::ComboBox)
-    if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The correction review lost focus before choosing an earlier revision." }
+    Set-HistoryControlFocus $selector
     $disclosure = $selector.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
-    $disclosure.Expand()
-    $option = Wait-Control "Revision 1" ([Windows.Automation.ControlType]::ListItem) $selector
-    $option.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    if ($disclosure.Current.ExpandCollapseState -ne [Windows.Automation.ExpandCollapseState]::Collapsed -or
+        -not $selector.Current.HasKeyboardFocus -or [HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) {
+      throw "The accepted revision selector must be collapsed and focused before keyboard selection."
+    }
+    [Windows.Forms.SendKeys]::SendWait("{DOWN}")
   }
   $null = Wait-Control "Saved accepted revision $number" ([Windows.Automation.ControlType]::Text)
+  if ($number -eq 1) {
+    $selector = Wait-Control "Accepted revision" ([Windows.Automation.ControlType]::ComboBox)
+    $disclosure = $selector.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
+    if ($disclosure.Current.ExpandCollapseState -ne [Windows.Automation.ExpandCollapseState]::Collapsed) {
+      throw "The accepted revision selector retained an open popup after choosing revision 1."
+    }
+    Write-Host "Keyboard selected saved revision 1 with the revision selector closed."
+  }
   if ($number -eq 1 -and $Recover -eq "earlier") {
     $originalFile = Join-Path (Split-Path $revisions -Parent) "result-00000000000000000001/transcript.txt"
     Test-CorrectionReaderReturn $originalFile
