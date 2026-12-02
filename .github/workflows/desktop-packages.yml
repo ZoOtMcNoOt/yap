@@ -167,13 +167,13 @@ jobs:
               check_profile verify
             '
           if [[ "$CHECK_MODEL_REPAIR" == true ]]; then
-            home=/home/yap-smoke/package-test
-            profile="$home/.local/share/com.mcnatg1.yap"
+            repair_profile_home=/home/yap-smoke/package-test
+            profile="$repair_profile_home/.local/share/com.mcnatg1.yap"
             docker cp "$RUNNER_TEMP/installed-repair/models" "$container:$profile/"
             docker exec "$container" chown -R yap-smoke:yap-smoke "$profile/models"
             model_check() {
-              docker exec "$container" runuser -u yap-smoke -- env HOME="$home" XDG_DATA_HOME="$home/.local/share" \
-                XDG_CONFIG_HOME="$home/.config" NO_AT_BRIDGE=0 GTK_MODULES=gail:atk-bridge \
+              docker exec "$container" runuser -u yap-smoke -- env HOME="$repair_profile_home" XDG_DATA_HOME="$repair_profile_home/.local/share" \
+                XDG_CONFIG_HOME="$repair_profile_home/.config" NO_AT_BRIDGE=0 GTK_MODULES=gail:atk-bridge \
                 timeout --kill-after=5 120 dbus-run-session -- xvfb-run -a python3 verification/test-installed-model-repair.py "$1"
             }
             model_check damage
