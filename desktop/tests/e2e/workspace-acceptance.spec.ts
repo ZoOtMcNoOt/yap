@@ -132,12 +132,9 @@ for (const viewport of [{ width: 1122, height: 740 }, { width: 1440, height: 900
     await inWindow(review.getByRole("button", { name: "Review corrections", exact: true }), viewport.width, viewport.height);
     await review.getByRole("button", { name: "Review corrections", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Transcript correction", exact: true }).first()).toBeVisible();
-    // The sidebar becomes a drawer below the desktop breakpoint.
-    async function navigate(name: string) {
-      const button = page.getByRole("button", { name, exact: true }).first();
-      if (!await button.isVisible()) await page.getByRole("button", { name: "Toggle sidebar" }).click();
-      await button.click();
-      if (await page.getByRole("dialog", { name: "Sidebar", exact: true }).isVisible()) await page.keyboard.press("Escape");
+    const rail = page.getByRole("complementary", { name: "Sidebar" });
+    function navigate(name: string) {
+      return rail.getByRole("button", { name, exact: true }).click();
     }
     await navigate("Transcribe");
     await expect(page.getByRole("heading", { name: "Transcribe", exact: true })).toBeVisible();

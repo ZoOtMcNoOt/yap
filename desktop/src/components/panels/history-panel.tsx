@@ -1,4 +1,5 @@
-import { FileText } from "@phosphor-icons/react/FileText";
+import { FileAudio } from "@phosphor-icons/react/FileAudio";
+import { Plus } from "@phosphor-icons/react/Plus";
 import { MagnifyingGlass as Search } from "@phosphor-icons/react/MagnifyingGlass";
 import { X } from "@phosphor-icons/react/X";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -109,6 +110,13 @@ export function HistoryPanel({
     searchInput.current?.focus();
   }
 
+  const transcribeButton = onTranscribe && (
+    <Button onClick={onTranscribe} type="button">
+      <Plus aria-hidden="true" data-icon="inline-start" />
+      Transcribe a recording
+    </Button>
+  );
+
   return (
     <Card className="surface-workspace-inset min-w-0 bg-card py-0">
       <CardContent className="grid gap-4 p-4 sm:p-5">
@@ -122,37 +130,40 @@ export function HistoryPanel({
         ) : null}
         {entries.length ? (
           <>
-            <div className="grid w-full items-center sm:max-w-sm">
-              <Search aria-hidden="true" className="pointer-events-none z-10 col-start-1 row-start-1 ml-3 size-4 text-muted-foreground" />
-              <Input
-                ref={searchInput}
-                aria-label="Search past transcripts"
-                autoComplete="off"
-                autoCorrect="off"
-                className="col-start-1 row-start-1 pr-10 pl-9"
-                onChange={(event) => updateSearch(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape" && searchFilter) {
-                    event.stopPropagation();
-                    clearSearch();
-                  }
-                }}
-                placeholder="Search past transcripts"
-                spellCheck={false}
-                value={searchFilter}
-              />
-              {searchFilter && (
-                <Button
-                  aria-label="Clear search"
-                  className="col-start-1 row-start-1 mr-1 justify-self-end"
-                  onClick={clearSearch}
-                  size="icon-sm"
-                  type="button"
-                  variant="ghost"
-                >
-                  <X />
-                </Button>
-              )}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
+              <div className="grid w-full items-center sm:max-w-sm">
+                <Search aria-hidden="true" className="pointer-events-none z-10 col-start-1 row-start-1 ml-3 size-4 text-muted-foreground" />
+                <Input
+                  ref={searchInput}
+                  aria-label="Search past transcripts"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  className="col-start-1 row-start-1 pr-10 pl-9"
+                  onChange={(event) => updateSearch(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape" && searchFilter) {
+                      event.stopPropagation();
+                      clearSearch();
+                    }
+                  }}
+                  placeholder="Search past transcripts"
+                  spellCheck={false}
+                  value={searchFilter}
+                />
+                {searchFilter && (
+                  <Button
+                    aria-label="Clear search"
+                    className="col-start-1 row-start-1 mr-1 justify-self-end"
+                    onClick={clearSearch}
+                    size="icon-sm"
+                    type="button"
+                    variant="ghost"
+                  >
+                    <X />
+                  </Button>
+                )}
+              </div>
+              {transcribeButton}
             </div>
             <ScrollArea
               aria-busy={indexingBodies || undefined}
@@ -195,24 +206,25 @@ export function HistoryPanel({
               ) : (
                 <div className="flex flex-col items-center gap-3 py-8 text-sm text-muted-foreground">
                   <p>No recordings match that search.</p>
+                  <Button onClick={clearSearch} size="sm" type="button" variant="outline">
+                    Show all recordings
+                  </Button>
                 </div>
               )}
             </ScrollArea>
           </>
         ) : catalogState === "ready" ? (
-          <Empty className="min-h-[260px]">
-            <EmptyMedia>
-              <FileText />
+          <Empty className="min-h-64 gap-4 border-0 bg-muted px-6 py-8">
+            <EmptyMedia className="size-14 rounded-2xl border-0 bg-accent text-primary">
+              <FileAudio aria-hidden="true" className="size-7" weight="duotone" />
             </EmptyMedia>
             <div>
-              <EmptyTitle>No recordings yet</EmptyTitle>
-              <EmptyDescription>
+              <EmptyTitle className="text-xl tracking-tight">No recordings yet</EmptyTitle>
+              <EmptyDescription className="mt-1 text-sm">
                 Finished transcriptions will appear here, grouped by day.
               </EmptyDescription>
               <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
-                {onTranscribe ? (
-                  <Button onClick={onTranscribe} type="button">Transcribe a recording</Button>
-                ) : null}
+                {transcribeButton}
                 {onOpenHelp ? (
                   <Button className="h-auto px-0 text-muted-foreground" onClick={onOpenHelp} size="sm" type="button" variant="link">
                     Learn more

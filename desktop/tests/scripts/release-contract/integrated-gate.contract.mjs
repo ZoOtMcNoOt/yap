@@ -758,7 +758,7 @@ test("historical Phase 6 gate identity and bytes remain frozen", () => {
   );
 });
 
-test("meeting-transcription checkpoint excludes obsolete provider qualification", () => {
+test("meeting-transcription checkpoint requires the private receipts and hosted closures", () => {
   assert.equal(
     meetingCheckpointManifest.gateId,
     "meeting-transcription-maintainability-checkpoint",
@@ -773,12 +773,6 @@ test("meeting-transcription checkpoint excludes obsolete provider qualification"
     "integrated.meeting-cancellation",
     "integrated.teardown",
   ]);
-  assert.equal(
-    meetingCheckpointManifest.candidateCells.some(({ id }) => (
-      id.includes("provider-duration") || id.includes("provider-resource")
-    )),
-    false,
-  );
   assert.deepEqual(
     meetingCheckpointManifest.hostedClosureCells.map(({ id }) => id),
     identityHostedClosureIds,

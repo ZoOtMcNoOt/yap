@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { access } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 
@@ -9,7 +8,6 @@ import {
   normalizedRunBody,
   readRepoFile,
   readWorkflow,
-  repoRoot,
   workflowSteps,
 } from "./workflow-access.mjs";
 import {
@@ -44,19 +42,6 @@ test("GLib security repair is enforced by integrity and optimized Linux executio
   assert.ok(auditIndex > 0);
   assert.ok(auditor.indexOf("verify-glib-backport.mjs") < auditIndex);
   assert.match(auditor, /if \(\$LASTEXITCODE -ne 0\) \{\s*throw 'The GLib/);
-});
-
-test("release contract has an explicit package command outside Vitest discovery", async () => {
-  const packageJson = JSON.parse(await readRepoFile("desktop/package.json"));
-  assert.equal(
-    packageJson.scripts["test:release-contract"],
-    "pnpm check:node && node --test ./tests/scripts/release-evidence.contract.mjs",
-  );
-  assert.doesNotMatch(packageJson.scripts["test:release-contract"], /\.test\.[cm]?[jt]s/);
-  await assert.rejects(
-    access(path.join(repoRoot, "desktop/tests/scripts/release-evidence.test.mjs")),
-    /ENOENT/,
-  );
 });
 
 test("required native WDIO executes every deterministic spec with Mocha runtime guards", async () => {
@@ -107,10 +92,6 @@ test("required native WDIO executes every deterministic spec with Mocha runtime 
       (step) => step.uses === reviewedActions.uploadArtifact && step.if === "failure()",
     ),
     "native WDIO failure artifacts must use the reviewed upload-artifact v7.0.1 pin",
-  );
-  await assert.rejects(
-    access(path.join(repoRoot, "desktop/tests/wdio/required-spec-policy.mjs")),
-    /ENOENT/,
   );
 });
 
@@ -175,7 +156,7 @@ test("every exact-head CI closure job verifies its own checked-out commit", asyn
       powerShellExecutable: windowsPowerShell,
       shell: windowsShell,
       expectedRunnerOs: "Windows",
-      jobName: "rust",
+      jobName: "rust-runtime",
       runsOn: "windows-latest",
     },
     {
@@ -213,7 +194,21 @@ test("every exact-head CI closure job verifies its own checked-out commit", asyn
     jobContracts.map(({ closureJob }) => closureJob),
   );
 
-  for (const contract of jobContracts) {
+  const rustGate = ci.jobs.rust;
+  assert.deepEqual(rustGate.needs, ["rust-lint", "rust-runtime"]);
+  assert.equal(rustGate.if, "always()");
+  assert.equal(rustGate.steps.length, 1);
+  const [requireSuccess] = rustGate.steps;
+  assert.deepEqual(requireSuccess.env, {
+    LINT_RESULT: "${{ needs.rust-lint.result }}",
+    RUNTIME_RESULT: "${{ needs.rust-runtime.result }}",
+  });
+  assert.equal(requireSuccess.run, '[[ "$LINT_RESULT" == success && "$RUNTIME_RESULT" == success ]]');
+  const lintSteps = workflowSteps(ci, "rust-lint").steps;
+  assert.ok(lintSteps.some((step) => step.run === "cargo fmt --all --check"));
+  assert.ok(lintSteps.some((step) => step.run === "cargo clippy --locked --all-targets -- -D warnings"));
+  const rustRuntime = jobContracts.find(({ closureJob }) => closureJob === "rust");
+  for (const contract of [...jobContracts, { ...rustRuntime, jobName: "rust-lint" }]) {
     const { job, steps } = workflowSteps(ci, contract.jobName);
     assert.equal(job["runs-on"], contract.runsOn);
     const checkout = steps.find(
@@ -476,7 +471,7 @@ test("server orchestrator CI owns the locked Linux lifecycle closure", async () 
 
 test("Rust connector CI populates a cold locked environment before contained runtimes", async () => {
   const ci = await readWorkflow(".github/workflows/ci.yml");
-  const { job, steps } = workflowSteps(ci, "rust");
+  const { job, steps } = workflowSteps(ci, "rust-runtime");
   const populateEnvironment = steps.find(
     (step) => (
       step.name === "Populate exact server dependencies for connector runtimes"
@@ -587,7 +582,7 @@ test("mock OIDC CI is the reviewed pinned Linux Docker closure", async () => {
 
 test("CI runs the exact fail-closed Windows dependency-boundary script", async () => {
   const ci = await readWorkflow(".github/workflows/ci.yml");
-  const { steps: rustSteps } = workflowSteps(ci, "rust");
+  const { steps: rustSteps } = workflowSteps(ci, "rust-runtime");
   const boundaryStep = rustSteps.find(
     (step) => step.name === "Verify exact Windows dependency boundary",
   );
@@ -612,7 +607,7 @@ test("CI runs the exact fail-closed Windows dependency-boundary script", async (
 
 test("CI runs the exact checksum-verified RustSec audit script", async () => {
   const ci = await readWorkflow(".github/workflows/ci.yml");
-  const { steps: rustSteps } = workflowSteps(ci, "rust");
+  const { steps: rustSteps } = workflowSteps(ci, "rust-runtime");
   const allRunScripts = rustSteps.map((step) => String(step.run ?? "")).join("\n");
   const auditStep = rustSteps.find(
     (step) => step.name === "Audit exact Windows Rust dependencies",

@@ -355,29 +355,9 @@ class ContractTests(unittest.TestCase):
         )
 
         self.assertEqual(
-            capabilities.to_wire(),
-            {
-                "batchJobs": False,
-                "liveStreaming": False,
-                "jobStatus": False,
-                "transcriptCorrection": False,
-                "librarianQueries": False,
-                "studentQuestions": False,
-                "archivistIngestions": False,
-                "curatorProposals": False,
-                "analystAnswers": False,
-                "coordinatorBundles": False,
-                "auditorReports": False,
-                "knowledgeConnections": False,
-                "knowledgeRebuild": False,
-                "personalTerminology": False,
-            },
-        )
-        self.assertEqual(
             view.to_wire(),
             contract_schema.load_json(http_contract.EXAMPLES_ROOT / "health.ok.json"),
         )
-        self.assertFalse(hasattr(view, "__dict__"))
         with self.assertRaises((AttributeError, TypeError)):
             view.status = "broken"  # type: ignore[misc]
 

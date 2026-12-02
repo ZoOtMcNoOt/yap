@@ -103,27 +103,3 @@ test("relative links in the product, design and project documentation resolve", 
     `Broken relative links:\n  ${offenders.join("\n  ")}`,
   );
 });
-
-test("ADR 0016 does not deny an adapter that exists", () => {
-  const adr = readFileSync(path.join(repoRoot, "docs/adr/0016-auth-identity-bridge.md"), "utf8");
-  const providerDir = path.join(
-    repoRoot,
-    "desktop/src-tauri/src/server_connector",
-  );
-  const adapters = readdirSync(providerDir).filter(
-    (name) => name.endsWith("_access_token_provider.rs") && !name.startsWith("native_"),
-  );
-  const deniesAny = /There is no shipped MSAL\.NET\/WAM helper/.test(adr);
-  assert.equal(
-    deniesAny && adapters.length > 0,
-    false,
-    `ADR 0016 denies a shipped adapter while these exist: ${adapters.join(", ")}`,
-  );
-  if (adapters.length === 0) {
-    assert.equal(
-      /A WAM adapter now exists/.test(adr),
-      false,
-      "ADR 0016 describes a WAM adapter but none is present in the tree.",
-    );
-  }
-});

@@ -31,6 +31,13 @@ test("saved names stay visible and clearing a History search keeps keyboard focu
   await expect(search).toBeFocused();
   await expect(search).toHaveValue("");
   await expect(rows).toHaveCount(2);
+
+  await search.fill("unmatched");
+  await page.getByRole("button", { name: "Show all recordings" }).click();
+  await expect(search).toBeFocused();
+  await expect(rows).toHaveCount(2);
+  await page.getByRole("button", { name: "Transcribe a recording", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Transcribe", exact: true })).toBeVisible();
 });
 
 test("history body search paints indexing before an empty result", async ({ page }) => {

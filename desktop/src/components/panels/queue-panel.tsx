@@ -20,7 +20,6 @@ import {
   Card,
   CardAction,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -55,21 +54,18 @@ export function QueuePanel({
   const [reviewed, setReviewed] = useState<RecordingJobView[] | null>(null);
   const eligible = queue.filter((item) => recordingQueueAction(item.status));
   return (
-    <Card className="surface-workspace-inset h-full min-w-0 bg-card py-0">
-      <CardHeader className="p-4 sm:p-5">
+    <Card className="surface-workspace-inset h-full min-w-0 gap-0 bg-card py-0">
+      <CardHeader className="flex flex-wrap items-center justify-between gap-2 p-4 sm:p-5">
         <div className="min-w-0">
           <CardTitle className="flex items-center gap-2 text-xl">
             Queue
             {queueStatus === "ready" && <Badge className="tabular-nums" variant="secondary">{queue.length}</Badge>}
           </CardTitle>
-          {queueStatus === "ready" && queue.length > 0 && (
-            <CardDescription>Track recordings and review their progress.</CardDescription>
-          )}
         </div>
-        <CardAction className="col-span-full col-start-1 row-span-1 row-start-2 w-full justify-self-stretch sm:col-span-1 sm:col-start-2 sm:row-span-2 sm:row-start-1 sm:w-auto sm:justify-self-end">
+        <CardAction className="self-center">
           <AlertDialog open={reviewed !== null} onOpenChange={(open) => setReviewed(open ? eligible : null)}>
             <AlertDialogTrigger asChild>
-              <Button className="w-full sm:w-auto" disabled={queueStatus !== "ready" || clearing || !eligible.length} size="sm" type="button" variant="outline">
+              <Button disabled={queueStatus !== "ready" || clearing || !eligible.length} size="sm" type="button" variant="outline">
                 <Trash2 data-icon="inline-start" />
                 Clear
               </Button>
@@ -95,7 +91,7 @@ export function QueuePanel({
           </AlertDialog>
         </CardAction>
       </CardHeader>
-      <CardContent className="grid gap-3 p-4 sm:p-5">
+      <CardContent className="grid gap-3 px-4 pb-4 sm:px-5 sm:pb-5">
         {queueStatus === "loading" && (
           <p className="text-sm text-muted-foreground" role="status">Loading recording queue…</p>
         )}

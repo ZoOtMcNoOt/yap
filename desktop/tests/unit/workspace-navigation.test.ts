@@ -63,6 +63,18 @@ describe("workspace navigation", () => {
     });
   });
 
+  it("dismisses setup and clears its target when navigating to a workspace", () => {
+    const setup = workspaceNavigationStateForAction(state(), {
+      type: "openWorkspace", action: "details", settingsTarget: "server",
+    });
+    expect(workspaceNavigationStateForAction(setup, {
+      type: "openWorkspace", action: "transcribe",
+    })).toMatchObject({
+      workspaceView: "transcribe", activeRail: "transcribe", detailsOpen: false,
+      helpOpen: false, settingsTarget: undefined,
+    });
+  });
+
   it("opens correction as a workspace", () => {
     expect(
       workspaceNavigationStateForAction(

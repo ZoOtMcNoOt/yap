@@ -15,7 +15,6 @@ import { LibrarianPanel } from "@/components/panels/librarian-panel";
 import { QueuePanel } from "@/components/panels/queue-panel";
 import { TranscriptPanel } from "@/components/panels/transcript-panel";
 import { WorkspaceHeader } from "@/components/panels/workspace-header";
-import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { useHistoryActions } from "@/hooks/use-history-actions";
 import { useArchivistIngestion } from "@/components/archivist/use-archivist-ingestion";
 import { useRecordingJobs } from "@/hooks/use-imported-recording-queue";
@@ -97,8 +96,6 @@ export default function App() {
     onDetailsOpenChange,
     onHelpOpenChange,
     openWorkspace,
-    railCollapsed,
-    setRailCollapsed,
     workspaceView,
   } = useWorkspaceNavigation({
     onOpenDetails: () => void settingsRefreshRef.current(),
@@ -416,7 +413,6 @@ export default function App() {
         description={workspace.description}
         historyCount={history.length}
         onOpenDetails={() => openWorkspace("details")}
-        onOpenHelp={() => openWorkspace("help")}
         serverState={settings.serverState}
         status={status}
         title={workspace.title}
@@ -458,18 +454,14 @@ export default function App() {
   );
 
   return (
-    <SidebarProvider
-      className="h-screen overflow-hidden bg-background text-foreground"
-      onOpenChange={(open) => setRailCollapsed(!open)}
-      open={!railCollapsed}
-    >
+    <div className="flex h-screen w-full overflow-hidden bg-background text-foreground">
       <AppSidebar active={activeRail} onAction={openWorkspace} />
-      <SidebarInset className="flex min-h-0 flex-col overflow-hidden">
+      <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <AppChrome />
         <div className="min-h-0 w-full min-w-0 flex-1 overflow-hidden bg-background pb-4 pr-4 pt-0">
           {appWorkspace}
         </div>
-      </SidebarInset>
+      </main>
       <AppOverlays
         onExportTimed={onExportTimed}
         speakerFailure={speakerFailure}
@@ -514,6 +506,6 @@ export default function App() {
         onRetry={() => void settings.refresh()}
         serverSnapshot={settings.serverSnapshot}
       />
-    </SidebarProvider>
+    </div>
   );
 }

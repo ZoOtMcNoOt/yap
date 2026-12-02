@@ -118,12 +118,4 @@ fn configure_connection(connection: &Connection, file_backed: bool) -> Result<()
 }
 
 #[cfg(test)]
-fn execute_schema_sql(connection: &mut Connection, sql: &str) -> Result<(), JobLedgerError> {
-    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    transaction.execute_batch(sql)?;
-    transaction.commit()?;
-    Ok(())
-}
-
-#[cfg(test)]
 mod tests;

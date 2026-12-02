@@ -109,7 +109,7 @@ function OverlayStatusAnnouncement({
   );
 }
 
-export function overlayStatusMessage(
+function overlayStatusMessage(
   model: OverlayModel,
   surface: OverlaySurface,
 ): string {

@@ -18,6 +18,66 @@ const frames = {
 
 test.describe.configure({ timeout: 45_000 });
 
+test("a recording started during overlay subscription exposes the finish control", async ({ page }) => {
+  await page.addInitScript(() => {
+    let recording = false;
+    let nextId = 0;
+    Object.assign(window, {
+      isTauri: true,
+      __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
+      __TAURI_INTERNALS__: {
+        transformCallback: () => ++nextId,
+        invoke: async (command: string, args?: { event?: string }) => {
+          if (command === "plugin:event|listen") {
+            if (args?.event === "live-overlay-session") {
+              // The recording begins before registration completes, so its event is missed.
+              await Promise.resolve();
+              recording = true;
+            }
+            return ++nextId;
+          }
+          if (command === "live_overlay_status") {
+            return {
+              captureMode: "toggle",
+              activeCaptureMode: recording ? "toggle" : undefined,
+              hasFinalText: false,
+              status: recording ? "listening" : "idle",
+              visibility: "enabled",
+            };
+          }
+        },
+      },
+    });
+  });
+  await page.goto("/?window=live-overlay");
+  await expect(page.getByRole("button", { name: "Finish recording" })).toBeVisible();
+});
+
+test("dictation transitions update one persistent screen-reader announcement", async ({ page }) => {
+  await openOverlayPreview(page);
+  const region = page.getByRole("status");
+  await expect(region).toHaveText("");
+  const initialRegion = await region.elementHandle();
+  for (const [status, message] of [
+    ["armed", "Starting dictation."],
+    ["listening", "Listening."],
+    ["saving", "Transcribing."],
+  ]) {
+    await setLiveView(page, { status });
+    await expect(region).toHaveText(message);
+    await expect(region).toHaveAttribute("aria-live", "polite");
+  }
+  await setLiveView(page, { status: "idle", hasFinalText: true });
+  await expect(region).toHaveText("Dictation finished. Transcript inserted.");
+  await setLiveView(page, { status: "blocked", hasFinalText: false });
+  const alert = page.getByRole("alert");
+  await expect(alert).toHaveText("Dictation failed.");
+  await setLiveView(page, { error: "Mic denied" });
+  await expect(alert).toHaveText("Dictation failed. Mic denied");
+  await expect(alert).toHaveAttribute("aria-live", "assertive");
+  expect(await alert.evaluate((node, previous) => node === previous, initialRegion)).toBe(true);
+});
+
 test("hidden idle preference renders no island", async ({ page }) => {
   await openOverlayPreview(page, "&visibility=hidden&status=idle");
 

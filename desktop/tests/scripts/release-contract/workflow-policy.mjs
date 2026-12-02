@@ -90,7 +90,8 @@ export const expectedCacheFamilies = Object.freeze({
   ".github/workflows/ci.yml": Object.freeze({
     frontend: Object.freeze(["playwright", "pnpm"]),
     "native-wdio": Object.freeze(["cargo", "pnpm"]),
-    rust: Object.freeze(["cargo"]),
+    "rust-lint": Object.freeze(["cargo"]),
+    "rust-runtime": Object.freeze(["cargo"]),
     "server-orchestrator": Object.freeze(["serverOrchestratorCargo"]),
   }),
   ".github/workflows/installed-review.yml": Object.freeze({}),
