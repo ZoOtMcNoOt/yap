@@ -47,6 +47,22 @@ function Wait-Focused([string]$Name) {
         [FirstRunWindow]::GetForegroundWindow() -eq $window -and $focus.Current.Name -ceq $Name
     }
 }
+function Test-Heading($Element, [int]$Level) {
+    # Older managed UIA clients do not register every property that WebView2 supports.
+    $headingProperty = [Windows.Automation.AutomationProperty]::LookupById(30173) # UIA_HeadingLevelPropertyId
+    if ($headingProperty) {
+        $value = $Element.GetCurrentPropertyValue($headingProperty, $true)
+        if ($value -ne [Windows.Automation.AutomationElement]::NotSupported) {
+            return $value.ToString() -ceq "Level$Level"
+        }
+    }
+    $ariaRoleProperty = [Windows.Automation.AutomationProperty]::LookupById(30101) # UIA_AriaRolePropertyId
+    if ($ariaRoleProperty) {
+        $role = $Element.GetCurrentPropertyValue($ariaRoleProperty, $true)
+        if ($role -is [string] -and $role) { return $role -ceq 'heading' }
+    }
+    return $Element.Current.ControlType -in [Windows.Automation.ControlType]::Text, [Windows.Automation.ControlType]::Group
+}
 function Tab-To([string]$Name, $Type) {
     $null = Wait-For "enabled '$Name'" {
         $target = Find-Named $workspace $Name $Type
@@ -87,7 +103,31 @@ $action, $destination = switch ($Route) {
 }
 Tab-To $action ([Windows.Automation.ControlType]::Button)
 Send-Key '{ENTER}'
-Wait-Focused $destination
+$null = Wait-For "first-run task selector to dismiss" {
+    -not (Find-Named $workspace 'Browse recording library' ([Windows.Automation.ControlType]::Button)) -and
+    -not (Find-Named $workspace $action ([Windows.Automation.ControlType]::Button))
+}
+$null = Wait-For "focus in the '$destination' destination" {
+    $focus = [Windows.Automation.AutomationElement]::FocusedElement
+    if ([FirstRunWindow]::GetForegroundWindow() -ne $window -or $focus.Current.Name -cne $destination) { return $false }
+    if ($Route -in 'import', 'dictation') {
+        $dialog = $focus
+        while ($dialog -and $dialog.Current.Name -cne 'Settings') {
+            $dialog = [Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($dialog)
+        }
+        if (-not $dialog) { return $false }
+        if ($Route -eq 'import') {
+            return $focus.Current.ControlType -eq [Windows.Automation.ControlType]::Button -and
+                (Find-Named $dialog 'Server URL' ([Windows.Automation.ControlType]::Edit))
+        }
+        return $focus.Current.ControlType -eq [Windows.Automation.ControlType]::Group -and
+            (Find-Named $focus 'Install' ([Windows.Automation.ControlType]::Button))
+    }
+    if ($Route -eq 'queue') {
+        return (Test-Heading $focus 2) -and (Find-Named $workspace 'Set up transcription' ([Windows.Automation.ControlType]::Button))
+    }
+    return (Test-Heading $focus 1) -and (Find-Named $workspace 'No recordings yet')
+}
 Write-Host "Installed first-run route '$Route' confirmed '$language' and moved keyboard focus to '$destination'."
 
 if ($Route -eq 'library') {
