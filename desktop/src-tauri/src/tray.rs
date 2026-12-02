@@ -46,7 +46,7 @@ pub(crate) fn install(app: &tauri::AppHandle) -> tauri::Result<()> {
         .text(QUIT, "Quit")
         .build()?;
 
-    let mut tray = TrayIconBuilder::with_id("yap")
+    let tray = TrayIconBuilder::with_id("yap")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .tooltip("Yap")
@@ -69,9 +69,15 @@ pub(crate) fn install(app: &tauri::AppHandle) -> tauri::Result<()> {
             }
         });
 
-    if let Some(icon) = app.default_window_icon().cloned() {
-        tray = tray.icon(icon);
-    }
+    #[cfg(target_os = "macos")]
+    let tray = tray
+        .icon(tauri::include_image!("icons/tray-template.png"))
+        .icon_as_template(true);
+    #[cfg(not(target_os = "macos"))]
+    let tray = match app.default_window_icon().cloned() {
+        Some(icon) => tray.icon(icon),
+        None => tray,
+    };
 
     tray.build(app)?;
     Ok(())
