@@ -47,6 +47,7 @@ function reportRecordingAction(action: () => unknown, message: string) {
 export default function App() {
   const [status, setStatus] = useState("Starting");
   const [recordingLanguageOptionId, setRecordingLanguageOptionId] = useState<string | null>(null);
+  const workspaceHeadingRef = useRef<HTMLHeadingElement>(null);
   const importHeadingRef = useRef<HTMLHeadingElement>(null);
   const queueFailureRef = useRef<HTMLDivElement>(null);
   const settingsRefreshRef = useRef<() => Promise<void>>(async () => undefined);
@@ -412,6 +413,7 @@ export default function App() {
         auth={settings.auth}
         description={workspace.description}
         historyCount={history.length}
+        headingRef={workspaceHeadingRef}
         onOpenDetails={() => openWorkspace("details")}
         serverState={settings.serverState}
         status={status}
@@ -472,7 +474,7 @@ export default function App() {
         exportBusy={exportBusy}
         exportFailure={exportFailure}
         detailsOpen={detailsOpen}
-        openServerSettings={settingsTarget === "server"}
+        settingsTarget={settingsTarget}
         helpOpen={helpOpen}
         historyJob={historyJob}
         historyReviewOpen={workspaceView === "home" && historyReviewOpen && Boolean(selectedHistoryItem) && !detailsOpen && !helpOpen}
@@ -501,8 +503,15 @@ export default function App() {
       <FirstRunTakeover
         language={settings.language}
         fallbackModel={settings.fallback.model}
-        onOpenSettings={() => openWorkspace("details")}
-        onOpenTranscribe={() => openWorkspace("transcribe")}
+        onFinish={(destination) => {
+          workspaceHeadingRef.current?.focus();
+          if (destination === "home" || destination === "transcribe") {
+            openWorkspace(destination);
+            if (destination === "transcribe") requestAnimationFrame(() => importHeadingRef.current?.focus());
+          } else if (destination) {
+            openWorkspace("details", destination);
+          }
+        }}
         onRetry={() => void settings.refresh()}
         serverSnapshot={settings.serverSnapshot}
       />

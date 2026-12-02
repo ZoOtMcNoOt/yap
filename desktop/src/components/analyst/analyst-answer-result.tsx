@@ -21,6 +21,7 @@ export function AnalystAnswerResult({ answer }: { answer: AnalystAnswer }) {
         {answer.citations.map((citation, index) => (
           <SourceCitation
             citation={citation}
+            copyable
             index={index}
             key={`${citation.conceptId}:${citation.sourceRevision}:${citation.charStart}:${citation.charEnd}`}
           />

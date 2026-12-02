@@ -1,6 +1,7 @@
 import type { TranscriptReviewFailure } from "@/hooks/use-transcript-file-actions";
 import type { TimedExportFormat } from "@/speaker-transcript-export";
 import type { ComponentProps } from "react";
+import { toast } from "sonner";
 
 import { HelpSheet } from "@/components/panels/help-sheet";
 import { LanguageLabelCorrections } from "@/components/language-label-corrections";
@@ -12,7 +13,7 @@ import type { TranscriptHistoryEntry } from "@/history-model";
 import type { RecordingJobView } from "@/lib/recording-job";
 import type { SpeakerTranscriptDetailState } from "@/lib/speaker-transcript";
 import type { FixedBatchLanguageOption } from "@/language-preference";
-import type { RailAction } from "@/lib/workspace";
+import type { RailAction, SettingsTarget } from "@/lib/workspace";
 
 const unavailableHistoryRetry = () => undefined;
 
@@ -26,7 +27,7 @@ type AppOverlaysProps = {
   speakerFailure?: TranscriptReviewFailure;
   exportFailure?: { path: string; message: string };
   detailsOpen: boolean;
-  openServerSettings: boolean;
+  settingsTarget?: SettingsTarget;
   helpOpen: boolean;
   historyJob: (entry: TranscriptHistoryEntry) => RecordingJobView;
   historyReviewOpen: boolean;
@@ -62,7 +63,7 @@ export function AppOverlays({
   speakerFailure,
   exportFailure,
   detailsOpen,
-  openServerSettings,
+  settingsTarget,
   helpOpen,
   historyJob,
   historyReviewOpen,
@@ -105,7 +106,9 @@ export function AppOverlays({
         primaryLanguagePending={settings.language.pending}
         primaryLanguageStatus={settings.language.status}
         onCancelFallbackInstall={() => void settings.fallback.cancelInstall()}
-        onConfirmPrimaryLanguage={(languageBcp47) => void settings.language.confirm(languageBcp47)}
+        onConfirmPrimaryLanguage={async (languageBcp47) => {
+          if (await settings.language.confirm(languageBcp47)) toast.success("Primary language saved");
+        }}
         onInstallFallback={(options) => void settings.fallback.install(options)}
         onOpenChange={onDetailsOpenChange}
         onOpenFallbackFolder={() => void settings.fallback.openFolder()}
@@ -125,7 +128,7 @@ export function AppOverlays({
         onStopLive={settings.live.stop}
         onVerifyFallback={() => void settings.fallback.verify()}
         open={detailsOpen}
-        openServerSettings={openServerSettings}
+        settingsTarget={settingsTarget}
         serverLabel={settings.serverLabel}
         serverSnapshot={settings.serverSnapshot}
         sileroVad={settings.vad}

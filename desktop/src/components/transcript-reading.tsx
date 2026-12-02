@@ -1,5 +1,5 @@
 import { MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { indexTranscriptMatches, normalizeHistorySearchText } from "@/components/history/history-search";
 import { Button } from "@/components/ui/button";
@@ -15,23 +15,44 @@ function MatchArrow({ down = false }: { down?: boolean }) {
   );
 }
 
-export function TranscriptReading({ children, searchQuery, singleSpeaker, text }: {
+export function TranscriptReading({ children, isMac, searchQuery, singleSpeaker, text }: {
   children?: ReactNode;
+  isMac: boolean;
   searchQuery?: string;
   singleSpeaker: boolean;
   text: string;
 }) {
+  const [draft, setDraft] = useState<string>();
+  const query = draft ?? searchQuery ?? "";
   const matches = useMemo(
-    () => indexTranscriptMatches(text, normalizeHistorySearchText(searchQuery ?? "")),
-    [searchQuery, text],
+    () => indexTranscriptMatches(text, normalizeHistorySearchText(query.trim())),
+    [query, text],
   );
   const [index, setIndex] = useState(0);
   const [showSpeakers, setShowSpeakers] = useState(false);
   const activeIndex = Math.min(index, matches.count - 1);
   const match = useMemo(() => matches.at(activeIndex), [matches, activeIndex]);
-  const showTurns = Boolean(children && (!match || showSpeakers));
+  const finding = Boolean(match || draft?.trim());
+  const showTurns = Boolean(children && (!finding || showSpeakers));
+  const findInput = useRef<HTMLInputElement>(null);
   const activeMark = useRef<HTMLElement>(null);
   const turns = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const input = findInput.current;
+    const scope = input?.closest<HTMLElement>('[role="dialog"]') ?? input?.closest<HTMLElement>('[data-slot="card"]');
+    if (!input || !scope) return;
+    const focusFind = (event: KeyboardEvent) => {
+      const modifier = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+      if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey
+        || !modifier || event.key.toLowerCase() !== "f") return;
+      event.preventDefault();
+      input.focus();
+      input.select();
+    };
+    scope.addEventListener("keydown", focusFind);
+    return () => scope.removeEventListener("keydown", focusFind);
+  }, [isMac]);
 
   useLayoutEffect(() => {
     if (!match) return;
@@ -39,30 +60,67 @@ export function TranscriptReading({ children, searchQuery, singleSpeaker, text }
     else activeMark.current?.scrollIntoView({ block: "center" });
   }, [match, showTurns]);
 
+  function updateQuery(value: string) {
+    setDraft(value);
+    setIndex(0);
+    setShowSpeakers(false);
+  }
+
+  function step(direction: number) {
+    if (!matches.count) return;
+    setShowSpeakers(false);
+    setIndex((activeIndex + direction + matches.count) % matches.count);
+  }
+
   return (
     <>
-      {match && (
-        <div className="passage-tools sticky top-2 z-10 mb-4 ml-auto flex w-fit max-w-full items-center gap-1 rounded-xl border px-1.5 py-1 text-xs" role="group" aria-label="Transcript search matches">
-          <MagnifyingGlass aria-hidden="true" className="ml-1 size-4 shrink-0 text-primary" />
-          <span className="max-w-48 min-w-0 truncate px-1 font-medium" title={searchQuery}>
-            {searchQuery}
-          </span>
-          {children && (
-            <Button className="shrink-0" size="xs" type="button" variant="secondary" onClick={() => setShowSpeakers(!showTurns)}>
-              {showTurns ? "Back to match" : "Speaker turns"}
+      <div
+        aria-label={finding ? "Transcript search matches" : "Transcript search"}
+        className="passage-tools sticky top-2 z-10 mb-4 ml-auto flex w-fit max-w-full flex-wrap items-center gap-1 rounded-xl border px-1.5 py-1 text-xs"
+        role={finding ? "group" : "search"}
+      >
+        <label className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 focus-within:ring-2 focus-within:ring-ring">
+          <MagnifyingGlass aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          <input
+            aria-keyshortcuts={isMac ? "Meta+F" : "Control+F"}
+            aria-label="Find in transcript"
+            autoComplete="off"
+            className="h-8 w-32 min-w-12 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+            onChange={(event) => updateQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return;
+              if (event.key === "Enter") {
+                event.preventDefault();
+                step(event.shiftKey ? -1 : 1);
+              } else if (event.key === "Escape" && event.currentTarget.value) {
+                event.preventDefault();
+                event.stopPropagation();
+                updateQuery("");
+              }
+            }}
+            placeholder="Find in transcript"
+            ref={findInput}
+            spellCheck={false}
+            type="search"
+            value={draft ?? (match ? query : "")}
+          />
+        </label>
+        {match && children && (
+          <Button className="shrink-0" size="xs" type="button" variant="secondary" onClick={() => setShowSpeakers(!showTurns)}>
+            {showTurns ? "Back to match" : "Speaker turns"}
             </Button>
           )}
-          {!showTurns && (
+          {finding && !showTurns && (
             <>
               <span className="shrink-0 border-l px-2 tabular-nums text-muted-foreground" role="status">
-                <span className="sr-only">Match </span>{activeIndex + 1} of {matches.count}
+                {match ? <><span className="sr-only">Match </span>{activeIndex + 1} of {matches.count}</> : "No matches"}
               </span>
               {matches.count > 1 && (
                 <>
                   <Button
                     aria-label="Previous match"
                     className="size-9 motion-reduce:active:scale-100"
-                    onClick={() => setIndex((activeIndex - 1 + matches.count) % matches.count)}
+                    onClick={() => step(-1)}
                     size="icon-sm"
                     title="Previous match"
                     type="button"
@@ -73,7 +131,7 @@ export function TranscriptReading({ children, searchQuery, singleSpeaker, text }
                   <Button
                     aria-label="Next match"
                     className="size-9 motion-reduce:active:scale-100"
-                    onClick={() => setIndex((activeIndex + 1) % matches.count)}
+                    onClick={() => step(1)}
                     size="icon-sm"
                     title="Next match"
                     type="button"
@@ -86,9 +144,8 @@ export function TranscriptReading({ children, searchQuery, singleSpeaker, text }
             </>
           )}
         </div>
-      )}
       {showTurns ? (
-        <div className={match ? "scroll-mt-14 [&_section]:scroll-mt-14" : undefined} ref={turns}>{children}</div>
+        <div className="scroll-mt-14 [&_section]:scroll-mt-14" ref={turns}>{children}</div>
       ) : (
         <pre
           aria-label="Transcript text"

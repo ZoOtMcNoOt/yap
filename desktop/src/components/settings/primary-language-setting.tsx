@@ -99,6 +99,7 @@ export function PrimaryLanguageSetting({
 
   return (
     <SettingsRow
+      id="settings-language"
       detail={preferenceDetail(status, localLanguages)}
       error={error || undefined}
       errorId={errorId}

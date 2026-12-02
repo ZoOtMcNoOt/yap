@@ -158,6 +158,14 @@ test("turning a speaker transcript page resumes reading at its first turn", asyn
   await page.keyboard.press("Enter");
   const secondPageStart = dialog.getByText("Meeting passage 201.", { exact: true });
   await expect(secondPageStart).toBeInViewport({ ratio: 1 });
+  const search = dialog.getByRole("search", { name: "Transcript search" });
+  await expect.poll(async () => {
+    const [toolbar, turn] = await Promise.all([
+      search.boundingBox(),
+      secondPageStart.locator("..").boundingBox(),
+    ]);
+    return toolbar && turn ? turn.y - (toolbar.y + toolbar.height) : -1;
+  }).toBeGreaterThanOrEqual(0);
   await page.keyboard.press("Tab");
   await expect(previous).toBeFocused();
 

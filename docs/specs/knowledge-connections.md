@@ -33,6 +33,16 @@ locked until its promise releases. See the [ownership evidence](../evidence/conn
 
 The UI provides topic discovery, bounded graph/list views, keyboard source inspection, copied citations, neighbor exploration and an eight-topic back path. It retains the existing four Knowledge tasks and their drafts. Changed/denied views clear old results; temporary failures can retry. Native cancellation drops the HTTP request and prevents its result from returning to the UI. Reads are read-only; dropping a request cannot undo a server write already committed. SQL has a five-second per-statement timeout and one-second lock timeout. The desktop request has a 20-second deadline and one concurrent request; the service permits two concurrent requests.
 
+## Copying a source citation
+
+In **Ask a question** and **Search sources**, each returned excerpt has a **Copy source citation** action. It copies one line from that source in the current response. The concept ID and revision are JSON-quoted strings. The SHA-256 identifies the source content. The character range counts Unicode code points from zero, including the start and excluding the end.
+
+```text
+Concept: "meetings/launch-review" · Revision: "reviewed-1" · SHA-256: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb · Characters: [60, 104)
+```
+
+Copying requires no server request. The clipboard contains only these four fields. When clipboard access fails, the source card offers the same citation as selectable text for manual copying.
+
 ## Agent proposals
 
 Governed traversal and MCP responses retain `relationship_authority`; text evidence

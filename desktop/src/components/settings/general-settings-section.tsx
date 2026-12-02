@@ -146,6 +146,7 @@ export function GeneralSettingsSection({
           </Button>
         )}
         detail={liveActive ? "Stop live before changing microphones." : "If your microphone is unavailable, Yap tries the system default first."}
+        id="settings-microphone"
         label="Microphone"
         value={fallbackInput ? `Using ${inputLabel}` : inputLabel || "Check to confirm input"}
       >

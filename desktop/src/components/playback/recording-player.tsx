@@ -11,7 +11,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 
-import { recordingActivityLabel } from "@/components/playback/recording-status";
+import { recordingActivityLabel, recordingRetryTime } from "@/components/playback/recording-status";
 import { roundedMediaSecond, seekRatioFromBounds } from "@/components/playback/recording-seek";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -50,13 +50,15 @@ export function RecordingPlayer({
   const waveformMode = durationSeconds === undefined ? "pending" : "lightweight";
   const recordingStatus = failed
     ? "Playback unavailable"
-    : isRecordingFinished(item.status)
-      ? "Transcript saved"
-      : isRecordingActive(item.status)
-        ? recordingActivityLabel(item.status)
-        : item.status === "failed"
-          ? "Transcription failed"
-          : "Queued";
+    : recordingRetryTime(item)
+      ? "Waiting to retry"
+      : isRecordingFinished(item.status)
+        ? "Transcript saved"
+        : isRecordingActive(item.status)
+          ? recordingActivityLabel(item.status)
+          : item.status === "failed"
+            ? "Transcription failed"
+            : "Queued";
   const playbackAction = failed ? "Retry playback of" : playing ? "Pause recording" : "Play recording";
   const canSeek = !failed && durationSeconds !== undefined && durationSeconds > 0;
 

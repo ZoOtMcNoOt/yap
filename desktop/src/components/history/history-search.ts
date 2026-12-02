@@ -25,11 +25,28 @@ export function* transcriptSearchMatches(text: string, normalizedQuery: string):
     alignedFrom = folded.length - (text.length - suffix);
   }
   const shift = text.length - folded.length;
-  const segments = index < alignedFrom
-    ? new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text)[Symbol.iterator]()
+  const segmenter = index < alignedFrom
+    ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
     : undefined;
+  let sourceOffset = 0;
+  let foldedEnd = 0;
+  // Skip whole blocks before a distant first hit. Cutting only between graphemes preserves
+  // normalization across combining marks and the range of a hit inside a grapheme.
+  const blockSize = 4_096;
+  if (segmenter && index >= blockSize) {
+    const graphemes = segmenter.segment(text);
+    while (index - foldedEnd >= blockSize && sourceOffset + blockSize < text.length) {
+      const boundary = graphemes.containing(sourceOffset + blockSize)!;
+      const nextOffset = boundary.index + boundary.segment.length;
+      const foldedLength = normalizeHistorySearchText(text.slice(sourceOffset, nextOffset)).length;
+      if (foldedEnd + foldedLength > index) break;
+      sourceOffset = nextOffset;
+      foldedEnd += foldedLength;
+    }
+  }
+  const segments = segmenter?.segment(text.slice(sourceOffset))[Symbol.iterator]();
   let current = segments?.next();
-  let foldedEnd = current?.value ? normalizeHistorySearchText(current.value.segment).length : 0;
+  if (current && !current.done) foldedEnd += normalizeHistorySearchText(current.value.segment).length;
   function segmentAt(offset: number) {
     while (current && !current.done && offset >= foldedEnd) {
       current = segments?.next();
@@ -45,7 +62,7 @@ export function* transcriptSearchMatches(text: string, normalizedQuery: string):
       const first = segmentAt(index);
       const last = segmentAt(end - 1);
       if (!first || !last) return;
-      yield { start: first.index, end: last.index + last.segment.length };
+      yield { start: sourceOffset + first.index, end: sourceOffset + last.index + last.segment.length };
     }
     index = folded.indexOf(normalizedQuery, end);
   }

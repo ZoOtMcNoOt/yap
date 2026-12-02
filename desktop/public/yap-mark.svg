@@ -1,6 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect x="2" y="2" width="60" height="60" rx="19" fill="#5143A0"/>
-  <path d="M17 19h30v22H31l-9 7v-7h-5V19Z" fill="#FCFCFE"/>
-  <path d="M23 27v6m6-10v14m6-12v10m6-7v4" stroke="#5143A0" stroke-width="3" stroke-linecap="round"/>
-  <circle cx="47" cy="19" r="6" fill="#C1F1E2"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <rect id="tile" x="1" y="1" width="62" height="62" rx="17" fill="#5143A0"/>
+  <g id="voice-lines" fill="none" stroke-width="6" stroke-linejoin="round">
+    <path stroke="#FCFCFE" d="M10 27h5c5 0 6-11 11-11 6 0 7 12 14 12h13"/>
+    <path stroke="#C1F1E2" d="M10 43h7c6 0 7-11 12-11 6 0 7 12 14 12h5"/>
+  </g>
 </svg>

@@ -61,6 +61,8 @@ pub struct RecordingJobView {
     pub output_path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_attempt_at_ms: Option<u64>,
     pub requires_new_source: bool,
     pub pipeline: RecordingPipelineState,
     pub language_decision: RecordingLanguageDecision,
@@ -90,6 +92,20 @@ impl RecordingJobView {
                 .error_message
                 .clone()
                 .or_else(|| record.error_code.clone()),
+            // Some stage transitions retain the preceding attempt’s deadline.
+            next_attempt_at_ms: record.next_attempt_at_ms.filter(|when| {
+                !record.cancellation_requested
+                    && *when > record.updated_at_ms
+                    && matches!(
+                        record.status,
+                        RecordingJobStatus::Preflighting
+                            | RecordingJobStatus::QueuedServer
+                            | RecordingJobStatus::Preprocessing
+                            | RecordingJobStatus::Uploading
+                            | RecordingJobStatus::ServerProcessing
+                            | RecordingJobStatus::Saving
+                    )
+            }),
             requires_new_source: record.status == RecordingJobStatus::Failed
                 && record.session_origin == SessionOrigin::ImportedFile
                 && crate::jobs::remote::source_replacement_required(

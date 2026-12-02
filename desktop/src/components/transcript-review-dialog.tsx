@@ -66,6 +66,12 @@ export function TranscriptReviewDialog({
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent
         className="h-[min(720px,calc(100vh-40px))] w-[1120px] !max-w-[calc(100vw-40px)] gap-0 overflow-hidden rounded-2xl border-0 bg-card p-0 shadow-[0_24px_80px_rgba(0,0,0,0.22)] duration-150 data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100 motion-reduce:animate-none"
+        onEscapeKeyDown={(event) => {
+          const field = event.target;
+          if (field instanceof HTMLInputElement && field.type === "search" && (field.value || event.isComposing)) {
+            event.preventDefault();
+          }
+        }}
       >
         <DialogHeader className="sr-only">
           <DialogTitle>{item?.name ?? "Recording review"}</DialogTitle>

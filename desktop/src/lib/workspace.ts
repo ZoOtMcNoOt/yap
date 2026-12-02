@@ -2,6 +2,8 @@ const workspaceViews = ["home", "transcribe", "correct", "knowledge"] as const;
 
 export type WorkspaceView = (typeof workspaceViews)[number];
 
+export type SettingsTarget = "server" | "model" | "microphone" | "language";
+
 export type RailAction = WorkspaceView | "details" | "help";
 
 export const workspaceCopy: Record<WorkspaceView, { title: string; description: string }> = {
