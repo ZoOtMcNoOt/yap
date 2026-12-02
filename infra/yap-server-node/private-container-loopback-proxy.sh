@@ -155,6 +155,8 @@ run_private_container_with_loopback_proxy() {
   _yap_container_id_file="$container_id_file"
   _yap_proxy_group_file="$proxy_group_file"
   _yap_requested_exit=0
+  _yap_wait_control=""
+  _yap_wait_pid=""
 
   private_loopback_proxy_stop_group() {
     local process_status=125
@@ -376,6 +378,13 @@ run_private_container_with_loopback_proxy() {
 
   private_loopback_proxy_cleanup() {
     local cleanup_status=0
+    if [ -n "$_yap_wait_control" ]; then
+      exec {_yap_wait_control}>&-
+      _yap_wait_control=""
+    fi
+    if [ -n "$_yap_wait_pid" ]; then
+      wait "$_yap_wait_pid" || true
+    fi
     private_loopback_proxy_stop_container || cleanup_status=1
     private_loopback_proxy_stop_group || cleanup_status=1
     if ss -H -ltn "sport = :$_yap_host_port" | grep -q .; then
@@ -578,18 +587,15 @@ run_private_container_with_loopback_proxy() {
     return 1
   fi
 
-  local container_exit wait_status
-  set +e
-  container_exit="$(docker wait "$_yap_container_id")"
-  wait_status="$?"
-  set -e
-  if [ "$_yap_requested_exit" -ne 0 ]; then
-    container_exit="$_yap_requested_exit"
-  elif [ "$wait_status" -ne 0 ] \
-    || [[ ! "$container_exit" =~ ^[0-9]+$ ]] \
-    || [ "$container_exit" -gt 255 ]; then
-    container_exit=1
-  fi
+  local container_exit=0 helper_directory
+  helper_directory="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+  exec {_yap_wait_control}> >(
+    exec /usr/bin/python3.12 -I -S "$helper_directory/wait-for-private-provider.py" \
+      "$_yap_container_id" "$_yap_proxy_reap_pid" "$_yap_proxy_result_file"
+  )
+  _yap_wait_pid="$!"
+  wait "$_yap_wait_pid" || container_exit="$?"
+  _yap_wait_pid=""
 
   trap - EXIT HUP INT TERM
   local cleanup_status=0

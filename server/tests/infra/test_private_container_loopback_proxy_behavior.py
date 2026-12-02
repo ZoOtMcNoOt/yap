@@ -1247,10 +1247,16 @@ test ! -e {shlex.quote(paths["outer-result"])}
             self._run_linux_harness(bash, harness, timeout=30)
 
     def test_term_to_outer_launcher_retires_owned_runtime(self) -> None:
+        self._assert_runtime_teardown('builtin kill -TERM "$launcher_pid"', 143)
+
+    def test_proxy_exit_fails_launcher_and_retires_owned_runtime(self) -> None:
+        self._assert_runtime_teardown(': >"$proxy_stop"', 1)
+
+    def _assert_runtime_teardown(self, action: str, expected_status: int) -> None:
         bash = find_linux_bash()
         if bash is None:
             self.skipTest(
-                "Linux-compatible bash is unavailable for the shell TERM replay"
+                "Linux-compatible bash is unavailable for the resident teardown replay"
             )
 
         with tempfile.TemporaryDirectory() as temporary:
@@ -1311,6 +1317,7 @@ if [ "$1" = logs ]; then
   exit 0
 fi
 if [ "$1" = wait ]; then
+  test "$2" = "$YAP_TEST_CONTAINER_ID"
   : >"$YAP_TEST_DOCKER_WAIT_READY"
   while [ ! -e "$YAP_TEST_CONTAINER_STOP" ]; do sleep 0.05; done
   printf '%s\n' 143
@@ -1379,12 +1386,12 @@ while [ ! -e "$docker_wait_ready" ]; do
   fi
   sleep 0.05
 done
-builtin kill -TERM -- "-$launcher_pid"
+{action}
 set +e
 wait "$launcher_pid"
 status="$?"
 set -e
-if [ "$status" -ne 143 ]; then
+if [ "$status" -ne {expected_status} ]; then
   cat "$launcher_log" >&2
   echo "launcher status: $status" >&2
   exit 92
@@ -1395,27 +1402,14 @@ if [ ! -e "$container_stop" ] \
   echo "owned container was not stopped" >&2
   exit 93
 fi
+for record in {shlex.quote(paths["proxy.pgid"])}*; do
+  if [ -e "$record" ]; then
+    echo "launcher retained a runtime ownership record after teardown" >&2
+    exit 94
+  fi
+done
 """
-            try:
-                completed = subprocess.run(
-                    [bash],
-                    input=outer_harness.encode("utf-8"),
-                    check=False,
-                    capture_output=True,
-                    timeout=30,
-                )
-            except subprocess.TimeoutExpired as error:
-                output = (error.stdout or b"") + (error.stderr or b"")
-                self.fail(output.decode("utf-8", errors="replace"))
-
-            self.assertEqual(
-                completed.returncode,
-                0,
-                (completed.stdout + completed.stderr).decode(
-                    "utf-8",
-                    errors="replace",
-                ),
-            )
+            self._run_linux_harness(bash, outer_harness, timeout=20)
 
     def _run_linux_harness(
         self,

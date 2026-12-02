@@ -7,6 +7,7 @@ binary_destination=/usr/local/libexec/yap-provider-supervisor
 unit_destination=/etc/systemd/system/yap-provider-supervisor@.service
 agent_launcher_source="$script_dir/agent-vllm-server.sh"
 proxy_helper_source="$script_dir/private-container-loopback-proxy.sh"
+provider_wait_source="$script_dir/wait-for-private-provider.py"
 process_group_source="$script_dir/owned-process-group.sh"
 process_supervisor_source="$script_dir/owned-process-supervisor.py"
 repository_root="$(cd -- "$script_dir/../.." && pwd -P)"
@@ -138,6 +139,7 @@ validate_inputs() {
   for source in \
     "$agent_launcher_source" \
     "$proxy_helper_source" \
+    "$provider_wait_source" \
     "$process_group_source" \
     "$process_supervisor_source" \
     "$profile_source_root/rapid-automation.json" \
@@ -150,6 +152,7 @@ validate_inputs() {
     "$unit_destination" \
     "$agent_launcher_root/agent-vllm-server.sh" \
     "$agent_launcher_root/private-container-loopback-proxy.sh" \
+    "$agent_launcher_root/wait-for-private-provider.py" \
     "$agent_launcher_root/owned-process-group.sh" \
     "$agent_launcher_root/owned-process-supervisor.py" \
     "$profile_python_destination_root/agent_model_snapshot.py" \
@@ -225,6 +228,7 @@ main() {
   install -m 0755 -o root -g root "$YAP_SUPERVISOR_BINARY" "$binary_destination"
   install -d -m 0755 -o root -g root "$agent_launcher_root"
   install -m 0755 -o root -g root "$agent_launcher_source" "$agent_launcher_root/agent-vllm-server.sh"
+  install -m 0644 -o root -g root "$provider_wait_source" "$agent_launcher_root/wait-for-private-provider.py"
   install -m 0755 -o root -g root "$proxy_helper_source" "$agent_launcher_root/private-container-loopback-proxy.sh"
   install -m 0755 -o root -g root "$process_group_source" "$agent_launcher_root/owned-process-group.sh"
   install -m 0755 -o root -g root "$process_supervisor_source" "$agent_launcher_root/owned-process-supervisor.py"
