@@ -141,11 +141,14 @@ test("supported release path binds a default-branch commit to a read-only build 
 
 test("Windows packages verify the native speech archive before compiling the linked runtime", async () => {
   const workflow = await readWorkflow(".github/workflows/desktop-packages.yml");
-  const { steps } = workflowSteps(workflow, "windows");
-  const staged = namedStepIndex(steps, "Stage verified Windows speech runtime");
-  const linked = namedStepIndex(steps, "Run the linked ONNX dependency regression");
-  const installer = namedStepIndex(steps, "Build Windows NSIS debug package");
-  assert.ok(staged < linked && staged < installer);
-  assert.match(steps[staged].run, /stage-desktop-speech-runtime\.py/);
-  assert.match(steps[staged].run, /SHERPA_ONNX_ARCHIVE_DIR/);
+  for (const [job, check] of [
+    ["windows", "Build Windows NSIS debug package"],
+    ["windows-native", "Run the linked ONNX dependency regression"],
+  ]) {
+    const { steps } = workflowSteps(workflow, job);
+    const staged = namedStepIndex(steps, "Stage verified Windows speech runtime");
+    assert.ok(staged < namedStepIndex(steps, check));
+    assert.match(steps[staged].run, /stage-desktop-speech-runtime\.py/);
+    assert.match(steps[staged].run, /SHERPA_ONNX_ARCHIVE_DIR/);
+  }
 });
