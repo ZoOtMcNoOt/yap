@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { installRecordingJourneyBridge } from "./recording-journey-bridge";
 
-type DetectorReply = "cancel" | "cancelAfterExternalInstall" | "wrongFile" | "import";
+type DetectorReply = "cancel" | "cancelAfterExternalInstall" | "cancelWithDelayedStatus" | "wrongFile" | "import";
 
 async function openModelSettings(page: Page, initial: "missing" | "corrupted", replies: DetectorReply[]) {
   await installRecordingJourneyBridge(page, "complete");
@@ -12,11 +12,19 @@ async function openModelSettings(page: Page, initial: "missing" | "corrupted", r
     const original = host.__TAURI_INTERNALS__.invoke;
     let detectorStatus: "missing" | "corrupted" | "ready" = initial;
     let vadStatus = "missing";
+    let delayNextDetectorStatus = false;
     const view = (id: string, status: string) => ({
       id, status, revision: "fixture", expectedBytes: 16, modelPath: "", installActive: false,
     });
     host.__TAURI_INTERNALS__.invoke = async (command, args) => {
-      if (command === "acoustic_language_detector_status") return view("detector", detectorStatus);
+      if (command === "acoustic_language_detector_status") {
+        const observed = view("detector", detectorStatus);
+        if (delayNextDetectorStatus) {
+          delayNextDetectorStatus = false;
+          await new Promise<void>((resolve) => window.addEventListener("release-detector-status", () => resolve(), { once: true }));
+        }
+        return observed;
+      }
       if (command === "acoustic_language_detector_import") {
         const reply = replies.shift();
         if (reply === "wrongFile") throw { code: "MODEL_CORRUPT", message: "/private/selected-file.onnx" };
@@ -25,6 +33,7 @@ async function openModelSettings(page: Page, initial: "missing" | "corrupted", r
           return { outcome: "installed", view: view("detector", detectorStatus) };
         }
         if (reply === "cancelAfterExternalInstall") detectorStatus = "ready";
+        if (reply === "cancelWithDelayedStatus") delayNextDetectorStatus = true;
         return { outcome: "cancelled" };
       }
       if (command === "silero_vad_status") return view("vad", vadStatus);
@@ -75,4 +84,20 @@ test("cancelling re-import preserves damaged or independently installed detector
   await expect(settings.getByText("Needs speech detection", { exact: true })).toBeVisible();
   await expect(choose).toHaveCount(0);
   await expect(imported).toHaveCount(0);
+});
+
+test("a completed picker can reopen while its older health check is pending", async ({ page }) => {
+  const settings = await openModelSettings(page, "missing", ["cancelWithDelayedStatus", "import"]);
+  const choose = settings.getByRole("button", { name: "Import", exact: true });
+  await choose.click();
+  await expect(choose).toBeEnabled();
+  await choose.click();
+  const ready = settings.getByText("Needs speech detection", { exact: true });
+  await expect(ready).toBeVisible();
+  await page.evaluate(async () => {
+    window.dispatchEvent(new Event("release-detector-status"));
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  });
+  await expect(ready).toBeVisible();
+  await expect(choose).toHaveCount(0);
 });
