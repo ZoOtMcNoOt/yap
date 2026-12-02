@@ -56,6 +56,17 @@ struct OriginalWav {
     sha256: String,
 }
 
+impl From<crate::media_protocol::ChosenWavError> for SpeakerPlaybackChoice {
+    fn from(error: crate::media_protocol::ChosenWavError) -> Self {
+        use crate::media_protocol::ChosenWavError;
+        match error {
+            ChosenWavError::Mismatch => Self::Mismatch,
+            ChosenWavError::Retryable => Self::Retryable,
+            ChosenWavError::Unavailable => Self::Unavailable,
+        }
+    }
+}
+
 impl SourceBoundPublishedResult {
     fn selectable_wav(&self) -> Option<OriginalWav> {
         let normalization = self
@@ -289,25 +300,33 @@ impl RecordingJobs {
         pick: impl FnOnce() -> Result<Option<std::path::PathBuf>, ()>,
         media: &crate::media_protocol::MediaOwner,
     ) -> SpeakerPlaybackChoice {
+        use crate::media_protocol::ChosenWavError;
         let current = || {
             self.load_speaker_source(&binding.session_id, &binding.output_path)
-                .ok()
-                .flatten()
+                .map_err(|_| ChosenWavError::Retryable)?
                 .map(|(published, _)| published)
                 .filter(|published| published.bundle.result_sha256 == binding.result_sha256)
                 .and_then(|published| published.selectable_wav())
+                .ok_or(ChosenWavError::Unavailable)
         };
-        let Some(original) = current() else {
-            return SpeakerPlaybackChoice::Unavailable;
+        let original = match current() {
+            Ok(original) => original,
+            Err(error) => return error.into(),
         };
         let selected = match pick() {
             Ok(Some(path)) => path,
             Ok(None) => return SpeakerPlaybackChoice::Cancelled,
-            Err(()) => return SpeakerPlaybackChoice::Unavailable,
+            Err(()) => return SpeakerPlaybackChoice::Retryable,
         };
-        let still_current = || current().as_ref() == Some(&original);
-        if !still_current() {
-            return SpeakerPlaybackChoice::Unavailable;
+        let still_current = || {
+            if current()? == original {
+                Ok(())
+            } else {
+                Err(ChosenWavError::Unavailable)
+            }
+        };
+        if let Err(error) = still_current() {
+            return error.into();
         }
         match media.admit_chosen_wav(
             &selected,
@@ -323,10 +342,7 @@ impl RecordingJobs {
                     verified_playback_path,
                 },
             },
-            Err(crate::media_protocol::ChosenWavError::Mismatch) => SpeakerPlaybackChoice::Mismatch,
-            Err(crate::media_protocol::ChosenWavError::Unavailable) => {
-                SpeakerPlaybackChoice::Unavailable
-            }
+            Err(error) => error.into(),
         }
     }
 

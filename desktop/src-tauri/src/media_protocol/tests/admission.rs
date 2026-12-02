@@ -161,12 +161,14 @@ fn chosen_file_is_verified_before_its_first_read_and_limited_to_one_result() {
     };
     assert_eq!(
         owner.admit_chosen_wav(&path, binding.clone(), bytes.len() as u64, &digest, || {
-            false
+            Err(ChosenWavError::Unavailable)
         }),
         Err(ChosenWavError::Unavailable)
     );
     let url = owner
-        .admit_chosen_wav(&path, binding.clone(), bytes.len() as u64, &digest, || true)
+        .admit_chosen_wav(&path, binding.clone(), bytes.len() as u64, &digest, || {
+            Ok(())
+        })
         .unwrap();
     let raw_alias = url.replace("/verified-media/", "/media/");
     assert_eq!(request(&raw_alias, "GET", None).status, 404);

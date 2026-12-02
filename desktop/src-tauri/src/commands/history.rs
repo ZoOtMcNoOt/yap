@@ -209,7 +209,7 @@ pub(crate) async fn history_choose_speaker_playback(
         return Ok(SpeakerPlaybackChoice::Unavailable);
     }
     let Ok(_permit) = owner.picker_gate.try_acquire() else {
-        return Ok(SpeakerPlaybackChoice::Unavailable);
+        return Ok(SpeakerPlaybackChoice::Retryable);
     };
     tauri::async_runtime::spawn_blocking(move || {
         app.state::<RecordingJobs>().choose_speaker_playback(
@@ -232,7 +232,7 @@ pub(crate) async fn history_choose_speaker_playback(
         )
     })
     .await
-    .map_err(|_| speaker_transcript_load_error("The recording chooser stopped."))
+    .or(Ok(SpeakerPlaybackChoice::Retryable))
 }
 
 #[tauri::command]

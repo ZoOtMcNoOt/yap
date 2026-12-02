@@ -45,6 +45,7 @@ pub(crate) struct SpeakerPlaybackBinding {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum ChosenWavError {
     Mismatch,
+    Retryable,
     Unavailable,
 }
 
@@ -152,7 +153,7 @@ impl MediaOwner {
         binding: SpeakerPlaybackBinding,
         expected_length: u64,
         expected_sha256: &str,
-        recheck_result: impl FnOnce() -> bool,
+        recheck_result: impl FnOnce() -> Result<(), ChosenWavError>,
     ) -> Result<String, ChosenWavError> {
         if !path
             .extension()
@@ -161,26 +162,28 @@ impl MediaOwner {
             return Err(ChosenWavError::Mismatch);
         }
         let source =
-            authorize_playback_source(path, None).map_err(|_| ChosenWavError::Unavailable)?;
+            authorize_playback_source(path, None).map_err(|_| ChosenWavError::Retryable)?;
         if source.mime != "audio/wav" || source.byte_length() != expected_length {
             return Err(ChosenWavError::Mismatch);
         }
         let proof =
             verified::VerifiedWav::inspect(&source.file, expected_length, expected_sha256, || true)
-                .ok_or(ChosenWavError::Mismatch)?;
-        if !source.is_unchanged() || !recheck_result() {
-            return Err(ChosenWavError::Unavailable);
+                .map_err(|_| ChosenWavError::Retryable)?;
+        if !source.is_unchanged() {
+            return Err(ChosenWavError::Retryable);
         }
+        let proof = proof.ok_or(ChosenWavError::Mismatch)?;
+        recheck_result()?;
         let authority = self
             .ensure_server()
-            .map_err(|_| ChosenWavError::Unavailable)?;
+            .map_err(|_| ChosenWavError::Retryable)?;
         let mut entry = MediaEntry::new(source, self.inner.now());
         entry.verified = std::sync::OnceLock::from(proof);
         entry.speaker_binding = Some(binding);
         let token = self
             .inner
             .insert_admission(entry)
-            .map_err(|_| ChosenWavError::Unavailable)?;
+            .map_err(|_| ChosenWavError::Retryable)?;
         Ok(format!("http://{authority}/verified-media/{token}"))
     }
 
@@ -241,7 +244,8 @@ impl MediaOwner {
                 entry.byte_length(),
                 source_sha256,
                 current,
-            )?;
+            )
+            .ok()??;
             if !recheck_result() || !current() || !entry.source_is_unchanged() {
                 return None;
             }

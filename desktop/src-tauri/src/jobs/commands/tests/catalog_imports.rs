@@ -468,7 +468,16 @@ fn completed_remote_catalog_revalidates_the_immutable_result_before_history_proj
         jobs.choose_speaker_playback(binding.clone(), || Ok(None), &media),
         SpeakerPlaybackChoice::Cancelled
     );
+    assert_eq!(
+        jobs.choose_speaker_playback(binding.clone(), || Err(()), &media),
+        SpeakerPlaybackChoice::Retryable
+    );
     let renamed = dir.join("found original.wav");
+    assert_eq!(
+        jobs.choose_speaker_playback(binding.clone(), || Ok(Some(renamed.clone())), &media),
+        SpeakerPlaybackChoice::Retryable
+    );
+    assert_eq!(media.active_admission_count_for_test(), 0);
     let original = fs::read(&source_path).unwrap();
     let mut wrong = original.clone();
     wrong[44] ^= 1;
@@ -517,7 +526,7 @@ fn completed_remote_catalog_revalidates_the_immutable_result_before_history_proj
             },
             &media
         ),
-        SpeakerPlaybackChoice::Unavailable
+        SpeakerPlaybackChoice::Retryable
     );
     fs::write(result_path, saved_result).unwrap();
     assert_eq!(media.active_admission_count_for_test(), 0);

@@ -99,6 +99,7 @@ pub(crate) enum SpeakerPlaybackChoice {
     Ready { timeline: SpeakerPlaybackTimeline },
     Cancelled,
     Mismatch,
+    Retryable,
     Unavailable,
 }
 
