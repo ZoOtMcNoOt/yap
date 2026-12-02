@@ -41,11 +41,15 @@ $handle = Wait-For "installed Yap workspace" {
     if ($window) { $window.Current.NativeWindowHandle }
 }
 $workspace = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$handle)
-function Element($Root, [string]$Name, $Type) {
+function Element($Root, [string]$Name, $Type, [switch]$KeyboardFocusable) {
     $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Name)
     if ($Type) {
         $typeCondition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, $Type)
         $condition = [Windows.Automation.AndCondition]::new($condition, $typeCondition)
+    }
+    if ($KeyboardFocusable) {
+        $focusCondition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::IsKeyboardFocusableProperty, $true)
+        $condition = [Windows.Automation.AndCondition]::new($condition, $focusCondition)
     }
     $Root.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
 }
@@ -141,14 +145,16 @@ switch ($Action) {
             }
             if ($result -ceq "copied") { break }
         }
-        $label = if ($Action -ceq "copyReference") { "Proposal reference" } else { "Review package SHA-256" }
-        $field = Wait-For $label { Element $workspace $label ([Windows.Automation.ControlType]::Edit) }
+        $label = switch ($Action) {
+            "copyReference" { "Proposal reference" }
+            "copyChecksum" { "Review package SHA-256" }
+            "copyPath" { "Saved file path" }
+        }
+        $fieldType = if ($Action -cne "copyPath") { [Windows.Automation.ControlType]::Edit }
+        $field = Wait-For $label { Element $workspace $label $fieldType -KeyboardFocusable }
         $field.SetFocus()
         $null = Wait-For "focused $label" { $field.Current.HasKeyboardFocus }
-        if ($Action -ceq "copyPath") {
-            [Windows.Forms.SendKeys]::SendWait("{TAB}")
-            $null = Wait-For "focused saved file path" { -not $field.Current.HasKeyboardFocus }
-        } else { [Windows.Forms.SendKeys]::SendWait("^a") }
+        if ($Action -cne "copyPath") { [Windows.Forms.SendKeys]::SendWait("^a") }
         [Windows.Forms.SendKeys]::SendWait("^c")
         $null = Wait-For "expected value on the independent Windows clipboard" {
             $copied = [Windows.Forms.Clipboard]::GetText()
