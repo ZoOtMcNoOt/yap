@@ -1,7 +1,6 @@
 use crate::live::runtime::LiveRuntime;
-use crate::{authorization, live, runtime_policy, stt};
+use crate::{authorization, live, native_file_dialog, runtime_policy, stt};
 use tauri::Emitter;
-use tauri_plugin_dialog::DialogExt;
 
 #[tauri::command]
 pub(super) fn setup_status(
@@ -248,7 +247,6 @@ pub(super) async fn acoustic_language_detector_status(
 #[tauri::command]
 pub(super) async fn acoustic_language_detector_import(
     window: tauri::WebviewWindow,
-    app: tauri::AppHandle,
     live_state: tauri::State<'_, live::LiveSessionState>,
     live_runtime: tauri::State<'_, LiveRuntime>,
     install_state: tauri::State<
@@ -260,23 +258,22 @@ pub(super) async fn acoustic_language_detector_import(
     stt::dispatch::SttCommandError,
 > {
     authorization::ensure_main_stt(&window)?;
-    let picker_app = app.clone();
+    let picker_window = window.clone();
     let selected = tauri::async_runtime::spawn_blocking(move || {
-        picker_app
-            .dialog()
-            .file()
-            .set_title("Choose the verified AmberNet language detector")
-            .add_filter("AmberNet ONNX model", &["onnx"])
-            .blocking_pick_file()
+        native_file_dialog::choose_local_file(
+            &picker_window,
+            native_file_dialog::Action::Open,
+            "Choose the verified AmberNet language detector",
+            "AmberNet ONNX model",
+            "onnx",
+        )
     })
     .await
-    .map_err(|_| stt::dispatch::SttCommandError::from(stt::error::SttError::SidecarCrash))?;
-    let Some(selected) = selected else {
+    .map_err(|_| stt::dispatch::SttCommandError::from(stt::error::SttError::SidecarCrash))?
+    .map_err(|_| stt::dispatch::SttCommandError::from(stt::error::SttError::ModelMissing))?;
+    let Some(source_path) = selected else {
         return acoustic_language_detector_status(window, install_state).await;
     };
-    let source_path = selected
-        .into_path()
-        .map_err(|_| stt::dispatch::SttCommandError::from(stt::error::SttError::ModelMissing))?;
     let _model_mutation = begin_language_support_mutation(&live_state, &live_runtime)?;
     let operation = install_state
         .begin()
