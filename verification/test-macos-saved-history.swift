@@ -205,7 +205,7 @@ func goToPath(_ path: String, saveOperation: String? = nil) throws {
         guard let role = attribute(field, kAXRoleAttribute) as? String,
               [kAXTextFieldRole, kAXComboBoxRole].contains(role),
               let value = attribute(field, kAXValueAttribute) as? String,
-              !value.hasPrefix("transcript"), !value.hasPrefix("correction-") else { return false }
+              !value.hasPrefix("transcript"), !value.hasPrefix("correction-"), !value.hasPrefix("live-s-") else { return false }
         pathField = field
         if value == path { return true }
         guard AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, path as CFString) == .success else {
@@ -405,10 +405,15 @@ func exerciseSavedWavCopy(_ source: URL, directory: URL, transcript: String) thr
     }
 
     try openFromReader()
-    try waitFor("Cancel in the native Save panel") {
+    try waitFor("native Save panel for the WAV copy") { find(app, role: kAXButtonRole, label: "Save") != nil }
+    try goToPath(directory.path, saveOperation: label)
+    try waitFor("Cancel in the native Save panel at the chosen WAV destination") {
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
-              let save = find(app, role: kAXButtonRole, label: "Save"),
+              let save = find(app, role: kAXButtonRole, label: "Save", enabledOnly: true),
               let panel = containingPanel(save),
+              [kAXPopUpButtonRole, kAXButtonRole, kAXStaticTextRole].contains(where: {
+                  find(panel, role: $0, label: directory.lastPathComponent) != nil
+              }),
               let cancel = find(panel, role: kAXButtonRole, label: "Cancel", enabledOnly: true) else { return false }
         try press(cancel, "Cancel WAV copy")
         return true
