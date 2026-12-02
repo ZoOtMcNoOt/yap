@@ -43,8 +43,17 @@ launch() {
   python3 "$checks/test-desktop-package.py" --macos-app "$applications/Yap.app" --test-home "$test_home" "$@"
 }
 
+run_installed_check() {
+  local app="$applications/Yap.app" binary
+  binary=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")
+  python3 "$checks/$1" "$app/Contents/MacOS/$binary"
+}
+
 install_copy "$1"
 if [[ $mode == --recovery ]]; then
+  if [[ ${YAP_CHECK_FIRST_RUN:-} == true ]]; then
+    run_installed_check test-installed-first-run.py
+  fi
   launch
   python3 "$checks/package-profile.py" seed "$profile"
   rm -rf "$applications/Yap.app"
@@ -55,9 +64,7 @@ if [[ $mode == --recovery ]]; then
   python3 "$checks/package-profile.py" verify "$profile"
   swift "$checks/test-macos-reopen.swift" "$applications/Yap.app" "$test_home/hidden-launch"
 elif [[ $mode == --connection-review ]]; then
-  app="$applications/Yap.app"
-  binary=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")
-  python3 "$checks/test-installed-review.py" "$app/Contents/MacOS/$binary"
+  run_installed_check test-installed-review.py
 else
   controls="$RUNNER_TEMP/dictation-controls"
   profiler="$checks/../desktop/src-tauri/target/debug/examples/nemotron_profile"

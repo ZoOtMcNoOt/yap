@@ -174,6 +174,12 @@ pub(crate) fn ensure_surface_for(
         position(app, &window, width)?;
         apply_visible_region(&window, width, height)?;
         IDLE_COLLAPSED_ACTIVE.store(surface == "collapsed", Ordering::Release);
+        // On macOS showing a visible NSWindow makes it key. Refreshing the pill
+        // must leave keyboard focus in the workspace or the user's current app.
+        #[cfg(target_os = "macos")]
+        if window.is_visible().unwrap_or(false) {
+            return Ok(());
+        }
         window
             .show()
             .map_err(|err| format!("Failed to show live overlay: {err}"))?;

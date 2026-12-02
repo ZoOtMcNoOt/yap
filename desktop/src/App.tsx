@@ -49,6 +49,14 @@ export default function App() {
   const [recordingLanguageOptionId, setRecordingLanguageOptionId] = useState<string | null>(null);
   const workspaceHeadingRef = useRef<HTMLHeadingElement>(null);
   const importHeadingRef = useRef<HTMLHeadingElement>(null);
+  const focusImportsOnMount = useRef(false);
+  const attachImportHeading = useCallback((heading: HTMLHeadingElement | null) => {
+    importHeadingRef.current = heading;
+    if (heading && focusImportsOnMount.current) {
+      focusImportsOnMount.current = false;
+      heading.focus();
+    }
+  }, []);
   const queueFailureRef = useRef<HTMLDivElement>(null);
   const settingsRefreshRef = useRef<() => Promise<void>>(async () => undefined);
   const {
@@ -253,7 +261,8 @@ export default function App() {
 
   function showImportOptions() {
     goToTranscribe();
-    requestAnimationFrame(() => importHeadingRef.current?.focus());
+    if (importHeadingRef.current) importHeadingRef.current.focus();
+    else focusImportsOnMount.current = true;
   }
 
   async function pickFiles() {
@@ -431,7 +440,7 @@ export default function App() {
       {workspaceView === "transcribe" ? (
         <DropHero
           canPickFiles={canPickFiles}
-          headingRef={importHeadingRef}
+          headingRef={attachImportHeading}
           dragging={recordingDrop.dragging}
           onDragLeave={recordingDrop.onDragLeave}
           onDragOver={recordingDrop.onDragOver}
@@ -505,9 +514,10 @@ export default function App() {
         fallbackModel={settings.fallback.model}
         onFinish={(destination) => {
           workspaceHeadingRef.current?.focus();
-          if (destination === "home" || destination === "transcribe") {
+          if (destination === "transcribe") {
+            showImportOptions();
+          } else if (destination === "home") {
             openWorkspace(destination);
-            if (destination === "transcribe") requestAnimationFrame(() => importHeadingRef.current?.focus());
           } else if (destination) {
             openWorkspace("details", destination);
           }

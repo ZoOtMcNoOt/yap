@@ -28,7 +28,7 @@ test("missing model first run has one modal and a usable route to the queue", as
   await expect(welcome.getByRole("button", { name: "Set up local model" })).toBeVisible();
   await welcome.getByRole("button", { name: "View recording queue" }).click();
   await expect(welcome).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Set up recording imports" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Set up recording imports" })).toBeFocused();
   await expect(page.getByText("Waiting in queue", { exact: true })).toBeVisible();
   await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
   await expectNoImplicitSetup(page);
