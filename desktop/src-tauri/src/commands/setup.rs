@@ -244,6 +244,13 @@ pub(super) async fn acoustic_language_detector_status(
     Ok(view)
 }
 
+#[derive(serde::Serialize)]
+#[serde(tag = "outcome", content = "view", rename_all = "camelCase")]
+pub(super) enum AcousticLanguageDetectorImport {
+    Cancelled,
+    Installed(stt::ambernet_language_detector::AcousticLanguageDetectorView),
+}
+
 #[tauri::command]
 pub(super) async fn acoustic_language_detector_import(
     window: tauri::WebviewWindow,
@@ -253,10 +260,7 @@ pub(super) async fn acoustic_language_detector_import(
         '_,
         stt::ambernet_language_detector::AcousticLanguageDetectorInstallState,
     >,
-) -> Result<
-    stt::ambernet_language_detector::AcousticLanguageDetectorView,
-    stt::dispatch::SttCommandError,
-> {
+) -> Result<AcousticLanguageDetectorImport, stt::dispatch::SttCommandError> {
     authorization::ensure_main_stt(&window)?;
     let picker_window = window.clone();
     let selected = tauri::async_runtime::spawn_blocking(move || {
@@ -284,7 +288,7 @@ pub(super) async fn acoustic_language_detector_import(
     .map_err(|_| stt::dispatch::SttCommandError::from(stt::error::SttError::SidecarCrash))?
     .map_err(|_| stt::dispatch::SttCommandError::from(stt::error::SttError::ModelMissing))?;
     let Some(source_path) = selected else {
-        return acoustic_language_detector_status(window, install_state).await;
+        return Ok(AcousticLanguageDetectorImport::Cancelled);
     };
     let _model_mutation = begin_language_support_mutation(&live_state, &live_runtime)?;
     let operation = install_state
@@ -297,6 +301,7 @@ pub(super) async fn acoustic_language_detector_import(
     .await;
     install_state.finish(&operation);
     finish_auxiliary_model_operation(joined, &operation)
+        .map(AcousticLanguageDetectorImport::Installed)
 }
 
 #[tauri::command]

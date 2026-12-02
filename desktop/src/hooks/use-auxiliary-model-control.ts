@@ -4,6 +4,7 @@ import { toast } from "sonner";
 
 import type {
   AuxiliaryModelDownloadProgress,
+  AuxiliaryModelInstallResult,
   AuxiliaryModelView,
 } from "@/lib/setup-model";
 
@@ -21,7 +22,7 @@ export type AuxiliaryModelControl<View extends AuxiliaryModelView = AuxiliaryMod
 
 type AuxiliaryModelPort<View extends AuxiliaryModelView> = {
   cancelInstall: () => Promise<View>;
-  install: () => Promise<View>;
+  install: () => Promise<AuxiliaryModelInstallResult<View>>;
   listenProgress?: (
     onProgress: (progress: AuxiliaryModelDownloadProgress) => void,
   ) => Promise<() => void>;
@@ -31,7 +32,7 @@ type AuxiliaryModelPort<View extends AuxiliaryModelView> = {
 };
 
 type AuxiliaryModelCopy = {
-  installFailure: string;
+  installFailure: (error: unknown) => string | null;
   installed: string;
   noun: string;
   removeFailure: string;
@@ -86,16 +87,19 @@ export function useAuxiliaryModelControl<View extends AuxiliaryModelView>(
     if (!isTauri() || action !== null) return;
     setAction("install");
     setProgress(null);
-    setView((current) => current ? { ...current, installActive: true } : current);
     try {
-      setView(await port.install());
-      toast.success(copy.installed);
+      const result = await port.install();
+      if (result.outcome === "installed") {
+        setView(result.view);
+        toast.success(copy.installed);
+      }
     } catch (error) {
-      toast.error(`${copy.installFailure}: ${String(error)}`);
+      const message = copy.installFailure(error);
+      if (message) toast.error(message);
     } finally {
+      await refresh().catch(() => undefined);
       setAction(null);
       setProgress(null);
-      await refresh().catch(() => undefined);
     }
   }, [action, copy, port, refresh]);
 
