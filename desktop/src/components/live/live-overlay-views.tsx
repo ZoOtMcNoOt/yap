@@ -189,10 +189,10 @@ function ExpandedOverlayView({
         <IslandInlineButton label="Start dictating" onClick={onStart}>
           <Microphone className="size-[18px]" weight="bold" />
         </IslandInlineButton>
-        <IslandInlineButton label="Open scratch" onClick={onOpenScratch}>
+        <IslandInlineButton label="Open recording library" onClick={onOpenScratch}>
           <ChatText className="size-4" weight="bold" />
         </IslandInlineButton>
-        <IslandInlineButton label="Open transform" onClick={onOpenTransform}>
+        <IslandInlineButton label="Open transcript correction" onClick={onOpenTransform}>
           <Sparkle className="size-4" weight="bold" />
         </IslandInlineButton>
       </div>

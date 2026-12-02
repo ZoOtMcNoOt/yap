@@ -59,9 +59,9 @@ test("a first-run island already revealed by native opens Home from the screen e
   await page.goto("/?window=live-overlay");
   await expect(page.getByTestId("live-overlay-island")).toHaveAttribute("data-overlay-revealed", "true");
   await page.mouse.move(90, 5);
-  const scratch = page.getByRole("button", { name: "Open scratch" });
-  await expect(scratch).toBeInViewport({ ratio: 1 });
-  await scratch.click();
+  const library = page.getByRole("button", { name: "Open recording library" });
+  await expect(library).toBeInViewport({ ratio: 1 });
+  await library.click();
   await expect.poll(() => page.evaluate(() => (window as Window & { openedWorkspace?: string }).openedWorkspace))
     .toBe("home");
 });
@@ -327,12 +327,12 @@ test("the collapsed island expands downward without taking focus", async ({ page
   await expectExactFrame(root, frames.expanded);
   await expectSameFrame(root, island);
   await expect(page.getByRole("button", { name: "Start dictating" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Open scratch" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Open transform" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open recording library" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open transcript correction" })).toBeVisible();
   await expectControlsInside(island, [
     page.getByRole("button", { name: "Start dictating" }),
-    page.getByRole("button", { name: "Open scratch" }),
-    page.getByRole("button", { name: "Open transform" }),
+    page.getByRole("button", { name: "Open recording library" }),
+    page.getByRole("button", { name: "Open transcript correction" }),
   ]);
   // Visual evidence is captured with the design refresh. The former pixel
   // baseline describes the retired palette; geometry, focus and motion gates
@@ -350,8 +350,8 @@ test("keyboard focus expands the island and exposes 40-pixel primary actions", a
 
   const actions = [
     page.getByRole("button", { name: "Start dictating" }),
-    page.getByRole("button", { name: "Open scratch" }),
-    page.getByRole("button", { name: "Open transform" }),
+    page.getByRole("button", { name: "Open recording library" }),
+    page.getByRole("button", { name: "Open transcript correction" }),
   ];
   await page.keyboard.press("Tab");
   await expect(actions[0]).toBeFocused();
@@ -380,8 +380,8 @@ test("focused Start dictating preserves native Enter activation", async ({ page 
 
 test("focused workspace controls preserve native Enter and Space activation", async ({ page }) => {
   for (const action of [
-    { key: "Enter", label: "Open scratch", tabs: 2, workspace: "home" },
-    { key: "Space", label: "Open transform", tabs: 3, workspace: "correct" },
+    { key: "Enter", label: "Open recording library", tabs: 2, workspace: "home" },
+    { key: "Space", label: "Open transcript correction", tabs: 3, workspace: "correct" },
   ]) {
     await openOverlayPreview(page);
     await installInvokeCapture(page);
@@ -393,6 +393,7 @@ test("focused workspace controls preserve native Enter and Space activation", as
       await page.keyboard.press("Tab");
     }
     await expect(control).toBeFocused();
+    await expect(control).toHaveAttribute("title", action.label);
 
     await page.keyboard.press(action.key);
 
