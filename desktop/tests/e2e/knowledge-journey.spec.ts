@@ -458,6 +458,14 @@ test("each answer passage is read once beside its own keyboard-accessible citati
   await page.keyboard.press("Enter");
   await expect(second.getByText("decisions/launch-approval", { exact: true })).toBeVisible();
   await expect(second.getByText(`reviewed-1 · characters 60–${60 + Array.from(secondPassage).length}`)).toBeVisible();
+  await page.keyboard.press("Tab");
+  const copyPassage = second.getByRole("button", { name: "Copy passage with citation for Source 2" });
+  await expect(copyPassage).toBeFocused();
+  await page.keyboard.press("Enter");
+  const citation = `Concept: "decisions/launch-approval" · Revision: "reviewed-1" · SHA-256: ${"b".repeat(64)} · Characters: [60, ${60 + Array.from(secondPassage).length})`;
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(`${secondPassage}\n\n${citation}`);
+  await page.keyboard.press("Shift+Tab");
+  await expect(details).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(second.getByText("decisions/launch-approval", { exact: true })).toBeHidden();
   await expect(details).toBeFocused();
@@ -500,6 +508,11 @@ test("copies one reviewed source and recovers a denied Ask citation until the ac
   const second = `Concept: "decisions/launch-approval" · Revision: "reviewed-1" · SHA-256: ${digest} · Characters: [60, 104)`;
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(second);
 
+  await page.getByRole("region", { name: "Permission-safe knowledge evidence" }).getByText("Source 2 details", { exact: true }).click();
+  const copyPassage = page.getByRole("button", { name: "Copy passage with citation for Source 2" });
+  await copyPassage.click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(`${launchEvidenceText}\n\n${second}`);
+
   await page.getByRole("tab", { name: "Ask a question" }).click();
   await page.getByRole("textbox", { name: "What do you want to know?" }).fill("When was the launch approved?");
   await page.getByRole("button", { name: "Ask Analyst" }).click();
@@ -518,11 +531,23 @@ test("copies one reviewed source and recovers a denied Ask citation until the ac
   await page.evaluate(() => Reflect.deleteProperty(navigator, "clipboard"));
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(first);
 
+  await page.getByRole("list", { name: "Cited passages" }).getByText("Source 1 details", { exact: true }).click();
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined }));
+  await page.getByRole("button", { name: "Copy passage with citation for Source 1" }).click();
+  const passageField = page.getByRole("textbox", { name: "Passage with citation" });
+  await expect(passageField).toBeFocused();
+  const passageWithCitation = `${launchEvidenceText}\n\n${first}`;
+  await expect(passageField).toHaveValue(passageWithCitation);
+  await page.evaluate(() => Reflect.deleteProperty(navigator, "clipboard"));
+  await page.keyboard.press("ControlOrMeta+c");
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(passageWithCitation);
+
   await page.evaluate(() => {
     (globalThis as unknown as {
       __knowledgeJourney: { recheckConnection: (revision: string) => void };
     }).__knowledgeJourney.recheckConnection("2");
   });
+  await expect(passageField).toHaveCount(0);
   await expect(manual).toHaveCount(0);
   await expect(copyFirst).toHaveCount(0);
   await page.getByRole("tab", { name: "Search sources" }).click();
