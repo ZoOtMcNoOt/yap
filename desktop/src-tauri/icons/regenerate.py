@@ -11,6 +11,27 @@ DESKTOP = ICONS.parent.parent
 MASTER = DESKTOP / "public" / "yap-mark.svg"
 
 
+def stabilize_icns(path):
+    data = path.read_bytes()
+    if len(data) < 8 or data[:4] != b"icns" or int.from_bytes(data[4:8], "big") != len(data):
+        raise ValueError("Invalid ICNS file header or length")
+
+    chunks = []
+    offset = 8
+    while offset < len(data):
+        if len(data) - offset < 8:
+            raise ValueError("Truncated ICNS chunk header")
+        length = int.from_bytes(data[offset + 4:offset + 8], "big")
+        end = offset + length
+        if length < 8 or end > len(data):
+            raise ValueError("Invalid ICNS chunk length")
+        chunks.append(data[offset:end])
+        offset = end
+
+    # The Tauri encoder emits the same icon chunks in varying order.
+    path.write_bytes(data[:8] + b"".join(sorted(chunks)))
+
+
 def main():
     pnpm = shutil.which("pnpm")
     if pnpm is None:
@@ -27,6 +48,7 @@ def main():
             )
 
         render(MASTER)
+        stabilize_icns(output / "icon.icns")
         desktop_names = ["32x32.png", "128x128.png", "128x128@2x.png", "icon.png", "icon.ico", "icon.icns", "StoreLogo.png"]
         desktop_names.extend(f"Square{n}x{n}Logo.png" for n in (30, 44, 71, 89, 107, 142, 150, 284, 310))
         for name in desktop_names:
