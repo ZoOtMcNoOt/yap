@@ -19,6 +19,7 @@ import {
 } from "@/lib/setup-model-state";
 import {
   cancelFallbackModelInstall,
+  fallbackInstallFailure,
   fallbackModelStatus,
   installFallbackModel,
   listenFallbackModelProgress,
@@ -49,6 +50,8 @@ export function useSettingsControl({
   const [fallbackModel, setFallbackModel] = useState<FallbackModelView | null>(null);
   const [modelInstalled, setModelInstalled] = useState(false);
   const [fallbackCommandPending, setFallbackCommandPending] = useState(false);
+  const [fallbackInstallError, setFallbackInstallError] = useState<string>();
+  const installAttempt = useRef(0);
   const fallbackEnabledRef = useRef(fallbackEnabled);
   const modelInstalledRef = useRef(modelInstalled);
   const callbacksRef = useRef({ onStatusChange });
@@ -99,6 +102,9 @@ export function useSettingsControl({
     fallbackEnabledRef.current = projection.fallbackEnabled;
     modelInstalledRef.current = projection.modelInstalled;
     setFallbackModel(view);
+    if (view.status === "ready" || view.status === "disabled" || view.status === "downloading" || view.status === "verifying") {
+      setFallbackInstallError(undefined);
+    }
     callbacksRef.current.onStatusChange(projection.status);
     setAuth(projection.auth);
     setFallbackEnabled(projection.fallbackEnabled);
@@ -187,29 +193,32 @@ export function useSettingsControl({
   const installFallback = useCallback(async (options: { force?: boolean } = {}) => {
     if (!isTauri() || fallbackModelBusy) return;
 
+    const attempt = ++installAttempt.current;
+    setFallbackInstallError(undefined);
     setFallbackCommandPending(true);
     fallbackEnabledRef.current = true;
     setFallbackEnabled(true);
     callbacksRef.current.onStatusChange("Installing local fallback");
     try {
       const view = await installFallbackModel({ force: options.force });
+      if (attempt !== installAttempt.current) return;
       applyFallbackModelView(view, { fallbackEnabled: true });
       if (view.status === "ready") {
         toast.success(options.force ? "Local fallback reinstalled" : "Local fallback installed");
-      } else {
-        toast.info(view.message ?? "Local fallback install did not complete");
       }
     } catch (error) {
-      toast.error(`Install failed: ${String(error)}`);
+      if (attempt !== installAttempt.current) return;
+      setFallbackInstallError(fallbackInstallFailure(error));
       await refresh();
     } finally {
-      setFallbackCommandPending(false);
+      if (attempt === installAttempt.current) setFallbackCommandPending(false);
     }
   }, [applyFallbackModelView, fallbackModelBusy, refresh]);
 
   const removeFallback = useCallback(async () => {
     if (!isTauri() || fallbackModelBusy) return;
 
+    setFallbackInstallError(undefined);
     setFallbackCommandPending(true);
     try {
       const view = await removeFallbackModel();
@@ -230,6 +239,7 @@ export function useSettingsControl({
   const setFallbackEnabledSetting = useCallback(async (enabled: boolean) => {
     if (!isTauri() || fallbackModelBusy) return;
 
+    setFallbackInstallError(undefined);
     setFallbackCommandPending(true);
     try {
       const view = await setFallbackModelEnabled(enabled);
@@ -249,25 +259,32 @@ export function useSettingsControl({
 
   const cancelFallbackInstall = useCallback(async () => {
     if (!isTauri() || fallbackModel?.status !== "downloading") return;
+    const attempt = ++installAttempt.current;
+    setFallbackInstallError(undefined);
     setFallbackCommandPending(true);
     try {
       const view = await cancelFallbackModelInstall();
+      if (attempt !== installAttempt.current) return;
       applyFallbackModelView(view, { fallbackEnabled: true });
       if (view.status !== "missing" && view.status !== "error") {
-        applyFallbackModelView(await fallbackModelStatus(), { fallbackEnabled: true });
+        const current = await fallbackModelStatus();
+        if (attempt !== installAttempt.current) return;
+        applyFallbackModelView(current, { fallbackEnabled: true });
       }
       toast.success("Local fallback cancellation requested");
-    } catch (error) {
-      toast.error(`Cancel failed: ${String(error)}`);
+    } catch {
+      if (attempt !== installAttempt.current) return;
+      toast.error("Couldn’t cancel the model download. Try again.");
       await refresh();
     } finally {
-      setFallbackCommandPending(false);
+      if (attempt === installAttempt.current) setFallbackCommandPending(false);
     }
   }, [applyFallbackModelView, fallbackModel?.status, refresh]);
 
   const verifyFallback = useCallback(async () => {
     if (!isTauri() || fallbackModelBusy) return;
 
+    setFallbackInstallError(undefined);
     setFallbackCommandPending(true);
     try {
       const view = await verifyFallbackModel();
@@ -316,6 +333,7 @@ export function useSettingsControl({
       actionPending: fallbackCommandPending,
       cancelInstall: cancelFallbackInstall,
       install: installFallback,
+      installError: fallbackInstallError,
       model: fallbackModel,
       openFolder: openFallbackFolder,
       remove: removeFallback,

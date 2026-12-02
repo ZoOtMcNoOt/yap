@@ -500,6 +500,41 @@ test("local model install failure/retry/cancel and ready projection stay indepen
   expect((await calls(page)).some((entry) => entry.command === "sign_in_to_server")).toBe(false);
 });
 
+test("a damaged local model keeps repair guidance with the retry and leaves saved transcripts readable", async ({ page }) => {
+  await installWorkspaceAcceptanceBridge(page, { serverState: "offline", modelLifecycle: "damaged" });
+  await page.goto("/");
+  const settings = page.getByRole("button", { name: "Settings", exact: true });
+  await settings.click();
+  const model = page.getByRole("group", { name: "On-device dictation" });
+  const repair = model.getByRole("button", { name: "Repair", exact: true });
+  await expect(repair).toHaveAccessibleDescription(/may download replacement files/);
+  expect((await calls(page)).some(call => call.command === "fallback_model_install")).toBe(false);
+
+  await repair.focus();
+  await repair.press("Enter");
+  const error = model.getByRole("alert");
+  await expect(error).toHaveText(/Couldn’t download or save the model files/);
+  await expect(repair).toHaveAccessibleDescription(await error.innerText());
+  await expect(page.locator("body")).not.toContainText(/private\/model-cache|\[object Object\]/);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Review recording restored.mp3" }).click();
+  await expect(page.getByRole("dialog", { name: "restored.mp3" }).locator("pre")).toHaveText(journeyTranscript);
+  await page.keyboard.press("Escape");
+  await settings.click();
+  await expect(error).toBeVisible();
+
+  await repair.click();
+  await expect(error).toHaveCount(0);
+  await model.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(repair).toBeEnabled();
+  await expect(error).toHaveCount(0);
+  await repair.click();
+  await expect(model.getByText("Ready", { exact: true })).toBeVisible();
+  await expect(model.getByRole("button", { name: "Verify", exact: true })).toBeEnabled();
+  await expect(error).toHaveCount(0);
+  expect((await calls(page)).filter(call => call.command === "fallback_model_install")).toHaveLength(3);
+});
+
 test("Settings can stop capture while local model startup is pending", async ({ page }) => {
   await installWorkspaceAcceptanceBridge(page);
   await page.addInitScript(() => {

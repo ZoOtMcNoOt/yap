@@ -47,6 +47,7 @@ export type SettingsSheetProps = {
   busy: boolean;
   fallbackActionPending: boolean;
   fallbackModel: FallbackModelView | null;
+  fallbackInstallError?: string;
   liveBusy: boolean;
   liveStartPending: boolean;
   languageDetector: AcousticLanguageDetectorControl;
@@ -89,6 +90,7 @@ export function SettingsSheet({
   auth,
   busy,
   fallbackActionPending,
+  fallbackInstallError,
   fallbackModel,
   liveBusy,
   liveStartPending,
@@ -236,6 +238,7 @@ export function SettingsSheet({
                 {section === "system" ? (
                   <SystemSettingsSection
                     busy={busy}
+                    fallbackInstallError={fallbackInstallError}
                     fallbackLifecycle={fallbackLifecycle}
                     fallbackLocked={liveActive}
                     languageDetector={languageDetector}
