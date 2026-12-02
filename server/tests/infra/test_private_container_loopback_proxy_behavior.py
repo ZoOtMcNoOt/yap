@@ -1266,6 +1266,9 @@ test ! -e {shlex.quote(paths["outer-result"])}
                 name: _bash_path(root / name)
                 for name in (
                     "container-stop",
+                    "container-removed",
+                    "stop-started",
+                    "release-stop",
                     "docker-wait-ready",
                     "launcher-log",
                     "listener",
@@ -1297,7 +1300,7 @@ if [ "$1" = container ] && [ "$2" = start ]; then
   exit 0
 fi
 if [ "$1" = container ] && [ "$2" = inspect ]; then
-  if [ -e "$YAP_TEST_CONTAINER_STOP" ]; then
+  if [ -e "$YAP_TEST_CONTAINER_REMOVED" ]; then
     exit 1
   fi
   case "$*" in
@@ -1323,7 +1326,13 @@ if [ "$1" = wait ]; then
   printf '%s\n' 143
   exit 0
 fi
-if [ "$1" = stop ] || [ "$1" = kill ] || [ "$1" = rm ]; then
+if [ "$1" = rm ]; then
+  printf '%s\n' "${@: -1}" >"$YAP_TEST_CONTAINER_REMOVED"
+  exit 0
+fi
+if [ "$1" = stop ]; then
+  : >"$YAP_TEST_STOP_STARTED"
+  while [ ! -e "$YAP_TEST_RELEASE_STOP" ]; do sleep 0.02; done
   printf '%s\n' "${@: -1}" >"$YAP_TEST_CONTAINER_STOP"
   exit 0
 fi
@@ -1346,6 +1355,9 @@ export YAP_TEST_CONTAINER_ID={CONTAINER_ID}
 export YAP_TEST_OWNER_TOKEN={OWNER_TOKEN}
 export YAP_TEST_CONTAINER_NAME=yap-test-provider
 export YAP_TEST_CONTAINER_STOP="$container_stop"
+export YAP_TEST_CONTAINER_REMOVED={shlex.quote(paths["container-removed"])}
+export YAP_TEST_STOP_STARTED={shlex.quote(paths["stop-started"])}
+export YAP_TEST_RELEASE_STOP={shlex.quote(paths["release-stop"])}
 export YAP_TEST_DOCKER_WAIT_READY="$docker_wait_ready"
 ss() {{
   if [ -e "$listener" ] \
@@ -1387,6 +1399,16 @@ while [ ! -e "$docker_wait_ready" ]; do
   sleep 0.05
 done
 {action}
+deadline=$((SECONDS + 8))
+while [ ! -e {shlex.quote(paths["stop-started"])} ]; do
+  if ! builtin kill -0 "$launcher_pid" 2>/dev/null || [ "$SECONDS" -ge "$deadline" ]; then
+    cat "$launcher_log" >&2
+    exit 95
+  fi
+  sleep 0.02
+done
+builtin kill -TERM "$launcher_pid"
+: >{shlex.quote(paths["release-stop"])}
 set +e
 wait "$launcher_pid"
 status="$?"
@@ -1401,6 +1423,10 @@ if [ ! -e "$container_stop" ] \
   cat "$launcher_log" >&2
   echo "owned container was not stopped" >&2
   exit 93
+fi
+if [ "$(cat {shlex.quote(paths["container-removed"])})" != "{CONTAINER_ID}" ]; then
+  echo "owned container was not removed" >&2
+  exit 96
 fi
 for record in {shlex.quote(paths["proxy.pgid"])}*; do
   if [ -e "$record" ]; then

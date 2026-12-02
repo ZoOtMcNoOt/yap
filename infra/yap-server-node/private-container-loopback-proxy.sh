@@ -398,7 +398,8 @@ run_private_container_with_loopback_proxy() {
   # shellcheck disable=SC2317
   private_loopback_proxy_exit() {
     local original_status="$?"
-    trap - EXIT HUP INT TERM
+    trap '' HUP INT TERM
+    trap - EXIT
     if ! private_loopback_proxy_cleanup && [ "$original_status" -eq 0 ]; then
       original_status=1
     fi
@@ -408,6 +409,7 @@ run_private_container_with_loopback_proxy() {
   # Invoked indirectly through the traps installed below.
   # shellcheck disable=SC2317
   private_loopback_proxy_request_stop() {
+    trap '' HUP INT TERM
     _yap_requested_exit="$1"
     exit "$_yap_requested_exit"
   }
@@ -597,7 +599,8 @@ run_private_container_with_loopback_proxy() {
   wait "$_yap_wait_pid" || container_exit="$?"
   _yap_wait_pid=""
 
-  trap - EXIT HUP INT TERM
+  trap '' HUP INT TERM
+  trap - EXIT
   local cleanup_status=0
   private_loopback_proxy_cleanup || cleanup_status="$?"
   if [ "$container_exit" -eq 0 ] && [ "$cleanup_status" -ne 0 ]; then
