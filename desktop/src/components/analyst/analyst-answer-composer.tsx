@@ -8,6 +8,30 @@ import { RequestCancelButton } from "@/components/ui/request-cancel-button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 
+function SubmittedQuestion({ question }: { question: string }) {
+  const longQuestion = question.length > 200 || question.split("\n").length > 3;
+  const textClass = "whitespace-pre-wrap wrap-anywhere text-sm";
+  if (longQuestion) {
+    return (
+      <details className="group w-full min-w-0 text-sm">
+        <summary className="cursor-pointer rounded-sm text-xs font-medium text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring">
+          Submitted question
+          <span aria-hidden="true" className={`mt-1 line-clamp-2 text-foreground group-open:hidden ${textClass}`}>
+            {question}
+          </span>
+        </summary>
+        <p className={`mt-1 ${textClass}`}>{question}</p>
+      </details>
+    );
+  }
+  return (
+    <>
+      <p className="text-xs font-medium text-muted-foreground">Submitted question</p>
+      <p className={`max-w-full ${textClass}`}>{question}</p>
+    </>
+  );
+}
+
 export function AnalystAnswerComposer({ available, authorityRevision }: { available: boolean; authorityRevision: string }) {
   const analyst = useAnalystAnswer({ available, authorityRevision });
 
@@ -62,12 +86,11 @@ export function AnalystAnswerComposer({ available, authorityRevision }: { availa
         </form>
 
         {analyst.previousQuestion ? (
-          <div className="grid min-w-0 justify-items-start gap-1 border-l-2 border-primary/35 pl-3">
-            <p className="text-xs font-medium text-muted-foreground">Submitted question</p>
-            <p className="max-w-full whitespace-pre-wrap wrap-anywhere text-sm">{analyst.previousQuestion}</p>
+          <div className="grid min-w-0 grid-cols-1 justify-items-start gap-1 border-l-2 border-primary/35 pl-3">
+            <SubmittedQuestion question={analyst.previousQuestion} />
             <Button
               aria-disabled={analyst.active || undefined}
-              className="aria-disabled:opacity-50"
+              className="h-auto min-h-8 max-w-full py-1 text-left whitespace-normal aria-disabled:opacity-50"
               onClick={() => { if (!analyst.active) void analyst.retry(); }}
               size="sm"
               type="button"

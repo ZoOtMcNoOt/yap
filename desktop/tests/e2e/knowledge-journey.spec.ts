@@ -782,7 +782,7 @@ for (const task of [
     await page.getByRole("button", { name: task.button, exact: true }).click();
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(
-      page.getByRole("button", { name: task.button, exact: true }),
+      page.getByRole("button", { name: task.command === "analyst_answer" ? "Retry" : task.button, exact: true }),
     ).toBeEnabled();
     await expect(
       page.getByRole("textbox", { name: task.field, exact: true }),
@@ -894,4 +894,34 @@ test("an edited question keeps the previous answer tied to the question that pro
   await expect(page.getByText(original, { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Ask previous question again" })).toHaveCount(0);
   expect(await requests()).toEqual([original, original, edited]);
+});
+
+test("a long submitted question can be read in full by keyboard in a compact Ask workspace", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 480 });
+  await installKnowledgeJourneyBridge(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Knowledge", exact: true }).click();
+  await page.getByRole("tab", { name: "Ask a question" }).click();
+  const draft = page.getByRole("textbox", { name: "What do you want to know?" });
+  const original = "漢🌲e\u0301".repeat(180) + "？";
+  await draft.fill(original);
+  await page.getByRole("button", { name: "Ask Analyst" }).click();
+  await setTaskStatus(page, "analyst_answer", "complete");
+  await expect(page.getByRole("button", { name: "Copy answer" })).toBeVisible();
+  await draft.fill("What changed?");
+  const disclosure = page.locator("summary").filter({ hasText: "Submitted question" });
+  await disclosure.focus();
+  await page.keyboard.press("Enter");
+  const expanded = page.locator("details[open] > p");
+  await expect(expanded).toHaveText(original);
+  await page.keyboard.press("Enter");
+  await expect(expanded).toHaveCount(0);
+  await page.keyboard.press("Tab");
+  const repeat = page.getByRole("button", { name: "Ask previous question again" });
+  await expect(repeat).toBeFocused();
+  expect(await repeat.evaluate(button => {
+    const group = button.parentElement!;
+    return group.scrollWidth <= group.clientWidth;
+  })).toBe(true);
+  await expect(draft).toHaveValue("What changed?");
 });
