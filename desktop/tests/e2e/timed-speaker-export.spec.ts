@@ -713,13 +713,41 @@ test("a late chosen recording releases its grant after reopening the same review
   await review(page, "restored.wav");
   await page.evaluate(() => { window.speakerPickerFixture.result = "ready"; });
   await choose.click();
+  await expect(dialog.getByText("Couldn’t open the recording for playback. Try choosing the file again.")).toBeVisible();
+  await expect(choose).toBeEnabled();
+  await expect(choose).toBeFocused();
   const prefix = "http://127.0.0.1:43123/verified-media/";
   const oldPath = prefix + "1".padStart(64, "0");
-  const currentPath = prefix + "2".padStart(64, "0");
-  await expect(dialog.getByRole("button", { name: "Seek to Speaker 1 at 0:00.017" })).toBeEnabled();
+  const currentPath = prefix + "3".padStart(64, "0");
   await page.evaluate(() => window.speakerPickerFixture.finish?.());
   await expect.poll(() => page.evaluate(() => window.speakerPickerFixture.releases)).toEqual([oldPath]);
+  await expect(dialog.locator("audio")).toHaveCount(0);
+  await choose.press("Enter");
+  await expect(dialog.getByRole("button", { name: "Seek to Speaker 1 at 0:00.017" })).toBeEnabled();
   await expect(dialog.locator("audio")).toHaveAttribute("src", currentPath);
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.speakerPickerFixture.releases)).toEqual([oldPath, currentPath]);
+});
+
+test("a picked audio failure returns focus from transport controls and preserves reader focus", async ({ page }) => {
+  await install(page);
+  await installSpeakerPicker(page);
+  await page.goto("/");
+  const dialog = await review(page, "restored.wav");
+  const choose = dialog.getByRole("button", { name: "Choose original recording" });
+  const find = dialog.getByRole("searchbox", { name: "Find in transcript" });
+  const audio = dialog.locator("audio");
+  await page.evaluate(() => { window.speakerPickerFixture.result = "ready"; });
+  for (const control of [dialog.getByRole("button", { name: "Play recording restored.wav" }), dialog.getByRole("slider"), find]) {
+    await choose.click();
+    await expect(dialog.getByRole("button", { name: "Seek to Speaker 1 at 0:00.017" })).toBeEnabled();
+    const path = await audio.evaluate(element => element.currentSrc);
+    await control.focus();
+    await expect(control).toBeFocused();
+    await page.route(path, route => route.fulfill({ status: 410, body: "" }));
+    await audio.evaluate(element => element.load());
+    await expect(choose).toBeEnabled();
+    await expect(control === find ? find : choose).toBeFocused();
+    await expect(audio).toHaveCount(0);
+  }
 });

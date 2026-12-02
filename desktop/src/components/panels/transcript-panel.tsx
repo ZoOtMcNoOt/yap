@@ -52,7 +52,7 @@ const recordingPickerMessage = {
   idle: "Choose the original WAV to listen from a timestamp.",
   pending: "Waiting for the original recording…",
   mismatch: "That file doesn’t match this transcript. Choose the original WAV.",
-  failed: "The file picker couldn’t finish. Try again.",
+  retryable: "Couldn’t open the recording for playback. Try choosing the file again.",
   lost: "Playback is no longer available. Choose the original WAV again.",
   unavailable: "The saved speaker timeline is no longer available for playback.",
 };
@@ -378,6 +378,7 @@ export function TranscriptPanel({
             </div>
             {picker.state.status !== "unavailable" && (
               <Button
+                ref={picker.chooseButton}
                 aria-disabled={picker.state.status === "pending"}
                 onClick={event => void picker.choose(event.currentTarget)}
                 size="sm"

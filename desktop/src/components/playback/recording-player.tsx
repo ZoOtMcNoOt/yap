@@ -33,7 +33,7 @@ type RecordingPlayerProps = {
   onManualSeek?: () => void;
   pickedPlaybackPath?: string;
   focusPlayButton?: boolean;
-  onPickedUnavailable?: (path: string) => void;
+  onPickedUnavailable?: (path: string, audio: HTMLAudioElement) => void;
   variant?: "panel" | "modal";
 };
 
@@ -367,8 +367,8 @@ function RecordingTransport({
           setPlaying(false);
           syncMediaTime();
         }}
-        onError={() => {
-          if (pickedPlaybackPath) onPickedUnavailable?.(pickedPlaybackPath);
+        onError={event => {
+          if (pickedPlaybackPath) onPickedUnavailable?.(pickedPlaybackPath, event.currentTarget);
           setPlaying(false);
           setFailed(true);
         }}

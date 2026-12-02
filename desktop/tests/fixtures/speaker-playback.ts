@@ -115,8 +115,11 @@ export async function installSpeakerPicker(page: Page) {
       if (cmd === "history_choose_speaker_playback") {
         state.prompts.push(args);
         const token = state.prompts.length.toString(16).padStart(64, "0");
-        if (state.result === "hold") await new Promise<void>(resolve => { state.finish = resolve; });
-        else if (state.result !== "ready") return { status: state.result };
+        if (state.finish) return { status: "retryable" };
+        if (state.result === "hold") {
+          await new Promise<void>(resolve => { state.finish = resolve; });
+          state.finish = undefined;
+        } else if (state.result !== "ready") return { status: state.result };
         const path = `http://127.0.0.1:43123/verified-media/${token}`;
         grants.add(path);
         return { status: "ready", timeline: {

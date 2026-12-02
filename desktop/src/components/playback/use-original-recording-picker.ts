@@ -6,9 +6,10 @@ import type { SpeakerPlaybackTimeline, SpeakerTranscriptDetailState } from "@/li
 
 type SpeakerSource = Extract<SpeakerTranscriptDetailState, { status: "ready" }>;
 type PickerReply = { status: "ready"; timeline: SpeakerPlaybackTimeline }
-  | { status: "cancelled" | "mismatch" | "unavailable" };
+  | { status: "cancelled" | "mismatch" | "retryable" | "unavailable" };
 type PickerState = { status: "ready"; timeline: SpeakerPlaybackTimeline; focusTransport: boolean }
-  | { status: "idle" | "pending" | "mismatch" | "unavailable" | "lost" | "failed" };
+  | { status: "lost"; focusChooser: boolean }
+  | { status: "idle" | "pending" | "mismatch" | "unavailable" | "retryable" };
 type Review = { source: SpeakerSource; pending: boolean; owned?: string };
 
 function release(path: string) {
@@ -17,6 +18,7 @@ function release(path: string) {
 
 export function useOriginalRecordingPicker(source: SpeakerSource | undefined) {
   const review = useRef<Review | undefined>(undefined);
+  const chooseButton = useRef<HTMLButtonElement>(null);
   const [state, setState] = useState<PickerState>({ status: "idle" });
 
   useLayoutEffect(() => {
@@ -30,6 +32,12 @@ export function useOriginalRecordingPicker(source: SpeakerSource | undefined) {
     };
   }, [source]);
 
+  useLayoutEffect(() => {
+    if (state.status === "lost" && state.focusChooser && document.activeElement === document.body) {
+      chooseButton.current?.focus({ preventScroll: true });
+    }
+  }, [state]);
+
   async function choose(button: HTMLButtonElement) {
     const owner = review.current;
     if (!owner || owner.source !== source || owner.pending || owner.owned) return;
@@ -42,9 +50,7 @@ export function useOriginalRecordingPicker(source: SpeakerSource | undefined) {
         identity: owner.source.identity, sourceResultSha256: owner.source.sourceResultSha256,
       });
     } catch {
-      owner.pending = false;
-      if (review.current === owner) setState({ status: "failed" });
-      return;
+      reply = { status: "retryable" };
     }
     owner.pending = false;
     const timeline = reply?.status === "ready" ? reply.timeline : undefined;
@@ -62,23 +68,25 @@ export function useOriginalRecordingPicker(source: SpeakerSource | undefined) {
       return;
     }
     if (protectedUrl) release(protectedUrl);
-    if (reply?.status === "cancelled" || reply?.status === "mismatch") {
-      setState({ status: reply.status === "cancelled" ? "idle" : "mismatch" });
-      if (restoreFocus) button.focus({ preventScroll: true });
-    } else {
+    if (reply?.status === "unavailable") {
       if (restoreFocus) button.closest("section")?.querySelector<HTMLElement>('[role="status"]')?.focus({ preventScroll: true });
       setState({ status: "unavailable" });
+      return;
     }
+    if (reply?.status === "cancelled") setState({ status: "idle" });
+    else if (reply?.status === "mismatch") setState({ status: "mismatch" });
+    else setState({ status: "retryable" });
+    if (restoreFocus) button.focus({ preventScroll: true });
   }
 
-  const lose = useCallback((path: string) => {
+  const lose = useCallback((path: string, audio: HTMLAudioElement) => {
     const owner = review.current;
     if (!owner?.owned || owner.owned !== path) return;
     owner.owned = undefined;
     release(path);
-    setState({ status: "lost" });
+    setState({ status: "lost", focusChooser: audio.closest("section")?.contains(document.activeElement) === true });
   }, []);
 
   const currentState: PickerState = source && review.current?.source === source ? state : { status: "idle" };
-  return { state: currentState, choose, lose };
+  return { state: currentState, chooseButton, choose, lose };
 }

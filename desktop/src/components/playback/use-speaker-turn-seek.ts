@@ -33,7 +33,7 @@ async function verify(source: SpeakerSource, playbackPath: string, verifiedPath:
 
 export function useSpeakerTurnSeek(
   audio: HTMLAudioElement | null, source: SpeakerSource | undefined, admission: string | undefined, page: number,
-  picked?: SpeakerPlaybackTimeline, onPickedUnavailable?: (path: string) => void,
+  picked?: SpeakerPlaybackTimeline, onPickedUnavailable?: (path: string, audio: HTMLAudioElement) => void,
 ) {
   const [binding, setBinding] = useState<Binding>();
   const [notice, setNotice] = useState("");
@@ -63,7 +63,7 @@ export function useSpeakerTurnSeek(
       if (!current || !ready(audio, path)) return;
       if (timeline && (!picked || timeline.durationSamples === picked.durationSamples)) {
         setBinding({ audio, source, admission, timeline });
-      } else if (picked) onPickedUnavailable?.(admission);
+      } else if (picked) onPickedUnavailable?.(admission, audio);
     });
     audio.addEventListener("progress", refreshRanges);
     audio.addEventListener("canplay", refreshRanges);
@@ -103,7 +103,7 @@ export function useSpeakerTurnSeek(
     if (document.activeElement === button) button.closest("section")?.focus({ preventScroll: true });
     setBinding(undefined);
     setNotice("This recording position is no longer available.");
-    if (picked) onPickedUnavailable?.(path);
+    if (picked) onPickedUnavailable?.(path, active.audio);
   }
 
   return { verifiedPlaybackPath: active?.timeline.verifiedPlaybackPath, canSeek, seek, cancelPendingSeek, notice };
