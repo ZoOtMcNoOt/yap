@@ -20,6 +20,7 @@ const previewEventName = "yap-live-overlay-preview";
 const previewLiveView: LiveOverlayView = {
   captureMode: "pushToTalk",
   hasFinalText: false,
+  revealed: false,
   status: "idle",
   visibility: "enabled",
 };
@@ -124,6 +125,7 @@ function previewLiveViewFromSearch(): LiveOverlayView {
     activeCaptureMode: oneOf(params.get("activeCaptureMode"), liveCaptureModes),
     error: params.get("error") ?? undefined,
     hasFinalText: params.get("hasFinalText") === "true",
+    revealed: false,
     level: numberParam(params.get("level")),
     status: oneOf(params.get("status"), liveStatuses) ?? previewLiveView.status,
     visibility: oneOf(params.get("visibility"), liveVisibilities) ?? previewLiveView.visibility,

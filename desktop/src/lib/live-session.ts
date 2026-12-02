@@ -50,6 +50,7 @@ export type LiveSessionView = {
 
 export type LiveOverlayView = {
   visibility: LiveOverlayVisibility;
+  revealed: boolean;
   status: LiveSessionStatus;
   captureMode: LiveCaptureMode;
   activeCaptureMode?: LiveCaptureMode | null;

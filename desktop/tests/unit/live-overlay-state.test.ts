@@ -12,6 +12,7 @@ import {
 const baseView: LiveOverlayView = {
   captureMode: "pushToTalk",
   hasFinalText: false,
+  revealed: false,
   status: "idle",
   visibility: "enabled",
 };

@@ -66,9 +66,7 @@ pub(super) fn set_live_overlay_surface(
 ) -> Result<(), String> {
     authorization::ensure_live_overlay(&window)?;
     let snapshot = state.snapshot();
-    if snapshot.visibility == live::state::LiveOverlayVisibility::Hidden
-        && !live::state::is_live_session_started(snapshot.status)
-    {
+    if snapshot.is_hidden_idle() {
         return Ok(());
     }
     if !live_overlay_surface_matches_state(&snapshot, &surface) {

@@ -35,7 +35,7 @@
         },
         {
           "path": "desktop/src-tauri/src/live/overlay_window.rs",
-          "sha256": "c4a6fbba26e3573c96d985d287fc5621b0d9edabcc14964b5ffaa5c8a6b1622e",
+          "sha256": "43f54128b7f2275c2c85bbe592b5347b8d4a0373aa76071b666ceaacb02721b8",
           "derivedFrom": "Sources/RecordingOverlay.swift"
         },
         {
@@ -45,12 +45,12 @@
         },
         {
           "path": "desktop/src/components/live/live-overlay-views.tsx",
-          "sha256": "ba1f6103bd0c981223624697736ac630fb09b11dd6a9cc7ecc6cdc8e252c7b40",
+          "sha256": "5b1bab58bb7f685aecfeea93961a7cda6775250aa19a1aa447519843b733e986",
           "derivedFrom": "Sources/RecordingOverlay.swift"
         },
         {
           "path": "desktop/src/components/live/live-overlay.tsx",
-          "sha256": "6c02c1ab19dd8226f81d634b79b0918eff1b5c7901444084ae2b960aef17d839",
+          "sha256": "005732544cc0e7eae4eb9e60da5a3ffa8817191621438ab89c077c9914d0202d",
           "derivedFrom": "Sources/RecordingOverlay.swift"
         },
         {
@@ -60,7 +60,7 @@
         },
         {
           "path": "desktop/src/components/live/use-live-overlay-presentation.ts",
-          "sha256": "7e34c41f563ab46dbc017acbea1554a588e08d17b5f6a599baf098027ae3783d"
+          "sha256": "58e6b243b6b793976f818750818137637c1ed239c26b01015c167900359151c7"
         },
         {
           "path": "desktop/src/components/live/use-prefers-reduced-motion.ts",

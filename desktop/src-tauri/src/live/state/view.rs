@@ -92,6 +92,7 @@ pub struct LiveSessionView {
 #[serde(rename_all = "camelCase")]
 pub struct LiveOverlayView {
     pub visibility: LiveOverlayVisibility,
+    pub revealed: bool,
     pub status: LiveSessionStatus,
     pub capture_mode: LiveCaptureMode,
     pub active_capture_mode: Option<LiveCaptureMode>,
@@ -105,6 +106,7 @@ impl From<&LiveSessionView> for LiveOverlayView {
     fn from(view: &LiveSessionView) -> Self {
         Self {
             visibility: view.visibility,
+            revealed: crate::live::overlay_window::is_revealed(),
             status: view.status,
             capture_mode: view.capture_mode,
             active_capture_mode: view.active_capture_mode,

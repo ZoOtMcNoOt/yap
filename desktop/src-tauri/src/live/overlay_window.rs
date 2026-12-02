@@ -261,6 +261,11 @@ const REVEAL_RETRACT_MARGIN: f64 = 28.0;
 const REVEAL_ZONE_HEIGHT: f64 = 12.0;
 
 static OVERLAY_REVEALED: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn is_revealed() -> bool {
+    OVERLAY_REVEALED.load(Ordering::Acquire)
+}
+
 // A brand-new install holds the island out instead of tucking it away. The
 // bezel reveal made the resting island invisible, which is right for someone
 // who knows it exists and a dead end for someone who does not — there is no
@@ -327,7 +332,7 @@ pub(crate) fn sync_reveal(app: &tauri::AppHandle) {
     let Some(window) = app.get_webview_window(WINDOW_LABEL) else {
         return;
     };
-    let was_revealed = OVERLAY_REVEALED.load(Ordering::Acquire);
+    let was_revealed = is_revealed();
 
     // Anything that is not a resting idle island holds the pill out: the user
     // is dictating, transcribing, being told something failed — or has never
@@ -336,6 +341,7 @@ pub(crate) fn sync_reveal(app: &tauri::AppHandle) {
     let revealed = view.status != crate::live::state::LiveSessionStatus::Idle
         || view.has_feedback()
         || FIRST_RUN_HOLD.load(Ordering::Acquire)
+        || window.is_focused().unwrap_or(false)
         || cursor_reveals_the_pill_now(app, &window, was_revealed);
 
     if revealed == was_revealed {
@@ -344,7 +350,7 @@ pub(crate) fn sync_reveal(app: &tauri::AppHandle) {
     OVERLAY_REVEALED.store(revealed, Ordering::Release);
     // A retracted strip must not eat clicks meant for the desktop beneath it.
     let _ = window.set_ignore_cursor_events(!revealed);
-    crate::live::events::emit_overlay_reveal(app, revealed);
+    crate::live::events::emit_overlay_session(app, &view);
 }
 
 fn cursor_reveals_the_pill_now(

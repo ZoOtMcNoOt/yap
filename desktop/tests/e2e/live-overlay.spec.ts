@@ -53,6 +53,35 @@ test("a recording started during overlay subscription exposes the finish control
   await expect(page.getByRole("button", { name: "Finish recording" })).toBeVisible();
 });
 
+test("a first-run island already revealed by native opens Home from the screen edge", async ({ page }) => {
+  await page.setViewportSize({ width: 180, height: 96 });
+  await page.addInitScript(() => {
+    let nextId = 0;
+    Object.assign(window, {
+      isTauri: true,
+      __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
+      __TAURI_INTERNALS__: {
+        transformCallback: () => ++nextId,
+        async invoke(command: string, args?: { workspace?: string }) {
+          if (command === "plugin:event|listen") return ++nextId;
+          if (command === "live_overlay_status") return {
+            captureMode: "toggle", hasFinalText: false, revealed: true, status: "idle", visibility: "enabled",
+          };
+          if (command === "show_main_workspace") Object.assign(window, { openedWorkspace: args?.workspace });
+        },
+      },
+    });
+  });
+  await page.goto("/?window=live-overlay");
+  await expect(page.getByTestId("live-overlay-island")).toHaveAttribute("data-overlay-revealed", "true");
+  await page.mouse.move(90, 5);
+  const scratch = page.getByRole("button", { name: "Open scratch" });
+  await expect(scratch).toBeInViewport({ ratio: 1 });
+  await scratch.click();
+  await expect.poll(() => page.evaluate(() => (window as Window & { openedWorkspace?: string }).openedWorkspace))
+    .toBe("home");
+});
+
 test("dictation transitions update one persistent screen-reader announcement", async ({ page }) => {
   await openOverlayPreview(page);
   const region = page.getByRole("status");
