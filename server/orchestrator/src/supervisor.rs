@@ -1,6 +1,7 @@
 use std::future::Future;
 use std::time::Duration;
 
+use tokio::io::AsyncReadExt;
 use tokio::process::{Child, Command};
 use tokio::time::{sleep, timeout, Instant, MissedTickBehavior};
 
@@ -58,6 +59,7 @@ pub async fn run_supervised_service<F>(
 where
     F: Future<Output = ()> + Send,
 {
+    let readiness_key = crate::cohere_batch::readiness_key(config.service())?;
     let lifecycle_started_at = Instant::now();
     let mut tracker = LifecycleTracker::new(
         config.service(),
@@ -70,7 +72,7 @@ where
     loop {
         tracker.record_start()?;
         write_private_snapshot(config.state_path(), tracker.snapshot())?;
-        let child = spawn_provider_child(config.command());
+        let child = spawn_provider_child(config.command(), readiness_key.is_some());
         let mut child = match child {
             Ok(child) => child,
             Err(_error) => {
@@ -93,7 +95,9 @@ where
             }
         };
 
-        match wait_for_readiness(&config, &mut child, &mut shutdown).await? {
+        match wait_for_readiness(&config, readiness_key.as_deref(), &mut child, &mut shutdown)
+            .await?
+        {
             RuntimeObservation::Shutdown => {
                 return stop_child(&config, &mut tracker, &mut child).await;
             }
@@ -123,7 +127,9 @@ where
             let _ = terminate_and_reap(&mut child).await;
             return Err(error);
         }
-        match monitor_ready_service(&config, &mut child, &mut shutdown).await? {
+        match monitor_ready_service(&config, readiness_key.as_deref(), &mut child, &mut shutdown)
+            .await?
+        {
             RuntimeObservation::Shutdown => {
                 return stop_child(&config, &mut tracker, &mut child).await;
             }
@@ -154,13 +160,20 @@ where
     }
 }
 
-fn spawn_provider_child(command_spec: &CommandSpec) -> Result<ProviderChild, OrchestratorError> {
+fn spawn_provider_child(
+    command_spec: &CommandSpec,
+    wait_for_listener: bool,
+) -> Result<ProviderChild, OrchestratorError> {
     command_spec.validate_for_spawn()?;
     let mut command = Command::new(command_spec.program());
     command
         .args(command_spec.arguments())
         .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::inherit())
+        .stdout(if wait_for_listener {
+            std::process::Stdio::piped()
+        } else {
+            std::process::Stdio::inherit()
+        })
         .stderr(std::process::Stdio::inherit())
         .kill_on_drop(true);
     configure_child_process_group(&mut command);
@@ -195,12 +208,25 @@ fn configure_child_process_group(_command: &mut Command) {}
 
 async fn wait_for_readiness<F>(
     config: &SupervisedServiceConfig,
+    readiness_key: Option<&str>,
     child: &mut ProviderChild,
     shutdown: &mut std::pin::Pin<&mut F>,
 ) -> Result<RuntimeObservation, OrchestratorError>
 where
     F: Future<Output = ()> + Send,
 {
+    // The stock batch launcher signals after offline verification, container start and proxy bind.
+    // A listener left on the port before this generation starts must never receive its bearer.
+    let mut listening = readiness_key.is_none();
+    let mut listener_pipe = child.process.stdout.take();
+    let wait_for_listener = async move {
+        let mut byte = [0];
+        let Some(mut pipe) = listener_pipe.take() else {
+            return false;
+        };
+        pipe.read_exact(&mut byte).await.is_ok() && byte == *b"1"
+    };
+    tokio::pin!(wait_for_listener);
     let deadline = sleep(STARTUP_TIMEOUT);
     tokio::pin!(deadline);
     let mut interval = tokio::time::interval(STARTUP_POLL_INTERVAL);
@@ -217,8 +243,15 @@ where
                 terminate_and_reap(child).await?;
                 return Ok(RuntimeObservation::Lost);
             }
-            _ = interval.tick() => {
-                if probe_exact_service(config).await {
+            signal = &mut wait_for_listener, if !listening => {
+                if !signal {
+                    terminate_and_reap(child).await?;
+                    return Ok(RuntimeObservation::Lost);
+                }
+                listening = true;
+            }
+            _ = interval.tick(), if listening => {
+                if probe_exact_service(config, readiness_key).await {
                     return Ok(RuntimeObservation::Ready);
                 }
             }
@@ -228,6 +261,7 @@ where
 
 async fn monitor_ready_service<F>(
     config: &SupervisedServiceConfig,
+    readiness_key: Option<&str>,
     child: &mut ProviderChild,
     shutdown: &mut std::pin::Pin<&mut F>,
 ) -> Result<RuntimeObservation, OrchestratorError>
@@ -247,7 +281,7 @@ where
                 return Ok(RuntimeObservation::Lost);
             }
             _ = interval.tick() => {
-                if probe_exact_service(config).await {
+                if probe_exact_service(config, readiness_key).await {
                     failures = 0;
                 } else {
                     failures = failures.saturating_add(1);

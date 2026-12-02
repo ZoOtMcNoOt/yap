@@ -10,14 +10,30 @@ use crate::endpoint::NumericLoopbackEndpoint;
 const HTTP_TIMEOUT: Duration = Duration::from_millis(500);
 const MAXIMUM_HTTP_RESPONSE_BYTES: usize = 64 * 1024;
 
-pub(crate) async fn probe_exact_service(config: &SupervisedServiceConfig) -> bool {
-    let Some(health_response) = request_loopback(config.endpoint(), "/health").await else {
+pub(crate) async fn probe_exact_service(
+    config: &SupervisedServiceConfig,
+    readiness_key: Option<&str>,
+) -> bool {
+    let Some(health_response) = request_loopback(config.endpoint(), "/health", None).await else {
         return false;
     };
     if parse_success_body(&health_response).is_none() {
         return false;
     }
-    let Some(model_response) = request_loopback(config.endpoint(), "/v1/models").await else {
+    if readiness_key.is_some() {
+        let Some(response) = request_loopback(config.endpoint(), "/version", None).await else {
+            return false;
+        };
+        let version = parse_success_body(&response)
+            .and_then(|body| serde_json::from_slice::<serde_json::Value>(body).ok());
+        if version != Some(serde_json::json!({"version": crate::cohere_batch::reported_version()}))
+        {
+            return false;
+        }
+    }
+    let Some(model_response) =
+        request_loopback(config.endpoint(), "/v1/models", readiness_key).await
+    else {
         return false;
     };
     let Some(body) = parse_success_body(&model_response) else {
@@ -34,6 +50,8 @@ pub(crate) async fn probe_exact_service(config: &SupervisedServiceConfig) -> boo
         return false;
     };
     models.len() == 1
+        && (readiness_key.is_none()
+            || (value["object"] == "list" && models[0]["object"] == "model"))
         && models[0]
             .as_object()
             .and_then(|model| model.get("id"))
@@ -41,11 +59,18 @@ pub(crate) async fn probe_exact_service(config: &SupervisedServiceConfig) -> boo
             == Some(config.expected_model())
 }
 
-async fn request_loopback(endpoint: NumericLoopbackEndpoint, target: &str) -> Option<Vec<u8>> {
+async fn request_loopback(
+    endpoint: NumericLoopbackEndpoint,
+    target: &str,
+    key: Option<&str>,
+) -> Option<Vec<u8>> {
     timeout(HTTP_TIMEOUT, async move {
         let mut stream = TcpStream::connect(endpoint.socket_addr()).await.ok()?;
+        let authorization = key
+            .map(|key| format!("Authorization: Bearer {key}\r\n"))
+            .unwrap_or_default();
         let request = format!(
-            "GET {target} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n\r\n",
+            "GET {target} HTTP/1.1\r\nHost: {}\r\n{authorization}Connection: close\r\n\r\n",
             endpoint.authority()
         );
         stream.write_all(request.as_bytes()).await.ok()?;

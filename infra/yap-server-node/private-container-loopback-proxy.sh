@@ -589,6 +589,10 @@ run_private_container_with_loopback_proxy() {
     return 1
   fi
 
+  if declare -F yap_private_proxy_listening >/dev/null; then
+    yap_private_proxy_listening || return 1
+  fi
+
   local container_exit=0 helper_directory
   helper_directory="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
   exec {_yap_wait_control}> >(

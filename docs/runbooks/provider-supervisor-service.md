@@ -218,3 +218,42 @@ services to separate owned nodes rather than introduce fallback or swapping.
 Apache-2.0, Unicode-3.0, Unlicense, and LLVM-exception alternatives as declared
 by the locked packages). Any distributed server artifact must add its exact
 SBOM and required notice texts before the later release/deployment gate.
+
+## Supervise the private Cohere batch recognizer
+
+The named `cohere-batch` foreground route uses the reviewed
+[`cohere-vllm-serving.lock.json`](../../server/cohere-vllm-serving.lock.json)
+as its service profile. Its exact bytes must match the copy compiled into the
+supervisor. Use the same checked release for the binary, the stock launcher,
+its adjacent helpers and `server/src`. Stage the model and checked ARM64 image
+using the [server-node setup procedure](yap-server-node-setup.md). Supply its
+non-root owner, private API key, checked internal network, owner token and
+proxy identity path in the launcher environment. Keep the private state
+directory mode 0700. The route uses numeric IPv4 loopback and honors the
+existing `YAP_COHERE_VLLM_PORT` setting (default 18000).
+
+```bash
+"$supervisor" --service cohere-batch \
+  --candidate-lock "$release_root/server/cohere-vllm-serving.lock.json" \
+  --state-path "$private_state_dir/cohere-batch.json" \
+  --launcher "$release_root/infra/yap-server-node/cohere-vllm-server.sh" --
+```
+
+Every child generation verifies the serving-lock digest and staged artifact
+sizes and hashes before it inspects Docker. Once the checked launcher has
+started the owned container and observed its private listener, Rust checks
+`/health`, the locked `/version` and the single locked model on the
+authenticated `/v1/models` route. Both profile digest fields in the private
+snapshot identify the serving lock. Send TERM to the supervisor to stop.
+The existing batch worker still owns request reconciliation, authorization
+and transcription admission. Enabling any deployment or qualifying actual
+private GPU weights and throughput requires the deployment owner’s target.
+
+The Linux CLI fixture used the exact checked serving lock and a disposable
+authenticated provider. Missing or changed lock bytes prevented the first
+launcher from starting. In a separate stock-launcher rehearsal the test build
+pinned a synthetic manifest and hashed its staged bytes. Losing the private
+proxy brought the second generation to Ready in 4.05 seconds in that run.
+TERM retired the fixture container, listener and recovery files. This covers
+software lifecycle behavior. The deployment-node gate still requires the
+approved model, runtime image, GPU and a real batch request.

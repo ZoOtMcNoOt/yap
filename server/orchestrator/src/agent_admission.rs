@@ -85,7 +85,9 @@ impl AgentAdmissionScheduler {
         &mut self,
         snapshot: &ServiceSnapshot,
     ) -> Result<Vec<AdmissionEvent>, OrchestratorError> {
-        let route = ExecutionRoute::from_provider(snapshot.service);
+        let route = ExecutionRoute::from_provider(snapshot.service).ok_or_else(|| {
+            OrchestratorError::new("service does not own an agent admission route")
+        })?;
         let expected = self
             .expected_routes
             .get(&route)

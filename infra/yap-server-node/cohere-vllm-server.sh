@@ -64,6 +64,20 @@ if [[ ! "$YAP_RUNTIME_OWNER_TOKEN" =~ ^[0-9a-f]{64}$ ]]; then
   echo "YAP_RUNTIME_OWNER_TOKEN must be 32 random bytes in lowercase hex" >&2
   exit 2
 fi
+if [ "$#" -gt 0 ]; then
+  if [ "$#" -ne 3 ] || [ "$1" != "--verified-serving-lock" ]; then
+    echo "Invalid supervised Cohere launcher arguments" >&2
+    exit 2
+  fi
+  # Only the owned listener reports on the supervisor pipe. Keep launcher logs on stderr.
+  exec {supervisor_listener_fd}>&1 >&2
+  yap_private_proxy_listening() {
+    printf '1' >&"$supervisor_listener_fd"
+    exec {supervisor_listener_fd}>&-
+  }
+  PYTHONPATH="$script_dir/../../server/src" python3.12 -B -P -S -m yap_server.pools.model_assets \
+    --lock "$2" --expected-lock-sha256 "$3" --model-dir "$YAP_COHERE_MODEL_DIR" --verify-only
+fi
 network_identity="$(
   docker network inspect \
     --format '{{.Internal}}|{{.Driver}}|{{index .Labels "io.yap.owner"}}|{{index .Labels "io.yap.revision"}}|{{index .Labels "io.yap.run-token"}}' \
