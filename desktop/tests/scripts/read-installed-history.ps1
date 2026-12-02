@@ -128,6 +128,22 @@ function Open-HistoryDialog([string]$Label, [string]$ExpectedTitle, [switch]$Key
   throw "The installed workspace did not foreground '$ExpectedTitle' after '$Label' (visible owned window=$sawOwned, expected title and process=$sawExpected)."
 }
 
+function Invoke-ClipboardOperation([IntPtr]$Owner, [Diagnostics.Stopwatch]$Timer, [scriptblock]$Operation) {
+  while ($true) {
+    if ([HistoryDesktop]::GetForegroundWindow() -ne $Owner) { throw "The clipboard operation lost its foreground window." }
+    try {
+      $value = & $Operation
+    } catch [System.Runtime.InteropServices.ExternalException] {
+      # CLIPBRD_E_CANT_OPEN can occur while another process holds the clipboard.
+      if ($_.Exception.GetBaseException().HResult -ne -2147221040 -or $Timer.Elapsed.TotalSeconds -ge 10) { throw }
+      Start-Sleep -Milliseconds 80
+      continue
+    }
+    if ([HistoryDesktop]::GetForegroundWindow() -ne $Owner) { throw "The clipboard operation lost its foreground window." }
+    return $value
+  }
+}
+
 function Set-PickerFilename([IntPtr]$Dialog, [string]$Destination) {
   $timer = [Diagnostics.Stopwatch]::StartNew()
   do {
@@ -140,13 +156,13 @@ function Set-PickerFilename([IntPtr]$Dialog, [string]$Destination) {
       Start-Sleep -Milliseconds 80
     } while ($focusTimer.ElapsedMilliseconds -lt 700)
     if ([HistoryDesktop]::GetForegroundWindow() -ne $Dialog) { throw "The native file dialog lost focus." }
-    [Windows.Forms.Clipboard]::SetText($Destination)
+    Invoke-ClipboardOperation $Dialog $timer { [Windows.Forms.Clipboard]::SetText($Destination) }
     [Windows.Forms.SendKeys]::SendWait("^a^v")
     $before = [HistoryDesktop]::GetClipboardSequenceNumber()
     [Windows.Forms.SendKeys]::SendWait("^a^c")
     $copyTimer = [Diagnostics.Stopwatch]::StartNew()
     do {
-      $selected = [Windows.Forms.Clipboard]::GetText()
+      $selected = Invoke-ClipboardOperation $Dialog $timer { [Windows.Forms.Clipboard]::GetText() }
       if ($Destination.Equals($selected, [StringComparison]::Ordinal) -and [HistoryDesktop]::GetClipboardSequenceNumber() -ne $before) { return }
       Start-Sleep -Milliseconds 80
     } while ($copyTimer.ElapsedMilliseconds -lt 700)
@@ -161,15 +177,21 @@ function Complete-HistoryDialog([IntPtr]$Dialog, [string]$Action) {
   [Windows.Forms.SendKeys]::SendWait($key)
   $timer = [Diagnostics.Stopwatch]::StartNew()
   $retryCancel = $Action -eq "Cancel"
-  while ([HistoryDesktop]::IsWindow($Dialog) -and $timer.Elapsed.TotalSeconds -lt 10) {
+  while ($true) {
+    $pickerOpen = [HistoryDesktop]::IsWindow($Dialog)
+    $foreground = [HistoryDesktop]::GetForegroundWindow()
+    if (-not $pickerOpen -and $foreground -eq [IntPtr]$WindowHandle) { return }
+    if ($timer.Elapsed.TotalSeconds -ge 10) {
+      if ($pickerOpen) { throw "The native file dialog stayed open after $Action." }
+      throw "The native file dialog closed after $Action, but the workspace did not regain foreground."
+    }
     # Escape can first dismiss filename suggestions. Only send it again to the same active picker.
-    if ($retryCancel -and $timer.Elapsed.TotalSeconds -ge 1 -and [HistoryDesktop]::GetForegroundWindow() -eq $Dialog) {
+    if ($pickerOpen -and $retryCancel -and $timer.Elapsed.TotalSeconds -ge 1 -and $foreground -eq $Dialog) {
       [Windows.Forms.SendKeys]::SendWait("{ESC}")
       $retryCancel = $false
     }
     Start-Sleep -Milliseconds 100
   }
-  if ([HistoryDesktop]::IsWindow($Dialog)) { throw "The native file dialog stayed open after $Action." }
 }
 
 function Test-HistoryExport([string]$Label, [string]$Title, [string]$Filename, [byte[]]$Expected, [string]$KeepDirectory) {
@@ -248,8 +270,10 @@ function Test-ReaderCopy($Dialog, [string]$Recording, [string]$SourceText) {
   $copy = Wait-Control "Copy transcript for $Recording" ([Windows.Automation.ControlType]::Button) $Dialog
   $expected = $SourceText.Replace("`r`n", "`n")
   $marker = "Before copying " + [Guid]::NewGuid()
-  [Windows.Forms.Clipboard]::SetText($marker)
-  if (-not $marker.Equals([Windows.Forms.Clipboard]::GetText(), [StringComparison]::Ordinal)) { throw "Could not initialize the disposable clipboard." }
+  $prepare = [Diagnostics.Stopwatch]::StartNew()
+  Invoke-ClipboardOperation $WindowHandle $prepare { [Windows.Forms.Clipboard]::SetText($marker) }
+  $initial = Invoke-ClipboardOperation $WindowHandle $prepare { [Windows.Forms.Clipboard]::GetText() }
+  if (-not $marker.Equals($initial, [StringComparison]::Ordinal)) { throw "Could not initialize the disposable clipboard." }
   $before = [HistoryDesktop]::GetClipboardSequenceNumber()
   Press-FocusedEnter $copy
 
@@ -269,10 +293,13 @@ function Test-ReaderCopy($Dialog, [string]$Recording, [string]$SourceText) {
       try {
         $copied = [Windows.Forms.Clipboard]::GetText([Windows.Forms.TextDataFormat]::UnicodeText)
         if (-not $marker.Equals($copied, [StringComparison]::Ordinal) -and
-            $expected.Equals($copied.Replace("`r`n", "`n"), [StringComparison]::Ordinal)) { return }
+            $expected.Equals($copied.Replace("`r`n", "`n"), [StringComparison]::Ordinal)) {
+          if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus while copying '$Recording'." }
+          return
+        }
       } catch [System.Runtime.InteropServices.ExternalException] {
         # CLIPBRD_E_CANT_OPEN means another process still has the clipboard open.
-        if ($_.Exception.HResult -ne -2147221040 -or $expired) { throw }
+        if ($_.Exception.GetBaseException().HResult -ne -2147221040 -or $expired) { throw }
       }
     }
     if ($expired) {
@@ -420,14 +447,18 @@ function Test-HistoryFind([string]$Recording) {
   }
   Press-FocusedEnter (Wait-Control $rowName $button)
   $dialog = Get-RecordingReader $Recording
-  $find = Wait-Control "Find in transcript" $edit $dialog
 
   Wait-ReaderMatch $dialog "portrait" "1 of 1"
   $close = Wait-Control "Close" $button $dialog
   $close.SetFocus()
   Wait-FindState "keyboard focus on the review's Close button" { $close.Current.HasKeyboardFocus }
+  if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus before Ctrl+F." }
   [Windows.Forms.SendKeys]::SendWait("^f")
-  Wait-FindState "Ctrl+F focus in the reader" { $find.Current.HasKeyboardFocus }
+  Wait-FindState "Ctrl+F focus in the reader" {
+    $find = Find-Control "Find in transcript" $edit $dialog
+    $find -and $find.Current.IsEnabled -and -not $find.Current.IsOffscreen -and $find.Current.HasKeyboardFocus
+  }
+  if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus before typing the reader query." }
   [Windows.Forms.SendKeys]::SendWait("it")
   Wait-ReaderMatch $dialog "it" "1 of 3"
   [Windows.Forms.SendKeys]::SendWait("{ENTER}")
