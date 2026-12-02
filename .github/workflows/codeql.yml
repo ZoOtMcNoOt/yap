@@ -86,11 +86,10 @@ jobs:
         if: env.SCAN_LANGUAGE == 'swift'
         shell: bash
         run: |
-          printf '%s\0' verification/*.swift | xargs -0 -n 1 -P 3 bash -ec '
-            echo "Compiling $1"
-            time swiftc -module-cache-path "$RUNNER_TEMP/swift-module-cache" \
-              "$1" -o "$RUNNER_TEMP/$(basename "$1" .swift)"
-          ' _
+          for source in verification/*.swift; do
+            swiftc -module-cache-path "$RUNNER_TEMP/swift-module-cache" \
+              "$source" -o "$RUNNER_TEMP/$(basename "$source" .swift)"
+          done
       - id: analyze
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
