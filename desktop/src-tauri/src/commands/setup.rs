@@ -1,5 +1,5 @@
 use crate::live::runtime::LiveRuntime;
-use crate::{authorization, live, native_file_dialog, runtime_policy, stt};
+use crate::{authorization, live, runtime_policy, stt};
 use tauri::Emitter;
 
 #[tauri::command]
@@ -260,13 +260,25 @@ pub(super) async fn acoustic_language_detector_import(
     authorization::ensure_main_stt(&window)?;
     let picker_window = window.clone();
     let selected = tauri::async_runtime::spawn_blocking(move || {
-        native_file_dialog::choose_local_file(
-            &picker_window,
-            native_file_dialog::Action::Open,
-            "Choose the verified AmberNet language detector",
-            "AmberNet ONNX model",
-            "onnx",
-        )
+        let title = "Choose the verified AmberNet language detector";
+        let filter = "AmberNet ONNX model";
+        #[cfg(target_os = "linux")]
+        {
+            use crate::native_file_dialog::{choose_local_file, Action};
+            choose_local_file(&picker_window, Action::Open, title, filter, "onnx")
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            use tauri_plugin_dialog::DialogExt;
+            picker_window
+                .dialog()
+                .file()
+                .set_title(title)
+                .add_filter(filter, &["onnx"])
+                .blocking_pick_file()
+                .map(|file| file.into_path().map_err(|_| ()))
+                .transpose()
+        }
     })
     .await
     .map_err(|_| stt::dispatch::SttCommandError::from(stt::error::SttError::SidecarCrash))?
