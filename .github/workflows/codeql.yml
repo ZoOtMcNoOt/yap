@@ -80,7 +80,8 @@ jobs:
     needs: rust-changes
     if: >-
       !cancelled() && (needs.rust-changes.result != 'success' ||
-      needs.rust-changes.outputs.scan != 'false')
+      needs.rust-changes.outputs.scan != 'false' ||
+      contains(github.event.pull_request.labels.*.name, 'rust'))
     runs-on: ubuntu-latest
     permissions: *scan-permissions
     env:
