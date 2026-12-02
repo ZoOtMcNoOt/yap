@@ -50,8 +50,7 @@ function DestinationMenu({
               <TooltipTrigger asChild>
                 <button
                   aria-current={!isDialog && selected ? "page" : undefined}
-                  aria-expanded={isDialog ? selected : undefined}
-                  aria-haspopup={isDialog ? "dialog" : undefined}
+                  aria-label={label}
                   className="workspace-nav-button"
                   data-active={selected}
                   onClick={() => onAction(action)}
