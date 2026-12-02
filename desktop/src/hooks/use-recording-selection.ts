@@ -9,13 +9,6 @@ import {
 } from "@/lib/history-playback";
 import { historyEntryToRecordingJob } from "@/lib/history-utils";
 
-type ReviewMorphOrigin = {
-  height: number;
-  left: number;
-  top: number;
-  width: number;
-};
-
 function withHistoryPlaybackAdmission(
   item: RecordingJobView | undefined,
   entry: TranscriptHistoryEntry | undefined,
@@ -37,8 +30,8 @@ export function useRecordingSelection({
 }) {
   const [selectedId, setSelectedId] = useState<string>();
   const [selectedHistoryOutput, setSelectedHistoryOutput] = useState<string>();
-  const [historyReviewOpen, setHistoryReviewOpen] = useState(false);
-  const [reviewMorphOrigin, setReviewMorphOrigin] = useState<ReviewMorphOrigin>();
+  const [historyReview, setHistoryReview] = useState<{ searchQuery?: string }>();
+  const historyReviewOpen = Boolean(historyReview);
 
   const historyJob = useCallback(
     (entry: TranscriptHistoryEntry) => historyEntryToRecordingJob(entry),
@@ -91,25 +84,24 @@ export function useRecordingSelection({
   useEffect(() => {
     if (selectedHistoryOutput && !history.some((entry) => entry.outputPath === selectedHistoryOutput)) {
       setSelectedHistoryOutput(undefined);
-      setHistoryReviewOpen(false);
+      setHistoryReview(undefined);
     }
   }, [history, selectedHistoryOutput]);
 
   const closeHistoryReview = useCallback(() => {
-    setHistoryReviewOpen(false);
-    setReviewMorphOrigin(undefined);
+    setHistoryReview(undefined);
   }, []);
 
   const clearHistorySelectionIf = useCallback((outputPath: string) => {
     if (selectedHistoryOutput === outputPath) {
       setSelectedHistoryOutput(undefined);
-      setHistoryReviewOpen(false);
+      setHistoryReview(undefined);
     }
   }, [selectedHistoryOutput]);
 
   const selectQueueItem = useCallback((id: string) => {
     setSelectedHistoryOutput(undefined);
-    setHistoryReviewOpen(false);
+    setHistoryReview(undefined);
     setSelectedId(id);
   }, []);
 
@@ -117,20 +109,10 @@ export function useRecordingSelection({
     setSelectedId(id);
   }, []);
 
-  const selectHistoryEntry = useCallback((entry: TranscriptHistoryEntry, origin?: DOMRect) => {
+  const selectHistoryEntry = useCallback((entry: TranscriptHistoryEntry, searchQuery?: string) => {
     setSelectedId(undefined);
     setSelectedHistoryOutput(entry.outputPath);
-    setHistoryReviewOpen(true);
-    setReviewMorphOrigin(
-      origin
-        ? {
-            height: origin.height,
-            left: origin.left,
-            top: origin.top,
-            width: origin.width,
-          }
-        : undefined,
-    );
+    setHistoryReview({ searchQuery });
   }, []);
 
   return {
@@ -139,7 +121,7 @@ export function useRecordingSelection({
     displayedHistoryEntry,
     historyJob,
     historyReviewOpen,
-    reviewMorphOrigin,
+    reviewSearchQuery: historyReview?.searchQuery,
     selectHistoryEntry,
     selectQueueItem,
     selectQueueItemOnly,

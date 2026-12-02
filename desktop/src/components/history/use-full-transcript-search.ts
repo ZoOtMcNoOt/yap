@@ -1,12 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { historySearchPassage } from "@/components/history/history-search";
+import { historySearchPassage, type HistorySearchPassage } from "@/components/history/history-search";
 import { createPreviewSearchLoader } from "@/lib/history-preview-loader";
 
 type FullSearchCache = {
   query: string;
-  checked: Map<string, string | null>;
+  checked: Map<string, HistorySearchPassage | null>;
   retry: number;
   failed: Set<string>;
 };
@@ -17,7 +17,7 @@ export function useFullTranscriptSearch({ paths, catalog, query, retry }: {
   query: string;
   retry: number;
 }) {
-  const [loader] = useState(() => createPreviewSearchLoader(2));
+  const [loader] = useState(() => createPreviewSearchLoader<HistorySearchPassage | null>(2));
   const [settledQuery, setSettledQuery] = useState("");
   const [cache, setCache] = useState<FullSearchCache>(() => ({
     query: "", checked: new Map(), retry, failed: new Set(),
@@ -43,7 +43,7 @@ export function useFullTranscriptSearch({ paths, catalog, query, retry }: {
 
   const { pendingPaths, matches, unavailable } = useMemo(() => {
     const pendingPaths: string[] = [];
-    const matches = new Map<string, string>();
+    const matches = new Map<string, HistorySearchPassage>();
     const unavailable = new Set<string>();
     for (const path of paths) {
       if (cache.retry === retry && cache.failed.has(path)) {
@@ -87,9 +87,9 @@ export function useFullTranscriptSearch({ paths, catalog, query, retry }: {
       entries,
       signal,
       loadText: async ({ outputPath }) => {
-        if (!stillRequested(outputPath)) return "";
+        if (!stillRequested(outputPath)) return null;
         const text = await invoke<string>("read_text_file", { path: outputPath });
-        return stillRequested(outputPath) ? historySearchPassage(text, query) ?? "" : "";
+        return stillRequested(outputPath) ? historySearchPassage(text, query) : null;
       },
       onBatch: ({ loaded, failedOutputPaths }) => {
         setCache((current) => {
@@ -97,7 +97,7 @@ export function useFullTranscriptSearch({ paths, catalog, query, retry }: {
           const checked = new Map(current.query === query ? current.checked : []);
           const failed = new Set(current.retry === retry ? current.failed : []);
           for (const { outputPath, text } of loaded) {
-            if (stillRequested(outputPath)) checked.set(outputPath, text || null);
+            if (stillRequested(outputPath)) checked.set(outputPath, text);
           }
           for (const path of failedOutputPaths) {
             if (stillRequested(path)) failed.add(path);

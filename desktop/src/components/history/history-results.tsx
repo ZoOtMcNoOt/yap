@@ -1,6 +1,6 @@
 import { Copy } from "@phosphor-icons/react/Copy";
-import type { MouseEvent } from "react";
 
+import type { HistorySearchPassage } from "@/components/history/history-search";
 import { HistoryActionMenu } from "@/components/history/history-action-menu";
 import type { HistoryEntryActions } from "@/components/history/history-panel-contract";
 import { HistoryEntryPreview } from "@/components/panels/history-entry-preview";
@@ -34,14 +34,16 @@ function HistoryEntryRow({
   previewText,
   onSelect,
   selectedOutputPath,
+  passage,
 }: {
   actions: HistoryEntryActions;
   entry: TranscriptHistoryEntry;
   time: string;
   loadPreviewText: (entry: TranscriptHistoryEntry) => Promise<string>;
   previewText?: string;
-  onSelect: (entry: TranscriptHistoryEntry, origin?: DOMRect) => void;
+  onSelect: (entry: TranscriptHistoryEntry) => void;
   selectedOutputPath?: string;
+  passage?: HistorySearchPassage;
 }) {
   const selected = entry.outputPath === selectedOutputPath;
   const recoverable = isRecoverableTranscriptHistoryEntry(entry);
@@ -50,10 +52,8 @@ function HistoryEntryRow({
   const recoveredAudio = isRecoveredAudioRecording(entry);
   const selectable = !recoverable && !hideOnly && !audioOnly;
 
-  function selectEntry(event: MouseEvent<HTMLElement>) {
-    if (!selectable) return;
-    const row = event.currentTarget.closest("[data-history-entry-row]");
-    onSelect(entry, row?.getBoundingClientRect());
+  function selectEntry() {
+    onSelect(entry);
   }
 
   return (
@@ -67,16 +67,7 @@ function HistoryEntryRow({
     >
       <TableCell
         className={cn(
-          "w-24 align-top text-xs tabular-nums text-muted-foreground",
-          selectable && "cursor-pointer",
-        )}
-        onClick={selectable ? selectEntry : undefined}
-      >
-        {time}
-      </TableCell>
-      <TableCell
-        className={cn(
-          "max-w-0 whitespace-normal align-top",
+          "max-w-0 py-3 whitespace-normal align-top",
           selectable && "cursor-pointer",
         )}
         onClick={selectable ? selectEntry : undefined}
@@ -99,7 +90,8 @@ function HistoryEntryRow({
               entry={entry}
               onLoadPreviewText={loadPreviewText}
               previewText={previewText}
-              onReview={(origin) => onSelect(entry, origin)}
+              onReview={selectEntry}
+              passage={passage}
             />
           )}
         </div>
@@ -107,7 +99,13 @@ function HistoryEntryRow({
           <p className="mt-1 text-xs text-muted-foreground">{entry.warning}</p>
         ) : null}
       </TableCell>
-      <TableCell className="w-[4.5rem] align-top text-right">
+      <TableCell
+        className={cn("w-px py-3.5 text-right align-top text-xs tabular-nums text-muted-foreground", selectable && "cursor-pointer")}
+        onClick={selectable ? selectEntry : undefined}
+      >
+        <span className="recording-time">{time}</span>
+      </TableCell>
+      <TableCell className="w-px py-2 align-top text-right">
         <div className="flex items-center justify-end gap-0.5">
           {selectable ? (
             <Tooltip>
@@ -148,6 +146,7 @@ export function HistoryResults({
   onSelect,
   onShowOlder,
   selectedOutputPath,
+  matchedPassages,
   unavailablePreviewPaths,
 }: {
   actions: HistoryEntryActions;
@@ -158,13 +157,14 @@ export function HistoryResults({
   previewTextByPath: Readonly<Record<string, string>>;
   nextLimit: number;
   onRetrySearch: () => void;
-  onSelect: (entry: TranscriptHistoryEntry, origin?: DOMRect) => void;
+  onSelect: (entry: TranscriptHistoryEntry) => void;
   onShowOlder: (nextLimit: number) => void;
   selectedOutputPath?: string;
+  matchedPassages: ReadonlyMap<string, HistorySearchPassage>;
   unavailablePreviewPaths: ReadonlySet<string>;
 }) {
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       {indexingBodies || unavailablePreviewPaths.size > 0 ? (
         <div
           aria-live="polite"
@@ -185,7 +185,7 @@ export function HistoryResults({
       ) : null}
       {groups.map((group) => (
         <section key={group.key}>
-          <h3 className="mb-1 rounded-lg bg-muted px-3 py-2 text-sm font-semibold text-foreground">
+          <h3 className="flex items-center gap-3 px-2 pb-1 text-xs font-semibold text-muted-foreground after:h-px after:grow after:bg-border">
             {group.label}
           </h3>
           <Table>
@@ -200,6 +200,7 @@ export function HistoryResults({
                   previewText={previewTextByPath[entry.outputPath]}
                   onSelect={onSelect}
                   selectedOutputPath={selectedOutputPath}
+                  passage={matchedPassages.get(entry.outputPath)}
                 />
               ))}
             </TableBody>

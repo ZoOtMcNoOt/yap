@@ -55,7 +55,7 @@ test("first run saves a language and shows readiness without claiming verified d
   await expect(takeover).toContainText("Set your microphone and shortcut in Settings, then try your first dictation.");
   await takeover.getByRole("button", { name: "Explore Yap", exact: true }).click();
   await expect(takeover).toHaveCount(0);
-  await expect(page.getByText("Welcome back")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Recording library", exact: true })).toBeVisible();
 
   expect(await languageCalls(page)).toEqual([{
     args: { catalogRevision: null, languageBcp47: "en-US" },

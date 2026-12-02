@@ -10,6 +10,7 @@ import { Question as HelpCircle } from "@phosphor-icons/react/Question";
 import { ArrowCounterClockwise as RotateCcw } from "@phosphor-icons/react/ArrowCounterClockwise";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 
+import { TranscriptReading } from "@/components/transcript-reading";
 import { RecordingPlayer } from "@/components/playback/recording-player";
 import { recordingActivityDescription, recordingActivityLabel } from "@/components/playback/recording-status";
 import { TranscriptResultSummaryLine } from "@/components/transcript-result-summary";
@@ -80,6 +81,7 @@ export function TranscriptPanel({
   onReloadText,
   onReveal,
   running,
+  searchQuery,
   speakerTranscript,
   text,
   textError,
@@ -105,6 +107,7 @@ export function TranscriptPanel({
   onReloadText?: (path: string) => void;
   onReveal: (path: string) => void;
   running: boolean;
+  searchQuery?: string;
   speakerTranscript?: SpeakerTranscriptDetailState;
   text?: string;
   textError?: string;
@@ -178,9 +181,9 @@ export function TranscriptPanel({
         className,
       )}
     >
-      <CardHeader className={cn("gap-3 border-b", modal ? "p-8 pb-6" : "p-4 sm:p-5")}>
+      <CardHeader className={cn("gap-3 border-b", modal ? "bg-card px-5 py-4 sm:px-8 sm:py-5" : "p-4 sm:p-5")}>
         <div className="min-w-0">
-          <CardTitle className="truncate text-lg">{item?.name ?? "Transcript"}</CardTitle>
+          <CardTitle className="recording-title truncate pr-7 text-lg">{item?.name ?? "Transcript"}</CardTitle>
           <CardDescription>
             {isDone
               ? (
@@ -353,7 +356,7 @@ export function TranscriptPanel({
         ) : null}
         {languageLabelReview}
         <TranscriptArea className={cn("min-h-[280px] bg-[var(--surface-transcript)]", modal ? "grow" : "flex-1")}>
-          <div className={cn("min-h-[280px]", modal ? "p-8 pt-7" : "p-5")}>
+          <div className={cn("min-h-[280px]", modal ? "mx-auto w-full max-w-[76ch] px-5 py-5 sm:px-8 sm:py-7" : "p-5")}>
             {item?.status === "partial" && item.error ? (
               <Alert className="mb-5">
                 <HelpCircle />
@@ -375,67 +378,60 @@ export function TranscriptPanel({
               </div>
             ) : isDone ? (
               transcriptText.state === "ready" ? (
-                speakerPage ? (
-                  <div className="space-y-5" data-testid="speaker-attributed-transcript">
-                    {speakerPage.turns.map((turn, index) => (
-                      <section
-                        key={turn.turnId}
-                        ref={index === 0 ? firstTurnRef : undefined}
-                        tabIndex={index === 0 && speakerPage.pageCount > 1 ? -1 : undefined}
-                      >
-                        <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                          {speakerTranscriptSpeakerLabel(turn.speakerId)}
-                          {" · "}
-                          {formatElapsed(Math.floor(turn.startMs / 1000))}
-                          {"–"}
-                          {formatElapsed(Math.ceil(turn.endMs / 1000))}
-                        </p>
-                        <p className="whitespace-pre-wrap break-words text-[15px] leading-7 text-foreground">
-                          {turn.text}
-                        </p>
-                      </section>
-                    ))}
-                    {speakerPage.pageCount > 1 ? (
-                      <div
-                        className="flex flex-wrap items-center justify-between gap-3 border-t pt-4"
-                        data-testid="speaker-transcript-pagination"
-                      >
-                        <p className="text-xs text-muted-foreground">
-                          Turns {speakerPage.start + 1}–{speakerPage.end} of {speakerTurns?.length}
-                        </p>
-                        <ButtonGroup aria-label="Speaker transcript pages">
-                          <Button
-                            disabled={speakerPage.index === 0}
-                            onClick={() => openSpeakerPage(speakerPage.index - 1)}
-                            size="sm"
-                            type="button"
-                            variant="secondary"
-                          >
-                            Previous
-                          </Button>
-                          <Button
-                            disabled={speakerPage.index + 1 >= speakerPage.pageCount}
-                            onClick={() => openSpeakerPage(speakerPage.index + 1)}
-                            size="sm"
-                            type="button"
-                            variant="secondary"
-                          >
-                            Next
-                          </Button>
-                        </ButtonGroup>
-                      </div>
-                    ) : null}
-                  </div>
-                ) : (
-                  <pre
-                    aria-label="Transcript text"
-                    role="region"
-                    className="whitespace-pre-wrap break-words font-sans text-[15px] leading-7 text-foreground"
-                    data-testid={speakerProjection?.mode === "plain" ? "single-speaker-transcript" : undefined}
-                  >
-                    {transcriptText.text}
-                  </pre>
-                )
+                <TranscriptReading key={item?.outputPath} searchQuery={searchQuery} singleSpeaker={speakerProjection?.mode === "plain"} text={transcriptText.text}>
+                  {speakerPage && (
+                    <div className="space-y-5" data-testid="speaker-attributed-transcript">
+                      {speakerPage.turns.map((turn, index) => (
+                        <section
+                          key={turn.turnId}
+                          ref={index === 0 ? firstTurnRef : undefined}
+                          tabIndex={index === 0 && speakerPage.pageCount > 1 ? -1 : undefined}
+                        >
+                          <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                            {speakerTranscriptSpeakerLabel(turn.speakerId)}
+                            {" · "}
+                            {formatElapsed(Math.floor(turn.startMs / 1000))}
+                            {"–"}
+                            {formatElapsed(Math.ceil(turn.endMs / 1000))}
+                          </p>
+                          <p className="whitespace-pre-wrap break-words text-[15px] leading-7 text-foreground">
+                            {turn.text}
+                          </p>
+                        </section>
+                      ))}
+                      {speakerPage.pageCount > 1 ? (
+                        <div
+                          className="flex flex-wrap items-center justify-between gap-3 border-t pt-4"
+                          data-testid="speaker-transcript-pagination"
+                        >
+                          <p className="text-xs text-muted-foreground">
+                            Turns {speakerPage.start + 1}–{speakerPage.end} of {speakerTurns?.length}
+                          </p>
+                          <ButtonGroup aria-label="Speaker transcript pages">
+                            <Button
+                              disabled={speakerPage.index === 0}
+                              onClick={() => openSpeakerPage(speakerPage.index - 1)}
+                              size="sm"
+                              type="button"
+                              variant="secondary"
+                            >
+                              Previous
+                            </Button>
+                            <Button
+                              disabled={speakerPage.index + 1 >= speakerPage.pageCount}
+                              onClick={() => openSpeakerPage(speakerPage.index + 1)}
+                              size="sm"
+                              type="button"
+                              variant="secondary"
+                            >
+                              Next
+                            </Button>
+                          </ButtonGroup>
+                        </div>
+                      ) : null}
+                    </div>
+                  )}
+                </TranscriptReading>
               ) : transcriptText.state === "empty" ? (
                 <p className="text-[15px] leading-7 text-muted-foreground">{transcriptText.text}</p>
               ) : (

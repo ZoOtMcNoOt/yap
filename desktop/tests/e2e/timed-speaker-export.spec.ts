@@ -133,6 +133,19 @@ function exportButton(page: Page, name = "restored.mp3") {
   });
 }
 
+test("a plain-text match and its speaker turns are both reachable in recording review", async ({ page }) => {
+  await install(page);
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "Search past transcripts" }).fill("reviewed interview");
+  await page.getByRole("button", { name: "Review recording restored.mp3" }).click();
+  const review = page.getByRole("dialog", { name: "restored.mp3" });
+  await expect(review.locator("mark")).toHaveText("reviewed interview");
+  await review.getByRole("button", { name: "Speaker turns" }).click();
+  await expect(review.getByText("Café — 日本語")).toBeVisible();
+  await review.getByRole("button", { name: "Back to match" }).click();
+  await expect(review.locator("mark")).toBeInViewport();
+});
+
 test("turning a speaker transcript page resumes reading at its first turn", async ({ page }) => {
   await page.setViewportSize({ width: 640, height: 480 });
   await install(page, 400);

@@ -40,7 +40,7 @@ type AppOverlaysProps = {
   previewHistoryEntry: (entry: TranscriptHistoryEntry) => Promise<void>;
   previewText?: string;
   revealPath: (path: string) => unknown;
-  reviewMorphOrigin?: ComponentProps<typeof TranscriptReviewDialog>["morphOrigin"];
+  reviewSearchQuery?: string;
   knowledgeStaging?: ComponentProps<typeof TranscriptReviewDialog>["knowledgeStaging"];
   selectedHistoryItem?: RecordingJobView;
   selectedHistoryEntry?: TranscriptHistoryEntry;
@@ -76,7 +76,7 @@ export function AppOverlays({
   previewHistoryEntry,
   previewText,
   revealPath,
-  reviewMorphOrigin,
+  reviewSearchQuery,
   knowledgeStaging,
   selectedHistoryItem,
   selectedHistoryEntry,
@@ -149,7 +149,7 @@ export function AppOverlays({
               languageOptions={languageOptions}
             />
           ) : undefined}
-        morphOrigin={reviewMorphOrigin}
+        searchQuery={reviewSearchQuery}
         onCopy={copyTranscript}
         onCorrect={() => {
           closeHistoryReview();

@@ -8,32 +8,90 @@ export function normalizeHistorySearchText(text: string) {
   return text.normalize("NFC").toLowerCase();
 }
 
-export function historySearchPassage(text: string, normalizedQuery: string): string | null {
-  if (!normalizedQuery) return null;
-  const source = text.normalize("NFC");
-  const folded = source.toLowerCase();
-  const match = folded.indexOf(normalizedQuery);
-  if (match < 0) return null;
+type MatchRange = { start: number; end: number };
 
-  let start = match;
-  if (folded.length !== source.length) {
-    // Lowercasing can expand a character, as with İ. Locate it in the displayed text.
-    let foldedOffset = 0;
-    start = 0;
-    for (const character of source) {
-      foldedOffset += character.toLowerCase().length;
-      if (foldedOffset > match) break;
-      start += character.length;
-    }
+export function* transcriptSearchMatches(text: string, normalizedQuery: string): Generator<MatchRange> {
+  if (!normalizedQuery) return;
+  const composed = text.normalize("NFC");
+  const folded = composed.toLowerCase();
+  let index = folded.indexOf(normalizedQuery);
+  if (index < 0) return;
+
+  // An unchanged suffix uses a constant offset, even if case folding expanded an earlier letter.
+  let alignedFrom = 0;
+  if (composed !== text || folded.length !== text.length) {
+    let suffix = text.length;
+    while (suffix > 0 && text.charCodeAt(suffix - 1) < 128) suffix--;
+    alignedFrom = folded.length - (text.length - suffix);
   }
+  const shift = text.length - folded.length;
+  const segments = index < alignedFrom
+    ? new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text)[Symbol.iterator]()
+    : undefined;
+  let current = segments?.next();
+  let foldedEnd = current?.value ? normalizeHistorySearchText(current.value.segment).length : 0;
+  function segmentAt(offset: number) {
+    while (current && !current.done && offset >= foldedEnd) {
+      current = segments?.next();
+      if (current && !current.done) foldedEnd += normalizeHistorySearchText(current.value.segment).length;
+    }
+    return current?.value;
+  }
+  while (index >= 0) {
+    const end = index + normalizedQuery.length;
+    if (index >= alignedFrom) {
+      yield { start: index + shift, end: end + shift };
+    } else {
+      const first = segmentAt(index);
+      const last = segmentAt(end - 1);
+      if (!first || !last) return;
+      yield { start: first.index, end: last.index + last.segment.length };
+    }
+    index = folded.indexOf(normalizedQuery, end);
+  }
+}
+
+export function indexTranscriptMatches(text: string, normalizedQuery: string) {
+  // Dense queries can match a million times in one admitted transcript.
+  const matchesPerPage = 256;
+  const pages: Uint32Array[] = [];
+  let count = 0;
+  for (const { start, end } of transcriptSearchMatches(text, normalizedQuery)) {
+    const slot = (count % matchesPerPage) * 2;
+    if (slot === 0) pages.push(new Uint32Array(matchesPerPage * 2));
+    const page = pages[pages.length - 1];
+    page[slot] = start;
+    page[slot + 1] = end;
+    count++;
+  }
+  return {
+    count,
+    at(index: number): MatchRange | undefined {
+      if (index < 0 || index >= count) return;
+      const page = pages[Math.floor(index / matchesPerPage)];
+      const slot = (index % matchesPerPage) * 2;
+      return { start: page[slot], end: page[slot + 1] };
+    },
+  };
+}
+
+export type HistorySearchPassage = { text: string; match: MatchRange };
+
+export function historySearchPassage(source: string, normalizedQuery: string): HistorySearchPassage | null {
+  const match = transcriptSearchMatches(source, normalizedQuery).next();
+  if (match.done) return null;
+  const { start, end } = match.value;
 
   // Read enough UTF-16 units for the longest possible code points in each window.
   const leadingChars = 24;
   const followingChars = 144;
   const before = Array.from(source.slice(Math.max(0, start - 2 * leadingChars), start)).slice(-leadingChars).join("");
   const after = Array.from(source.slice(start, start + 2 * followingChars)).slice(0, followingChars).join("");
-  return (start > before.length ? "…" : "") + before + after
-    + (start + after.length < source.length ? "…" : "");
+  const prefix = (start > before.length ? "…" : "") + before;
+  return {
+    text: prefix + after + (start + after.length < source.length ? "…" : ""),
+    match: { start: prefix.length, end: prefix.length + Math.min(end - start, after.length) },
+  };
 }
 
 export function historySearchFailurePaths(

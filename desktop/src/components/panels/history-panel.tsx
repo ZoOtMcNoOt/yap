@@ -58,9 +58,11 @@ export function HistoryPanel({
     };
   }, []);
   const {
+    bodyQuery,
     filteredEntries,
     indexingBodies,
     loadPreviewText,
+    matchedPassages,
     previewTextByPath,
     retrySearchFailures,
     unavailablePreviewPaths,
@@ -179,7 +181,8 @@ export function HistoryPanel({
                   previewTextByPath={previewTextByPath}
                   nextLimit={historyWindow.nextLimit}
                   onRetrySearch={retrySearch}
-                  onSelect={onSelect}
+                  matchedPassages={matchedPassages}
+                  onSelect={(entry) => onSelect(entry, bodyQuery)}
                   onShowOlder={(limit) => setExpandedPaths(new Set(filteredEntries.slice(0, limit).map((entry) => entry.outputPath)))}
                   selectedOutputPath={selectedOutputPath}
                   unavailablePreviewPaths={unavailablePreviewPaths}

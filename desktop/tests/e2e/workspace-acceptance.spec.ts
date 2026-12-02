@@ -125,7 +125,7 @@ for (const viewport of [{ width: 1122, height: 740 }, { width: 1440, height: 900
     await page.emulateMedia({ reducedMotion: "reduce" });
     await installWorkspaceAcceptanceBridge(page);
     await page.goto("/");
-    await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Recording library" })).toBeVisible();
     await page.getByRole("button", { name: "Review recording restored.mp3" }).click();
     const review = page.getByRole("dialog", { name: "restored.mp3", exact: true });
     await expect(review.locator("pre")).toHaveText(journeyTranscript);
@@ -458,7 +458,7 @@ test("keyboard review/navigation and modal focus remain usable through repeated 
   await page.keyboard.press("Enter");
   await page.getByRole("button", { name: "Choose a transcript", exact: true }).focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("heading", { name: "Welcome back", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Recording library", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Settings", exact: true }).focus();
   await page.keyboard.press("Enter");
   for (const key of ["Tab", "Shift+Tab"]) {

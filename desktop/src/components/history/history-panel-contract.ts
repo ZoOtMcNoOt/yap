@@ -19,6 +19,6 @@ export type HistoryPanelProps = HistoryEntryActions & {
   onLoadPreviewText?: (entry: TranscriptHistoryEntry) => Promise<string>;
   onOpenHelp?: () => void;
   onTranscribe?: () => void;
-  onSelect: (entry: TranscriptHistoryEntry, origin?: DOMRect) => void;
+  onSelect: (entry: TranscriptHistoryEntry, searchQuery?: string) => void;
   selectedOutputPath?: string;
 };
