@@ -285,7 +285,7 @@ test("forgetting a saved sign-in without a provider applies to the displayed reg
   const settings = page.getByRole("dialog", { name: "Settings" });
   await settings.getByRole("button", { name: "System", exact: true }).click();
   await settings.getByRole("button", { name: "Organization server", exact: true }).click();
-  const forget = settings.getByRole("button", { name: "Forget saved sign-in" });
+  const forget = settings.getByRole("button", { name: "Forget sign-in on this device" });
   await expect(forget).toBeEnabled();
   const tenant = settings.getByLabel("Microsoft Entra tenant ID");
   const original = await tenant.inputValue();

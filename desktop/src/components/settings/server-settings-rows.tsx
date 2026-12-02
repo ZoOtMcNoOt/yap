@@ -134,7 +134,7 @@ export function ServerSettingsRows({
               type="button"
               variant="secondary"
             >
-              {server.canForgetSavedSignIn ? "Forget saved sign-in" : "Sign out"}
+              {server.canForgetSavedSignIn ? "Forget sign-in on this device" : "Sign out"}
             </Button>
           </div>
         </div>
