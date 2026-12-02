@@ -11,6 +11,12 @@ A repeated speaker jump previously loaded every recording job, even when the sel
 
 At 10 jobs the candidate p95 increased by 0.427 ms. Variation includes concurrent work on a shared Debian 13 x86-64 host with an AMD EPYC 9V74 and a four-CPU quota. The elapsed interval covers the native reader backend, including saved-result validation. UI dispatch, time waiting for the playback permit, rendering and audible playback fall outside it. [Reader invocation](../../../desktop/src/components/playback/use-speaker-turn-seek.ts) · [Native command](../../../desktop/src-tauri/src/commands/history.rs)
 
+## Installed keyboard timing
+
+A separate Debian 13 check ran the real player on the 7.435-second saved recording. In a fresh profile for each run, keyboard input alternated between the paused zero- and four-second timestamps. The timer ended at the first changed slider value observed through GTK accessibility. Two runs per build supplied 80 seeks in baseline, candidate, candidate, baseline order. With 500 completed jobs, median/p95 went from 92.39/176.64 ms to 87.14/116.34 ms. With 500 completed and the supported limit of 200 waiting jobs, the same measurements went from 76.56/116.81 ms to 88.98/119.22 ms. All 700 jobs retained their expected states.
+
+The poll slept for 2 ms between reads. At the 200-job limit the final observation interval itself reached 43.89–46.20 ms at p95, and per-run medians changed direction. The installed checks establish correct keyboard seeking at both sizes. End-to-end timing at those sizes was too variable to establish a speedup or regression. [Baseline product](https://github.com/ZoOtMcNoOt/yap/commit/683a57d9fc85abd844927b70664030e7e066bff3) · [Measured candidate](https://github.com/ZoOtMcNoOt/yap/commit/254ad1bd5c6f15b04d4bb343e263164eea55d2d3) · [Audio fixture](../../../server/tests/fixtures/asr/README.md)
+
 ## Reproduction
 
 1. Compare parent `fea606eb9f7694746d51b74a31e50ddd9a8af388` with candidate `ef5408f636a3c1cf1f7fe615a6ea083e79a6694d`. Use the existing `completed_remote_catalog_revalidates_the_immutable_result_before_history_projection` test fixture, after it successfully attaches the renamed original WAV. Keep its real SQLite job, published result, manifest, digest, playback admission and 157-sample WAV throughout. [Native fixture](../../../desktop/src-tauri/src/jobs/commands/tests/catalog_imports.rs)
