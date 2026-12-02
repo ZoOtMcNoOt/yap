@@ -244,51 +244,66 @@ func focusButton(_ label: String, in root: AXUIElement = app) throws {
     }
 }
 
-func exerciseOriginalRecording(_ file: URL) throws {
+func exerciseOriginalRecording(_ file: URL, retagged: URL? = nil) throws {
+    let name = file.lastPathComponent
+    let format = file.pathExtension.uppercased()
+    let position = retagged == nil ? "0:00.005" : "0:04"
     let choose = "Choose original recording"
-    let play = "Play recording meeting.wav"
-    let seek = "Seek to Speaker 2 at 0:00.005"
+    let play = "Play recording \(name)"
+    let seek = "Seek to Speaker 2 at \(position)"
     func savedTurns() -> Bool {
-        ["Catalog", "result."].allSatisfy { find(app, role: kAXStaticTextRole, label: $0) != nil }
+        (retagged == nil ? ["Catalog", "result."] : ["First marker.", "Second marker."]).allSatisfy { find(app, role: kAXStaticTextRole, label: $0) != nil }
     }
     try focusButton(choose)
     try key(36)
     try waitFor("original recording Open panel") { find(app, role: kAXButtonRole, label: "Open") != nil }
-    try clickButton("Cancel")
-    try waitFor("cancel to restore the chooser and saved turns without granting playback") {
+    if let retagged {
+        try selectOpenFile(retagged, completion: "rejection of the retagged FLAC") {
+            find(app, role: kAXStaticTextRole, label: "That file doesn’t match this transcript. Choose the original FLAC.") != nil
+        }
+    } else {
+        try clickButton("Cancel")
+    }
+    try waitFor("the chooser and saved turns without a playback grant") {
         guard let retry = find(app, role: kAXButtonRole, label: choose, enabledOnly: true) else { return false }
         return attribute(retry, kAXFocusedAttribute) as? Bool == true && savedTurns() &&
             find(app, role: kAXButtonRole, label: "Open") == nil &&
             find(app, role: kAXButtonRole, label: play) == nil && find(app, role: kAXButtonRole, label: seek) == nil
     }
-    print("Cancelled the native Open panel, kept both saved speaker turns and returned keyboard focus to Choose original recording.")
+    print("Kept both saved turns and restored chooser focus after \(retagged == nil ? "Cancel" : "rejecting the altered FLAC").")
     try key(36)
-    try selectOpenFile(file, completion: "player for the selected meeting.wav") {
-        let errors = ["That file doesn’t match this transcript. Choose the original WAV.",
+    try selectOpenFile(file, completion: "player for the selected \(name)") {
+        let errors = ["That file doesn’t match this transcript. Choose the original \(format).",
                       "Couldn’t open the recording for playback. Try choosing the file again.",
                       "Speaker playback is unavailable for this saved transcript.",
-                      "Playback is no longer available. Choose the original WAV again."]
+                      "Playback is no longer available. Choose the original \(format) again."]
         if let message = errors.first(where: { find(app, role: kAXStaticTextRole, label: $0) != nil }) {
-            throw HistoryFailure("Selecting the original WAV returned: \(message)")
+            throw HistoryFailure("Selecting the original \(format) returned: \(message)")
         }
         return find(app, role: kAXButtonRole, label: play, enabledOnly: true) != nil
     }
     func mediaState() -> String {
         let states = ["Loading audio", "Paused", "Playing", "Playback unavailable",
-                      "Playback is no longer available. Choose the original WAV again."]
+                      "Playback is no longer available. Choose the original \(format) again."]
         return states.filter { find(app, role: kAXStaticTextRole, label: $0) != nil }.joined(separator: ", ")
     }
-    try waitFor("paused verified audio and enabled 5 ms speaker timestamp (media: \(mediaState()))") {
+    try waitFor("paused verified audio and enabled \(position) speaker timestamp (media: \(mediaState()))") {
         find(app, role: kAXStaticTextRole, label: "Paused") != nil &&
             find(app, role: kAXButtonRole, label: seek, enabledOnly: true) != nil
     }
     try focusButton(seek)
     try key(36)
-    try waitFor("keyboard seek to 5 ms on the paused original (media: \(mediaState()))") {
-        find(app, role: kAXStaticTextRole, label: "Playback position set to 0:00.005.") != nil &&
+    try waitFor("keyboard seek to \(position) on the paused original (media: \(mediaState()))") {
+        if retagged != nil {
+            guard let slider = find(app, role: kAXSliderRole, label: "Seek recording \(name)") else { return false }
+            if let seconds = attribute(slider, kAXValueAttribute) as? NSNumber {
+                guard seconds.doubleValue == 4 else { return false }
+            } else if find(app, role: kAXStaticTextRole, label: "0:04 / 0:07") == nil { return false }
+        }
+        return find(app, role: kAXStaticTextRole, label: "Playback position set to \(position).") != nil &&
             find(app, role: kAXStaticTextRole, label: "Paused") != nil && savedTurns()
     }
-    print("Installed macOS History cancelled the original recording chooser, retained both turns, and accepted a keyboard seek to 5 ms on the verified original WAV while paused.")
+    print("Installed History accepted a keyboard seek to \(position) on verified \(name) while paused.")
 }
 
 func containingPanel(_ field: AXUIElement) -> AXUIElement? {
@@ -448,6 +463,13 @@ default:
             }
             try clickButton("Clear search")
             print("Installed History opened the matching passage, navigated reader matches, and restored the filtered result's focus.")
+        }
+        if both {
+            let profile = URL(fileURLWithPath: CommandLine.arguments[9])
+            try clickButton("Review recording markers.flac")
+            try exerciseOriginalRecording(profile.appendingPathComponent("relocated/markers.flac"),
+                                          retagged: profile.appendingPathComponent("retagged/markers.flac"))
+            try key(53)
         }
         try clickButton("Review recording meeting.wav")
         if both {
