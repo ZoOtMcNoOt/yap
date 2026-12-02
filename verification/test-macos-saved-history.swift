@@ -198,7 +198,8 @@ func openMatchingPassage(_ recording: String) throws {
     try waitForReaderMatch("it", position: "1 of 3")
 }
 
-func goToPath(_ path: String, saveOperation: String? = nil) throws {
+@discardableResult
+func goToPath(_ path: String, saveOperation: String? = nil) throws -> AXUIElement {
     let previousFocus = attribute(app, kAXFocusedUIElementAttribute)
     var pathField: AXUIElement?
     try key(5, flags: [.maskCommand, .maskShift])
@@ -218,13 +219,15 @@ func goToPath(_ path: String, saveOperation: String? = nil) throws {
         }
         return attribute(field, kAXValueAttribute) as? String == path
     }
+    guard let pathField else { throw HistoryFailure("Go to Folder did not expose the chosen path field") }
     try key(36)
-    if let saveOperation, let pathField {
+    if let saveOperation {
         try waitFor("Go to Folder to return focus for \(saveOperation) (\(saveDiagnostics()))") {
             guard let focus = attribute(app, kAXFocusedUIElementAttribute) else { return false }
             return !CFEqual(focus, pathField)
         }
     }
+    return pathField
 }
 
 // Return in Go to Folder can also confirm the file in the native Open panel.
@@ -238,21 +241,26 @@ func selectOpenFile(_ file: URL, completion: String, ready: () throws -> Bool) t
         originalPanel = panel
         return true
     }
-    try goToPath(file.path)
-    var confirmedByPicker = false
+    guard let panel = originalPanel else { throw HistoryFailure("Native Open panel disappeared") }
+    let pathField = try goToPath(file.path)
+    var pressedOpen = false
     try waitFor("native file selection for \(completion)") {
-        if let open = find(app, role: kAXButtonRole, label: "Open"),
-           let panel = containingPanel(open), let originalPanel, CFEqual(panel, originalPanel) {
-            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
-                  attribute(open, kAXEnabledAttribute) as? Bool == true else { return false }
-            try press(open, "Open \(file.lastPathComponent)")
-            confirmedByPicker = true
-            return true
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return false }
+        if let focused = attribute(app, kAXFocusedUIElementAttribute), CFGetTypeID(focused) == AXUIElementGetTypeID() {
+            // Return is posted asynchronously. The child sheet must consume it before we press Open.
+            if CFEqual(focused, pathField) { return false }
+            let element = focused as! AXUIElement
+            if CFEqual(element, panel) || containingPanel(element).map({ CFEqual($0, panel) }) == true {
+                guard let open = find(panel, role: kAXButtonRole, label: "Open", enabledOnly: true) else { return false }
+                try press(open, "Open \(file.lastPathComponent)")
+                pressedOpen = true
+                return true
+            }
         }
-        // Go to Folder can confirm the selection itself. Require its actual reader result.
+        // Go to Folder can confirm the selection itself and return focus directly to the reader.
         return try ready()
     }
-    if confirmedByPicker { try waitFor(completion, ready) }
+    if pressedOpen { try waitFor(completion, ready) }
 }
 
 func focusButton(_ label: String, in root: AXUIElement = app) throws {
