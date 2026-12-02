@@ -191,7 +191,7 @@ export function assertTrustedMainOnlyCacheSaves(workflow, workflowPath) {
     const maySave = workflowPath === ".github/workflows/ci.yml"
       && (
         jobName === "frontend"
-        || jobName === "rust-runtime"
+        || jobName === "rust-lint"
         || jobName === "server-orchestrator"
       );
 

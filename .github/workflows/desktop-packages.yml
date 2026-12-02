@@ -32,9 +32,6 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - name: Begin verified Windows speech runtime extraction
-        if: runner.os == 'Windows'
-        run: ./verification/prepare-windows-speech-runtime.ps1 -Stage Start
       - if: matrix.suite != 'native-tests'
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
@@ -59,7 +56,9 @@ jobs:
       - name: Stage verified Windows speech runtime
         if: runner.os == 'Windows'
         run: |
-          ./verification/prepare-windows-speech-runtime.ps1 -Stage Wait
+          python verification/stage-desktop-speech-runtime.py ${{ matrix.sherpa_platform }} "$env:RUNNER_TEMP"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "SHERPA_ONNX_ARCHIVE_DIR=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
           "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld.exe" >> $env:GITHUB_ENV
       - name: Build native desktop package
         if: runner.os != 'Windows' && matrix.suite != 'native-tests'

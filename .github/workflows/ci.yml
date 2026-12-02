@@ -245,19 +245,28 @@ jobs:
       - *checkout-head
       - *windows-pwsh
       - *windows-initial-proof
-      - &start-speech-libraries
-        name: Prepare the verified speech libraries during tool setup
-        working-directory: ${{ github.workspace }}
-        run: ./verification/prepare-windows-speech-runtime.ps1 -Stage Start
       - &desktop-python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - *desktop-node
-      - &desktop-rust
-        name: Activate the desktop crate toolchain
-        working-directory: desktop/src-tauri
-        run: rustup show active-toolchain
+      - &prepare-native-build
+        name: Prepare the Rust toolchain and verified speech libraries
+        working-directory: ${{ github.workspace }}
+        run: |
+          $toolchain = Start-ThreadJob {
+            Set-Location (Join-Path $env:GITHUB_WORKSPACE 'desktop/src-tauri')
+            rustup show active-toolchain
+            if ($LASTEXITCODE -ne 0) { throw 'Could not activate the desktop Rust toolchain.' }
+          }
+          try {
+            $directory = Join-Path $env:RUNNER_TEMP 'yap-speech-libraries'
+            python verification/stage-desktop-speech-runtime.py windows-x86_64 $directory --extract
+            if ($LASTEXITCODE -ne 0) { throw "Speech library staging failed with exit code $LASTEXITCODE." }
+            "SHERPA_ONNX_LIB_DIR=$(Join-Path $directory lib)" >> $env:GITHUB_ENV
+          } finally {
+            Receive-Job -Job $toolchain -Wait -AutoRemoveJob -ErrorAction Stop
+          }
       - &cargo-downloads
         name: Restore Cargo dependency downloads
         id: cargo-cache
@@ -268,42 +277,8 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
           key: cargo-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/src-tauri/Cargo.lock') }}
-      - &wait-speech-libraries
-        name: Require the verified speech libraries
-        working-directory: ${{ github.workspace }}
-        run: ./verification/prepare-windows-speech-runtime.ps1 -Stage Wait
       - run: cargo test --locked
-      - name: Transcribe the licensed recording with the pinned desktop recognizer
-        run: python ../../verification/test-desktop-dictation.py
-      - name: Read the Windows transcript clipboard from a second process
-        env:
-          YAP_TEST_DISPOSABLE_WINDOWS_CLIPBOARD: "1"
-        run: |
-          $result = cargo test --locked --lib live::injection::windows_tests::transcript_is_available_to_an_independent_windows_reader -- --ignored --exact
-          $result
-          if ($LASTEXITCODE -ne 0 -or -not ($result -match 'test result: ok. 1 passed; 0 failed; 0 ignored;')) {
-            throw "Windows transcript clipboard check did not pass."
-          }
-      - name: Verify exact Windows dependency boundary
-        working-directory: ${{ github.workspace }}
-        run: ./verification/test-windows-rust-dependency-boundary.ps1
-      - name: Audit exact Windows Rust dependencies
-        working-directory: ${{ github.workspace }}
-        run: ./verification/audit-windows-rust-dependencies.ps1
       - *windows-final-proof
-      - name: Save Cargo dependency downloads from trusted main
-        if: >-
-          success() &&
-          github.event_name == 'push' &&
-          github.ref == 'refs/heads/main' &&
-          steps.cargo-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
   rust-connectors:
     runs-on: windows-latest
@@ -325,7 +300,6 @@ jobs:
       - *checkout-head
       - *windows-pwsh
       - *windows-initial-proof
-      - *start-speech-libraries
       - *desktop-python
       - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
@@ -333,12 +307,11 @@ jobs:
           enable-cache: true
           cache-dependency-glob: server/uv.lock
       - *desktop-node
-      - *desktop-rust
+      - *prepare-native-build
       - *cargo-downloads
       - name: Populate exact server dependencies for connector runtimes
         working-directory: server
         run: uv sync --locked --exact --python (Get-Command python.exe).Source --no-python-downloads
-      - *wait-speech-libraries
       - name: Build the connector test before starting its server
         run: cargo test --locked --no-run ${{ matrix.target }}
       - name: Run the contained connector integration
@@ -346,6 +319,19 @@ jobs:
         env:
           YAP_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: node ./verification/run-hosted-windows-runtime-check.mjs ${{ matrix.profile }}
+      - name: Transcribe the licensed recording with the pinned desktop recognizer
+        if: matrix.profile == 'server-connector'
+        run: python ../../verification/test-desktop-dictation.py
+      - name: Read the Windows transcript clipboard from a second process
+        if: matrix.profile == 'authenticated-server-connector'
+        env:
+          YAP_TEST_DISPOSABLE_WINDOWS_CLIPBOARD: "1"
+        run: |
+          $result = cargo test --locked --lib live::injection::windows_tests::transcript_is_available_to_an_independent_windows_reader -- --ignored --exact
+          $result
+          if ($LASTEXITCODE -ne 0 -or -not ($result -match 'test result: ok. 1 passed; 0 failed; 0 ignored;')) {
+            throw "Windows transcript clipboard check did not pass."
+          }
       - *windows-final-proof
 
   rust-lint:
@@ -359,11 +345,31 @@ jobs:
       - *checkout-head
       - *windows-pwsh
       - *windows-initial-proof
-      - *desktop-rust
+      - *desktop-node
+      - run: rustup show active-toolchain
       - *cargo-downloads
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Verify exact Windows dependency boundary
+        working-directory: ${{ github.workspace }}
+        run: ./verification/test-windows-rust-dependency-boundary.ps1
+      - name: Audit exact Windows Rust dependencies
+        working-directory: ${{ github.workspace }}
+        run: ./verification/audit-windows-rust-dependencies.ps1
       - *windows-final-proof
+      - name: Save Cargo dependency downloads from trusted main
+        if: >-
+          success() &&
+          github.event_name == 'push' &&
+          github.ref == 'refs/heads/main' &&
+          steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
   rust:
     needs: [rust-lint, rust-runtime, rust-connectors]
@@ -397,7 +403,6 @@ jobs:
       - *checkout-head
       - *windows-pwsh
       - *windows-initial-proof
-      - *start-speech-libraries
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           version: 12.25.1
@@ -413,10 +418,9 @@ jobs:
         with:
           path: ~\AppData\Local\pnpm\store\v11
           key: pnpm-store-v11-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/pnpm-lock.yaml') }}
-      - *desktop-rust
+      - *prepare-native-build
       - *cargo-downloads
       - run: pnpm install --frozen-lockfile
-      - *wait-speech-libraries
       - name: Build the WDIO-enabled app once
         run: pnpm test:desktop:build
       - name: Run required hardware-independent WDIO specs

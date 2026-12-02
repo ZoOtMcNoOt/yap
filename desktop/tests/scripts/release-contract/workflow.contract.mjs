@@ -548,7 +548,7 @@ test("mock OIDC CI is the reviewed pinned Linux Docker closure", async () => {
 
 test("CI runs the exact fail-closed Windows dependency-boundary script", async () => {
   const ci = await readWorkflow(".github/workflows/ci.yml");
-  const { steps: rustSteps } = workflowSteps(ci, "rust-runtime");
+  const { steps: rustSteps } = workflowSteps(ci, "rust-lint");
   const boundaryStep = rustSteps.find(
     (step) => step.name === "Verify exact Windows dependency boundary",
   );
@@ -573,7 +573,7 @@ test("CI runs the exact fail-closed Windows dependency-boundary script", async (
 
 test("CI runs the exact checksum-verified RustSec audit script", async () => {
   const ci = await readWorkflow(".github/workflows/ci.yml");
-  const { steps: rustSteps } = workflowSteps(ci, "rust-runtime");
+  const { steps: rustSteps } = workflowSteps(ci, "rust-lint");
   const allRunScripts = rustSteps.map((step) => String(step.run ?? "")).join("\n");
   const auditStep = rustSteps.find(
     (step) => step.name === "Audit exact Windows Rust dependencies",

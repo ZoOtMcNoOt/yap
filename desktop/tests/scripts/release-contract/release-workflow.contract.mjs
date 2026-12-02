@@ -146,8 +146,6 @@ test("Windows packages verify the native speech archive before compiling the lin
   const linked = namedStepIndex(steps, "Run the linked ONNX dependency regression");
   const installer = namedStepIndex(steps, "Build Windows NSIS debug package");
   assert.ok(staged < linked && staged < installer);
-  const start = namedStepIndex(steps, "Begin verified Windows speech runtime extraction");
-  assert.ok(start < staged);
-  assert.match(steps[start].run, /prepare-windows-speech-runtime\.ps1 -Stage Start/);
-  assert.match(steps[staged].run, /prepare-windows-speech-runtime\.ps1 -Stage Wait/);
+  assert.match(steps[staged].run, /stage-desktop-speech-runtime\.py/);
+  assert.match(steps[staged].run, /SHERPA_ONNX_ARCHIVE_DIR/);
 });
