@@ -116,6 +116,7 @@ pub(crate) struct AccessTokenSessionStatus {
     pub(crate) configured: bool,
     pub(crate) provider_enabled: bool,
     pub(crate) signed_in: bool,
+    pub(crate) account_changed: bool,
     pub(crate) saved_sign_in_generation: Option<u64>,
 }
 
@@ -341,6 +342,7 @@ impl NativeAccessTokenManager {
                     configured: false,
                     provider_enabled: self.provider.is_some(),
                     signed_in: false,
+                    account_changed: false,
                 }));
             }
             Err(_) => {
@@ -368,6 +370,7 @@ impl NativeAccessTokenManager {
                 configured: true,
                 provider_enabled: self.provider.is_some(),
                 signed_in: false,
+                account_changed: false,
                 saved_sign_in_generation,
             }));
         };
@@ -402,47 +405,45 @@ impl NativeAccessTokenManager {
             self.session.invalidate_and_wait().await;
             return Err("Server identity configuration changed during status refresh.".into());
         }
-        state.session_authentication = Some(configuration.clone());
-        let signed_in = match session.account_id {
-            Some(account_id) => {
-                let current_binding = match account_binding(&account_id) {
-                    Ok(binding) => binding,
-                    Err(_) => {
-                        state.clear_session_data();
-                        drop(state);
-                        self.session.invalidate_and_wait().await;
-                        return Err("Microsoft Entra returned an invalid account identity.".into());
-                    }
-                };
-                if !state
-                    .receipt
-                    .as_ref()
-                    .is_some_and(|receipt| receipt.account_binding == current_binding.as_str())
-                {
-                    state.clear_session_data();
-                    drop(state);
-                    self.session.invalidate_and_wait().await;
-                    return Err("Microsoft Entra account changed during the active session.".into());
-                }
-                true
-            }
-            None => {
+        let current_binding = match session
+            .account_id
+            .as_deref()
+            .map(account_binding)
+            .transpose()
+        {
+            Ok(binding) => binding,
+            Err(_) => {
                 state.clear_session_data();
                 drop(state);
                 self.session.invalidate_and_wait().await;
-                return Ok(Some(AccessTokenSessionStatus {
-                    configured: true,
-                    provider_enabled: true,
-                    signed_in: false,
-                    saved_sign_in_generation,
-                }));
+                return Err("Microsoft Entra returned an invalid account identity.".into());
             }
         };
+        let account_changed = current_binding.as_ref().is_some_and(|binding| {
+            !state
+                .receipt
+                .as_ref()
+                .is_some_and(|receipt| receipt.account_binding == binding.as_str())
+        });
+        if current_binding.is_none() || account_changed {
+            state.clear_session_data();
+            drop(state);
+            self.session.invalidate_and_wait().await;
+            return Ok(Some(AccessTokenSessionStatus {
+                configured: true,
+                provider_enabled: true,
+                signed_in: false,
+                account_changed,
+                saved_sign_in_generation,
+            }));
+        }
+        state.session_authentication = Some(configuration);
         drop(state);
         Ok(Some(AccessTokenSessionStatus {
             configured: true,
             provider_enabled: true,
-            signed_in,
+            signed_in: true,
+            account_changed: false,
             saved_sign_in_generation: if self.session.is_open() {
                 None
             } else {
@@ -581,6 +582,7 @@ impl NativeAccessTokenManager {
             configured: true,
             provider_enabled: self.provider.is_some(),
             signed_in: false,
+            account_changed: false,
             saved_sign_in_generation: None,
         })
     }
