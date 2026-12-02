@@ -128,6 +128,12 @@ backoffs. Exhaustion publishes `failed` and exits with failure. A stop publishes
 `stopping`, gives the launcher ten seconds, force-kills it if required, waits up
 to five more seconds for reap, then publishes `stopped`.
 
+The private launcher also watches its listening proxy and immutable container
+ID. If the proxy exits while the container is running, the launcher reports
+`private loopback proxy exited while serving the provider`, removes its owned
+container and exits with status 1. A normal container exit keeps its exit code.
+The Cohere vLLM and Nemotron NeMo launchers share this behavior.
+
 The unit creates `/run/yap-provider-<route>` as mode 0700. Rust atomically
 writes schema-2 `service-state.json` as an owner-private regular file with only:
 
