@@ -428,7 +428,7 @@ test("server orchestrator CI owns the locked Linux lifecycle closure", async () 
     ref: "${{ github.event.pull_request.head.sha || github.sha }}",
   });
   assert.deepEqual(setupRust?.with, {
-    toolchain: "1.96.0",
+    toolchain: "1.100.1",
     components: "clippy, rustfmt",
   });
   assert.equal(restore?.with?.key, exactCacheKeys.serverOrchestratorCargo);

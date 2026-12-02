@@ -1004,7 +1004,7 @@ impl ServerConnector {
         let base_url = inner.configured_base_url(generation)?;
         let request_sequence = self
             .asr_request_sequence
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |current| {
                 current.checked_add(1)
             })
             .ok()?

@@ -93,9 +93,9 @@ impl SileroVadDetector {
             .accepted_samples
             .checked_add((pcm.len() / 2) as u64)
             .ok_or(SileroVadRuntimeError::Engine("sample_count_overflow"))?;
-        for sample in pcm.chunks_exact(2) {
+        for sample in pcm.as_chunks::<2>().0 {
             self.pending
-                .push(f32::from(i16::from_le_bytes([sample[0], sample[1]])) / f32::from(i16::MAX));
+                .push(f32::from(i16::from_le_bytes(*sample)) / f32::from(i16::MAX));
             if self.pending.len() == WINDOW_SAMPLES {
                 ensure_active().map_err(SileroVadRuntimeError::Cancelled)?;
                 self.detector.accept_waveform(&self.pending);

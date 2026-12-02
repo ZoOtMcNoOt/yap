@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 60
     env:
       RUST_TARGET: x86_64-pc-windows-msvc
-      RUST_TOOLCHAIN: 1.96.0
+      RUST_TOOLCHAIN: 1.100.1
     defaults:
       run:
         shell: pwsh
@@ -49,7 +49,7 @@ jobs:
         with:
           path: ~\AppData\Local\pnpm\store\v11
           key: pnpm-store-v11-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/pnpm-lock.yaml') }}
-      - uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: ${{ env.RUST_TARGET }}

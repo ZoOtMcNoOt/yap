@@ -54,7 +54,7 @@ impl<T> BoundedReceiver<T> {
                 Ordering::Acquire,
             ) {
                 Ok(_) => {
-                    let result = self.state.queued_frames.fetch_update(
+                    let result = self.state.queued_frames.try_update(
                         Ordering::AcqRel,
                         Ordering::Acquire,
                         |queued| queued.checked_sub(1),

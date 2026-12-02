@@ -26,12 +26,13 @@ fn delayed_worker_preserves_two_seconds_of_microphone_audio() {
     let input: Vec<f32> = (0..sample_count)
         .map(|i| i as f32 / sample_count as f32)
         .collect();
-    for samples in input.chunks_exact(SAMPLES_PER_PACKET) {
+    let (packets, _) = input.as_chunks::<SAMPLES_PER_PACKET>();
+    for samples in packets {
         callback.write_f32_for_test(samples);
     }
 
     assert_eq!(ports.losses.drain(), Ok(None));
-    for (index, expected) in input.chunks_exact(SAMPLES_PER_PACKET).enumerate() {
+    for (index, expected) in packets.iter().enumerate() {
         let packet = ports.packets.try_recv().unwrap();
         assert_eq!(packet.source_position_frames, (index * FRAMES) as u64);
         assert_eq!(packet.samples.as_slice(), expected);

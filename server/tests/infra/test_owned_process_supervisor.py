@@ -674,7 +674,9 @@ yap_start_owned_process_group \
   control_fd reap_pid child_pid \
   "$state_file" "$result_file" - - \
   {shlex.quote(OWNER_TOKEN)} "natural exit test" \
-  -- bash -c 'sleep 0.25; exit 7'
+  -- bash -c 'while [ ! -f "$1" ]; do sleep 0.02; done; exit 7' \\
+    bash "$result_file.release"
+touch "$result_file.release"
 process_status=125
 yap_wait_owned_process_group \
   process_status control_fd "$reap_pid" "$child_pid" \

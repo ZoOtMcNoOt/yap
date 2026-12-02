@@ -253,7 +253,7 @@ impl<T> BoundedSink<T> {
         let result =
             self.state
                 .queued_frames
-                .fetch_update(Ordering::AcqRel, Ordering::Acquire, |queued| {
+                .try_update(Ordering::AcqRel, Ordering::Acquire, |queued| {
                     queued.checked_sub(1)
                 });
         debug_assert!(result.is_ok(), "a failed sink send must have a reservation");

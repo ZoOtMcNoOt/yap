@@ -17,10 +17,10 @@ mkdir -p "$tools_root/downloads" "$tools_root/powershell" "$tools_root/sherpa" "
 
 if [[ ! -x "$HOME/.cargo/bin/rustup" ]]; then
   curl -fsSL https://sh.rustup.rs -o "$tools_root/downloads/rustup-init.sh"
-  bash "$tools_root/downloads/rustup-init.sh" -y --profile minimal --default-toolchain 1.96.0 --component rustfmt --component clippy
+  bash "$tools_root/downloads/rustup-init.sh" -y --profile minimal --default-toolchain 1.100.1 --component rustfmt --component clippy
 else
-  "$HOME/.cargo/bin/rustup" toolchain install 1.96.0 --profile minimal --component rustfmt --component clippy
-  "$HOME/.cargo/bin/rustup" default 1.96.0
+  "$HOME/.cargo/bin/rustup" toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
+  "$HOME/.cargo/bin/rustup" default 1.100.1
 fi
 npm install --prefix "$tools_root/corepack" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund corepack@0.36.0
 export PATH="$tools_root/corepack/node_modules/.bin:$PATH"
@@ -36,10 +36,10 @@ download_checked() {
   printf '%s  %s\n' "$checksum" "$destination" | sha256sum --check
 }
 download_checked \
-  https://github.com/PowerShell/PowerShell/releases/download/v7.6.0/powershell-7.6.0-linux-x64.tar.gz \
-  "$tools_root/downloads/powershell-7.6.0-linux-x64.tar.gz" \
-  04517472cf57d7f9cbd93897da9bed467c73ca6063c29d7655ebc20aa1d6023f
-tar -xzf "$tools_root/downloads/powershell-7.6.0-linux-x64.tar.gz" -C "$tools_root/powershell"
+  https://github.com/PowerShell/PowerShell/releases/download/v7.7.0/powershell-7.7.0-linux-x64.tar.gz \
+  "$tools_root/downloads/powershell-7.7.0-linux-x64.tar.gz" \
+  c89d9c682d2c403dfe726f3df948e359675235a5bd6fab535776de69729ca0cb
+tar -xzf "$tools_root/downloads/powershell-7.7.0-linux-x64.tar.gz" -C "$tools_root/powershell"
 chmod +x "$tools_root/powershell/pwsh"
 python3 "$repo_root/verification/stage-desktop-speech-runtime.py" linux-x86_64 "$tools_root/sherpa"
 

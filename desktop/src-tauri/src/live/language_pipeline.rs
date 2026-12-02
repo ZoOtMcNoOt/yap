@@ -869,7 +869,8 @@ mod tests {
 
         let mut actions = Vec::new();
         let mut transitions = Vec::new();
-        for (sequence, samples) in source.chunks_exact(SAMPLE_RATE as usize).enumerate() {
+        let (frames, _) = source.as_chunks::<{ SAMPLE_RATE as usize }>();
+        for (sequence, samples) in frames.iter().enumerate() {
             let batch = pipeline
                 .push(fixture_frame(sequence as u64, samples))
                 .unwrap();
