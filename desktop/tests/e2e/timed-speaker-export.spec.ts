@@ -15,6 +15,7 @@ async function install(page: Page, meetingLength?: number) {
       };
     };
     const base = host.__TAURI_INTERNALS__.invoke;
+    const passages = meetingLength ? Array.from({ length: meetingLength }, (_, index) => `Meeting passage ${index + 1}.`) : undefined;
     const state = {
       mode: "saved",
       detailHash: "a".repeat(64),
@@ -23,6 +24,7 @@ async function install(page: Page, meetingLength?: number) {
     };
     Object.assign(globalThis, { __timedExport: state });
     host.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      if (command === "read_text_file" && passages) return passages.join("\n");
       if (command === "history_catalog") {
         const catalog = (await base(command, args)) as {
           sessions: Record<string, unknown>[];
@@ -55,12 +57,12 @@ async function install(page: Page, meetingLength?: number) {
         return {
           sessionId: identity.sessionId,
           sourceResultSha256: state.detailHash,
-          turns: meetingLength ? Array.from({ length: meetingLength }, (_, index) => ({
+          turns: passages ? passages.map((text, index) => ({
             turnId: `turn-${String(index + 1).padStart(6, "0")}`,
             speakerId: `speaker-${1 + index % 2}`,
             startMs: index * 1000,
             endMs: (index + 1) * 1000,
-            text: `Meeting passage ${index + 1}.`,
+            text,
           })) : [
             {
               turnId: "turn-000001",
@@ -147,6 +149,30 @@ test("a plain-text match and its speaker turns are both reachable in recording r
   await expect(review.getByText("Café — 日本語")).toBeVisible();
   await review.getByRole("button", { name: "Back to match" }).click();
   await expect(review.locator("mark")).toBeInViewport();
+});
+
+test("a repeated transcript match opens its exact speaker turn on a later page", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 480 });
+  await install(page, 210);
+  await page.goto("/");
+  const dialog = await review(page);
+  const find = dialog.getByRole("searchbox", { name: "Find in transcript" });
+  await find.fill("Meeting passage 20");
+  await find.press("Enter");
+  await find.press("Enter");
+  await expect(dialog.getByRole("status")).toContainText("3 of 11");
+  await find.press("Tab");
+  await page.keyboard.press("Enter");
+  const section = dialog.locator("section").filter({ hasText: "Meeting passage 201." });
+  await expect(section).toBeInViewport();
+  await expect(section.locator("mark")).toHaveText("Meeting passage 20");
+  await expect(section).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  const back = dialog.getByRole("button", { name: "Back to match" });
+  await expect(back).toBeFocused();
+  await back.press("Enter");
+  await expect(dialog.getByRole("status")).toContainText("3 of 11");
+  await expect(dialog.locator("mark")).toBeInViewport();
 });
 
 test("turning a speaker transcript page resumes reading at its first turn", async ({ page }) => {

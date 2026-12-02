@@ -28,6 +28,39 @@ export function isSpeakerTranscriptTurn(value: unknown): value is SpeakerTranscr
 
 export const speakerTranscriptPageSize = 200;
 
+export type SpeakerTurnMatch = {
+  turn: SpeakerTranscriptTurn;
+  page: number;
+  start: number;
+  end: number;
+};
+
+export function speakerTurnAtPassage(
+  text: string,
+  turns: SpeakerTranscriptTurn[],
+  match: { start: number; end: number },
+): SpeakerTurnMatch | undefined {
+  // The published turn text and the plain transcript can differ. Only align a
+  // passage if every turn matches the original in order, apart from separators.
+  let offset = 0;
+  let found: SpeakerTurnMatch | undefined;
+  for (const [index, turn] of turns.entries()) {
+    while (offset < text.length && /\s/.test(text[offset])) offset++;
+    if (!text.startsWith(turn.text, offset)) return;
+    const end = offset + turn.text.length;
+    if (match.start >= offset && match.end <= end) {
+      found = {
+        turn,
+        page: Math.floor(index / speakerTranscriptPageSize),
+        start: match.start - offset,
+        end: match.end - offset,
+      };
+    }
+    offset = end;
+  }
+  return !text.slice(offset).trim() ? found : undefined;
+}
+
 export type SpeakerTranscriptPage = {
   end: number;
   index: number;
