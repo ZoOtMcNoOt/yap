@@ -90,7 +90,7 @@ export function SystemSettingsSection({
     const { row, removing } = detectorFocus.current;
     detectorFocus.current = null;
     if (document.activeElement === row) {
-      const button = (removing && languageDetector.view?.status === "ready" && detectorRemove.current) || detectorPrimary.current;
+      const button = (removing && detectorRemove.current) || detectorPrimary.current;
       if (button && !button.disabled) button.focus({ preventScroll: true });
     }
   }, [open, languageDetector.action, languageDetector.failure, languageDetector.view?.status]);

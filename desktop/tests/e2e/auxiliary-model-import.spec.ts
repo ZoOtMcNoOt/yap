@@ -135,6 +135,19 @@ for (const [action, result, recovery, message] of [
   });
 }
 
+test("failed removal of a still-present detector keeps keyboard retry on Remove", async ({ page }) => {
+  const settings = await openModelSettings(page, "corrupted", ["damaged", "removed"]);
+  const row = settings.getByRole("group", { name: "Automatic language switching" });
+  const remove = row.getByRole("button", { name: "Remove" });
+  await remove.focus();
+  await page.keyboard.press("Enter");
+  await expect(row.getByRole("alert")).toContainText("Language detector removal did not finish.");
+  await expect(remove).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(row.getByRole("button", { name: "Import", exact: true })).toBeFocused();
+  await expect(row.getByText("Not installed", { exact: true })).toBeVisible();
+});
+
 test("finishing detector verification leaves keyboard focus at the setting the user moved to", async ({ page }) => {
   const settings = await openModelSettings(page, "ready", ["delayedDamage"]);
   const row = settings.getByRole("group", { name: "Automatic language switching" });
