@@ -162,8 +162,7 @@ func focusReaderFind() throws {
     }
 }
 
-func packageCaptureTitle(_ stem: String, reference: URL) throws -> String {
-    guard stem == "live-s-package-dictation" else { return stem }
+func savedCaptureTitle(_ stem: String, reference: URL) throws -> String {
     struct Commit: Decodable { let audioFile, sessionId, committedAtUtc: String }
     let manifest = reference.deletingPathExtension().appendingPathExtension("commit.json")
     let commit = try JSONDecoder().decode(Commit.self, from: Data(contentsOf: manifest))
@@ -171,7 +170,7 @@ func packageCaptureTitle(_ stem: String, reference: URL) throws -> String {
     iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
     guard commit.audioFile == "\(stem).wav", "live-\(commit.sessionId)" == stem,
           let instant = iso.date(from: commit.committedAtUtc) else {
-        throw HistoryFailure("The saved capture reference does not own the package recording.")
+        throw HistoryFailure("The saved capture reference does not own the requested recording.")
     }
     let formatter = DateFormatter()
     formatter.locale = .current
@@ -495,7 +494,7 @@ default:
         find(app, role: kAXStaticTextRole, label: "No recordings match that search.") != nil
     }
     try clickButton("Clear search")
-    let recordingTitle = try packageCaptureTitle(recording, reference: URL(fileURLWithPath: CommandLine.arguments[4]))
+    let recordingTitle = try savedCaptureTitle(recording, reference: URL(fileURLWithPath: CommandLine.arguments[4]))
     if both {
         try openMatchingPassage(recordingTitle)
     } else {
