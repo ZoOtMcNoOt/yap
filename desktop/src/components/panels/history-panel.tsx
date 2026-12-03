@@ -146,7 +146,7 @@ export function HistoryPanel({
       || !event.target.hasAttribute("data-history-result") || event.target.hasAttribute("aria-haspopup"))) return;
 
     const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button[data-history-result]"));
-    const current = fromSearch ? -1 : buttons.indexOf(event.target as HTMLButtonElement);
+    const current = buttons.findIndex((button) => button === event.target);
     if (!fromSearch && current < 0) return;
     const next = current + (event.key === "ArrowDown" ? 1 : -1);
     event.preventDefault();

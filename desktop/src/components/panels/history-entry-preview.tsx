@@ -100,7 +100,7 @@ export function HistoryEntryPreview({
       <span className="flex min-w-0 flex-col gap-1">
         <span className={`recording-title block w-full text-left text-[15px] font-semibold group-hover:underline group-focus-visible:underline @max-sm/library:whitespace-normal @max-sm/library:wrap-anywhere ${wrapTitle ? "whitespace-normal wrap-anywhere" : "truncate"}`}>{name}</span>
         {label !== entry.name && (
-          <span id={previewId} className="line-clamp-2 wrap-anywhere whitespace-normal text-left font-normal text-muted-foreground">
+          <span id={previewId} className={`line-clamp-2 wrap-anywhere whitespace-normal text-left font-normal text-muted-foreground ${match ? "@max-sm/library:line-clamp-3" : ""}`}>
             {match ? (
               <>
                 {label.slice(0, match.start)}
