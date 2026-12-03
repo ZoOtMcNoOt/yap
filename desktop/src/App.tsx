@@ -351,6 +351,7 @@ export default function App() {
 
       {showHistory ? (
         <HistoryPanel
+          authorityRevision={authority}
           catalogState={catalogState}
           entries={history}
           onCopy={(entry) => void copyTranscript(historyJob(entry))}
