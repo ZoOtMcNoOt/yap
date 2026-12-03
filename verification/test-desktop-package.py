@@ -240,21 +240,14 @@ def verify_debian_passage(review: str) -> None:
 def verify_debian_history(pid: int, reference: Path, destination: Path, revisions: Path,
                         backups: Path, profile: Path, recover_both: bool) -> None:
     import pyatspi
-    from desktop_accessibility import descendants, has_text, wait_for
+    from desktop_accessibility import descendants, has_text, saved_dictation_title, wait_for
 
-    name = "live-s-package-dictation"
+    name = saved_dictation_title(profile)
     review = f"Review recording {name}"
 
     def is_button(node, label):
         return node.getRoleName() == "button" and node.name == label
 
-    button = wait_for(
-        "onboarding or saved recording",
-        lambda n: is_button(n, "Skip for now") or is_button(n, review),
-    )
-    if button.name == "Skip for now":
-        if not button.queryAction().doAction(0):
-            raise RuntimeError("Could not dismiss onboarding")
     search = wait_for("History search", lambda n: n.getRoleName() == "entry" and n.name == "Search past transcripts")
     subprocess.run(
         ["xdotool", "search", "--onlyvisible", "--pid", str(pid), "--name", "^Yap$", "windowfocus", "--sync"],

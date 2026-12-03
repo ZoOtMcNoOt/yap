@@ -252,10 +252,11 @@ class PrivateLiveWebSocketServer:
             logger=_disabled_dependency_logger(),
         )
         server.handler = partial(self._run_socket_handler, server.handler)
+        accept_stopped = threading.Event()
         shutdown_errors: list[RuntimeError] = []
         stopper = threading.Thread(
             target=self._stop_listener,
-            args=(server, shutdown_errors),
+            args=(server, accept_stopped, shutdown_errors),
             name="yap-private-live-shutdown",
         )
         host, port = listener.getsockname()
@@ -270,6 +271,7 @@ class PrivateLiveWebSocketServer:
                         "private live listener stopped accepting connections"
                     )
             finally:
+                accept_stopped.set()
                 self._closing.set()
                 stopper.join()
         except BaseException:
@@ -289,7 +291,12 @@ class PrivateLiveWebSocketServer:
         if shutdown_errors:
             raise shutdown_errors[0]
 
-    def _stop_listener(self, server: Server, errors: list[RuntimeError]) -> None:
+    def _stop_listener(
+        self,
+        server: Server,
+        accept_stopped: threading.Event,
+        errors: list[RuntimeError],
+    ) -> None:
         self._closing.wait()
         with self._connections_lock:
             active = {connection.socket for connection in self._connections}
@@ -301,6 +308,18 @@ class PrivateLiveWebSocketServer:
                 handler_socket.shutdown(socket.SHUT_RDWR)
             except OSError:
                 pass
+        if not accept_stopped.is_set():
+            # Windows can leave select() asleep if another thread closes its socket.
+            # Wake it on the still-owned loopback listener. Admission is already closed.
+            try:
+                with socket.create_connection(
+                    server.socket.getsockname(), timeout=_ACCEPT_POLL_SECONDS
+                ):
+                    pass
+            except OSError:
+                pass
+            else:
+                accept_stopped.wait()
         try:
             server.shutdown(close_connections=False)
         except RuntimeError as error:
