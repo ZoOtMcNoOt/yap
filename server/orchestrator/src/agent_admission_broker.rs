@@ -193,7 +193,9 @@ fn apply_provider_states(
     observations: [ProviderStateObservation; 2],
 ) {
     for observation in observations {
-        let route = ExecutionRoute::from_provider(observation.expected_service);
+        let Some(route) = ExecutionRoute::from_provider(observation.expected_service) else {
+            continue;
+        };
         match observation.snapshot {
             Some(snapshot) if snapshot.service == observation.expected_service => {
                 let _ = scheduler.observe_provider(&snapshot);

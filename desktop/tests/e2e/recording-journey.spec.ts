@@ -795,7 +795,15 @@ test("clearing imports continues after one failure and retries only the remainin
 
   const clear = page.getByRole("button", { name: "Clear", exact: true });
   const confirm = page.getByRole("button", { name: "Clear queue", exact: true });
-  await clear.click();
+  await clear.focus();
+  await page.keyboard.press("Enter");
+  const review = page.getByRole("alertdialog", { name: "Clear the queue?" });
+  await expect(review.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
+  await expect(review.getByRole("list", { name: "Cancel 1 recording" })).toHaveText("interview.mp3");
+  await expect(review.getByRole("list", { name: "Dismiss 1 failed recording" })).toHaveText("restored.mp3");
+  await page.keyboard.press("Escape");
+  await expect(clear).toBeFocused();
+  await page.keyboard.press("Enter");
   await confirm.click();
   await expect(page.getByRole("button", { name: "Select interview.mp3" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Select restored.mp3" })).toBeVisible();
@@ -824,6 +832,9 @@ test("a recording added while Clear is open stays in the queue", async ({ page }
     (window as any).__recordingJourney.emitNativeEvent("recording-jobs-changed", null);
   });
   await expect(page.getByText("interview.mp3", { exact: true }).first()).toBeAttached();
+  const review = page.getByRole("alertdialog", { name: "Clear the queue?" });
+  await expect(review.getByRole("list", { name: "Cancel 1 recording" })).toHaveText("restored.mp3");
+  await expect(review.getByText("interview.mp3")).toHaveCount(0);
   await page.getByRole("button", { name: "Clear queue", exact: true }).click();
   await expect(page.getByRole("button", { name: "Select restored.mp3" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Select interview.mp3" })).toBeVisible();
