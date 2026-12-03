@@ -47,6 +47,15 @@
   --radius-xl: calc(var(--radius) + 8px);
 }
 
+@utility control-focus {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+
+  @media (forced-colors: active) {
+    outline-color: Highlight;
+  }
+}
+
 @layer base {
   :root {
     --background: #eef0f4;

@@ -246,7 +246,7 @@ function UploadCard({
       <Attachment
         className={cn(
           "grid w-full grid-cols-[auto_minmax(0,1fr)] cursor-pointer overflow-hidden outline-none transition-[border-color,box-shadow,background-color] @sm/queue:flex",
-          "focus-visible:ring-2 focus-visible:ring-ring/50",
+          "focus-visible:control-focus",
           isSelected && "border-primary ring-2 ring-primary/15",
           offset > 0 && "shadow-sm",
         )}
