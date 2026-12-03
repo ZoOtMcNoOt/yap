@@ -132,6 +132,22 @@ The Library now puts the clock first under the date heading and gives the title 
 
 The installed stock Debian development build at `2f03fa1c` reopened a dictation created by the earlier `d5c30a71` build. Searching its technical stem showed **7:18:03 PM · Recording** in the row and the reader; activating Copy returned all 121 original UTF-8 bytes. A separate older-format fixture displayed **11:12:00 PM · Recording**. Hiding that filtered fixture kept keyboard focus in Search. After restarting, the intended visibility entry and all 15 checked source artifacts were intact. The WebKitGTK app-window capture on the virtual X11 desktop measures 800×600 pixels. The separate Chromium renderer runs measured 360×480 and 640×480. [Installed technical-name search](local-capture-technical-search-linux.png) · [Packaged reader verification](../../../../verification/test-desktop-package.py)
 
+### Showing the selected file in its folder
+
+In an installed Debian 13 Library with 400 local recordings, **Show in folder** previously verified every committed capture before asking the file manager to select one transcript. The updated action verifies that recording’s commit, WAV and sidecar. For a transcript it also verifies the current text and revision chain. [Selected-file validation](../../../../desktop/src-tauri/src/live/recordings/artifacts.rs) · [Catalog checks](../../../../desktop/src-tauri/src/live/recordings/tests/catalog.rs)
+
+Four trials per build used the same 716-byte transcript, the same 2,000 files and Thunar 4.20.2 at 640 × 480. The clock started on Return in the open **Show in folder** menu item. Thunar’s Copy action returned the exact selected file URI on every trial. All source filenames and hashes matched afterward.
+
+| Median | Full catalog, `6ca892d0` | Selected capture, `fb84915d` |
+| --- | ---: | ---: |
+| Time to the file manager request | 165 ms | 13 ms |
+| Logical bytes read by Yap before that request | 96,344,243 | 243,102 |
+| Time until the file manager window appeared | 222 ms | 76 ms |
+
+These measurements used warm files in a virtual desktop. The logical byte count includes other native process reads during the interval. Timing through confirmation of the clipboard URI varied from 510 to 540 ms before the change and 287 to 602 ms afterward. [Eight timed runs](selected-recording-file-manager.csv) · [Stock 400-recording fixture](#installed-debian-storage) · [Open and reveal checks](../../../../desktop/src-tauri/src/file_actions/tests/playback_paths.rs)
+
+Fourteen additional **Show in folder** actions per build exercised saved transcripts and audio-only recordings. Changing one byte of the selected WAV, changing the case of its receipt name or supplying another session’s receipt produced **Reveal failed** and zero file manager requests. A missing transcript revision or changed transcript also refused the request. When a neighboring WAV changed, Thunar still opened for the correct file URI. Both profiles passed a final check after the original files were restored.
+
 ## Hiding a recording in the Library
 
 Unity’s **My Assets** places **Hide asset** in the result row beside the collection filters. MagicPath’s hide flow confirms the change while its file grid stays in view. In two compact Yap prototypes, returning to Search after hiding the middle of three recordings took seven Tabs to reach the following row’s **Actions**. Returning to that row took zero. Both prototypes kept the typed filter when its last match disappeared. [Unity Hide asset](https://mobbin.com/flows/daabb537-7dc4-4dba-85c7-2e6137ee6af9?tab=screens&utm_source=chatgpt&utm_medium=ai-assistant&utm_source_platform=mcp) · [MagicPath Hide library](https://mobbin.com/flows/eedecb12-5819-42f7-9949-a85df818244d?tab=screens&utm_source=chatgpt&utm_medium=ai-assistant&utm_source_platform=mcp)
