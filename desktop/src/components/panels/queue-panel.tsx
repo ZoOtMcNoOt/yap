@@ -25,6 +25,23 @@ import {
 import { recordingQueueAction, type RecordingJobView, type RecordingQueueStatus } from "@/lib/recording-job";
 import type { FixedBatchLanguageOption } from "@/language-preference";
 
+function QueueClearGroup({ items, action }: { items: RecordingJobView[]; action: "cancel" | "dismiss" }) {
+  const recordings = items.filter((item) => recordingQueueAction(item.status) === action);
+  if (!recordings.length) return null;
+
+  const verb = action === "cancel" ? "Cancel" : "Dismiss";
+  const kind = action === "cancel" ? "recording" : "failed recording";
+  const label = `${verb} ${recordings.length} ${kind}${recordings.length === 1 ? "" : "s"}`;
+  return (
+    <div>
+      <p className="font-medium">{label}</p>
+      <ul aria-label={label} className="mt-1 list-disc space-y-1 ps-5 text-muted-foreground">
+        {recordings.map((item) => <li className="[overflow-wrap:anywhere]" key={item.id}>{item.name}</li>)}
+      </ul>
+    </div>
+  );
+}
+
 export function QueuePanel({
   clearing,
   headingRef,
@@ -71,13 +88,24 @@ export function QueuePanel({
                 Clear
               </Button>
             </AlertDialogTrigger>
-            <AlertDialogContent>
+            <AlertDialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
               <AlertDialogHeader>
                 <AlertDialogTitle>Clear the queue?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  This clears {reviewed?.length} {reviewed?.length === 1 ? "import" : "imports"} by cancelling pending work or dismissing failed recordings. Original files and saved transcripts stay available.
+                  Original files and saved transcripts stay available.
                 </AlertDialogDescription>
               </AlertDialogHeader>
+              {reviewed && (
+                <div
+                  aria-label="Recordings to clear"
+                  className="grid max-h-[min(14rem,35dvh)] gap-3 overflow-y-auto rounded-sm px-1 text-sm focus-visible:outline-2 focus-visible:outline-ring"
+                  role="region"
+                  tabIndex={0}
+                >
+                  <QueueClearGroup action="cancel" items={reviewed} />
+                  <QueueClearGroup action="dismiss" items={reviewed} />
+                </div>
+              )}
               <AlertDialogFooter>
                 <AlertDialogCancel>Cancel</AlertDialogCancel>
                 <AlertDialogAction
