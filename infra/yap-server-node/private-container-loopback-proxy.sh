@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 
+# The supervised Cohere entry supplies private request/response descriptors.
+_yap_wait_readiness=()
+
+
 # Source this helper from a checked provider launcher. The model container stays
 # on an egress-blocked Docker internal bridge; one bounded host process group
 # exposes only its service port on numeric IPv4 loopback.
@@ -593,7 +597,7 @@ run_private_container_with_loopback_proxy() {
   helper_directory="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
   exec {_yap_wait_control}> >(
     exec /usr/bin/python3.12 -I -S "$helper_directory/wait-for-private-provider.py" \
-      "$_yap_container_id" "$_yap_proxy_reap_pid" "$_yap_proxy_result_file"
+      "$_yap_container_id" "$_yap_proxy_reap_pid" "$_yap_proxy_result_file" "${_yap_wait_readiness[@]}"
   )
   _yap_wait_pid="$!"
   wait "$_yap_wait_pid" || container_exit="$?"

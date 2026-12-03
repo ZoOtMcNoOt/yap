@@ -451,3 +451,16 @@ fn set_private_directory_permissions(path: &Path) {
 
 #[cfg(not(unix))]
 fn set_private_directory_permissions(_path: &Path) {}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn named_batch_cli_requires_its_lock_and_owns_authenticated_restarts() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let status = std::process::Command::new("python3")
+        .arg(root.join("tests/fixtures/cohere_lifecycle.py"))
+        .arg(env!("CARGO_BIN_EXE_yap-provider-supervisor"))
+        .arg(root.join("../cohere-vllm-serving.lock.json"))
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
