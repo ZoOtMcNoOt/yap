@@ -21,6 +21,7 @@ function withHistoryPlaybackAdmission(
 }
 
 export function useRecordingSelection({
+  captureTitles,
   history,
   queue,
   reviewWorkspace,
@@ -29,6 +30,7 @@ export function useRecordingSelection({
   history: TranscriptHistoryEntry[];
   queue: RecordingJobView[];
   reviewWorkspace?: "home" | "correct";
+  captureTitles: ReadonlyMap<string, string>;
   authorityRevision: string;
 }) {
   const [selectedId, setSelectedId] = useState<string>();
@@ -40,8 +42,11 @@ export function useRecordingSelection({
   >();
 
   const historyJob = useCallback(
-    (entry: TranscriptHistoryEntry) => historyEntryToRecordingJob(entry),
-    [],
+    (entry: TranscriptHistoryEntry) => {
+      const item = historyEntryToRecordingJob(entry);
+      return { ...item, name: captureTitles.get(entry.outputPath) ?? item.name };
+    },
+    [captureTitles],
   );
   const selectedHistoryEntry = history.find((entry) => entry.outputPath === selectedHistoryOutput);
   const selectedHistoryItemWithoutPlayback = selectedHistoryEntry

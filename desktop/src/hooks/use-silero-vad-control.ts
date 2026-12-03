@@ -27,12 +27,12 @@ const sileroVadPort = {
 };
 
 const sileroVadCopy = {
-  installFailure: (error: unknown) => `Speech detection install failed: ${String(error)}`,
+  installFailure: () => "Speech detection install failed. Try installing the model again.",
   installed: "Speech detection model installed",
   noun: "Speech detection",
-  removeFailure: "Speech detection removal failed",
+  removeFailure: "Speech detection removal failed. Try removing the model again.",
   removed: "Speech detection model removed",
-  verificationFailure: "Speech detection verification failed",
+  verificationFailure: () => "Speech detection verification failed. Verify the model again.",
   verified: "Speech detection model verified",
 };
 

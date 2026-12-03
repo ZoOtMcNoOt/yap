@@ -137,6 +137,8 @@ pub struct RecoverableLiveSession {
     pub audio_partial_path: Option<String>,
     pub journal_partial_path: Option<String>,
     pub reason: String,
+    #[serde(skip)]
+    pub(crate) artifact_time_ms: Option<u64>,
     pub expires_at_ms: u64,
 }
 
