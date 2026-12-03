@@ -10,10 +10,13 @@ import time
 import unittest
 from typing import Callable
 
+from yap_server.auth import PrincipalKey
 from yap_server.jobs import JobServiceError, RecordingJobService
 from yap_server.pools.batch_contract import (
     BatchJobFactory,
     PoolBackpressure,
+    ProviderCapacityUnavailable,
+    ProviderServiceUnavailable,
 )
 
 from tests.asr_route_fixtures import (
@@ -250,6 +253,70 @@ def _wait_for_status(
 
 
 class RestartAdmissionTests(unittest.TestCase):
+    def test_supervisor_outage_on_restart_retains_input_for_an_owner_bound_retry(self):
+        alice = PrincipalKey("fixture-tenant", "owner-a")
+        bob = PrincipalKey("fixture-tenant", "owner-b")
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            processor = _PendingProcessor()
+            options = dict(
+                supported_languages=("en",),
+                now=lambda: "2026-07-14T21:39:00Z",
+                development_principal=None,
+                startup_worker_cleanup_verified=True,
+            )
+            claims = []
+            decision = "busy"
+
+            def reserve(job_id, owner, route, size):
+                claims.append((job_id, owner, route.pool_id, size))
+                if decision == "busy":
+                    raise ProviderCapacityUnavailable("bounded queue full")
+                if decision == "offline":
+                    raise ProviderServiceUnavailable("supervisor unavailable")
+                return processor.reserve(job_id, pcm_byte_length=size)
+
+            prior = RecordingJobService(
+                root, processor=processor, reserve_owned=reserve, **options
+            )
+            bound = prior.for_principal(alice)
+            request, created = _create_and_upload(bound)
+            job_id = created["jobId"]
+            with self.assertRaises(JobServiceError) as refused:
+                bound.commit(job_id, _commit_request(request))
+            self.assertEqual(
+                (refused.exception.status, refused.exception.code), (429, "SERVER_BUSY")
+            )
+            self.assertFalse(bound.get_stages(job_id)["stages"])
+            decision = "ready"
+            bound.commit(job_id, _commit_request(request))
+            prior.begin_runtime_shutdown()
+
+            decision = "offline"
+            processor = _ImmediateProcessor()
+            resumed = RecordingJobService(
+                root, processor=processor, reserve_owned=reserve, **options
+            )
+            self.addCleanup(resumed.begin_runtime_shutdown)
+            bound = resumed.for_principal(alice)
+            self.assertEqual(bound.get(job_id)["error"]["code"], "ASR_WORKER_FAILED")
+            stages = bound.get_stages(job_id)
+            self.assertEqual(stages["stages"][0]["state"], "failed")
+            retry = {
+                "stage": "asr",
+                "attempt": stages["stages"][0]["attempt"],
+                "projectionRevision": stages["projectionRevision"],
+                "captureManifestSha256": request["captureManifest"]["sha256"],
+            }
+            with self.assertRaises(JobServiceError) as hidden:
+                resumed.for_principal(bob).retry_stage(job_id, "asr", retry)
+            self.assertEqual(hidden.exception.status, 404)
+            self.assertEqual(len(claims), 3)
+            decision = "ready"
+            bound.retry_stage(job_id, "asr", retry)
+            self.assertEqual(bound.get(job_id)["status"], "complete")
+            self.assertEqual(claims, [(job_id, alice, "cohere-batch", 320)] * 4)
+
     def test_restart_does_not_readmit_or_purge_before_provider_idle_proof(
         self,
     ) -> None:
