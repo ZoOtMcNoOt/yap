@@ -113,11 +113,13 @@ def main() -> None:
                 export_dir.mkdir()
                 destination = export_dir / "transcript-export.txt"
                 if args.macos_app:
+                    # Full recovery also chooses three original audio files in native Open panels.
+                    history_timeout = 180 if args.recover == "both" else 120
                     subprocess.run(
                         ["swift", str(checks / "test-macos-saved-history.swift"), str(process.pid),
                          "review-and-export", "live-s-package-dictation", str(reference), str(export_dir), str(revisions),
                          args.recover, str(backups), str(profile), sys.executable],
-                        check=True, timeout=120,
+                        check=True, timeout=history_timeout,
                     )
                 else:
                     verify_debian_history(process.pid, reference, destination, revisions, backups, profile, args.recover == "both")

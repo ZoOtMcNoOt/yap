@@ -169,6 +169,9 @@ function Test-InstalledWorkspace {
   $previousShown = Get-LogMessageCount $logPath $shownMessage
   $previousReady = Get-LogMessageCount $logPath $readyMessage
   $previousStarts = Get-LogMessageCount $logPath "app start"
+  $startupVerified = $false
+  $startLogMs = 'not observed'
+  $launchObservation = [Diagnostics.Stopwatch]::StartNew()
   $appProcess = Start-Process -FilePath $appExecutable -PassThru
   try {
     $launchTimer = [Diagnostics.Stopwatch]::StartNew()
@@ -181,7 +184,9 @@ function Test-InstalledWorkspace {
       }
       Start-Sleep -Milliseconds 100
     }
+    $startLogMs = $launchObservation.ElapsedMilliseconds
     $window = [InstalledWorkspace]::Find($appProcess.Id, $LaunchTimeoutSeconds, "Yap")
+    $visibleMs = $launchObservation.ElapsedMilliseconds
     if ((Get-LogMessageCount $logPath $readyMessage) -le $previousReady) {
       throw "The installed workspace became visible before it could handle a second launch."
     }
@@ -191,6 +196,8 @@ function Test-InstalledWorkspace {
       }
       Start-Sleep -Milliseconds 100
     }
+    $startupVerified = $true
+    Write-Host "Stock startup PID $($appProcess.Id): observed app start at ${startLogMs} ms and its visible Yap window at ${visibleMs} ms from Start-Process."
     if ($CheckOfflineHistory) {
       $browserTimer = [Diagnostics.Stopwatch]::StartNew()
       do {
@@ -221,6 +228,22 @@ function Test-InstalledWorkspace {
     Invoke-BoundedProcess -FilePath $appExecutable -TimeoutSeconds $LaunchTimeoutSeconds -Label "Second launch after close to tray"
     [InstalledWorkspace]::WaitForRestore($window, $appProcess.Id, $LaunchTimeoutSeconds)
   } catch {
+    if (-not $startupVerified) {
+      $elapsed = $launchObservation.ElapsedMilliseconds
+      if ($appProcess.HasExited) {
+        Write-Host "Stock startup at ${elapsed} ms: PID $($appProcess.Id) exited with code $($appProcess.ExitCode); app-start observation (ms): $startLogMs."
+      } else {
+        try {
+          $state = [InstalledWorkspace]::WorkspaceState($appProcess.Id)
+          Write-Host "Stock startup at ${elapsed} ms: PID $($appProcess.Id) still running; Yap window: $state; app-start observation (ms): $startLogMs."
+          $filter = "ParentProcessId = $($appProcess.Id) AND Name = 'msedgewebview2.exe'"
+          $children = @(Get-CimInstance Win32_Process -Filter $filter -Property ProcessId -OperationTimeoutSec 3 -ErrorAction Stop)
+          Write-Host "Direct WebView2 children at failure inspection: $($children.Count)."
+        } catch {
+          Write-Host "Could not complete the startup process/window observation."
+        }
+      }
+    }
     if (Test-Path -LiteralPath $logPath) {
       Get-Content -LiteralPath $logPath -Tail 70 | Where-Object { $_ -match 'single instance:| app start$|panic:|startup failed' } | ForEach-Object { Write-Host $_ }
     }
