@@ -146,6 +146,31 @@ If the broker is disabled, reports no active account, or reports a different wor
 
 Microsoft documents MSAL.NET broker support for both platforms. On macOS, interactive broker operation requires main-thread integration, deployment of Company Portal and its SSO extension, and a registered redirect for the app bundle. On Linux, Microsoft documents a separately installed broker and keychain dependencies. Yap’s current Tauri client has a Rust-owned, in-process provider seam and ships neither a managed runtime host nor these platform integrations. Enterprise testing still needs the chosen provider, supported endpoint configuration and approved public-client registration. The native consent and transport tests use synthetic accounts and loopback listeners. [Microsoft macOS broker integration](https://learn.microsoft.com/en-us/entra/msal/dotnet/acquiring-tokens/desktop-mobile/macos-broker-dotnet-sdk) · [Microsoft Linux broker integration](https://learn.microsoft.com/en-us/entra/msal/dotnet/acquiring-tokens/desktop-mobile/linux-dotnet-sdk)
 
+Microsoft also publishes MSAL for Objective-C. The reviewed Swift package for
+2.19.2 uses a checksummed binary and specifies macOS 14 or later. Its macOS
+sample declares a signed Keychain access group. An in-process adapter would
+need an approved minimum OS, callback registration, window integration and
+signing entitlements. The reviewed .NET broker references NativeInterop, and
+Microsoft’s Linux cache extension uses libsecret. Endpoint engineering must
+supply the supported broker and unlocked credential store for that choice.
+Both SDK source repositories use the MIT license. Packaging review still
+needs to cover the chosen binaries, dependencies and notices.
+[Apple package](https://github.com/AzureAD/microsoft-authentication-library-for-objc/blob/e1c8d1565909033b23350df0a1c1851f11f39c73/Package.swift) ·
+[macOS sample entitlements](https://github.com/AzureAD/microsoft-authentication-library-for-objc/blob/e1c8d1565909033b23350df0a1c1851f11f39c73/MSAL/test/app/mac/MSALMacTestApp.entitlements) ·
+[.NET broker](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/blob/79e877d8d9aba77a89ef88507c457b2ba5beb43f/src/client/Microsoft.Identity.Client.Broker/Microsoft.Identity.Client.Broker.csproj) ·
+[Linux cache API](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/blob/79e877d8d9aba77a89ef88507c457b2ba5beb43f/src/client/Microsoft.Identity.Client.Extensions.Msal/Shared/Linux/Libsecret.cs) ·
+[Apple SDK license](https://github.com/AzureAD/microsoft-authentication-library-for-objc/blob/e1c8d1565909033b23350df0a1c1851f11f39c73/LICENSE) ·
+[.NET SDK license](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/blob/79e877d8d9aba77a89ef88507c457b2ba5beb43f/LICENSE)
+
+When the enabled provider cannot read its session, Yap closes authenticated
+access. Settings shows the provider’s error and offers **Retry sign-in
+status**. A matching saved approval also enables **Forget sign-in on this
+device**. That action withdraws the local approval without asking the provider
+to sign out. A synthetic provider and a 640 × 480 keyboard journey verified
+this recovery. Separately, libsecret reported the absence of Secret Service on
+a fresh Linux D-Bus session. End-to-end protected-cache behavior still needs
+the selected native provider on an approved endpoint.
+
 ## Real-provider conformance matrix
 
 Run the following only in the approved environment and retain the results in

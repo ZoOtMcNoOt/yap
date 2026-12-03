@@ -45,7 +45,7 @@ for (const task of [
     field: "What do you want to know?",
     button: "Ask Analyst",
     command: "analyst_answer",
-    result: "A permission-safe cited answer is ready.",
+    result: "Answer ready.",
   },
   {
     tab: "Review proposals",
@@ -246,8 +246,8 @@ for (const task of [
     button: "Ask Analyst",
     command: "analyst_answer",
     argument: "question",
-    cancelled: "Cited-answer request cancelled.",
-    result: "A permission-safe cited answer is ready.",
+    cancelled: "Question cancelled.",
+    result: "Answer ready.",
   },
   {
     tab: "Review proposals",
@@ -299,7 +299,8 @@ for (const task of [
     await expect(page.getByText(task.result, { exact: true })).toHaveCount(0);
     await expect(page.locator("blockquote:visible")).toHaveCount(0);
     await input.fill("edited draft for a later request");
-    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    const retryLabel = task.command === "analyst_answer" ? "Ask previous question again" : "Retry";
+    await page.getByRole("button", { name: retryLabel, exact: true }).click();
     await setTaskStatus(page, task.command, "complete");
     await expect(page.getByText(task.result, { exact: true })).toBeVisible();
     const starts = (await knowledgeMutations(page)).filter(
@@ -354,9 +355,9 @@ test("search completes across task switches and exposes exact citations behind s
   await expect(
     evidence.getByText("meetings/launch-review", { exact: true }),
   ).toBeVisible();
-  await expect(evidence).toContainText(
-    `characters 0–${launchEvidenceText.length}`,
-  );
+  await expect(
+    evidence.getByText("reviewed-1 · characters 0–44", { exact: true }),
+  ).toBeVisible();
   await expect(
     page.getByRole("textbox", {
       name: "What reviewed information are you looking for?",
@@ -382,6 +383,7 @@ test("search completes across task switches and exposes exact citations behind s
 test("cancellation, failure, absent evidence, and retry retain the search without exposing hidden matches", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
   await installKnowledgeJourneyBridge(page);
   await page.goto("/");
   await page.getByRole("button", { name: "Knowledge", exact: true }).click();
@@ -399,31 +401,53 @@ test("cancellation, failure, absent evidence, and retry retain the search withou
   await expect(
     page.getByText("Knowledge query cancelled.", { exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await page.getByRole("button", { name: "Retry search", exact: true }).click();
   await setTaskStatus(page, "librarian_query", "failed");
   await expect(page.getByRole("alert")).toContainText(
     "The server could not complete this permission-safe query.",
   );
-  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await input.fill("read the revised budget");
+  const details = page.locator("summary").filter({ hasText: "Previous search" });
+  await details.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("details[open] p").filter({ hasText: "launch approval" })).toBeVisible();
+  await page.keyboard.press("Tab");
+  const replay = page.getByRole("button", { name: "Run previous search again" });
+  await expect(replay).toBeFocused();
+  await page.keyboard.press("Enter");
   await setTaskStatus(page, "librarian_query", "evidence-unavailable");
   await expect(
     page.getByText("No permission-safe evidence is available for that query.", {
       exact: true,
     }),
   ).toBeVisible();
-  await expect(input).toHaveValue("launch approval");
+  await expect(input).toHaveValue("read the revised budget");
+  await expect(replay).toBeFocused();
   await expect(
     page.getByRole("region", { name: "Permission-safe knowledge evidence" }),
   ).toHaveCount(0);
-  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  const outage = "The organization service is temporarily unavailable. Try again in a moment.";
+  await page.evaluate((message) => (globalThis as unknown as {
+    __knowledgeJourney: { failNextStatus: (task: string, message: string) => void };
+  }).__knowledgeJourney.failNextStatus("librarian_query", message), outage);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("alert")).toHaveText(outage);
+  await expect(input).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Cancel", exact: true })).toHaveCount(0);
+  await input.focus();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Search knowledge" })).toBeFocused();
+  await page.keyboard.press("Enter");
   await setTaskStatus(page, "librarian_query", "complete");
   await expect(page.locator("blockquote:visible")).toHaveText(
     launchEvidenceText,
   );
+  await expect(details).toHaveCount(0);
   const mutations = await knowledgeMutations(page);
   expect(
-    mutations.filter(({ command }) => command === "start_librarian_query"),
-  ).toHaveLength(4);
+    mutations.filter(({ command }) => command === "start_librarian_query")
+      .map(({ args }) => (args as { searchText: string }).searchText),
+  ).toEqual(["launch approval", "launch approval", "launch approval", "launch approval", "read the revised budget"]);
   expect(mutations).toContainEqual({
     command: "start_librarian_query",
     args: {
@@ -433,6 +457,63 @@ test("cancellation, failure, absent evidence, and retry retain the search withou
       authorityRevision: "1",
     },
   });
+});
+
+test("each answer passage is read once beside its own keyboard-accessible citation", async ({ page, context }) => {
+  await page.setViewportSize({ width: 640, height: 480 });
+  await installKnowledgeJourneyBridge(page, "paragraphs");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Knowledge", exact: true }).click();
+  await page.getByRole("tab", { name: "Ask a question" }).click();
+  await page.getByRole("textbox", { name: "What do you want to know?" }).fill("What did the review decide?");
+  await page.getByRole("button", { name: "Ask Analyst" }).click();
+  await setTaskStatus(page, "analyst_answer", "complete");
+
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const secondPassage = "L’équipe a confirmé vendredi.\n\nPréparer le résumé 🌱.";
+  await expect(page.getByText(launchEvidenceText)).toHaveCount(1);
+  await expect(page.getByText(secondPassage)).toHaveCount(1);
+  const passages = page.getByRole("list", { name: "Cited passages" }).getByRole("listitem");
+  expect(await passages.locator("blockquote").allTextContents()).toEqual([launchEvidenceText, secondPassage]);
+  const second = passages.nth(1);
+  const details = second.getByText("Source 2 details", { exact: true });
+  await details.focus();
+  await page.keyboard.press("Enter");
+  await expect(second.getByText("decisions/launch-approval", { exact: true })).toBeVisible();
+  await expect(second.getByText("reviewed-1 · characters 60–112", { exact: true })).toBeVisible();
+  await page.keyboard.press("Tab");
+  const copyPassage = second.getByRole("button", { name: "Copy passage with citation for Source 2" });
+  await expect(copyPassage).toBeFocused();
+  await page.keyboard.press("Enter");
+  const citation = `Concept: "decisions/launch-approval" · Revision: "reviewed-1" · SHA-256: ${"b".repeat(64)} · Characters: [60, 112)`;
+  await expect.poll(() => page.evaluate(async () => (await navigator.clipboard.readText()).replace(/\r\n/g, "\n"))).toBe(`${secondPassage}\n\n${citation}`);
+  await page.keyboard.press("Shift+Tab");
+  await expect(details).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(second.getByText("decisions/launch-approval", { exact: true })).toBeHidden();
+  await expect(details).toBeFocused();
+  const copy = page.getByRole("button", { name: "Copy answer", exact: true });
+  const fullAnswer = [launchEvidenceText, secondPassage].join("\n\n");
+  await copy.focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => page.evaluate(async () => (await navigator.clipboard.readText()).replace(/\r\n/g, "\n"))).toBe(fullAnswer);
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", {
+    configurable: true, value: undefined,
+  }));
+  await page.keyboard.press("Enter");
+  const manual = page.getByRole("textbox", { name: "Answer", exact: true });
+  await expect(manual).toBeFocused();
+  await expect(manual).toHaveValue(fullAnswer);
+  await page.evaluate(() => Reflect.deleteProperty(navigator, "clipboard"));
+  await page.evaluate(() => navigator.clipboard.writeText("previous clipboard"));
+  await page.keyboard.press("ControlOrMeta+c");
+  await expect.poll(() => page.evaluate(async () => (await navigator.clipboard.readText()).replace(/\r\n/g, "\n"))).toBe(fullAnswer);
+  await page.evaluate(() => (globalThis as unknown as {
+    __knowledgeJourney: { recheckConnection: (revision: string) => void };
+  }).__knowledgeJourney.recheckConnection("2"));
+  await expect(manual).toHaveCount(0);
+  await expect(copy).toHaveCount(0);
+  expect((await knowledgeMutations(page)).map(({ command }) => command)).toEqual(["start_analyst_answer"]);
 });
 
 test("copies one reviewed source and recovers a denied Ask citation until the account changes", async ({ context, page }) => {
@@ -449,6 +530,11 @@ test("copies one reviewed source and recovers a denied Ask citation until the ac
   const digest = "b".repeat(64);
   const second = `Concept: "decisions/launch-approval" · Revision: "reviewed-1" · SHA-256: ${digest} · Characters: [60, 104)`;
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(second);
+
+  await page.getByRole("region", { name: "Permission-safe knowledge evidence" }).getByText("Source 2 details", { exact: true }).click();
+  const copyPassage = page.getByRole("button", { name: "Copy passage with citation for Source 2" });
+  await copyPassage.click();
+  await expect.poll(() => page.evaluate(async () => (await navigator.clipboard.readText()).replace(/\r\n/g, "\n"))).toBe(`${launchEvidenceText}\n\n${second}`);
 
   await page.getByRole("tab", { name: "Ask a question" }).click();
   await page.getByRole("textbox", { name: "What do you want to know?" }).fill("When was the launch approved?");
@@ -468,11 +554,23 @@ test("copies one reviewed source and recovers a denied Ask citation until the ac
   await page.evaluate(() => Reflect.deleteProperty(navigator, "clipboard"));
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(first);
 
+  await page.getByRole("list", { name: "Cited passages" }).getByText("Source 1 details", { exact: true }).click();
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined }));
+  await page.getByRole("button", { name: "Copy passage with citation for Source 1" }).click();
+  const passageField = page.getByRole("textbox", { name: "Passage with citation" });
+  await expect(passageField).toBeFocused();
+  const passageWithCitation = `${launchEvidenceText}\n\n${first}`;
+  await expect(passageField).toHaveValue(passageWithCitation);
+  await page.evaluate(() => Reflect.deleteProperty(navigator, "clipboard"));
+  await page.keyboard.press("ControlOrMeta+c");
+  await expect.poll(() => page.evaluate(async () => (await navigator.clipboard.readText()).replace(/\r\n/g, "\n"))).toBe(passageWithCitation);
+
   await page.evaluate(() => {
     (globalThis as unknown as {
       __knowledgeJourney: { recheckConnection: (revision: string) => void };
     }).__knowledgeJourney.recheckConnection("2");
   });
+  await expect(passageField).toHaveCount(0);
   await expect(manual).toHaveCount(0);
   await expect(copyFirst).toHaveCount(0);
   await page.getByRole("tab", { name: "Search sources" }).click();
@@ -699,12 +797,14 @@ for (const task of [
     field: "What reviewed information are you looking for?",
     button: "Search knowledge",
     command: "librarian_query",
+    afterCancel: "Retry search",
   },
   {
     tab: "Ask a question",
     field: "What do you want to know?",
     button: "Ask Analyst",
     command: "analyst_answer",
+    afterCancel: "Retry",
   },
   {
     tab: "Review proposals",
@@ -732,7 +832,7 @@ for (const task of [
     await page.getByRole("button", { name: task.button, exact: true }).click();
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(
-      page.getByRole("button", { name: task.button, exact: true }),
+      page.getByRole("button", { name: task.afterCancel ?? task.button, exact: true }),
     ).toBeEnabled();
     await expect(
       page.getByRole("textbox", { name: task.field, exact: true }),
@@ -805,4 +905,73 @@ test("recording completion does not navigate away from a pending Knowledge task"
         ).length,
     )
     .toBe(1);
+});
+
+test("an edited question keeps the previous answer tied to the question that produced it", async ({ page }) => {
+  await installKnowledgeJourneyBridge(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Knowledge", exact: true }).click();
+  await page.getByRole("tab", { name: "Ask a question", exact: true }).click();
+  const draft = page.getByRole("textbox", { name: "What do you want to know?" });
+  const original = "Who approved the reviewed launch?";
+  const edited = "What changed in the timeline?";
+  await draft.fill(original);
+  await page.getByRole("button", { name: "Ask Analyst" }).click();
+  await setTaskStatus(page, "analyst_answer", "complete");
+  await expect(page.getByRole("button", { name: "Copy answer" })).toBeVisible();
+  await draft.fill(edited);
+  await expect(page.getByText(original, { exact: true })).toBeVisible();
+  await expect(draft).toBeFocused();
+  const requests = async () => (await knowledgeMutations(page))
+    .filter(({ command }) => command === "start_analyst_answer")
+    .map(({ args }) => (args as { question: string }).question);
+  expect(await requests()).toEqual([original]);
+
+  const askPrevious = page.getByRole("button", { name: "Ask previous question again" });
+  await askPrevious.focus();
+  await page.keyboard.press("Enter");
+  await expect(askPrevious).toBeDisabled();
+  await expect(askPrevious).toBeFocused();
+  await page.keyboard.press("Enter");
+  await setTaskStatus(page, "analyst_answer", "complete");
+  await expect(page.getByRole("button", { name: "Copy answer" })).toBeVisible();
+  await expect(draft).toHaveValue(edited);
+  await expect(askPrevious).toBeFocused();
+  expect(await requests()).toEqual([original, original]);
+  await page.getByRole("button", { name: "Ask Analyst" }).click();
+  await setTaskStatus(page, "analyst_answer", "complete");
+  await expect(page.getByRole("button", { name: "Copy answer" })).toBeVisible();
+  await expect(page.getByText(original, { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Ask previous question again" })).toHaveCount(0);
+  expect(await requests()).toEqual([original, original, edited]);
+});
+
+test("a long submitted question can be read in full by keyboard in a compact Ask workspace", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 480 });
+  await installKnowledgeJourneyBridge(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Knowledge", exact: true }).click();
+  await page.getByRole("tab", { name: "Ask a question" }).click();
+  const draft = page.getByRole("textbox", { name: "What do you want to know?" });
+  const original = "漢🌲e\u0301".repeat(180) + "？";
+  await draft.fill(original);
+  await page.getByRole("button", { name: "Ask Analyst" }).click();
+  await setTaskStatus(page, "analyst_answer", "complete");
+  await expect(page.getByRole("button", { name: "Copy answer" })).toBeVisible();
+  await draft.fill("What changed?");
+  const disclosure = page.locator("summary").filter({ hasText: "Submitted question" });
+  await disclosure.focus();
+  await page.keyboard.press("Enter");
+  const expanded = page.locator("details[open] > p");
+  await expect(expanded).toHaveText(original);
+  await page.keyboard.press("Enter");
+  await expect(expanded).toHaveCount(0);
+  await page.keyboard.press("Tab");
+  const repeat = page.getByRole("button", { name: "Ask previous question again" });
+  await expect(repeat).toBeFocused();
+  expect(await repeat.evaluate(button => {
+    const group = button.parentElement!;
+    return group.scrollWidth <= group.clientWidth;
+  })).toBe(true);
+  await expect(draft).toHaveValue("What changed?");
 });

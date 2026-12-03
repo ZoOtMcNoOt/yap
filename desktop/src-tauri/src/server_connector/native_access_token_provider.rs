@@ -110,7 +110,7 @@ impl AccessTokenState {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AccessTokenSessionStatus {
     pub(crate) configured: bool,
@@ -118,6 +118,8 @@ pub(crate) struct AccessTokenSessionStatus {
     pub(crate) signed_in: bool,
     pub(crate) account_changed: bool,
     pub(crate) saved_sign_in_generation: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) provider_status_error: Option<String>,
 }
 
 #[derive(serde::Deserialize)]
@@ -343,6 +345,7 @@ impl NativeAccessTokenManager {
                     provider_enabled: self.provider.is_some(),
                     signed_in: false,
                     account_changed: false,
+                    provider_status_error: None,
                 }));
             }
             Err(_) => {
@@ -371,6 +374,7 @@ impl NativeAccessTokenManager {
                 provider_enabled: self.provider.is_some(),
                 signed_in: false,
                 account_changed: false,
+                provider_status_error: None,
                 saved_sign_in_generation,
             }));
         };
@@ -379,15 +383,6 @@ impl NativeAccessTokenManager {
             _ = changed.changed() => return Ok(None),
             result = tokio::time::timeout(STATUS_READ_TIMEOUT, provider.session_status(&configuration.registration)) => {
                 result.unwrap_or(Err(NativeAccessTokenProviderError::UNAVAILABLE))
-            }
-        };
-        let session = match result {
-            Ok(session) => session,
-            Err(error) => {
-                state.clear_session_data();
-                drop(state);
-                self.session.invalidate_and_wait().await;
-                return Err(project_provider_error(error));
             }
         };
         let current_configuration = match self.load_configuration() {
@@ -405,12 +400,13 @@ impl NativeAccessTokenManager {
             self.session.invalidate_and_wait().await;
             return Err("Server identity configuration changed during status refresh.".into());
         }
-        let current_binding = match session
-            .account_id
-            .as_deref()
-            .map(account_binding)
-            .transpose()
-        {
+        // Failure to read the broker session closes access but leaves the matching
+        // device approval available for explicit withdrawal.
+        let (account_id, provider_status_error) = match result {
+            Ok(session) => (session.account_id, None),
+            Err(error) => (None, Some(project_provider_error(error))),
+        };
+        let current_binding = match account_id.as_deref().map(account_binding).transpose() {
             Ok(binding) => binding,
             Err(_) => {
                 state.clear_session_data();
@@ -434,6 +430,7 @@ impl NativeAccessTokenManager {
                 provider_enabled: true,
                 signed_in: false,
                 account_changed,
+                provider_status_error,
                 saved_sign_in_generation,
             }));
         }
@@ -444,6 +441,7 @@ impl NativeAccessTokenManager {
             provider_enabled: true,
             signed_in: true,
             account_changed: false,
+            provider_status_error: None,
             saved_sign_in_generation: if self.session.is_open() {
                 None
             } else {
@@ -583,6 +581,7 @@ impl NativeAccessTokenManager {
             provider_enabled: self.provider.is_some(),
             signed_in: false,
             account_changed: false,
+            provider_status_error: None,
             saved_sign_in_generation: None,
         })
     }

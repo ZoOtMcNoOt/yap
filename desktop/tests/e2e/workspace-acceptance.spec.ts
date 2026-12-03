@@ -229,10 +229,21 @@ for (const identityProblem of ["unavailable", "delayed"] as const) {
       await settings.getByRole("button", { name: "Save", exact: true }).click();
       await expect(settings.getByText("Signed in", { exact: true })).toBeVisible();
     }
+    if (identityProblem === "unavailable") {
+      await page.evaluate(() => (globalThis as unknown as {
+        __workspaceAcceptance: { delayIdentity: () => void };
+      }).__workspaceAcceptance.delayIdentity());
+      await settings.getByRole("button", { name: "Retry sign-in status" }).click();
+      await expect(settings.getByText("Checking sign-in status…", { exact: true })).toBeVisible();
+      await url.focus();
+    }
     await page.evaluate(() => (globalThis as unknown as {
       __workspaceAcceptance: { restoreIdentity: () => void };
     }).__workspaceAcceptance.restoreIdentity());
     if (identityProblem === "unavailable") {
+      // The delayed failure must not move focus back from an edited field.
+      await expect(settings.getByRole("button", { name: "Retry sign-in status" })).toBeVisible();
+      await expect(url).toBeFocused();
       await settings.getByRole("button", { name: "Retry sign-in status" }).click();
     }
     await expect(settings.getByText("Signed in", { exact: true })).toBeVisible();
@@ -278,8 +289,9 @@ test("organization registration can be saved without an enabled sign-in provider
   expect(commands).not.toContain("refresh_server_connection");
 });
 
-for (const [identityProblem, reason] of [["savedWithoutProvider", "Provider unavailable"], ["changedAccount", "Work account changed"]] as const) {
+for (const [identityProblem, reason] of [["savedWithoutProvider", "Provider unavailable"], ["changedAccount", "Work account changed"], ["savedUnavailableProvider", "Status unavailable"]] as const) {
   test(`forgetting a saved sign-in applies to the displayed registration when ${reason}`, async ({ page }) => {
+    await page.setViewportSize({ width: 640, height: 480 });
     await installWorkspaceAcceptanceBridge(page, { identityProblem });
     await page.goto("/");
     await page.getByRole("button", { name: "Settings", exact: true }).click();
@@ -289,15 +301,30 @@ for (const [identityProblem, reason] of [["savedWithoutProvider", "Provider unav
     const forget = settings.getByRole("button", { name: "Forget sign-in on this device" });
     await expect(settings.getByText(reason, { exact: true })).toBeVisible();
     await expect(forget).toBeEnabled();
+    if (identityProblem === "savedUnavailableProvider") {
+      await expect(settings.getByText("Approved native sign-in provider is unavailable.")).toBeVisible();
+      const retry = settings.getByRole("button", { name: "Retry sign-in status" });
+      await retry.focus();
+      const before = (await calls(page)).length;
+      await page.keyboard.press("Enter");
+      await expect.poll(async () => (await calls(page)).slice(before).map(call => call.command)).toEqual(["server_identity_status"]);
+      await expect(retry).toBeFocused();
+    }
     const tenant = settings.getByLabel("Microsoft Entra tenant ID");
     const original = await tenant.inputValue();
     await tenant.fill("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
     await expect(forget).toHaveCount(0);
+    await expect(settings.getByRole("button", { name: "Sign out", exact: true })).toBeDisabled();
     await tenant.fill(original);
-    await forget.click();
+    await forget.focus();
+    await page.keyboard.press("Enter");
     await expect(settings.getByText("Forgot the saved sign-in on this device.")).toBeVisible();
     await expect(forget).toHaveCount(0);
-    await expect(settings.getByRole("button", { name: "Sign in", exact: true })).toBeEnabled({ enabled: identityProblem === "changedAccount" });
+    await expect(settings.getByRole("button", { name: "Sign in", exact: true })).toBeEnabled({ enabled: identityProblem !== "savedWithoutProvider" });
+    const next = identityProblem === "savedWithoutProvider"
+      ? settings.getByRole("group", { name: "Organization sign-in" })
+      : settings.getByRole("button", { name: "Sign in", exact: true });
+    await expect(next).toBeFocused();
     expect((await calls(page)).filter(call => call.command === "sign_out_of_server")).toEqual([{
       command: "sign_out_of_server",
       args: { savedSignIn: { generation: 7, settings: {
@@ -325,6 +352,7 @@ test("a user can sign out during a provider outage", async ({ page }) => {
 });
 
 test("account controls recover after an unavailable status read and reflect each sign-out result", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 480 });
   await installWorkspaceAcceptanceBridge(page, { identityProblem: "unavailable", retainFirstSignOut: true });
   await page.goto("/");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
@@ -346,12 +374,14 @@ test("account controls recover after an unavailable status read and reflect each
   });
   await expect(settings.getByText("Signed in", { exact: true })).toBeVisible();
   await expect(settings.getByRole("alert")).toHaveCount(0);
-  await signOut.click();
+  await signOut.focus();
+  await page.keyboard.press("Enter");
   await expect(settings.getByText("The account is still signed in.", { exact: true })).toBeVisible();
+  await expect(signOut).toBeFocused();
   await expect(signIn).toBeDisabled();
-  await signOut.click();
+  await page.keyboard.press("Enter");
   await expect(settings.getByText("Signed out.", { exact: true })).toBeVisible();
-  await expect(signIn).toBeEnabled();
+  await expect(signIn).toBeFocused();
   await expect(signOut).toBeDisabled();
   expect((await calls(page)).map((entry) => entry.command).filter((command) =>
     ["set_server_settings", "sign_in_to_server", "sign_out_of_server"].includes(command)

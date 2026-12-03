@@ -234,6 +234,14 @@ production same-origin HTTPS/WSS edge or managed/live discovery mechanism
 exists, so do not publish `18766` directly or treat this admission
 boundary as a promoted live-ASR service.
 
+Check `GET /v1/health` before selecting a recording route. With the stock batch
+profile, `batchJobs` and `jobStatus` are true and `liveStreaming` is false.
+An authorized `GET /v1/asr/capabilities` lists the configured model modes.
+The stock catalog lists only `fixedBatch` for `en-US`. A health-only service
+returns 501 for that authenticated catalog request. Both checks use no audio.
+On the desktop, microphone dictation runs locally when the fallback is ready
+and otherwise asks for setup. Importing a saved recording is a separate action.
+
 Before any real-provider test, verify the identity directory is private,
 untracked, outside hosted artifacts, and covered by the approved encryption,
 backup, deletion, audit-retention, and administrator-access policy. The current
@@ -522,6 +530,15 @@ YAP_LANGUAGE_DETECTION_PREPARATION_RECEIPT_SHA256="$YAP_LANGUAGE_DETECTION_PREPA
 YAP_UV_BINARY="/absolute/path/to/uv" \
 bash infra/yap-server-node/development-batch-server.sh
 ```
+
+If a saved batch job reports that the private speech service is unavailable,
+restore the resident service and check its model readiness. The recording owner
+can then read `GET /v1/jobs/{jobId}/stages` and retry the failed ASR attempt
+with `POST /v1/jobs/{jobId}/stages/asr/retry`. Supply `stage: "asr"`, the
+failed `attempt`, the current `projectionRevision` and the saved job’s
+`captureManifest.sha256` as `captureManifestSha256`. The retry uses the audio
+already admitted for that job. A stale projection requires another stage read.
+[Owner-scoped retry](../../server/src/yap_server/jobs/service.py) · [Resident HTTP checks](../../server/tests/model_pools/test_vllm_transcription_client.py)
 
 Omit the five language-detection variables only when intentionally testing
 the explicit manual-review fallback. In that mode the server does not

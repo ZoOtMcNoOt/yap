@@ -8,7 +8,7 @@ export const launchEvidenceText =
 // projections for interaction tests; they do not qualify retrieval/inference.
 export async function installKnowledgeJourneyBridge(
   page: Page,
-  sources: "single" | "pair" | "duplicate" | "long" = "single",
+  sources: "single" | "pair" | "duplicate" | "long" | "paragraphs" = "single",
 ) {
   await installRecordingJourneyBridge(page);
   await page.addInitScript(
@@ -29,6 +29,7 @@ export async function installKnowledgeJourneyBridge(
       const releaseCancellations = new Map<string, () => void>();
       const delayedSubmissions = new Set<string>();
       const releaseSubmissions = new Map<string, () => void>();
+      const failedStatuses = new Map<string, string>();
       const delayedStatuses = new Set<string>();
       const releaseStatuses = new Map<string, () => void>();
       let sequence = 0;
@@ -43,6 +44,8 @@ export async function installKnowledgeJourneyBridge(
         charEnd: text.length,
         text,
       };
+      const secondPassage = sources === "long" ? "x".repeat(1_025)
+        : sources === "paragraphs" ? "L’équipe a confirmé vendredi.\n\nPréparer le résumé 🌱." : text;
       const items =
         sources === "single"
           ? [citation]
@@ -55,8 +58,8 @@ export async function installKnowledgeJourneyBridge(
                     ? citation.conceptId
                     : "decisions/launch-approval",
                 charStart: 60,
-                charEnd: 60 + (sources === "long" ? 1_025 : text.length),
-                text: sources === "long" ? "x".repeat(1_025) : text,
+                charEnd: 60 + Array.from(secondPassage).length,
+                text: secondPassage,
               },
             ];
       const support = {
@@ -102,8 +105,8 @@ export async function installKnowledgeJourneyBridge(
               status === "complete"
                 ? {
                     schemaVersion: 1,
-                    answer: text,
-                    citations: [citation],
+                    answer: items.map(item => item.text).join("\n\n"),
+                    citations: items,
                     answerSha256: "f".repeat(64),
                     citationSha256: "b".repeat(64),
                     evidenceSha256: "e".repeat(64),
@@ -200,6 +203,9 @@ export async function installKnowledgeJourneyBridge(
           },
           releaseSubmission(task: string) {
             releaseSubmissions.get(task)?.();
+          },
+          failNextStatus(task: string, message = "The server could not return the request status.") {
+            failedStatuses.set(task, message);
           },
           delayNextStatus(task: string) {
             delayedStatuses.add(task);
@@ -352,6 +358,11 @@ export async function installKnowledgeJourneyBridge(
               releaseStatuses.set(task, resolve),
             );
             releaseStatuses.delete(task);
+          }
+          const failure = failedStatuses.get(task);
+          if (failure) {
+            failedStatuses.delete(task);
+            throw failure;
           }
           return polled;
         }

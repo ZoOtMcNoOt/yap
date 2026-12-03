@@ -69,7 +69,7 @@ export function CoordinatorBundleComposer({ available, authorityRevision }: { av
                 Build proposal bundle
               </Button>
             )}
-            {!coordinator.active && coordinator.view ? (
+            {!coordinator.active && (coordinator.view || coordinator.error) ? (
               <Button onClick={() => void coordinator.retry()} type="button" variant="secondary">
                 <Repeat data-icon="inline-start" />
                 Retry
@@ -85,9 +85,7 @@ export function CoordinatorBundleComposer({ available, authorityRevision }: { av
 
         {coordinator.error ? (
           <Alert variant="destructive">
-            <AlertDescription>
-              {coordinator.error} Knowledge search and local controls are unchanged.
-            </AlertDescription>
+            <AlertDescription>{coordinator.error}</AlertDescription>
           </Alert>
         ) : null}
 

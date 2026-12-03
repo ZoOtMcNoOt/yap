@@ -101,6 +101,22 @@ function Open-HistoryDialog([string]$Label, [string]$ExpectedTitle, [switch]$Key
   throw "The installed workspace did not open its native file dialog."
 }
 
+function Invoke-ClipboardOperation([IntPtr]$Owner, [Diagnostics.Stopwatch]$Timer, [scriptblock]$Operation) {
+  while ($true) {
+    if ([HistoryDesktop]::GetForegroundWindow() -ne $Owner) { throw "The clipboard operation lost its foreground window." }
+    try {
+      $value = & $Operation
+    } catch [System.Runtime.InteropServices.ExternalException] {
+      # CLIPBRD_E_CANT_OPEN can occur while another process holds the clipboard.
+      if ($_.Exception.GetBaseException().HResult -ne -2147221040 -or $Timer.Elapsed.TotalSeconds -ge 10) { throw }
+      Start-Sleep -Milliseconds 80
+      continue
+    }
+    if ([HistoryDesktop]::GetForegroundWindow() -ne $Owner) { throw "The clipboard operation lost its foreground window." }
+    return $value
+  }
+}
+
 function Set-PickerFilename([IntPtr]$Dialog, [string]$Destination) {
   $timer = [Diagnostics.Stopwatch]::StartNew()
   do {
@@ -113,13 +129,13 @@ function Set-PickerFilename([IntPtr]$Dialog, [string]$Destination) {
       Start-Sleep -Milliseconds 80
     } while ($focusTimer.ElapsedMilliseconds -lt 700)
     if ([HistoryDesktop]::GetForegroundWindow() -ne $Dialog) { throw "The native file dialog lost focus." }
-    [Windows.Forms.Clipboard]::SetText($Destination)
+    Invoke-ClipboardOperation $Dialog $timer { [Windows.Forms.Clipboard]::SetText($Destination) }
     [Windows.Forms.SendKeys]::SendWait("^a^v")
     $before = [HistoryDesktop]::GetClipboardSequenceNumber()
     [Windows.Forms.SendKeys]::SendWait("^a^c")
     $copyTimer = [Diagnostics.Stopwatch]::StartNew()
     do {
-      $selected = [Windows.Forms.Clipboard]::GetText()
+      $selected = Invoke-ClipboardOperation $Dialog $timer { [Windows.Forms.Clipboard]::GetText() }
       if ($Destination.Equals($selected, [StringComparison]::Ordinal) -and [HistoryDesktop]::GetClipboardSequenceNumber() -ne $before) { return }
       Start-Sleep -Milliseconds 80
     } while ($copyTimer.ElapsedMilliseconds -lt 700)
@@ -227,8 +243,10 @@ function Test-ReaderCopy($Dialog, [string]$Recording, [string]$SourceText) {
   $copy = Wait-Control "Copy transcript for $Recording" ([Windows.Automation.ControlType]::Button) $Dialog
   $expected = $SourceText.Replace("`r`n", "`n")
   $marker = "Before copying " + [Guid]::NewGuid()
-  [Windows.Forms.Clipboard]::SetText($marker)
-  if (-not $marker.Equals([Windows.Forms.Clipboard]::GetText(), [StringComparison]::Ordinal)) { throw "Could not initialize the disposable clipboard." }
+  $prepare = [Diagnostics.Stopwatch]::StartNew()
+  Invoke-ClipboardOperation $WindowHandle $prepare { [Windows.Forms.Clipboard]::SetText($marker) }
+  $initial = Invoke-ClipboardOperation $WindowHandle $prepare { [Windows.Forms.Clipboard]::GetText() }
+  if (-not $marker.Equals($initial, [StringComparison]::Ordinal)) { throw "Could not initialize the disposable clipboard." }
   $before = [HistoryDesktop]::GetClipboardSequenceNumber()
   Press-FocusedEnter $copy
 
@@ -248,10 +266,13 @@ function Test-ReaderCopy($Dialog, [string]$Recording, [string]$SourceText) {
       try {
         $copied = [Windows.Forms.Clipboard]::GetText([Windows.Forms.TextDataFormat]::UnicodeText)
         if (-not $marker.Equals($copied, [StringComparison]::Ordinal) -and
-            $expected.Equals($copied.Replace("`r`n", "`n"), [StringComparison]::Ordinal)) { return }
+            $expected.Equals($copied.Replace("`r`n", "`n"), [StringComparison]::Ordinal)) {
+          if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus while copying '$Recording'." }
+          return
+        }
       } catch [System.Runtime.InteropServices.ExternalException] {
         # CLIPBRD_E_CANT_OPEN means another process still has the clipboard open.
-        if ($_.Exception.HResult -ne -2147221040 -or $expired) { throw }
+        if ($_.Exception.GetBaseException().HResult -ne -2147221040 -or $expired) { throw }
       }
     }
     if ($expired) {
@@ -372,7 +393,22 @@ function Test-CorrectionReaderReturn([string]$Reference) {
   $button = [Windows.Automation.ControlType]::Button
   $original = "tone-mono-vorbis.webm"
   Press-FocusedEnter (Wait-Control "Read original transcript" $button)
-  $dialog = Get-RecordingReader $original
+  try {
+    $dialog = Get-RecordingReader $original
+  } catch {
+    $opener = Find-Control "Read original transcript" $button
+    $named = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $original)
+    $candidates = $workspace.FindAll([Windows.Automation.TreeScope]::Descendants, $named)
+    $states = foreach ($candidate in $candidates) {
+      try {
+        $copy = Find-Control "Copy transcript for $original" $button $candidate
+        $find = Find-Control "Find in transcript" ([Windows.Automation.ControlType]::Edit) $candidate
+        "visible=$(-not $candidate.Current.IsOffscreen), enabled=$($candidate.Current.IsEnabled), copy=$([bool]$copy), copyVisible=$($copy -and -not $copy.Current.IsOffscreen), find=$([bool]$find), findVisible=$($find -and -not $find.Current.IsOffscreen)"
+      } catch [Windows.Automation.ElementNotAvailableException] { "disappeared" }
+    }
+    Write-Host "After Enter on Read original transcript: openerFocused=$($opener -and $opener.Current.HasKeyboardFocus), namedCandidates=$($candidates.Count), states=$($states -join '; ')."
+    throw
+  }
   Wait-ReaderMatch $dialog "o" "2 of 2"
   Test-ReaderCopy $dialog $original ([IO.File]::ReadAllText($Reference))
   [Windows.Forms.SendKeys]::SendWait("{ESC}")
@@ -418,14 +454,18 @@ function Test-HistoryFind([string]$Recording) {
   }
   Press-FocusedEnter (Wait-Control $rowName $button)
   $dialog = Get-RecordingReader $Recording
-  $find = Wait-Control "Find in transcript" $edit $dialog
 
   Wait-ReaderMatch $dialog "portrait" "1 of 1"
   $close = Wait-Control "Close" $button $dialog
   $close.SetFocus()
   Wait-FindState "keyboard focus on the review's Close button" { $close.Current.HasKeyboardFocus }
+  if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus before Ctrl+F." }
   [Windows.Forms.SendKeys]::SendWait("^f")
-  Wait-FindState "Ctrl+F focus in the reader" { $find.Current.HasKeyboardFocus }
+  Wait-FindState "Ctrl+F focus in the reader" {
+    $find = Find-Control "Find in transcript" $edit $dialog
+    $find -and $find.Current.IsEnabled -and -not $find.Current.IsOffscreen -and $find.Current.HasKeyboardFocus
+  }
+  if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus before typing the reader query." }
   [Windows.Forms.SendKeys]::SendWait("it")
   Wait-ReaderMatch $dialog "it" "1 of 3"
   [Windows.Forms.SendKeys]::SendWait("{ENTER}")
@@ -575,8 +615,23 @@ foreach ($number in 2, 1) {
     $disclosure.Expand()
     $option = Wait-Control "Revision 1" ([Windows.Automation.ControlType]::ListItem) $selector
     $option.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    $selector = Wait-Control "Accepted revision" ([Windows.Automation.ControlType]::ComboBox)
+    $disclosure = $selector.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
+    if ($disclosure.Current.ExpandCollapseState -ne [Windows.Automation.ExpandCollapseState]::Collapsed) {
+      if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The correction review lost focus before closing the revision selector." }
+      $disclosure.Collapse()
+    }
   }
   $null = Wait-Control "Saved accepted revision $number" ([Windows.Automation.ControlType]::Text)
+  if ($number -eq 1) {
+    Wait-FindState "revision 1 selected with the revision list closed" {
+      $selector = Find-Control "Accepted revision" ([Windows.Automation.ControlType]::ComboBox)
+      $saved = Find-Control "Saved accepted revision 1" ([Windows.Automation.ControlType]::Text)
+      $selector -and $saved -and -not $saved.Current.IsOffscreen -and
+        $selector.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Current.ExpandCollapseState -eq [Windows.Automation.ExpandCollapseState]::Collapsed
+    }
+    Write-Host "Confirmed saved revision 1 with the revision list closed."
+  }
   if ($number -eq 1 -and $Recover -eq "earlier") {
     $originalFile = Join-Path (Split-Path $revisions -Parent) "result-00000000000000000001/transcript.txt"
     Test-CorrectionReaderReturn $originalFile

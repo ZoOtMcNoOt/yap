@@ -184,7 +184,7 @@ export const HistoryActionMenu = memo(function HistoryActionMenu({
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              className="bg-destructive text-white hover:bg-destructive/90 focus-visible:ring-destructive/20"
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90 focus-visible:ring-ring"
               onClick={() => recoverable ? actions.onDeleteRecoverable(entry) : actions.onDelete(entry)}
             >
               Delete
