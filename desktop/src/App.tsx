@@ -32,7 +32,7 @@ import { useTranscriptText } from "@/hooks/use-transcript-text";
 import { useTranscriptHistory } from "@/hooks/use-transcript-history";
 import { useWorkspaceNavigation } from "@/hooks/use-workspace-navigation";
 import { type TranscriptHistoryEntry } from "@/history-model";
-import { isAudioOnlySavedRecording, isRecoverableTranscriptHistoryEntry } from "@/native-history";
+import { isAudioOnlySavedRecording, isRecoverableTranscriptHistoryEntry, savedLiveSessionActionIdentity } from "@/native-history";
 import { isRecordingFinished } from "@/lib/recording-job";
 import { workspaceCopy } from "@/lib/workspace";
 import { fireAndReport } from "@/lib/fire-and-report";
@@ -140,6 +140,7 @@ export default function App() {
     selectQueueItem,
     readOriginalFromCorrection,
     originalReaderOpener,
+    originalPlaybackRequest,
     reviewItem,
     reviewEntry,
     selectedHistoryOutput,
@@ -391,6 +392,9 @@ export default function App() {
           item={selectedItem}
           onOpenHelp={() => openWorkspace("help")}
           onOpenHistory={() => openWorkspace("home")}
+          onListenToOriginal={displayedHistoryEntry && !displayedHistoryEntry.warning
+            && displayedHistoryEntry.sourcePath !== displayedHistoryEntry.outputPath && savedLiveSessionActionIdentity(displayedHistoryEntry)
+            ? opener => readOriginalFromCorrection(opener, "playback") : undefined}
           onReadOriginal={displayedHistoryEntry ? readOriginalFromCorrection : undefined}
           onOpenSettings={() => openWorkspace("details", "server")}
           originalText={selectedItem?.outputPath ? transcriptText[selectedItem.outputPath] : undefined}
@@ -534,6 +538,7 @@ export default function App() {
         historyJob={historyJob}
         historyReviewOpen={historyReviewOpen}
         originalReaderOpener={originalReaderOpener}
+        originalPlaybackRequest={originalPlaybackRequest}
         findVisit={{ current: activeFindPlace, initial: sameCorrection ? correctionPassage.current?.place : undefined }}
         onReviewCorrections={showHistory && historyReviewOpen ? () => {
           rememberCorrectionPassage();
