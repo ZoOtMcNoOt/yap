@@ -296,18 +296,50 @@ function Get-RecordingReader([string]$Recording) {
   }
 }
 
+function Test-ReaderFindFocus($Dialog) {
+  $find = Find-Control "Find in transcript" ([Windows.Automation.ControlType]::Edit) $dialog
+  $focused = [Windows.Automation.AutomationElement]::FocusedElement
+  $find -and $find.Current.IsEnabled -and -not $find.Current.IsOffscreen -and $find.Current.HasKeyboardFocus -and
+    $focused -and [Windows.Automation.Automation]::Compare($find, $focused)
+}
+
+function Focus-ReaderFind($Dialog) {
+  $close = Wait-Control "Close" ([Windows.Automation.ControlType]::Button) $dialog
+  $close.SetFocus()
+  Wait-FindState "keyboard focus on the review's Close button" { $close.Current.HasKeyboardFocus }
+  if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus before Ctrl+F." }
+  [Windows.Forms.SendKeys]::SendWait("^f")
+  Wait-FindState "Ctrl+F focus in the reader" {
+    Test-ReaderFindFocus $dialog
+  }
+}
+
 function Wait-ReaderMatch($Dialog, [string]$Query, [string]$Count) {
   $edit = [Windows.Automation.ControlType]::Edit
   $value = [Windows.Automation.ValuePattern]::Pattern
-  Wait-FindState "reader query '$Query' with match $Count" {
-    $inputField = Find-Control "Find in transcript" $edit $dialog
-    if (-not $inputField -or $inputField.GetCurrentPattern($value).Current.Value -cne $Query) { return $false }
-    $group = Find-Control "Transcript search matches" ([Windows.Automation.ControlType]::Group) $dialog
-    if (-not $group) { return $false }
-    foreach ($text in @(Read-TranscriptRegion $group)) {
-      if ((($text -replace '\s+', ' ').Trim()) -match ("\b" + [regex]::Escape($Count) + "\b")) { return $true }
+  $last = @{ field = "absent"; counter = "not observed" }
+  try {
+    Wait-FindState "reader query '$Query' with match $Count" {
+      $last.field = "absent"
+      $last.counter = "not observed"
+      $inputField = Find-Control "Find in transcript" $edit $dialog
+      if (-not $inputField) { return $false }
+      $fieldValue = $inputField.GetCurrentPattern($value).Current.Value
+      $last.field = "length=$($fieldValue.Length), expected=$($fieldValue -ceq $Query), focused=$($inputField.Current.HasKeyboardFocus)"
+      if ($fieldValue -cne $Query) { return $false }
+      $group = Find-Control "Transcript search matches" ([Windows.Automation.ControlType]::Group) $dialog
+      if (-not $group) { return $false }
+      $last.counter = "no count exposed"
+      foreach ($text in @(Read-TranscriptRegion $group)) {
+        $normalized = ($text -replace '\s+', ' ').Trim()
+        if ($normalized -match ("\b" + [regex]::Escape($Count) + "\b")) { return $true }
+        if ($normalized -match '\b\d+ of \d+\b|\bNo matches\b') { $last.counter = $Matches[0] }
+      }
+      return $false
     }
-    return $false
+  } catch {
+    Write-Host "Reader match observation: field [$($last.field)], counter [$($last.counter)]."
+    throw
   }
 }
 
@@ -435,15 +467,7 @@ function Test-HistoryFind([string]$Recording) {
   $dialog = Get-RecordingReader $Recording
 
   Wait-ReaderMatch $dialog "portrait" "1 of 1"
-  $close = Wait-Control "Close" $button $dialog
-  $close.SetFocus()
-  Wait-FindState "keyboard focus on the review's Close button" { $close.Current.HasKeyboardFocus }
-  if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus before Ctrl+F." }
-  [Windows.Forms.SendKeys]::SendWait("^f")
-  Wait-FindState "Ctrl+F focus in the reader" {
-    $find = Find-Control "Find in transcript" $edit $dialog
-    $find -and $find.Current.IsEnabled -and -not $find.Current.IsOffscreen -and $find.Current.HasKeyboardFocus
-  }
+  Focus-ReaderFind $dialog
   if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus before typing the reader query." }
   [Windows.Forms.SendKeys]::SendWait("it")
   Wait-ReaderMatch $dialog "it" "1 of 3"
@@ -537,11 +561,13 @@ if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "
 Press-Button "Review recording tone-mono-vorbis.webm"
 if ($Recover -eq "earlier") {
   $dialog = Get-RecordingReader "tone-mono-vorbis.webm"
-  $find = Wait-Control "Find in transcript" ([Windows.Automation.ControlType]::Edit) $dialog
-  $find.SetFocus()
-  Wait-FindState "focus in the correction source's Find field" { $find.Current.HasKeyboardFocus }
+  Focus-ReaderFind $dialog
+  if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus before typing the correction query." }
   [Windows.Forms.SendKeys]::SendWait("o")
   Wait-ReaderMatch $dialog "o" "1 of 2"
+  if (-not (Test-ReaderFindFocus $dialog) -or [HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) {
+    throw "The correction source lost Find focus before advancing the match."
+  }
   [Windows.Forms.SendKeys]::SendWait("{ENTER}")
   Wait-ReaderMatch $dialog "o" "2 of 2"
 }
