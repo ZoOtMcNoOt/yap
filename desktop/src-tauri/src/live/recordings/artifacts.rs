@@ -10,7 +10,7 @@ use crate::live::transcript_segments::{
 
 use super::transcripts::{
     has_valid_transcript_revision, highest_transcript_revision, is_transcript_path,
-    transcript_revision_path,
+    transcript_revision_path, validated_transcript_receipt,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -115,34 +115,32 @@ pub(crate) fn open_committed_live_transcript_from_dir(
         .file_name()
         .and_then(|value| value.to_str())
         .ok_or_else(|| "Yap recording is unavailable.".to_string())?;
-    if parent != owned_dir || !is_transcript_path(Path::new(name)) {
-        return Err("Yap recording is not a canonical committed session artifact.".into());
+    let invalid = "Yap recording is not a canonical committed session artifact.";
+    if parent != owned_dir {
+        return Err(invalid.into());
     }
+    let session_id = name
+        .strip_prefix("live-")
+        .and_then(|stem| stem.strip_suffix(".txt"))
+        .and_then(|id| crate::audio::session::SessionId::new(id).ok())
+        .ok_or(invalid)?;
     let mut file = recording::open_regular_artifact(&owned_dir, name)?;
-    let handle_sha256 = recording::sha256_open_regular_file(&mut file)?;
-    let scan = recording::scan_recordings(&owned_dir)?;
-    for capture in scan.complete {
-        let session_id = &capture.manifest.session_id;
-        if name != format!("live-{session_id}.txt")
-            || !has_valid_transcript_revision(
-                &owned_dir,
-                session_id,
-                &capture.manifest.capture_sidecar_sha256,
-            )
-        {
-            continue;
-        }
-        let Some(expected_sha256) = validated_transcript_sha256(&owned_dir, session_id) else {
-            continue;
-        };
-        if expected_sha256 == handle_sha256 {
-            file.seek(SeekFrom::Start(0))
-                .map_err(|error| format!("Failed to rewind validated Yap transcript: {error}"))?;
-            return Ok(file);
-        }
+    let capture = recording::read_committed_capture(&owned_dir, &session_id)
+        .map_err(|_| invalid.to_string())?;
+    let (revision, expected_sha256) = validated_transcript_receipt(
+        &owned_dir,
+        &session_id,
+        &capture.manifest.capture_sidecar_sha256,
+    )
+    .ok_or(invalid)?;
+    if recording::sha256_open_regular_file(&mut file)? != expected_sha256
+        || highest_transcript_revision(&owned_dir, &session_id) != Some(revision)
+    {
         return Err("Yap transcript changed after validation.".into());
     }
-    Err("Yap recording is not a canonical committed session artifact.".into())
+    file.seek(SeekFrom::Start(0))
+        .map_err(|error| format!("Failed to rewind validated Yap transcript: {error}"))?;
+    Ok(file)
 }
 
 pub(crate) fn read_committed_live_transcript_correction_source_from_dir(
@@ -211,18 +209,4 @@ pub(crate) fn read_committed_live_transcript_correction_source_from_dir(
         text: transcript.to_owned(),
         segments,
     })
-}
-
-fn validated_transcript_sha256(
-    dir: &Path,
-    session_id: &crate::audio::session::SessionId,
-) -> Option<String> {
-    let highest = highest_transcript_revision(dir, session_id)?;
-    let revision_name = format!("live-{session_id}.transcript.r{highest}.json");
-    let (text, _) = recording::read_and_hash_regular_artifact(dir, &revision_name).ok()?;
-    serde_json::from_str::<serde_json::Value>(&text)
-        .ok()?
-        .get("textSha256")?
-        .as_str()
-        .map(str::to_string)
 }

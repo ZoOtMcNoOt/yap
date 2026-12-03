@@ -1,8 +1,11 @@
+import { CaretDown } from "@phosphor-icons/react/CaretDown";
+import { CaretUp } from "@phosphor-icons/react/CaretUp";
 import { diffArrays } from "diff";
-import { useMemo } from "react";
+import { Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 
-type Change = { value: string; added?: boolean; removed?: boolean };
+type Change = { value: string; added?: boolean; removed?: boolean; spelling?: boolean };
 const maxComparedLength = 64_000;
 const wordSegmenter = typeof Intl.Segmenter === "function"
   ? new Intl.Segmenter(undefined, { granularity: "word" }) : undefined;
@@ -82,7 +85,7 @@ export function visibleTranscriptChanges(original: string, corrected: string): C
           { maxEditLength: 2 },
         );
         if (spelling) {
-          changes.push(...spelling.map(part => ({ ...part, value: part.value.join("") })));
+          changes.push(...spelling.map(part => ({ ...part, value: part.value.join(""), spelling: true })));
           i++;
           continue;
         }
@@ -94,21 +97,135 @@ export function visibleTranscriptChanges(original: string, corrected: string): C
   return changes;
 }
 
+// Treat neighboring edits separated only by spacing as one passage. A word-level
+// spelling edit remains one passage even if some of its graphemes were retained.
+function reviewPassages(parts: Change[]) {
+  const passages: { start: number; end: number }[] = [];
+  let start = -1;
+  let end = -1;
+  let hasTextChange = false;
+  for (let index = 0; index <= parts.length; index++) {
+    const part = parts[index];
+    if (!part || (!part.added && !part.removed && !part.spelling && part.value.trim())) {
+      if (hasTextChange) passages.push({ start, end });
+      start = -1;
+      hasTextChange = false;
+    } else if (part.added || part.removed) {
+      if (start < 0) start = index;
+      end = index;
+      hasTextChange ||= Boolean(part.value.trim());
+    }
+  }
+  return passages;
+}
+
+function excerpt(parts: Change[], side: "original" | "saved") {
+  const text = parts.filter(part => side === "original" ? !part.added : !part.removed)
+    .map(part => part.value).join("").trim();
+  const characters = Array.from(text);
+  return characters.length > 64 ? characters.slice(0, 64).join("") + "…" : text;
+}
+
 export function TranscriptCorrectionPreview({
   corrected,
   original,
   correctedTitle = "Corrected",
+  savedComparison = false,
 }: {
   corrected?: string;
   original?: string;
   correctedTitle?: string;
+  savedComparison?: boolean;
 }) {
   const changes = useMemo(
     () => original !== undefined && corrected !== undefined ? visibleTranscriptChanges(original, corrected) : undefined,
     [original, corrected],
   );
+  const passages = useMemo(() => savedComparison && changes ? reviewPassages(changes) : [], [changes, savedComparison]);
+  const starts = useMemo(() => new Map(passages.map(({ start }, i) => [start, i])), [passages]);
+  const preview = useRef<HTMLDivElement>(null);
+  const navigation = useRef<HTMLDivElement>(null);
+  const [overflowing, setOverflowing] = useState(false);
+  const [current, setCurrent] = useState<number>();
+  useLayoutEffect(() => {
+    setCurrent(undefined);
+    const element = preview.current;
+    if (passages.length < 2 || !element) { setOverflowing(false); return; }
+    const viewports = [...element.querySelectorAll<HTMLElement>('[data-slot="scroll-area-viewport"]')];
+    const measure = () => {
+      const needsScrolling = viewports.some(view => view.scrollHeight > view.clientHeight + 1);
+      if (!needsScrolling && navigation.current?.contains(document.activeElement)) {
+        element.focus({ preventScroll: true });
+      }
+      setOverflowing(needsScrolling);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    for (const viewport of viewports) {
+      observer.observe(viewport);
+      const text = viewport.querySelector("pre");
+      if (text) observer.observe(text);
+    }
+    return () => observer.disconnect();
+  }, [passages]);
+
+  const canNavigate = overflowing && passages.length > 1;
+  function move(direction: number) {
+    const from = current ?? (direction > 0 ? -1 : 0);
+    const index = (from + direction + passages.length) % passages.length;
+    setCurrent(index);
+    for (const anchor of preview.current?.querySelectorAll<HTMLElement>(`[data-change-start="${index}"]`) ?? []) {
+      const view = anchor.closest<HTMLElement>('[data-slot="scroll-area-viewport"]');
+      if (view) view.scrollTop += anchor.getBoundingClientRect().top - view.getBoundingClientRect().top - view.clientHeight / 3;
+    }
+  }
+  function renderChanges(side: "original" | "saved") {
+    return changes?.map((part, index) => {
+      const anchor = canNavigate ? starts.get(index) : undefined;
+      let text;
+      if (part.added) {
+        if (side === "saved") text = <ins className="rounded bg-accent text-accent-foreground underline decoration-2 underline-offset-4" title="Added text">{part.value}</ins>;
+      } else if (part.removed) {
+        if (side === "original") text = <del className="rounded bg-destructive/15 text-foreground" title="Removed text">{part.value}</del>;
+      } else text = part.value;
+      return <Fragment key={index}>{anchor !== undefined && <span aria-hidden="true" data-change-start={anchor} />}{text}</Fragment>;
+    });
+  }
+  const passage = current !== undefined ? passages[current] : undefined;
+  const selected = passage && changes ? changes.slice(passage.start, passage.end + 1) : [];
+  const before = excerpt(selected, "original");
+  const after = excerpt(selected, "saved");
   return (
-    <div className="min-w-0 overflow-hidden rounded-lg border bg-[var(--surface-transcript)]">
+    <div
+      ref={preview}
+      role={savedComparison ? "group" : undefined}
+      aria-label={savedComparison ? `Compare original and ${correctedTitle.toLowerCase()}` : undefined}
+      tabIndex={savedComparison ? -1 : undefined}
+      className="min-w-0 overflow-hidden rounded-lg border bg-[var(--surface-transcript)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+    >
+      {canNavigate && (
+        <div ref={navigation} className="flex items-start justify-between gap-2 border-b p-3">
+          <p className="min-w-0 break-words text-sm" role="status" aria-atomic="true">
+            <span className="font-medium">
+              {current === undefined ? `${passages.length} changed passages` : `Change ${current + 1} of ${passages.length}`}
+            </span>
+            {passage && (
+              <span className="block text-muted-foreground">
+                {before && after ? `Original “${before}”. Saved “${after}”.`
+                  : before ? `Removed “${before}”.` : `Added “${after}”.`}
+              </span>
+            )}
+          </p>
+          <div className="flex shrink-0 gap-1">
+            <Button aria-label="Previous change" title="Previous change" type="button" size="icon-sm" variant="outline" onClick={() => move(-1)}>
+              <CaretUp />
+            </Button>
+            <Button aria-label="Next change" title="Next change" type="button" size="icon-sm" variant="outline" onClick={() => move(1)}>
+              <CaretDown />
+            </Button>
+          </div>
+        </div>
+      )}
       {original !== undefined && corrected !== undefined && !changes && (
         <p className="border-b p-3 text-sm text-muted-foreground">
           Showing both full texts without change highlights.
@@ -116,21 +233,11 @@ export function TranscriptCorrectionPreview({
       )}
       <div className="lg:grid lg:auto-cols-fr lg:grid-flow-col lg:divide-x">
         <PreviewColumn empty="No transcript selected." title="Original">
-          {changes ? changes.map((part, index) => {
-            if (part.added) return null;
-            return part.removed
-              ? <del key={index} className="rounded bg-destructive/15 text-foreground" title="Removed text">{part.value}</del>
-              : part.value;
-          }) : original}
+          {changes ? renderChanges("original") : original}
         </PreviewColumn>
         {corrected !== undefined && (
           <PreviewColumn title={correctedTitle}>
-            {changes ? changes.map((part, index) => {
-              if (part.removed) return null;
-              return part.added
-                ? <ins key={index} className="rounded bg-accent text-accent-foreground underline decoration-2 underline-offset-4" title="Added text">{part.value}</ins>
-                : part.value;
-            }) : corrected}
+            {changes ? renderChanges("saved") : corrected}
           </PreviewColumn>
         )}
       </div>

@@ -22,12 +22,15 @@ import type { ServerConnectionState } from "@/lib/setup-model";
 import { acceptedFormats } from "@/lib/media-file";
 import { cn } from "@/lib/utils";
 
+type ImportServerState = ServerConnectionState | "noRecordingService";
+
 function recordingImportPrompt(
-  state: ServerConnectionState,
+  state: ImportServerState,
   loadingLanguages: boolean,
   openSettings: () => void,
   retryConnection: () => void,
   reloadLanguages: () => void,
+  inspectServerSettings: () => void,
 ) {
   switch (state) {
     case "retrying":
@@ -38,6 +41,13 @@ function recordingImportPrompt(
         label: "Retry connection",
         action: retryConnection,
         canCheckServerSettings: true,
+      };
+    case "noRecordingService":
+      return {
+        title: "Recording transcription unavailable",
+        description: "Your organization server is connected but does not offer recording transcription.",
+        label: "Review server settings",
+        action: inspectServerSettings,
       };
     case "connecting":
       return { title: "Connecting to your recording server", description: "Recording languages will load when the server responds." };
@@ -100,7 +110,7 @@ export function DropHero({
   onOpenSettings: () => void;
   onRetryConnection: () => void;
   onReloadLanguages: () => void;
-  serverState: ServerConnectionState;
+  serverState: ImportServerState;
   loadingLanguages: boolean;
   onLanguageChange: (optionId: string) => void;
   onPickFiles: () => void;
@@ -108,7 +118,7 @@ export function DropHero({
   selectedLanguageOptionId: string | null;
 }) {
   const prompt = languageOptions.length ? null : recordingImportPrompt(
-    serverState, loadingLanguages, onOpenSettings, onRetryConnection, onReloadLanguages,
+    serverState, loadingLanguages, onOpenSettings, onRetryConnection, onReloadLanguages, onInspectServerSettings,
   );
 
   return (

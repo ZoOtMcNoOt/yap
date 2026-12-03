@@ -4,9 +4,9 @@ import { installCorrectionJourneyBridge, correctedPlanningText, originalPlanning
 const planningPath = "C:\\Yap\\remote-jobs\\planning\\transcript.txt";
 const latestText = "The launch date is Friday. Review the timeline.";
 
-async function installSelectionBridge(page: Page, text = latestText) {
+async function installSelectionBridge(page: Page, text = latestText, original?: string) {
   await installCorrectionJourneyBridge(page, { preaccepted: true, available: false });
-  await page.addInitScript(({ planningPath, latestText }) => {
+  await page.addInitScript(({ planningPath, latestText, original }) => {
     const host = globalThis as unknown as { __TAURI_INTERNALS__: { invoke: (command: string, args?: unknown) => Promise<unknown> } };
     const base = host.__TAURI_INTERNALS__.invoke;
     const state = {
@@ -18,6 +18,7 @@ async function installSelectionBridge(page: Page, text = latestText) {
     };
     Object.assign(globalThis, { __acceptedSelection: state });
     host.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      if (original !== undefined && command === "read_text_file" && (args as { path: string }).path === planningPath) return original;
       if (command === "read_accepted_transcript_correction") {
         const request = args as { outputPath: string; revision: number | null };
         state.calls.push({ command, args });
@@ -85,7 +86,7 @@ async function installSelectionBridge(page: Page, text = latestText) {
       }
       return base(command, args);
     };
-  }, { planningPath, latestText: text });
+  }, { planningPath, latestText: text, original });
 }
 
 async function openPlanning(page: Page) {
@@ -158,6 +159,68 @@ test("saved revision highlights separated edits while its original passage stays
   await expect(page.locator("pre").nth(1)).toHaveText(accepted);
   await expect(page.locator("del")).toHaveText(["The", "Frday"]);
   await expect(page.locator("ins")).toHaveText(["A", "Monday"]);
+  await expect(page.getByRole("button", { name: "Next change" })).toHaveCount(0);
+});
+
+test("a long saved comparison takes both panes to each change and drops the old passage on revision switch", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 480 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const unchanged = Array.from({ length: 75 }, (_, i) => `Line ${i + 1}. Café 東京 remains unchanged.\n`).join("");
+  const original = `A first meeting.\n${unchanged}Meet on friday.\n`;
+  const saved = original.trimEnd().replace("first", "second").replace("friday", "Monday");
+  await installSelectionBridge(page, saved, original);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Review recording planning.mp3" }).press("Enter");
+  await page.getByRole("button", { name: "Review corrections", exact: true }).press("Enter");
+  const timings = page.getByRole("button", { name: "Word timings for revision 2" });
+  const previous = page.getByRole("button", { name: "Previous change" });
+  const next = page.getByRole("button", { name: "Next change" });
+  await expect(previous).toBeVisible();
+  await timings.focus();
+  await page.keyboard.press("Tab");
+  await expect(previous).toBeFocused();
+  await page.keyboard.press("Enter");
+  const status = page.getByRole("status").filter({ hasText: "Change 2 of 2" });
+  await expect(status).toContainText("Original “friday”. Saved “Monday”.");
+  await expect(previous).toBeFocused();
+  for (const mark of [page.locator("del").filter({ hasText: "friday" }), page.locator("ins").filter({ hasText: "Monday" })]) {
+    expect(await mark.evaluate(element => {
+      const bounds = element.getBoundingClientRect();
+      const viewport = element.closest('[data-slot="scroll-area-viewport"]')!.getBoundingClientRect();
+      return bounds.top >= viewport.top && bounds.bottom <= viewport.bottom;
+    })).toBe(true);
+  }
+  await page.keyboard.press("Tab");
+  await expect(next).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("status").filter({ hasText: "Change 1 of 2" })).toContainText("second");
+  expect(await page.locator("pre").first().textContent()).toBe(original);
+  expect(await page.locator("pre").nth(1).textContent()).toBe(saved);
+  await selector(page).selectOption("1");
+  await expect(page.locator("pre").nth(1)).toHaveText(correctedPlanningText);
+  await expect(page.getByText("Original “friday”. Saved “Monday”.")).toHaveCount(0);
+  await expect(next).toHaveCount(0);
+});
+
+test("when the two texts fit, keyboard focus remains in the saved comparison", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 480 });
+  const original = "Red begins. " + "The saved transcript has some words. ".repeat(12) + " Blue finishes.";
+  await installSelectionBridge(page, original.replace("Red", "Gold").replace("Blue", "Green"), original);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Review recording planning.mp3" }).press("Enter");
+  await page.getByRole("button", { name: "Review corrections", exact: true }).press("Enter");
+  const next = page.getByRole("button", { name: "Next change" });
+  const selector = page.getByRole("combobox", { name: "Accepted revision" });
+  await next.press("Enter");
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await expect(next).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Compare original and saved revision 2" })).toBeFocused();
+  await page.setViewportSize({ width: 360, height: 480 });
+  await expect(next).toBeVisible();
+  await selector.focus();
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await expect(next).toHaveCount(0);
+  await expect(selector).toBeFocused();
 });
 
 test("a late earlier read cannot replace the latest selection", async ({ page }) => {

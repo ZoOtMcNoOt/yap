@@ -422,7 +422,22 @@ function Test-CorrectionReaderReturn([string]$Reference) {
   $button = [Windows.Automation.ControlType]::Button
   $original = "tone-mono-vorbis.webm"
   Press-FocusedEnter (Wait-Control "Read original transcript" $button)
-  $dialog = Get-RecordingReader $original
+  try {
+    $dialog = Get-RecordingReader $original
+  } catch {
+    $opener = Find-Control "Read original transcript" $button
+    $named = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $original)
+    $candidates = $workspace.FindAll([Windows.Automation.TreeScope]::Descendants, $named)
+    $states = foreach ($candidate in $candidates) {
+      try {
+        $copy = Find-Control "Copy transcript for $original" $button $candidate
+        $find = Find-Control "Find in transcript" ([Windows.Automation.ControlType]::Edit) $candidate
+        "visible=$(-not $candidate.Current.IsOffscreen), enabled=$($candidate.Current.IsEnabled), copy=$([bool]$copy), copyVisible=$($copy -and -not $copy.Current.IsOffscreen), find=$([bool]$find), findVisible=$($find -and -not $find.Current.IsOffscreen)"
+      } catch [Windows.Automation.ElementNotAvailableException] { "disappeared" }
+    }
+    Write-Host "After Enter on Read original transcript: openerFocused=$($opener -and $opener.Current.HasKeyboardFocus), namedCandidates=$($candidates.Count), states=$($states -join '; ')."
+    throw
+  }
   Wait-ReaderMatch $dialog "o" "2 of 2"
   Test-ReaderCopy $dialog $original ([IO.File]::ReadAllText($Reference))
   [Windows.Forms.SendKeys]::SendWait("{ESC}")
@@ -607,8 +622,23 @@ foreach ($number in 2, 1) {
     $disclosure.Expand()
     $option = Wait-Control "Revision 1" ([Windows.Automation.ControlType]::ListItem) $selector
     $option.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    $selector = Wait-Control "Accepted revision" ([Windows.Automation.ControlType]::ComboBox)
+    $disclosure = $selector.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
+    if ($disclosure.Current.ExpandCollapseState -ne [Windows.Automation.ExpandCollapseState]::Collapsed) {
+      if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The correction review lost focus before closing the revision selector." }
+      $disclosure.Collapse()
+    }
   }
   $null = Wait-Control "Saved accepted revision $number" ([Windows.Automation.ControlType]::Text)
+  if ($number -eq 1) {
+    Wait-FindState "revision 1 selected with the revision list closed" {
+      $selector = Find-Control "Accepted revision" ([Windows.Automation.ControlType]::ComboBox)
+      $saved = Find-Control "Saved accepted revision 1" ([Windows.Automation.ControlType]::Text)
+      $selector -and $saved -and -not $saved.Current.IsOffscreen -and
+        $selector.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Current.ExpandCollapseState -eq [Windows.Automation.ExpandCollapseState]::Collapsed
+    }
+    Write-Host "Confirmed saved revision 1 with the revision list closed."
+  }
   if ($number -eq 1 -and $Recover -eq "earlier") {
     $originalFile = Join-Path (Split-Path $revisions -Parent) "result-00000000000000000001/transcript.txt"
     Test-CorrectionReaderReturn $originalFile

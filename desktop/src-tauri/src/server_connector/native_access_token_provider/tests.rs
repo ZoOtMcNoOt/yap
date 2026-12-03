@@ -1182,6 +1182,42 @@ fn status_reports_signed_out_and_clears_cached_access() {
 }
 
 #[test]
+fn an_unavailable_broker_cannot_prevent_withdrawal_of_this_devices_approval() {
+    let provider = Arc::new(FakeNativeAccessTokenProvider::valid());
+    let original = server_settings(Some(entra_settings(1)));
+    let manager = manager(
+        provider.clone(),
+        Arc::new(StandardMutex::new(original.clone())),
+    );
+    tauri::async_runtime::block_on(async {
+        manager.sign_in_for(&original, None).await.unwrap();
+        provider.set_status_error(NativeAccessTokenProviderError::UNAVAILABLE);
+        let status = manager
+            .status_with_connector_reconciliation(|| Ok(()))
+            .await
+            .expect("the matching local approval can still be withdrawn");
+        assert!(!status.signed_in && !status.account_changed);
+        assert_eq!(
+            status.provider_status_error.as_deref(),
+            Some("Approved native sign-in provider is unavailable.")
+        );
+        manager
+            .forget_saved_sign_in(SavedSignInSelection {
+                settings: original,
+                generation: status.saved_sign_in_generation.unwrap(),
+            })
+            .await
+            .unwrap();
+        provider.set_status(FakeSession::SignedIn("test-account.tenant".into()));
+        let status = manager.status().await.unwrap();
+        assert!(!status.signed_in && status.saved_sign_in_generation.is_none());
+        assert!(manager.access(None).await.is_err());
+        assert_eq!(provider.silent_calls.load(Ordering::SeqCst), 0);
+        assert_eq!(provider.sign_out_calls.load(Ordering::SeqCst), 0);
+    });
+}
+
+#[test]
 fn recovered_provider_status_keeps_a_closed_session_ready_for_explicit_sign_in() {
     let provider = Arc::new(FakeNativeAccessTokenProvider::valid());
     let registration = entra_settings(1);
@@ -1192,13 +1228,15 @@ fn recovered_provider_status_keeps_a_closed_session_ready_for_explicit_sign_in()
     tauri::async_runtime::block_on(async {
         manager.sign_in(None).await.unwrap();
         provider.set_status_error(NativeAccessTokenProviderError::NETWORK);
+        let status = manager
+            .status_with_connector_reconciliation(|| Ok(()))
+            .await
+            .unwrap();
         assert_eq!(
-            manager
-                .status_with_connector_reconciliation(|| Ok(()))
-                .await
-                .unwrap_err(),
-            "Identity provider network request failed."
+            status.provider_status_error.as_deref(),
+            Some("Identity provider network request failed.")
         );
+        assert!(!status.signed_in && status.saved_sign_in_generation.is_some());
         assert!(!manager.session_is_open());
         {
             let state = manager.state.lock().await;

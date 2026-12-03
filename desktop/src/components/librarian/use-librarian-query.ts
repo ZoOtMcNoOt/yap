@@ -1,6 +1,6 @@
-import { useConnectionAuthority } from "@/hooks/use-connection-authority";
+import { useCallback, useState } from "react";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRequestLifecycle } from "@/hooks/use-request-lifecycle";
 
 import {
   cancelLibrarianQuery,
@@ -10,12 +10,7 @@ import {
   type LibrarianQueryJobView,
 } from "@/librarian";
 
-const pollIntervalMs = 1_000;
 const maximumResults = 3;
-
-function pause(milliseconds: number) {
-  return new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
-}
 
 export function librarianStatusLine({
   available,
@@ -57,148 +52,49 @@ function validSearchText(value: string) {
 
 export function useLibrarianQuery({ available, authorityRevision }: { available: boolean; authorityRevision: string }) {
   const [searchText, setSearchText] = useState("");
-  const [view, setView] = useState<LibrarianQueryJobView>();
-  const [starting, setStarting] = useState(false);
-  const [cancelling, setCancelling] = useState(false);
-  const [error, setError] = useState("");
-  const activeRequestRef = useRef<string | undefined>(undefined);
-  const epochRef = useRef(0);
-  const startPendingRef = useRef(false);
-  const cancelPendingRef = useRef(false);
-  const lastSubmittedTextRef = useRef("");
-
-  const abandonActiveRequest = useCallback(() => {
-    const requestId = activeRequestRef.current;
-    activeRequestRef.current = undefined;
-    if (!requestId || cancelPendingRef.current) return;
-    void cancelLibrarianQuery(requestId).catch(() => undefined);
+  const [submittedSearch, setSubmittedSearch] = useState("");
+  const resetDraft = useCallback(() => {
+    setSearchText("");
+    setSubmittedSearch("");
   }, []);
+  const { active, cancel, cancelling, current, error, ownsDraft, starting, submit, view } =
+    useRequestLifecycle<LibrarianQueryJobView>({
+      available,
+      authorityRevision,
+      resetDraft,
+      status: librarianQueryStatus,
+      cancelRequest: cancelLibrarianQuery,
+      isActive: librarianQueryIsActive,
+      failureMessage: "The server could not complete this permission-safe query.",
+    });
 
-  useEffect(() => () => {
-    epochRef.current += 1;
-    abandonActiveRequest();
-  }, [abandonActiveRequest]);
-
-  const invalidate = useCallback((changed: boolean) => {
-    epochRef.current += 1;
-    abandonActiveRequest();
-    if (changed) {
-      setSearchText("");
-      lastSubmittedTextRef.current = "";
-    }
-    setView(undefined);
-    setError("");
-  }, [abandonActiveRequest]);
-  const ownsDraft = useConnectionAuthority(available, authorityRevision, invalidate);
-  const current = available && ownsDraft;
-  const currentView = current ? view : undefined;
-
-  const pollUntilTerminal = useCallback(async (requestId: string, epoch: number) => {
-    while (activeRequestRef.current === requestId) {
-      await pause(pollIntervalMs);
-      if (activeRequestRef.current !== requestId || epochRef.current !== epoch) return;
-      try {
-        const next = await librarianQueryStatus(requestId);
-        if (epochRef.current !== epoch) return;
-        setView(next);
-        if (!librarianQueryIsActive(next.status)) {
-          activeRequestRef.current = undefined;
-          if (next.status === "failed") {
-            setError("The server could not complete this permission-safe query.");
-          }
-          return;
-        }
-      } catch (cause) {
-        if (epochRef.current !== epoch) return;
-        activeRequestRef.current = undefined;
-        void cancelLibrarianQuery(requestId).catch(() => undefined);
-        setError(cause instanceof Error ? cause.message : String(cause));
-        return;
-      }
-    }
-  }, []);
-
-  const submit = useCallback(async (requestedText: string) => {
-    const normalized = requestedText.trim();
-    if (
-      !current
-      || !validSearchText(normalized)
-      || cancelPendingRef.current
-      || startPendingRef.current
-      || activeRequestRef.current
-    ) return;
-    startPendingRef.current = true;
-    const epoch = ++epochRef.current;
-    setStarting(true);
-    setView(undefined);
-    setError("");
-    lastSubmittedTextRef.current = normalized;
-    try {
-      const next = await startLibrarianQuery(normalized, maximumResults, null, authorityRevision);
-      if (epochRef.current !== epoch) {
-        if (librarianQueryIsActive(next.status)) {
-          void cancelLibrarianQuery(next.requestId).catch(() => undefined);
-        }
-        return;
-      }
-      setView(next);
-      if (librarianQueryIsActive(next.status)) {
-        activeRequestRef.current = next.requestId;
-        void pollUntilTerminal(next.requestId, epoch);
-      }
-    } catch (cause) {
-      if (epochRef.current === epoch) {
-        setError(cause instanceof Error ? cause.message : String(cause));
-      }
-    } finally {
-      startPendingRef.current = false;
-      setStarting(false);
-    }
-  }, [authorityRevision, current, pollUntilTerminal]);
-
-  const run = useCallback(() => submit(searchText), [searchText, submit]);
-  const retry = useCallback(
-    () => submit(lastSubmittedTextRef.current || searchText),
-    [searchText, submit],
-  );
-
-  const cancel = useCallback(async () => {
-    const requestId = activeRequestRef.current;
-    if (!requestId || cancelPendingRef.current) return;
-    const epoch = epochRef.current;
-    cancelPendingRef.current = true;
-    setCancelling(true);
-    try {
-      const next = await cancelLibrarianQuery(requestId);
-      if (epochRef.current !== epoch) return;
-      setView(next);
-      if (!librarianQueryIsActive(next.status)) activeRequestRef.current = undefined;
-    } catch (cause) {
-      if (epochRef.current === epoch) {
-        setError(cause instanceof Error ? cause.message : String(cause));
-      }
-    } finally {
-      cancelPendingRef.current = false;
-      setCancelling(false);
-    }
-  }, []);
-
-  const active = starting || cancelling || (currentView ? librarianQueryIsActive(currentView.status) : false);
-  const statusLine = cancelling
-    ? "Waiting for cancellation acknowledgement…"
-    : librarianStatusLine({ available, starting, view: currentView });
+  const search = (text: string) => {
+    const normalized = text.trim();
+    if (!current || !validSearchText(normalized)) return;
+    return submit(() => {
+      setSubmittedSearch(normalized);
+      return startLibrarianQuery(normalized, maximumResults, null, authorityRevision);
+    });
+  };
+  const hasRequest = current && Boolean(starting || view || error);
+  const previousSearch = hasRequest && submittedSearch !== searchText.trim() ? submittedSearch : "";
+  const retryCurrent = hasRequest && !previousSearch && (Boolean(error) || (view !== undefined && view.status !== "complete"));
 
   return {
     active,
     canRun: current && validSearchText(searchText) && !active,
     cancel,
-    error: current ? error : "",
-    evidence: currentView?.status === "complete" ? currentView.evidencePack ?? undefined : undefined,
-    retry,
-    run,
+    error,
+    evidence: view?.status === "complete" ? view.evidencePack ?? undefined : undefined,
+    previousSearch,
+    retry: () => search(submittedSearch),
+    retryCurrent,
+    run: () => search(searchText),
     searchText: ownsDraft ? searchText : "",
     setSearchText,
-    statusLine,
-    view: currentView,
+    statusLine: cancelling
+      ? "Waiting for cancellation acknowledgement…"
+      : librarianStatusLine({ available, starting, view }),
+    view,
   };
 }
