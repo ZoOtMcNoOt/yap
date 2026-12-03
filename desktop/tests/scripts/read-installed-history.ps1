@@ -515,21 +515,35 @@ function Get-PackageCaptureTitle([string]$Stem, [string]$Reference) {
   }
 }
 
-function Test-HistoryFind([string]$Recording) {
+function Test-HistoryFind([string]$Recording, [string]$SourceText) {
   $edit = [Windows.Automation.ControlType]::Edit
   $button = [Windows.Automation.ControlType]::Button
   $value = [Windows.Automation.ValuePattern]::Pattern
   $search = Wait-Control "Search past transcripts" $edit
   Wait-FindState "previous library search to clear" { $search.GetCurrentPattern($value).Current.Value -ceq "" }
-  $search.GetCurrentPattern($value).SetValue("portrait")
+  Focus-HistoryControl $search
+  [Windows.Forms.SendKeys]::SendWait("the")
   $rowName = "Review recording $Recording"
-  Wait-FindState "the filtered portrait recording" {
-    (Find-Control $rowName $button) -and -not (Find-Control "Review recording meeting.wav" $button)
+  $firstRow = "Review recording tone-mono-vorbis.webm"
+  Wait-FindState "the two original transcripts matching 'the' with Library search focused" {
+    $search.Current.HasKeyboardFocus -and $search.GetCurrentPattern($value).Current.Value -ceq "the" -and
+      (Find-Control $firstRow $button) -and (Find-Control $rowName $button) -and
+      -not (Find-Control "Review recording meeting.wav" $button) -and -not (Find-Control "Review recording markers.flac" $button)
   }
-  Press-FocusedEnter (Wait-Control $rowName $button)
+  foreach ($expected in $firstRow, $rowName) {
+    if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus before Down." }
+    [Windows.Forms.SendKeys]::SendWait("{DOWN}")
+    Wait-FindState "Down to focus '$expected' in the Library" {
+      $row = Find-Control $expected $button
+      $row -and $row.Current.IsEnabled -and -not $row.Current.IsOffscreen -and $row.Current.HasKeyboardFocus -and
+        -not (Find-Control "Find in transcript" $edit)
+    }
+  }
+  if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus before opening the second result." }
+  [Windows.Forms.SendKeys]::SendWait("{ENTER}")
   $dialog = Get-RecordingReader $Recording $rowName
-
-  Wait-ReaderMatch $dialog "portrait" "1 of 1"
+  Wait-ReaderMatch $dialog "the" "1 of 1"
+  Test-ReaderCopy $dialog $Recording $SourceText
   Focus-ReaderFind $dialog
   if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus before typing the reader query." }
   [Windows.Forms.SendKeys]::SendWait("it")
@@ -548,12 +562,12 @@ function Test-HistoryFind([string]$Recording) {
     $row = Find-Control $rowName $button
     $retained = Find-Control "Search past transcripts" $edit
     $row -and $row.Current.HasKeyboardFocus -and $retained -and
-      $retained.GetCurrentPattern($value).Current.Value -ceq "portrait" -and
+      $retained.GetCurrentPattern($value).Current.Value -ceq "the" -and
       -not (Find-Control "Find in transcript" $edit)
   }
   Press-Button "Clear search"
   Wait-FindState "all saved recordings to return" { Find-Control "Review recording meeting.wav" $button }
-  Write-Host "Installed library filter 'portrait' seeded the reader. Ctrl+F found three matches for 'it', and Escape restored focus to the filtered recording."
+  Write-Host "Two Down keys focused distinct filtered recordings. Enter opened the second, Copy matched the saved source, Ctrl+F found three matches for 'it', and Escape restored the selected result."
 }
 
 $recording = "live-s-package-dictation"
@@ -563,7 +577,7 @@ $search.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue([
 $null = Wait-Control "No recordings match that search." ([Windows.Automation.ControlType]::Text)
 Press-Button "Clear search"
 $recordingTitle = Get-PackageCaptureTitle $recording $ReferenceFile
-if ($Recover -eq "earlier") { Test-HistoryFind $recordingTitle }
+if ($Recover -eq "earlier") { Test-HistoryFind $recordingTitle $reference }
 Press-Button "Review recording $recordingTitle"
 $regionName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, "Transcript text")
 $dialogName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $recordingTitle)
