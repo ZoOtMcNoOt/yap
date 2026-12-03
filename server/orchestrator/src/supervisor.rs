@@ -62,6 +62,8 @@ where
     F: Future<Output = ()> + Send,
 {
     crate::cohere_batch::validate_environment(config.service())?;
+    #[cfg(unix)]
+    let recording_socket = crate::recording_admission::bind(config.service())?;
     let lifecycle_started_at = Instant::now();
     let mut tracker = LifecycleTracker::new(
         config.service(),
@@ -131,11 +133,43 @@ where
             let _ = terminate_and_reap(&mut child).await;
             return Err(error);
         }
-        match monitor_ready_service(&config, &mut batch, &mut child, &mut shutdown).await? {
+        // No lease or provider-ready observation crosses a generation boundary.
+        let observed = {
+            let monitor = monitor_ready_service(&config, &mut batch, &mut child, &mut shutdown);
+            #[cfg(unix)]
+            {
+                let (stop, stopping) = tokio::sync::oneshot::channel();
+                let leases = crate::recording_admission::serve_generation(
+                    recording_socket.as_ref(),
+                    tracker.snapshot().process_generation,
+                    config.endpoint().socket_addr(),
+                    stopping,
+                );
+                tokio::pin!(leases);
+                tokio::select! {
+                    result = monitor => {
+                        let _=stop.send(());
+                        leases.await.and(result)
+                    }
+                    result = &mut leases => result.map(|()| RuntimeObservation::Lost),
+                }
+            }
+            #[cfg(not(unix))]
+            monitor.await
+        };
+        let observation = match observed {
+            Ok(observation) => observation,
+            Err(error) => {
+                terminate_and_reap(&mut child).await?;
+                return Err(error);
+            }
+        };
+        match observation {
             RuntimeObservation::Shutdown => {
                 return stop_child(&config, &mut tracker, &mut child).await;
             }
             RuntimeObservation::Lost => {
+                terminate_and_reap(&mut child).await?;
                 match restart_after_failure(
                     &config,
                     &mut tracker,
@@ -301,21 +335,18 @@ where
             _ = &mut *shutdown => return Ok(RuntimeObservation::Shutdown),
             status = child.process.wait() => {
                 status.map_err(|_| OrchestratorError::new("provider launcher could not be reaped"))?;
-                terminate_and_reap(child).await?;
                 return Ok(RuntimeObservation::Lost);
             }
             _ = interval.tick() => {
                 let Ok(healthy) = check_generation(config, batch).await else {
-                    terminate_and_reap(child).await?;
-                    return Ok(RuntimeObservation::Lost);
+                        return Ok(RuntimeObservation::Lost);
                 };
                 if healthy {
                     failures = 0;
                 } else {
                     failures = failures.saturating_add(1);
                     if failures >= MAXIMUM_CONSECUTIVE_HEALTH_FAILURES {
-                        terminate_and_reap(child).await?;
-                        return Ok(RuntimeObservation::Lost);
+                                return Ok(RuntimeObservation::Lost);
                     }
                 }
             }

@@ -8,7 +8,11 @@ mod config;
 mod endpoint;
 mod error;
 mod lifecycle;
+#[cfg(unix)]
+mod private_admission_socket;
 mod readiness;
+#[cfg(unix)]
+mod recording_admission;
 mod service_profile;
 mod state_snapshot;
 mod supervisor;
