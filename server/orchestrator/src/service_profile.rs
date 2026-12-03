@@ -31,6 +31,11 @@ impl ServiceProfileIdentity {
         candidate_lock_sha256: String,
         maximum_sequences: u8,
     ) -> Result<Self, OrchestratorError> {
+        if service == ProviderService::CohereBatch {
+            return Err(OrchestratorError::new(
+                "batch profile requires the checked serving lock",
+            ));
+        }
         if !valid_model_identity(&expected_model) {
             return Err(OrchestratorError::new("provider model identity is invalid"));
         }
@@ -53,6 +58,23 @@ impl ServiceProfileIdentity {
             candidate_lock_sha256,
             maximum_sequences,
         })
+    }
+
+    pub(crate) fn checked_batch(
+        endpoint: NumericLoopbackEndpoint,
+        expected_model: String,
+        lock_sha256: String,
+    ) -> Self {
+        let service = ProviderService::CohereBatch;
+        Self {
+            service,
+            endpoint,
+            expected_model,
+            profile_id: service.as_str().to_owned(),
+            profile_sha256: lock_sha256.clone(),
+            candidate_lock_sha256: lock_sha256,
+            maximum_sequences: 8, // Stock Cohere vLLM launch capacity.
+        }
     }
 
     pub(crate) fn service(&self) -> ProviderService {
@@ -124,6 +146,7 @@ pub(crate) fn load_service_profile(
         || !is_lower_sha256(&document.candidate_lock_sha256)
         || !(1..=64).contains(&document.maximum_sequences)
         || match expected_service {
+            ProviderService::CohereBatch => true, // Speech takes its identity directly from the serving lock.
             ProviderService::RapidAutomation => document.batch_invariant.is_some(),
             ProviderService::ComplexOrchestration => document.batch_invariant != Some(true),
         }
@@ -148,7 +171,10 @@ pub(crate) fn load_service_profile(
     )
 }
 
-fn read_canonical_regular_file(path: &Path, component: &str) -> Result<Vec<u8>, OrchestratorError> {
+pub(crate) fn read_canonical_regular_file(
+    path: &Path,
+    component: &str,
+) -> Result<Vec<u8>, OrchestratorError> {
     if !path.is_absolute() {
         return Err(OrchestratorError::new(format!(
             "{component} path must be absolute",
@@ -187,7 +213,7 @@ fn read_canonical_regular_file(path: &Path, component: &str) -> Result<Vec<u8>, 
     fs::read(path).map_err(OrchestratorError::from)
 }
 
-fn hex_sha256(bytes: &[u8]) -> String {
+pub(crate) fn hex_sha256(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
         .map(|byte| format!("{byte:02x}"))
