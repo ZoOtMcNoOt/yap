@@ -515,6 +515,54 @@ function Get-PackageCaptureTitle([string]$Stem, [string]$Reference) {
   }
 }
 
+function Get-ReaderSelectionCrop($Dialog) {
+  $field = Find-Control "Find in transcript" ([Windows.Automation.ControlType]::Edit) $Dialog
+  if (-not $field -or -not $field.Current.IsEnabled -or $field.Current.IsOffscreen -or -not $field.Current.HasKeyboardFocus -or
+      -not [Windows.Automation.Automation]::Compare($field, [Windows.Automation.AutomationElement]::FocusedElement)) {
+    throw "The named installed reader's Find field must own keyboard focus for pixel sampling."
+  }
+  $ranges = $field.GetCurrentPattern([Windows.Automation.TextPattern]::Pattern).GetSelection()
+  if ($ranges.Count -ne 1 -or $ranges[0].GetText(9) -cne "portrait") { throw "The Find selection must contain exactly the known fixture word." }
+  $bounds = $ranges[0].GetBoundingRectangles()
+  if ($bounds.Count -ne 1) { throw "The selected Find word must expose one visible UIA rectangle." }
+  $r = $bounds[0]
+  $crop = [ReaderSelectionPixels]::Crop($r.X, $r.Y, $r.Width, $r.Height)
+  if (-not $field.Current.BoundingRectangle.Contains([Windows.Rect]::new($crop.X, $crop.Y, $crop.Width, $crop.Height))) {
+    throw "Selected text and adjacent sample must both be inside the focused Find field."
+  }
+  $point = [Windows.Point]::new($r.X + $r.Width / 2, $r.Y + $r.Height / 2)
+  $hit = [Windows.Automation.AutomationElement]::FromPoint($point)
+  for ($level = 0; $hit -and $level -lt 8; $level++) {
+    if ([Windows.Automation.Automation]::Compare($field, $hit)) { return $crop }
+    $hit = [Windows.Automation.TreeWalker]::RawViewWalker.GetParent($hit)
+  }
+  throw "The selected word's physical screen point did not hit the scoped Find field."
+}
+
+function Test-ReaderSelectionAppearance($Dialog) {
+  $elapsed = [Diagnostics.Stopwatch]::StartNew()
+  Add-Type -AssemblyName WindowsBase
+  Add-Type -Path (Join-Path $PSScriptRoot "reader-selection-pixels.cs") -ReferencedAssemblies System.Drawing.dll,System.Core.dll
+  $settings = [Windows.UI.ViewManagement.UISettings,Windows.UI.ViewManagement,ContentType=WindowsRuntime]::new()
+  $type = [Windows.UI.ViewManagement.UIColorType,Windows.UI.ViewManagement,ContentType=WindowsRuntime]::Foreground
+  if ([Windows.Forms.SystemInformation]::HighContrast) { throw "Current Windows high contrast mode requires separate qualification." }
+  $foreground = $settings.GetColorValue($type)
+  $dark = 5 * [int]$foreground.G + 2 * [int]$foreground.R + [int]$foreground.B -gt 8 * 128
+  $previous = [ReaderSelectionPixels]::SetThreadDpiAwarenessContext([IntPtr](-4)) # PER_MONITOR_AWARE_V2
+  if ($previous -eq [IntPtr]::Zero) { throw "Could not establish physical desktop coordinates for the installed reader." }
+  try {
+    $crop = Get-ReaderSelectionCrop $Dialog
+    $observed = [ReaderSelectionPixels]::Capture([IntPtr]$WindowHandle, $crop, $dark)
+    if ($crop -ne (Get-ReaderSelectionCrop $Dialog) -or [HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle -or
+        -not $foreground.Equals($settings.GetColorValue($type)) -or [Windows.Forms.SystemInformation]::HighContrast) {
+      throw "The reader selection, foreground, or desktop setting changed during the sample."
+    }
+    Write-Host "Installed WebView2 Find selection: $observed ($($elapsed.ElapsedMilliseconds) ms)."
+  } finally {
+    if ([ReaderSelectionPixels]::SetThreadDpiAwarenessContext($previous) -eq [IntPtr]::Zero) { throw "Could not restore verifier thread DPI awareness." }
+  }
+}
+
 function Test-HistoryFind([string]$Recording) {
   $edit = [Windows.Automation.ControlType]::Edit
   $button = [Windows.Automation.ControlType]::Button
@@ -549,6 +597,7 @@ function Test-HistoryFind([string]$Recording) {
   [Windows.Forms.SendKeys]::SendWait("portrait")
   Wait-ReaderMatch $dialog "portrait" "1 of 1"
   Focus-ReaderFind $dialog
+  Test-ReaderSelectionAppearance $dialog
   if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus before typing the reader query." }
   [Windows.Forms.SendKeys]::SendWait("it")
   Wait-ReaderMatch $dialog "it" "1 of 3"

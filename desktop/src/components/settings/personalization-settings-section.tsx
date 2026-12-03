@@ -44,16 +44,52 @@ export function PersonalizationSettingsSection({
   const input = useRef<HTMLInputElement>(null);
   const deleteFocus = useModalFocusReturn({});
   const addButton = useRef<HTMLButtonElement>(null);
-  const priorDraft = useRef(false);
+  const scopeSelector = useRef<HTMLSelectElement>(null);
+  const editor = useRef<HTMLFormElement>(null);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const returnAfterEdit = useRef(false);
+  const editingScope = useRef<{ scopeId: string; authorityRevision: string } | null>(null);
+  useEffect(() => {
+    function leave() {
+      returnAfterEdit.current = false;
+    }
+    function focusChanged(event: FocusEvent) {
+      // The Settings focus trap parks focus on the dialog when Save is disabled.
+      const dialog = scopeSelector.current?.closest('[role="dialog"]');
+      if (event.target !== dialog && !editor.current?.contains(event.target as Node)) leave();
+    }
+    document.addEventListener("focusin", focusChanged);
+    window.addEventListener("blur", leave);
+    return () => {
+      document.removeEventListener("focusin", focusChanged);
+      window.removeEventListener("blur", leave);
+    };
+  }, []);
   useEffect(() => {
     if (c.draft) {
-      if (!priorDraft.current) input.current?.focus();
-      priorDraft.current = true;
-    } else if (priorDraft.current && !c.pending) {
-      addButton.current?.focus();
-      priorDraft.current = false;
+      if (!editingScope.current) {
+        const { scopeId, authorityRevision } = c.draft;
+        editingScope.current = { scopeId, authorityRevision };
+        input.current?.focus();
+      }
+    } else if (editingScope.current && !c.pending) {
+      if (
+        returnAfterEdit.current &&
+        c.available &&
+        editingScope.current.scopeId === c.scopeId &&
+        editingScope.current.authorityRevision === c.authorityRevision
+      ) {
+        const opener = editButton.current;
+        const target = opener?.isConnected && !opener.disabled
+          ? opener
+          : addButton.current ?? scopeSelector.current;
+        target?.focus();
+      }
+      returnAfterEdit.current = false;
+      editButton.current = null;
+      editingScope.current = null;
     }
-  }, [c.draft, c.pending]);
+  }, [c.draft, c.pending, c.available, c.scopeId, c.authorityRevision]);
   const scopeName =
     c.scopeId === "personal"
       ? "personal"
@@ -78,16 +114,15 @@ export function PersonalizationSettingsSection({
           Add names, acronyms and preferred spellings for new server transcript
           corrections.
         </p>
-        {!snapshot.capabilities.transcriptCorrection ? (
+        {c.available && !snapshot.capabilities.transcriptCorrection ? (
           <p className="mt-1">
-            Terms can be saved now; transcript correction is not enabled on this
-            server yet.
+            Transcript correction is not enabled on this server.
           </p>
         ) : null}
         <p className="mt-1">
           Personal terms apply only to you. Shared terms apply to the people
           granted access by your organization. Existing jobs keep their original
-          terminology.
+          terminology. These terms do not change on-device dictation.
         </p>
       </div>
       {!c.available ? (
@@ -112,6 +147,7 @@ export function PersonalizationSettingsSection({
               Terminology scope
               <select
                 aria-label="Terminology scope"
+                ref={scopeSelector}
                 className={selectClass}
                 disabled={
                   c.pending ||
@@ -198,8 +234,10 @@ export function PersonalizationSettingsSection({
             <SettingsGroup>
               <form
                 className="grid gap-4"
+                ref={editor}
                 onSubmit={(e) => {
                   e.preventDefault();
+                  returnAfterEdit.current = e.currentTarget.contains(document.activeElement);
                   void c.save();
                 }}
               >
@@ -309,7 +347,10 @@ export function PersonalizationSettingsSection({
                   </Button>
                   <Button
                     disabled={c.pending}
-                    onClick={c.cancel}
+                    onClick={() => {
+                      returnAfterEdit.current = true;
+                      c.cancel();
+                    }}
                     type="button"
                     variant="ghost"
                   >
@@ -362,7 +403,10 @@ export function PersonalizationSettingsSection({
                       <Button
                         aria-label={`Edit ${term.canonicalForm}`}
                         disabled={c.pending || c.draft !== null}
-                        onClick={() => c.start(term)}
+                        onClick={(event) => {
+                          editButton.current = event.currentTarget;
+                          c.start(term);
+                        }}
                         size="sm"
                         variant="ghost"
                       >

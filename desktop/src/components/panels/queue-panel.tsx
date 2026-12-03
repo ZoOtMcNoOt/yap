@@ -1,6 +1,6 @@
 import { Trash as Trash2 } from "@phosphor-icons/react/Trash";
 
-import { useState } from "react";
+import { type Ref, useState } from "react";
 
 import { StackedUpload } from "@/components/stacked-upload";
 import {
@@ -21,13 +21,30 @@ import {
   CardAction,
   CardContent,
   CardHeader,
-  CardTitle,
 } from "@/components/ui/card";
 import { recordingQueueAction, type RecordingJobView, type RecordingQueueStatus } from "@/lib/recording-job";
 import type { FixedBatchLanguageOption } from "@/language-preference";
 
+function QueueClearGroup({ items, action }: { items: RecordingJobView[]; action: "cancel" | "dismiss" }) {
+  const recordings = items.filter((item) => recordingQueueAction(item.status) === action);
+  if (!recordings.length) return null;
+
+  const verb = action === "cancel" ? "Cancel" : "Dismiss";
+  const kind = action === "cancel" ? "recording" : "failed recording";
+  const label = `${verb} ${recordings.length} ${kind}${recordings.length === 1 ? "" : "s"}`;
+  return (
+    <div>
+      <p className="font-medium">{label}</p>
+      <ul aria-label={label} className="mt-1 list-disc space-y-1 ps-5 text-muted-foreground">
+        {recordings.map((item) => <li className="[overflow-wrap:anywhere]" key={item.id}>{item.name}</li>)}
+      </ul>
+    </div>
+  );
+}
+
 export function QueuePanel({
   clearing,
+  headingRef,
   onClear,
   onConfirmLanguage,
   onRemove,
@@ -40,6 +57,7 @@ export function QueuePanel({
   selectedId,
 }: {
   clearing: boolean;
+  headingRef?: Ref<HTMLHeadingElement>;
   onClear: (items: RecordingJobView[]) => void | Promise<void>;
   onConfirmLanguage: (jobId: string, languageBcp47: string) => Promise<void>;
   onRemove: (id: string) => void | Promise<void>;
@@ -57,10 +75,10 @@ export function QueuePanel({
     <Card className="surface-workspace-inset h-full min-w-0 gap-0 bg-card py-0">
       <CardHeader className="flex flex-wrap items-center justify-between gap-2 p-4 sm:p-5">
         <div className="min-w-0">
-          <CardTitle className="flex items-center gap-2 text-xl">
+          <h2 ref={headingRef} tabIndex={-1} className="flex scroll-mt-4 items-center gap-2 rounded-sm text-xl font-semibold focus-visible:outline-2 focus-visible:outline-ring">
             Queue
             {queueStatus === "ready" && <Badge className="tabular-nums" variant="secondary">{queue.length}</Badge>}
-          </CardTitle>
+          </h2>
         </div>
         <CardAction className="self-center">
           <AlertDialog open={reviewed !== null} onOpenChange={(open) => setReviewed(open ? eligible : null)}>
@@ -70,13 +88,24 @@ export function QueuePanel({
                 Clear
               </Button>
             </AlertDialogTrigger>
-            <AlertDialogContent>
+            <AlertDialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
               <AlertDialogHeader>
                 <AlertDialogTitle>Clear the queue?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  This clears {reviewed?.length} {reviewed?.length === 1 ? "import" : "imports"} by cancelling pending work or dismissing failed recordings. Original files and saved transcripts stay available.
+                  Original files and saved transcripts stay available.
                 </AlertDialogDescription>
               </AlertDialogHeader>
+              {reviewed && (
+                <div
+                  aria-label="Recordings to clear"
+                  className="grid max-h-[min(14rem,35dvh)] gap-3 overflow-y-auto rounded-sm px-1 text-sm focus-visible:outline-2 focus-visible:outline-ring"
+                  role="region"
+                  tabIndex={0}
+                >
+                  <QueueClearGroup action="cancel" items={reviewed} />
+                  <QueueClearGroup action="dismiss" items={reviewed} />
+                </div>
+              )}
               <AlertDialogFooter>
                 <AlertDialogCancel>Cancel</AlertDialogCancel>
                 <AlertDialogAction

@@ -379,3 +379,103 @@ fn failed_remote_retry_preserves_capture_across_source_mutation_and_restart() {
     drop(ledger);
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn manual_retry_after_create_keeps_the_held_origin_and_requires_an_intact_preupload() {
+    let dir = temp_dir("pending-create-retry");
+    let database = dir.join("jobs.sqlite3");
+    let id = "job-pending-create";
+    let origin = "http://127.0.0.1:18765";
+    let ledger = JobLedger::open(&database).unwrap();
+    let mut job = imported_job_at(id, dir.join("one.wav"));
+    job.route = Some(RecordingRoute::ServerBatch);
+    job.status = RecordingJobStatus::QueuedServer;
+    job.asr_catalog_binding = Some(crate::jobs::AsrCatalogBinding::for_test());
+    ledger.insert_job(&job).unwrap();
+    ledger
+        .transition(id, RecordingJobStatus::Preprocessing, 101)
+        .unwrap();
+    let prepared = prepared_remote_job_at(
+        dir.join("capture-manifest.json"),
+        dir.join("track.pcm"),
+        &"a".repeat(64),
+    );
+    ledger
+        .attach_prepared_remote_job(id, &prepared, 102)
+        .unwrap();
+    let account = "0".repeat(64);
+    let authentication = "0".repeat(64);
+    ledger
+        .bind_remote_authority(id, &account, &authentication)
+        .unwrap();
+    ledger.begin_remote_create_attempt(id, origin, 103).unwrap();
+    let failed = ledger
+        .record_remote_error(
+            id,
+            "REMOTE_STATE_INVALID",
+            "Could not create recording.",
+            None,
+            104,
+        )
+        .unwrap();
+    drop(ledger);
+    let ledger = JobLedger::open(&database).unwrap();
+    let db = rusqlite::Connection::open(&database).unwrap();
+    let original = ledger.get_prepared_remote_job(id).unwrap().unwrap();
+    db.execute(
+        "CREATE TEMP TABLE original_chunks AS SELECT * FROM job_chunks",
+        [],
+    )
+    .unwrap();
+    for (break_binding, restore) in [
+        ("DELETE FROM job_chunks", "INSERT INTO job_chunks SELECT * FROM original_chunks"),
+        ("UPDATE prepared_remote_jobs SET capture_manifest_sha256=lower(hex(zeroblob(32)))", "UPDATE prepared_remote_jobs SET capture_manifest_sha256=(SELECT capture_manifest_sha256 FROM recording_jobs)"),
+        (
+            "UPDATE prepared_remote_jobs SET create_attempt_base_url='http://127.0.0.1:18766'",
+            "UPDATE prepared_remote_jobs SET create_attempt_base_url='http://127.0.0.1:18765'",
+        ),
+        (
+            "UPDATE recording_jobs SET remote_authority_binding=NULL, remote_authentication_binding=NULL",
+            "UPDATE recording_jobs SET remote_authority_binding=lower(hex(zeroblob(32))), remote_authentication_binding=lower(hex(zeroblob(32)))",
+        ),
+        (
+            "UPDATE recording_jobs SET cancellation_requested=1",
+            "UPDATE recording_jobs SET cancellation_requested=0",
+        ),
+        (
+            "UPDATE job_chunks SET upload_offset=1",
+            "UPDATE job_chunks SET upload_offset=0",
+        ),
+    ] {
+        db.execute(break_binding, []).unwrap();
+        assert!(
+            ledger.retry_to_queued_server(id, 105, None).is_err(),
+            "{break_binding}"
+        );
+        db.execute(restore, []).unwrap();
+        assert_eq!(ledger.get_job(id).unwrap().unwrap(), failed);
+    }
+    let resumed = ledger.retry_to_queued_server(id, 106, None).unwrap();
+    assert_eq!(resumed.status, RecordingJobStatus::Uploading);
+    assert_eq!(resumed.attempt_count, failed.attempt_count + 1);
+    assert_eq!(
+        ledger.get_prepared_remote_job(id).unwrap().unwrap(),
+        original
+    );
+    assert!(ledger
+        .bind_remote_authority(id, &"b".repeat(64), &authentication)
+        .is_err());
+    assert!(ledger
+        .bind_remote_authority(id, &account, &"f".repeat(64))
+        .is_err());
+    assert!(ledger
+        .begin_remote_create_attempt(id, "http://127.0.0.1:18766", 107)
+        .is_err());
+    ledger
+        .bind_remote_authority(id, &account, &authentication)
+        .unwrap();
+    ledger.begin_remote_create_attempt(id, origin, 108).unwrap();
+    drop(db);
+    drop(ledger);
+    fs::remove_dir_all(dir).unwrap();
+}
