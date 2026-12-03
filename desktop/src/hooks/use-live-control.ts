@@ -170,6 +170,7 @@ export function useLiveControl() {
     clearLivePasteShortcut,
     clearLiveShortcut,
     liveBusy: pending !== null,
+    microphoneCheckPending: pending?.run === preflightInputDevice,
     liveStartPending: pending?.run === startLiveSession,
     liveSettingsError,
     liveView,
