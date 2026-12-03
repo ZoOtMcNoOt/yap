@@ -127,7 +127,7 @@ impl Scheduler {
         let Some(entry) = self.entries.get_mut(id) else {
             return;
         };
-        if entry.phase == Phase::Reported {
+        if entry.phase == Phase::Reported && entry.stream.is_some() {
             entry.abandoned = true;
             entry.stream.take();
         } else {

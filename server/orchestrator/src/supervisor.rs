@@ -31,6 +31,8 @@ enum RestartOutcome {
 }
 
 struct ProviderChild {
+    #[cfg(target_os = "linux")]
+    proxy_peer: Option<std::sync::Arc<crate::recording_admission::ProxyPeer>>,
     process: Child,
     #[cfg(unix)]
     process_group_id: u32,
@@ -62,7 +64,15 @@ where
     F: Future<Output = ()> + Send,
 {
     crate::cohere_batch::validate_environment(config.service())?;
-    #[cfg(unix)]
+    #[cfg(not(target_os = "linux"))]
+    if config.service() == crate::ProviderService::CohereBatch
+        && std::env::var_os("YAP_COHERE_BATCH_ADMISSION_SOCKET").is_some()
+    {
+        return Err(OrchestratorError::new(
+            "supervised recording admission requires Linux process-owned sockets",
+        ));
+    }
+    #[cfg(target_os = "linux")]
     let recording_socket = crate::recording_admission::bind(config.service())?;
     let lifecycle_started_at = Instant::now();
     let mut tracker = LifecycleTracker::new(
@@ -135,14 +145,26 @@ where
         }
         // No lease or provider-ready observation crosses a generation boundary.
         let observed = {
-            let monitor = monitor_ready_service(&config, &mut batch, &mut child, &mut shutdown);
-            #[cfg(unix)]
+            #[cfg(target_os = "linux")]
+            let proxy_peer = child.proxy_peer.clone();
+            let (inspection, mut requests) = tokio::sync::mpsc::channel(1);
+            let monitor = monitor_ready_service(
+                &config,
+                &mut batch,
+                &mut child,
+                &mut shutdown,
+                &mut requests,
+            );
+            #[cfg(target_os = "linux")]
             {
                 let (stop, stopping) = tokio::sync::oneshot::channel();
                 let leases = crate::recording_admission::serve_generation(
                     recording_socket.as_ref(),
                     tracker.snapshot().process_generation,
                     config.endpoint().socket_addr(),
+                    proxy_peer,
+                    config.expected_model(),
+                    inspection,
                     stopping,
                 );
                 tokio::pin!(leases);
@@ -154,8 +176,11 @@ where
                     result = &mut leases => result.map(|()| RuntimeObservation::Lost),
                 }
             }
-            #[cfg(not(unix))]
-            monitor.await
+            #[cfg(not(target_os = "linux"))]
+            {
+                drop(inspection);
+                monitor.await
+            }
         };
         let observation = match observed {
             Ok(observation) => observation,
@@ -226,6 +251,8 @@ fn spawn_provider_child(
             OrchestratorError::new("provider launcher identity is unavailable after start")
         })?;
         Ok(ProviderChild {
+            #[cfg(target_os = "linux")]
+            proxy_peer: None,
             process,
             process_group_id,
             process_group_contained: false,
@@ -280,6 +307,11 @@ async fn wait_for_readiness<F>(
 where
     F: Future<Output = ()> + Send,
 {
+    #[cfg(target_os = "linux")]
+    let launcher = child
+        .process
+        .id()
+        .ok_or_else(|| OrchestratorError::new("provider launcher identity missing"))?;
     let mut listening = batch.is_none();
     let deadline = sleep(STARTUP_TIMEOUT);
     tokio::pin!(deadline);
@@ -297,7 +329,15 @@ where
                 terminate_and_reap(child).await?;
                 return Ok(RuntimeObservation::Lost);
             }
-            signal = async { batch.as_mut().expect("batch listener pipe").1.read_u8().await }, if !listening => {
+            signal = async {
+                let responses=&mut batch.as_mut().expect("batch listener pipe").1;
+                #[cfg(target_os="linux")]
+                if std::env::var_os("YAP_COHERE_BATCH_ADMISSION_SOCKET").is_some(){
+                    let peer=crate::recording_admission::ProxyPeer::read(responses,launcher).await?;
+                    child.proxy_peer=Some(std::sync::Arc::new(peer));
+                }
+                responses.read_u8().await
+            }, if !listening => {
                 if !matches!(signal, Ok(b'R')) {
                     terminate_and_reap(child).await?;
                     return Ok(RuntimeObservation::Lost);
@@ -322,6 +362,7 @@ async fn monitor_ready_service<F>(
     batch: &mut Option<(ChildStdin, ChildStdout)>,
     child: &mut ProviderChild,
     shutdown: &mut std::pin::Pin<&mut F>,
+    inspections: &mut tokio::sync::mpsc::Receiver<tokio::sync::oneshot::Sender<Option<bool>>>,
 ) -> Result<RuntimeObservation, OrchestratorError>
 where
     F: Future<Output = ()> + Send,
@@ -333,6 +374,22 @@ where
     loop {
         tokio::select! {
             _ = &mut *shutdown => return Ok(RuntimeObservation::Shutdown),
+            Some(reply) = inspections.recv() => {
+                // Serialize the fresh inspection with the periodic checks on the
+                // same private checker pipe. A lost frame retires the generation.
+                let Some((writer,reader))=batch.as_mut() else {return Ok(RuntimeObservation::Lost)};
+                let inspected=timeout(Duration::from_secs(3), async {
+                    writer.write_u8(b'I').await?;
+                    reader.read_u8().await
+                }).await;
+                let result=match inspected {
+                    Ok(Ok(b'i'))=>Some(true),
+                    Ok(Ok(b'b'))=>Some(false),
+                    Ok(Ok(b'0'))=>None,
+                    _=>return Ok(RuntimeObservation::Lost),
+                };
+                let _=reply.send(result);
+            }
             status = child.process.wait() => {
                 status.map_err(|_| OrchestratorError::new("provider launcher could not be reaped"))?;
                 return Ok(RuntimeObservation::Lost);

@@ -11,7 +11,7 @@ mod lifecycle;
 #[cfg(unix)]
 mod private_admission_socket;
 mod readiness;
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 mod recording_admission;
 mod service_profile;
 mod state_snapshot;

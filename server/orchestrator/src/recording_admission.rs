@@ -1,4 +1,6 @@
 mod handoff;
+mod proxy_peer;
+pub(crate) use proxy_peer::ProxyPeer;
 mod scheduler;
 
 use std::io::Read;
@@ -10,7 +12,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::net::{TcpStream, UnixStream};
-use tokio::sync::{oneshot, Semaphore};
+use tokio::sync::{mpsc, oneshot, Semaphore};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
 
@@ -30,6 +32,9 @@ const IO_TIMEOUT: Duration = Duration::from_secs(2);
     deny_unknown_fields
 )]
 enum Command {
+    Inspect {
+        schema_version: u8,
+    },
     Reserve {
         schema_version: u8,
         job_id: String,
@@ -100,13 +105,22 @@ pub(crate) async fn serve_generation(
     socket: Option<&BoundSocket>,
     generation: u64,
     endpoint: SocketAddr,
+    proxy: Option<Arc<ProxyPeer>>,
+    model: &str,
+    inspection: mpsc::Sender<oneshot::Sender<Option<bool>>>,
     mut stop: oneshot::Receiver<()>,
 ) -> Result<(), OrchestratorError> {
     let Some(socket) = socket else {
         let _ = stop.await;
         return Ok(());
     };
+    let proxy = proxy
+        .ok_or_else(|| OrchestratorError::new("recording proxy ownership was not established"))?;
     let scheduler = Arc::new(Mutex::new(Scheduler::default()));
+    let inspection = Arc::new(Inspection {
+        requests: inspection,
+        model: model.to_owned(),
+    });
     let connections = Arc::new(Semaphore::new(64));
     let mut handlers = JoinSet::new();
     loop {
@@ -127,12 +141,47 @@ pub(crate) async fn serve_generation(
                     continue;
                 };
                 let state = Arc::clone(&scheduler);
+                let peer = Arc::clone(&proxy);
+                let inspection = Arc::clone(&inspection);
                 handlers.spawn(async move {
                     let _permit = permit;
-                    let _ = handle(stream, state, generation, endpoint).await;
+                    let _ = handle(stream, state, generation, endpoint,peer,inspection).await;
                 });
             }
         }
+    }
+}
+
+struct Inspection {
+    requests: mpsc::Sender<oneshot::Sender<Option<bool>>>,
+    model: String,
+}
+
+impl Inspection {
+    async fn reply(
+        &self,
+        generation: u64,
+        endpoint: SocketAddr,
+    ) -> Result<Vec<u8>, OrchestratorError> {
+        let (answer, result) = oneshot::channel();
+        self.requests
+            .try_send(answer)
+            .map_err(|_| OrchestratorError::new("recording inspection is unavailable"))?;
+        let idle = timeout(Duration::from_secs(3), result)
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .flatten()
+            .ok_or_else(|| {
+                OrchestratorError::new("recording inspection could not confirm the provider")
+            })?;
+        let mut bytes = serde_json::to_vec(&serde_json::json!({
+            "schemaVersion":1,"outcome":"inspected","providerGeneration":generation,
+            "modelId":self.model,"servingVersion":crate::cohere_batch::reported_version(),
+            "endpoint":format!("http://{endpoint}"),"idle":idle
+        }))?;
+        bytes.push(b'\n');
+        Ok(bytes)
     }
 }
 
@@ -163,6 +212,8 @@ async fn handle(
     scheduler: Arc<Mutex<Scheduler>>,
     generation: u64,
     endpoint: SocketAddr,
+    proxy: Arc<ProxyPeer>,
+    inspection: Arc<Inspection>,
 ) -> Result<(), OrchestratorError> {
     let (input, mut output) = stream.into_split();
     let mut reader = BufReader::new(input);
@@ -187,6 +238,13 @@ async fn handle(
         } else {
             None
         };
+        if held.id.is_none() && matches!(command, Some(Command::Inspect { schema_version: 1 })) {
+            let reply = inspection.reply(generation, endpoint).await?;
+            timeout(IO_TIMEOUT, output.write_all(&reply))
+                .await
+                .map_err(|_| OrchestratorError::new("inspection reply timed out"))??;
+            return Ok(());
+        }
         if let Some(Command::Connect {
             schema_version: 1,
             ref lease_key,
@@ -203,6 +261,11 @@ async fn handle(
                     .await
                     .map_err(|_| OrchestratorError::new("recording provider connect timed out"))??
                     .into_std()?;
+                if !proxy.verifies(&tcp).await? {
+                    return Err(OrchestratorError::new(
+                        "recording provider connection owner was not verified",
+                    ));
+                }
                 tcp.set_nonblocking(false)?;
                 if held
                     .scheduler
