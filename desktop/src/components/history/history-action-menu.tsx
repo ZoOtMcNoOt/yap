@@ -68,6 +68,7 @@ export const HistoryActionMenu = memo(function HistoryActionMenu({
           <Button
             aria-label={`Actions for ${name}`}
             data-history-actions
+            data-history-result={recoverable || hideOnly ? "" : undefined}
             ref={menuTrigger}
             onClick={(event) => event.stopPropagation()}
             size="icon-xs"

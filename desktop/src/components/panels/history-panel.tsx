@@ -2,7 +2,7 @@ import { FileAudio } from "@phosphor-icons/react/FileAudio";
 import { Plus } from "@phosphor-icons/react/Plus";
 import { MagnifyingGlass as Search } from "@phosphor-icons/react/MagnifyingGlass";
 import { X } from "@phosphor-icons/react/X";
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { HistoryEntryActions, HistoryPanelProps } from "@/components/history/history-panel-contract";
 import { HistoryResults } from "@/components/history/history-results";
@@ -41,6 +41,7 @@ export function HistoryPanel({
 }: HistoryPanelProps) {
   const library = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
+  const browseHint = useId();
   const transcribeAction = useRef<HTMLButtonElement>(null);
   const hideRequest = useRef(0);
   const afterHide = useRef<{ trigger: HTMLButtonElement; neighbors: HTMLButtonElement[] }>(undefined);
@@ -75,6 +76,7 @@ export function HistoryPanel({
     hasResults: visibleGroups.length > 0,
     indexingBodies,
   });
+  const canBrowse = Boolean(searchFilter.trim()) && visibleGroups.length > 0;
   useLayoutEffect(() => () => {
     hideRequest.current++;
     afterHide.current = undefined;
@@ -133,6 +135,24 @@ export function HistoryPanel({
     searchInput.current?.focus();
   }
 
+  function browseResults(event: KeyboardEvent<HTMLDivElement>) {
+    if (!canBrowse || event.defaultPrevented || event.nativeEvent.isComposing
+      || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+      || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
+
+    const fromSearch = event.target === searchInput.current;
+    if (fromSearch && event.key === "ArrowUp") return;
+    if (!fromSearch && (!(event.target instanceof HTMLButtonElement)
+      || !event.target.hasAttribute("data-history-result") || event.target.hasAttribute("aria-haspopup"))) return;
+
+    const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button[data-history-result]"));
+    const current = fromSearch ? -1 : buttons.indexOf(event.target as HTMLButtonElement);
+    if (!fromSearch && current < 0) return;
+    const next = current + (event.key === "ArrowDown" ? 1 : -1);
+    event.preventDefault();
+    (next === -1 ? searchInput.current : buttons[next])?.focus();
+  }
+
   const transcribeButton = onTranscribe && (
     <Button onClick={onTranscribe} ref={transcribeAction} type="button">
       <Plus aria-hidden="true" data-icon="inline-start" />
@@ -141,7 +161,7 @@ export function HistoryPanel({
   );
 
   return (
-    <Card ref={library} className="surface-workspace-inset min-w-0 bg-card py-0">
+    <Card ref={library} className="surface-workspace-inset @container/library min-w-0 bg-card py-0" onKeyDown={browseResults}>
       <CardContent className="grid gap-4 p-4 sm:p-5">
         {catalogState === "loading" ? (
           <p className="text-sm text-muted-foreground" role="status">Loading transcript history…</p>
@@ -154,10 +174,12 @@ export function HistoryPanel({
         {entries.length ? (
           <>
             <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
-              <div className="grid w-full items-center sm:max-w-sm">
+              <div className="grid w-full min-w-0 items-center @md/library:max-w-sm @md/library:flex-1">
                 <Search aria-hidden="true" className="pointer-events-none z-10 col-start-1 row-start-1 ml-3 size-4 text-muted-foreground" />
                 <Input
                   ref={searchInput}
+                  aria-describedby={canBrowse ? browseHint : undefined}
+                  aria-keyshortcuts={canBrowse ? "ArrowDown" : undefined}
                   aria-label="Search past transcripts"
                   autoComplete="off"
                   autoCorrect="off"
@@ -194,6 +216,7 @@ export function HistoryPanel({
             >
               {searchDisplay === "results" ? (
                 <HistoryResults
+                  browseHintId={canBrowse ? browseHint : undefined}
                   captureTitles={captureTitles}
                   actions={actions}
                   groups={visibleGroups}
