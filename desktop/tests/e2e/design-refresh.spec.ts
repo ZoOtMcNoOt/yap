@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { installWorkspaceAcceptanceBridge } from "./workspace-acceptance-bridge";
 
 function contrast(first: string, second: string) {
@@ -13,13 +13,35 @@ function contrast(first: string, second: string) {
   return (light + 0.05) / (dark + 0.05);
 }
 
+async function expectVisibleFocusEdge(page: Page, field: Locator) {
+  const box = await field.boundingBox();
+  if (!box) throw new Error("Focused field is not visible.");
+  // Compare the adjacent surface and the painted indicator above the flat top edge.
+  const sample = await page.screenshot({
+    scale: "css",
+    clip: { x: Math.floor(box.x + box.width / 2), y: Math.round(box.y) - 6, width: 1, height: 6 },
+  });
+  const pixels = await page.evaluate(async (bytes) => {
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(bytes)], { type: "image/png" }));
+    const context = new OffscreenCanvas(1, 6).getContext("2d")!;
+    context.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    const data = context.getImageData(0, 0, 1, 6).data;
+    return Array.from({ length: 6 }, (_, i) => `rgb(${data.slice(i * 4, i * 4 + 3).join(",")})`);
+  }, Array.from(sample));
+  expect(pixels.filter(color => contrast(color, pixels[0]) >= 3).length).toBeGreaterThanOrEqual(2);
+}
+
 test("rendered knowledge text and form boundaries have readable contrast", async ({ page }) => {
   await installWorkspaceAcceptanceBridge(page);
   await page.goto("/");
   await page.getByRole("button", { name: "Knowledge", exact: true }).click();
   const field = page.getByRole("textbox", { name: "What reviewed information are you looking for?" });
   await field.fill("review notes");
-  await field.focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
+  await expect(field).toBeFocused();
+  await page.emulateMedia({ reducedMotion: "reduce" });
   for (const colorScheme of ["light", "dark", "light"] as const) {
     await page.emulateMedia({ colorScheme });
     const canvas = await page.locator("body").evaluate((node) => getComputedStyle(node).backgroundColor);
@@ -37,7 +59,10 @@ test("rendered knowledge text and form boundaries have readable contrast", async
     expect(contrast(help.color, help.background)).toBeGreaterThanOrEqual(4.5);
     await expect(field).toBeFocused();
     await expect(field).toHaveValue("review notes");
+    await expectVisibleFocusEdge(page, field);
   }
+  await page.emulateMedia({ forcedColors: "active" });
+  await expectVisibleFocusEdge(page, field);
 });
 
 for (const viewport of [
