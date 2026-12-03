@@ -4,7 +4,7 @@
   "info": {
     "title": "Yap Server API",
     "version": "1.0.0",
-    "description": "Normative Yap server wire contract. The default health-only profile implements GET /v1/health. The optional loopback batch development profile implements bounded batch jobs and publishes a verified ASR capability catalog. A separately enabled, locked LID runtime implements bounded assistive language preflight and cancellation. Live-session operations remain contract-only."
+    "description": "Normative Yap server wire contract. The default health-only profile implements GET /v1/health. The optional loopback batch development profile implements bounded batch jobs and publishes a verified ASR capability catalog. A separately enabled, locked LID runtime implements bounded assistive language preflight and cancellation. The separate authenticated loopback WebSocket listener implements the live session transport. GET /v1/health reports liveStreaming false because this service has no live ASR inference."
   },
   "tags": [
     {
@@ -2137,7 +2137,7 @@
           "live"
         ],
         "summary": "Upgrade to the Yap live event protocol",
-        "description": "An authenticated loopback WebSocket application transport admits and validates live sessions on the private live listener. Clients must offer exactly Sec-WebSocket-Protocol: yap.live.v1 and the successful upgrade negotiates that protocol. Token authentication, principal admission, session ownership, replay safety, cancellation, bounded buffering, and reconnect semantics are enforced. TLS terminates at an external secure edge. Live ASR inference remains unavailable and liveStreaming remains false.",
+        "description": "An authenticated loopback WebSocket application transport admits and validates live sessions on the private live listener. Clients must offer exactly Sec-WebSocket-Protocol: yap.live.v1 and the successful upgrade negotiates that protocol. Token authentication, principal admission, session ownership, replay safety, cancellation, bounded buffering, and reconnect semantics are enforced. Deployment requires a separately qualified TLS edge. This listener performs no live ASR inference. Check liveStreaming in GET /v1/health before sending microphone audio.",
         "operationId": "connectLive",
         "x-yap-runtime-status": "Authenticated private transport implemented; live ASR inference remains false",
         "x-yap-runtime-owner": "Live WebSocket transport",

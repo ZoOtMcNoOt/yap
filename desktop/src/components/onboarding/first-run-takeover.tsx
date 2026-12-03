@@ -12,7 +12,7 @@ import { serverRetryTime } from "@/lib/display-format";
 import { formatLanguageTag } from "@/lib/language-display";
 import type { FallbackModelView } from "@/lib/setup-model";
 import type { SettingsTarget } from "@/lib/workspace";
-import type { ServerConnectionSnapshot } from "@/server";
+import { serverCanRouteImportedRecording, type ServerConnectionSnapshot } from "@/server";
 
 type Destination = "home" | "transcribe" | SettingsTarget;
 
@@ -25,7 +25,7 @@ type TaskRoute = {
 function recordingRoute(server: ServerConnectionSnapshot): TaskRoute {
   switch (server.state) {
     case "ready":
-      return server.capabilities.batchJobs
+      return serverCanRouteImportedRecording(server)
         ? { detail: "Choose the recording language, then select audio or video for your organization’s server.", label: "Import a recording", destination: "transcribe" }
         : { detail: "Your server is connected but does not offer recording transcription.", label: "Review server settings", destination: "server" };
     case "sign_in_required":

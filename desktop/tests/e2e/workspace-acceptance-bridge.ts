@@ -7,7 +7,7 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
   historyBlocked?: boolean;
   maintenance?: boolean;
   settingsFailOnce?: boolean;
-  identityProblem?: "unavailable" | "delayed" | "noProvider" | "savedWithoutProvider" | "changedAccount";
+  identityProblem?: "unavailable" | "delayed" | "noProvider" | "savedWithoutProvider" | "changedAccount" | "savedUnavailableProvider";
   retainFirstSignOut?: boolean;
   modelLifecycle?: "missing" | "damaged" | "installed";
   holdRepair?: boolean;
@@ -82,6 +82,7 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
         nativeEvents.emitNativeEvent("fallback-model-status", modelView());
       },
       setHistoryFails: (fails: boolean) => { historyFails = fails; },
+      delayIdentity: () => { identityProblem = "delayed"; },
       restoreIdentity: () => { identityProblem = undefined; releaseIdentity?.(); },
       allowSettingsLoad: () => { settingsLoadFails = false; },
       failModelInstall: () => {
@@ -141,7 +142,7 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
           ...snapshot.capabilities, batchJobs: false, jobStatus: false,
         } };
       }
-      if (identityProblem === "savedWithoutProvider" || identityProblem === "changedAccount") {
+      if (identityProblem === "savedWithoutProvider" || identityProblem === "changedAccount" || identityProblem === "savedUnavailableProvider") {
         if (command === "server_settings") return {
           schemaVersion: 2, enabled: true, baseUrl: "https://work.example", authentication: {
             tenantId: "11111111-1111-1111-1111-111111111111", clientId: "22222222-2222-2222-2222-222222222222",
@@ -150,7 +151,9 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
         };
         if (command === "sign_out_of_server") savedSignInGeneration = null;
         if (command === "server_identity_status" || command === "sign_out_of_server") {
-          return { configured: true, providerEnabled: identityProblem === "changedAccount", signedIn: false,
+          return { configured: true, providerEnabled: identityProblem !== "savedWithoutProvider", signedIn: false,
+            providerStatusError: identityProblem === "savedUnavailableProvider" && savedSignInGeneration !== null
+              ? "Approved native sign-in provider is unavailable." : undefined,
             accountChanged: identityProblem === "changedAccount" && savedSignInGeneration !== null, savedSignInGeneration };
         }
       }

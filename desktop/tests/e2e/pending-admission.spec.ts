@@ -34,6 +34,6 @@ for (const command of ["start_librarian_query", "start_transcript_correction"]) 
     await expect(cancel).toBeEnabled();
     await cancel.click();
     await expect(cancel).toHaveCount(0);
-    await expect(page.getByRole("button", { name: command === "start_librarian_query" ? "Search knowledge" : "Correct transcript", exact: true })).toBeEnabled();
+    await expect(page.getByRole("button", { name: command === "start_librarian_query" ? "Retry search" : "Correct transcript", exact: true })).toBeEnabled();
   });
 }
