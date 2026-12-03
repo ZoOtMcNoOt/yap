@@ -72,20 +72,24 @@ type LanguageControl = {
   error: string;
   localLanguages: string[];
   pending: boolean;
+  reload: () => Promise<PrimaryLanguageStatus | null>;
   status: PrimaryLanguageStatus | null;
 };
 
 export function FirstRunTakeover({
-  fallbackModel, language, onFinish, onRetry, serverSnapshot,
+  fallbackModel, language, onFinish, serverSnapshot,
 }: {
   fallbackModel: FallbackModelView | null;
   language: LanguageControl;
   onFinish: (destination?: Destination) => void;
-  onRetry: () => void;
   serverSnapshot: ServerConnectionSnapshot;
 }) {
   const [phase, setPhase] = useState<"language" | "routes">("language");
   const [dismissed, setDismissed] = useState(false);
+  const [retryingCheck, setRetryingCheck] = useState(false);
+  const retryButton = useRef<HTMLButtonElement>(null);
+  const languageTrigger = useRef<HTMLButtonElement>(null);
+  const skipButton = useRef<HTMLButtonElement>(null);
   const [choice, setChoice] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
   const destination = useRef<Destination | undefined>(undefined);
@@ -104,7 +108,7 @@ export function FirstRunTakeover({
   const incompatiblePreference = language.status?.preferenceIssue === "incompatibleSchema";
   const open = isTauri() && !dismissed && (phase === "routes"
     || language.status?.requiresConfirmation === true
-    || (!language.status && Boolean(language.error)));
+    || (!language.status && (Boolean(language.error) || retryingCheck)));
   const isLanguageStep = phase === "language";
   const savedLanguage = language.status?.confirmedLanguageBcp47 || selectedLanguage;
   const languageName = formatLanguageTag(savedLanguage);
@@ -114,6 +118,16 @@ export function FirstRunTakeover({
   useEffect(() => {
     if (open) heading.current?.focus();
   }, [open, phase]);
+
+  useEffect(() => {
+    if (!retryingCheck || !language.status || language.pending) return;
+    // A user who tabbed to Skip while waiting keeps their place.
+    if (open && document.activeElement === retryButton.current) {
+      const trigger = languageTrigger.current;
+      (trigger && !trigger.disabled ? trigger : skipButton.current)?.focus();
+    }
+    setRetryingCheck(false);
+  }, [language.status, language.pending, open, retryingCheck]);
 
   function finish(next?: Destination) {
     destination.current = next;
@@ -159,7 +173,7 @@ export function FirstRunTakeover({
             <div className="mt-5 rounded-2xl border bg-card p-5 sm:p-6">
               <label className="text-base font-semibold" htmlFor="first-run-language">Primary language</label>
               <Select disabled={!languages.length || language.pending || incompatiblePreference} onValueChange={setChoice} value={selectedLanguage}>
-                <SelectTrigger aria-label="Primary language" className="mt-3 w-full sm:max-w-sm" data-testid="first-run-language" id="first-run-language">
+                <SelectTrigger aria-label="Primary language" className="mt-3 w-full sm:max-w-sm" data-testid="first-run-language" id="first-run-language" ref={languageTrigger}>
                   <SelectValue placeholder="Choose language" />
                 </SelectTrigger>
                 <SelectContent><SelectGroup>
@@ -169,10 +183,7 @@ export function FirstRunTakeover({
               {incompatiblePreference ? (
                 <p className="mt-3 text-sm text-destructive" role="alert">Your language setting was saved by a newer version of Yap. Update the app before changing it.</p>
               ) : language.error ? (
-                <div className="mt-3 grid justify-items-start gap-2" role="alert">
-                  <p className="text-sm text-destructive">{language.error}</p>
-                  {!language.status && <Button onClick={onRetry} type="button" variant="outline">Retry setup check</Button>}
-                </div>
+                <p className="mt-3 text-sm text-destructive" role="alert">{language.error}</p>
               ) : !languages.length ? (
                 <p className="mt-3 text-sm text-muted-foreground" role="status">
                   {language.pending ? "Checking available languages…" : "Languages are unavailable. You can skip this step and retry in Settings."}
@@ -180,12 +191,20 @@ export function FirstRunTakeover({
               ) : null}
               <p className="mt-3 text-sm leading-5 text-muted-foreground">Confirming saves only this preference. Setup never records audio or installs a model for you.</p>
               <div className="mt-5 flex flex-wrap gap-2">
-                <Button disabled={!selectedLanguage || !language.status || language.pending || incompatiblePreference}
-                  onClick={() => void language.confirm(selectedLanguage).then((saved) => { if (saved) setPhase("routes"); })}
-                  type="button">
-                  {language.pending ? "Saving…" : "Confirm language"}<ArrowRight aria-hidden="true" />
-                </Button>
-                <Button onClick={() => finish()} type="button" variant="ghost">Skip for now</Button>
+                {!language.status || retryingCheck ? (
+                  <Button aria-disabled={language.pending} className="aria-disabled:cursor-wait" ref={retryButton} type="button" onClick={() => {
+                    if (language.pending) return;
+                    setRetryingCheck(true);
+                    void language.reload().catch(() => null);
+                  }}>Retry setup check</Button>
+                ) : (
+                  <Button disabled={!selectedLanguage || language.pending || incompatiblePreference}
+                    onClick={() => void language.confirm(selectedLanguage).then((saved) => { if (saved) setPhase("routes"); })}
+                    type="button">
+                    {language.pending ? "Saving…" : "Confirm language"}<ArrowRight aria-hidden="true" />
+                  </Button>
+                )}
+                <Button onClick={() => finish()} ref={skipButton} type="button" variant="ghost">Skip for now</Button>
               </div>
             </div>
           ) : (

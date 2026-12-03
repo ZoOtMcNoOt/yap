@@ -83,6 +83,8 @@ class PurposeGrantMetadata:
     legal_basis_code: str
     privacy_assessment_ref: str
     notice_version: str
+    special_category_condition: str | None = None
+    consent_text_version: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -100,3 +102,14 @@ class PurposeGrantMetadata:
                 field,
                 bounded_identity_text(getattr(self, field), field=field),
             )
+        for field in ("special_category_condition", "consent_text_version"):
+            value = getattr(self, field)
+            if value is not None:
+                bounded_identity_text(value, field=field)
+
+
+@dataclass(frozen=True, slots=True)
+class PurposeGrantStatus:
+    epoch: int
+    state: str
+    grant_id: str | None

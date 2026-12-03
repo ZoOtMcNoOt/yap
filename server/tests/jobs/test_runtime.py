@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+from contextlib import closing
 from dataclasses import replace
+from http.client import HTTPConnection
+from http.server import HTTPServer
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -9,10 +13,15 @@ import tempfile
 import textwrap
 from types import SimpleNamespace
 import unittest
-from unittest.mock import ANY, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 import yap_server.__main__ as server_main
-from yap_server.config import ServerSettings, ensure_private_application_bind
+from yap_server.config import (
+    ServerAuthenticationSettings,
+    ServerSettings,
+    ensure_private_application_bind,
+)
+from yap_server.jobs import RecordingJobService
 from yap_server.jobs.runtime import (
     StorageRuntimeLease,
     _build_provider_worker_plans,
@@ -30,20 +39,10 @@ from yap_server.pools.provider_worker_factory import (
 
 from tests.asr_route_fixtures import TEST_ASR_CATALOG_REVISION
 from tests.model_pools.batch_asr_fixtures import test_lock as _test_lock
+from tests.recording_job_fixtures import ControlledJobProcessor
 
 
 SERVER_ROOT = Path(__file__).resolve().parents[2]
-
-
-class _Runtime:
-    def __init__(self) -> None:
-        self.service = object()
-        self.lid_preflight_service = object()
-        self.asr_capabilities = {"schemaVersion": 1, "providers": []}
-        self.closed = False
-
-    def close(self) -> None:
-        self.closed = True
 
 
 class _ClosableWorker:
@@ -893,43 +892,52 @@ class ServerMainTests(unittest.TestCase):
     def test_verified_runtime_capabilities_are_served_with_the_job_service(
         self,
     ) -> None:
-        runtime = _Runtime()
-        settings = ServerSettings()
-        with (
-            patch.object(server_main.signal, "signal"),
-            patch.object(
-                server_main.ServerSettings,
-                "from_env",
-                return_value=settings,
-            ),
-            patch.object(
-                server_main,
-                "build_batch_runtime",
-                return_value=runtime,
-            ),
-            patch.object(server_main, "serve", side_effect=KeyboardInterrupt) as serve,
-        ):
-            server_main.main()
-
-        serve.assert_called_once_with(
-            settings,
-            request_authenticator=ANY,
-            knowledge_connections_service=None,
-            knowledge_publication_service=None,
-            terminology_service=None,
-            job_service=runtime.service,
-            lid_preflight_service=runtime.lid_preflight_service,
-            asr_capabilities=runtime.asr_capabilities,
-            transcript_correction_service=None,
-            librarian_query_service=None,
-            student_question_service=None,
-            archivist_ingestion_service=None,
-            curator_proposal_service=None,
-            analyst_answer_service=None,
-            coordinator_bundle_service=None,
-            auditor_report_service=None,
+        capabilities = json.loads(
+            (SERVER_ROOT / "openapi/examples/asr-capabilities.ok.json").read_text(
+                encoding="utf-8"
+            )
         )
-        self.assertTrue(runtime.closed)
+        settings = ServerSettings(
+            host="127.0.0.1",
+            port=0,
+            authentication=ServerAuthenticationSettings(mode="development_loopback"),
+        )
+
+        def exercise(server: HTTPServer) -> None:
+            def request(method: str, path: str) -> tuple[int, dict[str, object]]:
+                with closing(HTTPConnection(*server.server_address[:2], timeout=3)) as client:
+                    client.request(method, path, headers={"Connection": "close"})
+                    server.handle_request()
+                    response = client.getresponse()
+                    return response.status, json.load(response)
+
+            self.assertEqual(request("GET", "/v1/asr/capabilities"), (200, capabilities))
+            status, body = request("GET", "/v1/jobs/job-absent")
+            self.assertEqual((status, body["code"]), (404, "JOB_NOT_FOUND"))
+            status, body = request("DELETE", "/v1/lid/preflights/probe")
+            self.assertEqual((status, body["code"]), (404, "LID_PREFLIGHT_NOT_FOUND"))
+            raise KeyboardInterrupt
+
+        with tempfile.TemporaryDirectory() as storage:
+            runtime = SimpleNamespace(
+                service=RecordingJobService(
+                    Path(storage),
+                    processor=ControlledJobProcessor(),
+                    supported_languages=("en",),
+                    now=lambda: "2026-07-14T21:10:00Z",
+                ),
+                asr_capabilities=capabilities,
+                lid_preflight_service=SimpleNamespace(cancel=lambda request_id, *, owner: False),
+                close=MagicMock(),
+            )
+            with (
+                patch.object(server_main.signal, "signal"),
+                patch.object(server_main.ServerSettings, "from_env", return_value=settings),
+                patch.object(server_main, "build_batch_runtime", return_value=runtime),
+                patch.object(HTTPServer, "serve_forever", exercise),
+            ):
+                server_main.main()
+        runtime.close.assert_called_once_with()
 
     def test_linux_termination_uses_the_graceful_runtime_cleanup_path(self) -> None:
         with (

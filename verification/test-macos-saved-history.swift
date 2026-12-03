@@ -8,6 +8,11 @@ struct HistoryFailure: LocalizedError {
     init(_ message: String) { errorDescription = message }
 }
 
+// CI pipes stdout, so ordinary print output can be lost if the outer watchdog ends the driver.
+func progress(_ message: String) {
+    FileHandle.standardError.write(Data("Installed Mac History: \(message)\n".utf8))
+}
+
 func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
     var value: CFTypeRef?
     guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else {
@@ -193,7 +198,8 @@ func openMatchingPassage(_ recording: String) throws {
     try waitForReaderMatch("it", position: "1 of 3")
 }
 
-func goToPath(_ path: String, saveOperation: String? = nil) throws {
+@discardableResult
+func goToPath(_ path: String, saveOperation: String? = nil) throws -> AXUIElement {
     let previousFocus = attribute(app, kAXFocusedUIElementAttribute)
     var pathField: AXUIElement?
     try key(5, flags: [.maskCommand, .maskShift])
@@ -213,26 +219,49 @@ func goToPath(_ path: String, saveOperation: String? = nil) throws {
         }
         return attribute(field, kAXValueAttribute) as? String == path
     }
+    guard let pathField else { throw HistoryFailure("Go to Folder did not expose the chosen path field") }
     try key(36)
-    if let saveOperation, let pathField {
+    if let saveOperation {
         try waitFor("Go to Folder to return focus for \(saveOperation) (\(saveDiagnostics()))") {
             guard let focus = attribute(app, kAXFocusedUIElementAttribute) else { return false }
             return !CFEqual(focus, pathField)
         }
     }
+    return pathField
 }
 
 // Return in Go to Folder can also confirm the file in the native Open panel.
 func selectOpenFile(_ file: URL, completion: String, ready: () throws -> Bool) throws {
-    try waitFor("native Open panel") { find(app, role: kAXButtonRole, label: "Open") != nil }
-    try goToPath(file.path)
-    try waitFor("native file selection for \(completion)") {
-        if try ready() { return true }
-        guard let open = find(app, role: kAXButtonRole, label: "Open", enabledOnly: true) else { return false }
-        try press(open, "Open \(file.lastPathComponent)")
+    progress("Selecting a file in the native Open panel for \(completion).")
+    var originalPanel: AXUIElement?
+    try waitFor("native Open panel") {
+        guard let open = find(app, role: kAXButtonRole, label: "Open"),
+              let panel = containingPanel(open),
+              find(panel, role: kAXButtonRole, label: "Cancel") != nil else { return false }
+        originalPanel = panel
         return true
     }
-    try waitFor(completion, ready)
+    guard let panel = originalPanel else { throw HistoryFailure("Native Open panel disappeared") }
+    let pathField = try goToPath(file.path)
+    var pressedOpen = false
+    try waitFor("native file selection for \(completion)") {
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return false }
+        if let focused = attribute(app, kAXFocusedUIElementAttribute), CFGetTypeID(focused) == AXUIElementGetTypeID() {
+            // Return is posted asynchronously. The child sheet must consume it before we press Open.
+            if CFEqual(focused, pathField) { return false }
+            let element = focused as! AXUIElement
+            if CFEqual(element, panel) || containingPanel(element).map({ CFEqual($0, panel) }) == true {
+                guard let open = find(panel, role: kAXButtonRole, label: "Open", enabledOnly: true),
+                      NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return false }
+                try press(open, "Open \(file.lastPathComponent)")
+                pressedOpen = true
+                return true
+            }
+        }
+        // Go to Folder can confirm the selection itself and return focus directly to the reader.
+        return try ready()
+    }
+    if pressedOpen { try waitFor(completion, ready) }
 }
 
 func focusButton(_ label: String, in root: AXUIElement = app) throws {
@@ -244,51 +273,68 @@ func focusButton(_ label: String, in root: AXUIElement = app) throws {
     }
 }
 
-func exerciseOriginalRecording(_ file: URL) throws {
+func exerciseOriginalRecording(_ file: URL, retagged: URL? = nil) throws {
+    let name = file.lastPathComponent
+    let format = file.pathExtension.uppercased()
+    let position = retagged == nil ? "0:00.005" : "0:04"
     let choose = "Choose original recording"
-    let play = "Play recording meeting.wav"
-    let seek = "Seek to Speaker 2 at 0:00.005"
+    let play = "Play recording \(name)"
+    let seek = "Seek to Speaker 2 at \(position)"
     func savedTurns() -> Bool {
-        ["Catalog", "result."].allSatisfy { find(app, role: kAXStaticTextRole, label: $0) != nil }
+        (retagged == nil ? ["Catalog", "result."] : ["First marker.", "Second marker."]).allSatisfy { find(app, role: kAXStaticTextRole, label: $0) != nil }
     }
+    progress("Opening the original \(format) chooser for \(name).")
     try focusButton(choose)
     try key(36)
     try waitFor("original recording Open panel") { find(app, role: kAXButtonRole, label: "Open") != nil }
-    try clickButton("Cancel")
-    try waitFor("cancel to restore the chooser and saved turns without granting playback") {
+    if let retagged {
+        try selectOpenFile(retagged, completion: "rejection of the retagged FLAC") {
+            find(app, role: kAXStaticTextRole, label: "That file doesn’t match this transcript. Choose the original FLAC.") != nil
+        }
+    } else {
+        try clickButton("Cancel")
+    }
+    try waitFor("the chooser and saved turns without a playback grant") {
         guard let retry = find(app, role: kAXButtonRole, label: choose, enabledOnly: true) else { return false }
         return attribute(retry, kAXFocusedAttribute) as? Bool == true && savedTurns() &&
             find(app, role: kAXButtonRole, label: "Open") == nil &&
             find(app, role: kAXButtonRole, label: play) == nil && find(app, role: kAXButtonRole, label: seek) == nil
     }
-    print("Cancelled the native Open panel, kept both saved speaker turns and returned keyboard focus to Choose original recording.")
+    progress("Kept both saved turns and restored chooser focus after \(retagged == nil ? "Cancel" : "rejecting the altered FLAC").")
     try key(36)
-    try selectOpenFile(file, completion: "player for the selected meeting.wav") {
-        let errors = ["That file doesn’t match this transcript. Choose the original WAV.",
+    try selectOpenFile(file, completion: "player for the selected \(name)") {
+        let errors = ["That file doesn’t match this transcript. Choose the original \(format).",
                       "Couldn’t open the recording for playback. Try choosing the file again.",
                       "Speaker playback is unavailable for this saved transcript.",
-                      "Playback is no longer available. Choose the original WAV again."]
+                      "Playback is no longer available. Choose the original \(format) again."]
         if let message = errors.first(where: { find(app, role: kAXStaticTextRole, label: $0) != nil }) {
-            throw HistoryFailure("Selecting the original WAV returned: \(message)")
+            throw HistoryFailure("Selecting the original \(format) returned: \(message)")
         }
         return find(app, role: kAXButtonRole, label: play, enabledOnly: true) != nil
     }
     func mediaState() -> String {
         let states = ["Loading audio", "Paused", "Playing", "Playback unavailable",
-                      "Playback is no longer available. Choose the original WAV again."]
+                      "Playback is no longer available. Choose the original \(format) again."]
         return states.filter { find(app, role: kAXStaticTextRole, label: $0) != nil }.joined(separator: ", ")
     }
-    try waitFor("paused verified audio and enabled 5 ms speaker timestamp (media: \(mediaState()))") {
+    try waitFor("paused verified audio and enabled \(position) speaker timestamp (media: \(mediaState()))") {
         find(app, role: kAXStaticTextRole, label: "Paused") != nil &&
             find(app, role: kAXButtonRole, label: seek, enabledOnly: true) != nil
     }
+    progress("Seeking to \(position) in the paused \(name) reader.")
     try focusButton(seek)
     try key(36)
-    try waitFor("keyboard seek to 5 ms on the paused original (media: \(mediaState()))") {
-        find(app, role: kAXStaticTextRole, label: "Playback position set to 0:00.005.") != nil &&
+    try waitFor("keyboard seek to \(position) on the paused original (media: \(mediaState()))") {
+        if retagged != nil {
+            guard let slider = find(app, role: kAXSliderRole, label: "Seek recording \(name)") else { return false }
+            if let seconds = attribute(slider, kAXValueAttribute) as? NSNumber {
+                guard seconds.doubleValue == 4 else { return false }
+            } else if find(app, role: kAXStaticTextRole, label: "0:04 / 0:07") == nil { return false }
+        }
+        return find(app, role: kAXStaticTextRole, label: "Playback position set to \(position).") != nil &&
             find(app, role: kAXStaticTextRole, label: "Paused") != nil && savedTurns()
     }
-    print("Installed macOS History cancelled the original recording chooser, retained both turns, and accepted a keyboard seek to 5 ms on the verified original WAV while paused.")
+    progress("Installed History accepted a keyboard seek to \(position) on verified \(name) while paused.")
 }
 
 func containingPanel(_ field: AXUIElement) -> AXUIElement? {
@@ -320,6 +366,7 @@ func exerciseExport(_ exportLabel: String, directory target: URL, cancelled: Str
     let directory = target.path
     let folder = target.lastPathComponent
     let existing = try Set(FileManager.default.contentsOfDirectory(atPath: directory))
+    progress("Cancelling \(exportLabel).")
     try clickButton(exportLabel)
     try clickButton("Cancel")
     try waitFor("cancelled export") {
@@ -328,6 +375,7 @@ func exerciseExport(_ exportLabel: String, directory target: URL, cancelled: Str
     guard try Set(FileManager.default.contentsOfDirectory(atPath: directory)) == existing else {
         throw HistoryFailure("Cancelling export created a file")
     }
+    progress("Saving \(exportLabel).")
     try clickButton(exportLabel)
     try waitFor("Save dialog for \(exportLabel) (\(saveDiagnostics()))") {
         find(app, role: kAXButtonRole, label: "Save") != nil
@@ -382,6 +430,7 @@ default:
     let recording = CommandLine.arguments[3]
     let reference = try String(contentsOfFile: CommandLine.arguments[4], encoding: .utf8)
     let displayed = reference.trimmingCharacters(in: .whitespacesAndNewlines)
+    progress("Opening saved dictation with \(exporting ? CommandLine.arguments[7] : "read-only") recovery.")
     try waitFor("editable History search") {
         if let skip = find(app, role: kAXButtonRole, label: "Skip for now") {
             try press(skip, "Skip for now")
@@ -423,7 +472,7 @@ default:
     }
     if exporting {
         try verifyCopiedTranscript(recording, reference: reference)
-        print("Copy in installed History wrote the full transcript to the Mac pasteboard.")
+        progress("Copy in installed History wrote the full transcript to the Mac pasteboard.")
 
         let directory = CommandLine.arguments[5]
         let exportLabel = "Export original transcript for \(recording)"
@@ -447,7 +496,14 @@ default:
                     attribute(search, kAXValueAttribute) as? String == "portrait"
             }
             try clickButton("Clear search")
-            print("Installed History opened the matching passage, navigated reader matches, and restored the filtered result's focus.")
+            progress("Installed History opened the matching passage, navigated reader matches, and restored the filtered result's focus.")
+        }
+        if both {
+            let profile = URL(fileURLWithPath: CommandLine.arguments[9])
+            try clickButton("Review recording markers.flac")
+            try exerciseOriginalRecording(profile.appendingPathComponent("relocated/markers.flac"),
+                                          retagged: profile.appendingPathComponent("retagged/markers.flac"))
+            try key(53)
         }
         try clickButton("Review recording meeting.wav")
         if both {
@@ -464,6 +520,7 @@ default:
         }
         try key(53)
         try clickButton("Review recording tone-mono-vorbis.webm")
+        progress("Opening saved corrections.")
         try clickButton("Review corrections")
         let backups = URL(fileURLWithPath: CommandLine.arguments[8])
         let source = both ? backups : URL(fileURLWithPath: CommandLine.arguments[6])
@@ -565,7 +622,7 @@ default:
                 try waitFor("Escape to restore focus to Read original transcript at saved revision 1 (\(returnState()))") {
                     reviewContent() == nil && openerFocused() && earlierRevisionVisible()
                 }
-                print("Reopened the original recording transcript from saved revision 1, copied its exact UTF-8, and returned by Escape to the same revision and focused reader button.")
+                progress("Reopened the original recording transcript from saved revision 1, copied its exact UTF-8, and returned by Escape to the same revision and focused reader button.")
             }
             if !both {
                 try exerciseExport("Back up saved revision", directory: backups,
@@ -582,5 +639,5 @@ default:
             }
         }
     }
-    print("The installed Mac client reopened \(recording) from History and displayed the complete transcript.")
+    progress("The installed Mac client reopened \(recording) from History and displayed the complete transcript.")
 }

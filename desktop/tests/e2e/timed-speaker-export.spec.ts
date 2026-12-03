@@ -5,9 +5,13 @@ import {
 import { installRecordingJourneyBridge, journeyTranscript } from "./recording-journey-bridge";
 
 const hash = "a".repeat(64);
-async function install(page: Page, meetingLength?: number) {
+function meetingPassages(length: number) {
+  return Array.from({ length }, (_, index) => `Meeting passage ${index + 1}.`);
+}
+
+async function install(page: Page, passages?: string[]) {
   await installRecordingJourneyBridge(page, "complete");
-  await page.addInitScript((meetingLength) => {
+  await page.addInitScript((passages) => {
     const host = globalThis as unknown as {
       waitForSpeakerDetails?: () => Promise<void>;
       __TAURI_INTERNALS__: {
@@ -23,6 +27,7 @@ async function install(page: Page, meetingLength?: number) {
     };
     Object.assign(globalThis, { __timedExport: state });
     host.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      if (command === "read_text_file" && passages) return passages.join("\n");
       if (command === "history_catalog") {
         const catalog = (await base(command, args)) as {
           sessions: Record<string, unknown>[];
@@ -55,12 +60,12 @@ async function install(page: Page, meetingLength?: number) {
         return {
           sessionId: identity.sessionId,
           sourceResultSha256: state.detailHash,
-          turns: meetingLength ? Array.from({ length: meetingLength }, (_, index) => ({
+          turns: passages ? passages.map((text, index) => ({
             turnId: `turn-${String(index + 1).padStart(6, "0")}`,
             speakerId: `speaker-${1 + index % 2}`,
             startMs: index * 1000,
             endMs: (index + 1) * 1000,
-            text: `Meeting passage ${index + 1}.`,
+            text,
           })) : [
             {
               turnId: "turn-000001",
@@ -109,7 +114,7 @@ async function install(page: Page, meetingLength?: number) {
             : identity.sourceResultSha256,
       };
     };
-  }, meetingLength);
+  }, passages);
 }
 async function mode(page: Page, value: string) {
   await page.evaluate((value) => {
@@ -149,9 +154,36 @@ test("a plain-text match and its speaker turns are both reachable in recording r
   await expect(review.locator("mark")).toBeInViewport();
 });
 
+test("a repeated transcript match opens its exact speaker turn on a later page", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 480 });
+  const passages = meetingPassages(210);
+  passages[200] = "Meeting context. ".repeat(240) + passages[200];
+  await install(page, passages);
+  await page.goto("/");
+  const dialog = await review(page);
+  const find = dialog.getByRole("searchbox", { name: "Find in transcript" });
+  await find.fill("Meeting passage 20");
+  await find.press("Enter");
+  await find.press("Enter");
+  await expect(dialog.getByRole("status")).toContainText("3 of 11");
+  await find.press("Tab");
+  await page.keyboard.press("Enter");
+  const section = dialog.locator("section").filter({ hasText: "Meeting passage 201." });
+  await expect(section).toBeInViewport();
+  await expect(section.locator("mark")).toHaveText("Meeting passage 20");
+  await expect(section.locator("mark")).toBeInViewport({ ratio: 1 });
+  await expect(section).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  const back = dialog.getByRole("button", { name: "Back to match" });
+  await expect(back).toBeFocused();
+  await back.press("Enter");
+  await expect(dialog.getByRole("status")).toContainText("3 of 11");
+  await expect(dialog.locator("mark")).toBeInViewport();
+});
+
 test("turning a speaker transcript page resumes reading at its first turn", async ({ page }) => {
   await page.setViewportSize({ width: 640, height: 480 });
-  await install(page, 400);
+  await install(page, meetingPassages(400));
   await page.goto("/");
   const dialog = await review(page);
   const next = dialog.getByRole("button", { name: "Next", exact: true });
@@ -501,7 +533,7 @@ test("listening or scrubbing during verification keeps the exact ordinary player
 });
 
 test("paging discards a delayed seek and keeps native sample boundaries on the next page", async ({ page }) => {
-  await install(page, 202);
+  await install(page, meetingPassages(202));
   await installSpeakerPlayback(page);
   await page.goto("/");
   await page.getByRole("button", { name: "Review recording restored.wav" }).click();

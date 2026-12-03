@@ -432,13 +432,24 @@ export function TranscriptPanel({
               </div>
             ) : isDone ? (
               transcriptText.state === "ready" ? (
-                <TranscriptReading key={item?.outputPath} isMac={isMac} findVisit={findVisit} searchQuery={searchQuery} singleSpeaker={speakerProjection?.mode === "plain"} text={transcriptText.text}>
-                  {speakerPage && (
+                <TranscriptReading
+                  key={item?.outputPath}
+                  findVisit={findVisit}
+                  isMac={isMac}
+                  onShowSpeakerPage={setSpeakerPageIndex}
+                  searchQuery={searchQuery}
+                  singleSpeaker={speakerProjection?.mode === "plain"}
+                  speakerTurns={speakerTurns}
+                  text={transcriptText.text}
+                >
+                  {speakerPage ? (passage) => (
                     <div className="space-y-5" data-testid="speaker-attributed-transcript">
                       <span className="sr-only" role="status">{turnSeek.notice}</span>
                       {speakerPage.turns.map((turn, index) => (
                         <section
                           key={turn.turnId}
+                          aria-current={passage?.turn === turn || undefined}
+                          className="rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                           ref={index === 0 ? firstTurnRef : undefined}
                           tabIndex={-1}
                         >
@@ -457,7 +468,13 @@ export function TranscriptPanel({
                             {speakerTurnEndLabel(turn)}
                           </p>
                           <p className="whitespace-pre-wrap break-words text-[15px] leading-7 text-foreground">
-                            {turn.text}
+                            {passage?.turn === turn ? (
+                              <>
+                                {turn.text.slice(0, passage.start)}
+                                <mark className="passage-match passage-match-current scroll-mt-14 scroll-mb-3">{turn.text.slice(passage.start, passage.end)}</mark>
+                                {turn.text.slice(passage.end)}
+                              </>
+                            ) : turn.text}
                           </p>
                         </section>
                       ))}
@@ -492,7 +509,7 @@ export function TranscriptPanel({
                         </div>
                       ) : null}
                     </div>
-                  )}
+                  ) : undefined}
                 </TranscriptReading>
               ) : transcriptText.state === "empty" ? (
                 <p className="text-[15px] leading-7 text-muted-foreground">{transcriptText.text}</p>
