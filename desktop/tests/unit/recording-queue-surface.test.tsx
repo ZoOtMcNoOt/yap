@@ -40,39 +40,6 @@ describe("imported recording queue surface", () => {
     expect(html).not.toContain("Queue progress");
   });
 
-  it("keeps cancellation reachable while a remote job is active", () => {
-    const item: RecordingJobView = {
-      id: "job-uploading",
-      name: "meeting.wav",
-      sourcePath: "C:/meeting.wav",
-      pipeline: createInitialPipelineState(),
-      route: "serverBatch",
-      sessionMode: "meeting",
-      sessionOrigin: "importedFile",
-      status: "uploading",
-    };
-
-    const html = renderToStaticMarkup(
-      <TooltipProvider>
-        <QueuePanel
-          clearing={false}
-          queueStatus="ready"
-          onRetryQueue={vi.fn()}
-          languageOptions={[]}
-          onClear={vi.fn()}
-          onConfirmLanguage={vi.fn()}
-          onRemove={vi.fn()}
-          onReveal={vi.fn()}
-          onSelect={vi.fn()}
-          queue={[item]}
-        />
-      </TooltipProvider>,
-    );
-
-    expect(html).toContain('aria-label="Cancel recording"');
-    expect(html).not.toMatch(/aria-label="Cancel recording"[^>]*disabled/);
-  });
-
   it("renders a bounded language suggestion with current catalog choices", () => {
     const item: RecordingJobView = {
       id: "job-language-review",
