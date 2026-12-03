@@ -40,6 +40,39 @@ test("saved names stay visible and clearing a History search keeps keyboard focu
   await expect(page.getByRole("heading", { name: "Transcribe", exact: true })).toBeVisible();
 });
 
+test("hiding a recording keeps keyboard focus in the visible library", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 480 });
+  await page.addInitScript(() => {
+    const entries = ["Alpha", "Beta", "Gamma", "Delta"].map((name, i) => ({
+      name,
+      createdAt: new Date(Date.UTC(2026, 10, 28 - i)).toISOString(),
+      outputPath: `/Recordings/${name}.txt`,
+      sourcePath: `/Recordings/${name}.wav`,
+    }));
+    localStorage.setItem("yap.transcriptHistory.v1", JSON.stringify(entries));
+  });
+  await page.goto("/");
+  const actions = (name: string) => page.getByRole("button", { name: `Actions for ${name}`, exact: true });
+  const search = page.getByRole("textbox", { name: "Search past transcripts" });
+  async function hide(name: string) {
+    await actions(name).press("Enter");
+    await page.getByRole("menuitem", { name: "Hide", exact: true }).press("Enter");
+    await expect(actions(name)).toHaveCount(0);
+  }
+
+  await hide("Beta");
+  await expect(actions("Gamma")).toBeFocused();
+  await hide("Delta");
+  await expect(actions("Gamma")).toBeFocused();
+  await search.fill("Gamma");
+  await hide("Gamma");
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("Gamma");
+  await search.press("Escape");
+  await hide("Alpha");
+  await expect(page.getByRole("button", { name: "Transcribe a recording" })).toBeFocused();
+});
+
 test("history body search paints indexing before an empty result", async ({ page }) => {
   await page.addInitScript(() => {
     const recordingsDir = "C:\\Users\\tester\\AppData\\Local\\Yap\\live-recordings";

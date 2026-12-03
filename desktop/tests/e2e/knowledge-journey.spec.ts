@@ -355,9 +355,9 @@ test("search completes across task switches and exposes exact citations behind s
   await expect(
     evidence.getByText("meetings/launch-review", { exact: true }),
   ).toBeVisible();
-  await expect(evidence).toContainText(
-    `characters 0–${launchEvidenceText.length}`,
-  );
+  await expect(
+    evidence.getByText("reviewed-1 · characters 0–44", { exact: true }),
+  ).toBeVisible();
   await expect(
     page.getByRole("textbox", {
       name: "What reviewed information are you looking for?",
@@ -383,6 +383,7 @@ test("search completes across task switches and exposes exact citations behind s
 test("cancellation, failure, absent evidence, and retry retain the search without exposing hidden matches", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
   await installKnowledgeJourneyBridge(page);
   await page.goto("/");
   await page.getByRole("button", { name: "Knowledge", exact: true }).click();
@@ -400,31 +401,53 @@ test("cancellation, failure, absent evidence, and retry retain the search withou
   await expect(
     page.getByText("Knowledge query cancelled.", { exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await page.getByRole("button", { name: "Retry search", exact: true }).click();
   await setTaskStatus(page, "librarian_query", "failed");
   await expect(page.getByRole("alert")).toContainText(
     "The server could not complete this permission-safe query.",
   );
-  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await input.fill("read the revised budget");
+  const details = page.locator("summary").filter({ hasText: "Previous search" });
+  await details.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("details[open] p").filter({ hasText: "launch approval" })).toBeVisible();
+  await page.keyboard.press("Tab");
+  const replay = page.getByRole("button", { name: "Run previous search again" });
+  await expect(replay).toBeFocused();
+  await page.keyboard.press("Enter");
   await setTaskStatus(page, "librarian_query", "evidence-unavailable");
   await expect(
     page.getByText("No permission-safe evidence is available for that query.", {
       exact: true,
     }),
   ).toBeVisible();
-  await expect(input).toHaveValue("launch approval");
+  await expect(input).toHaveValue("read the revised budget");
+  await expect(replay).toBeFocused();
   await expect(
     page.getByRole("region", { name: "Permission-safe knowledge evidence" }),
   ).toHaveCount(0);
-  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  const outage = "The organization service is temporarily unavailable. Try again in a moment.";
+  await page.evaluate((message) => (globalThis as unknown as {
+    __knowledgeJourney: { failNextStatus: (task: string, message: string) => void };
+  }).__knowledgeJourney.failNextStatus("librarian_query", message), outage);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("alert")).toHaveText(outage);
+  await expect(input).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Cancel", exact: true })).toHaveCount(0);
+  await input.focus();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Search knowledge" })).toBeFocused();
+  await page.keyboard.press("Enter");
   await setTaskStatus(page, "librarian_query", "complete");
   await expect(page.locator("blockquote:visible")).toHaveText(
     launchEvidenceText,
   );
+  await expect(details).toHaveCount(0);
   const mutations = await knowledgeMutations(page);
   expect(
-    mutations.filter(({ command }) => command === "start_librarian_query"),
-  ).toHaveLength(4);
+    mutations.filter(({ command }) => command === "start_librarian_query")
+      .map(({ args }) => (args as { searchText: string }).searchText),
+  ).toEqual(["launch approval", "launch approval", "launch approval", "launch approval", "read the revised budget"]);
   expect(mutations).toContainEqual({
     command: "start_librarian_query",
     args: {
@@ -457,7 +480,15 @@ test("each answer passage is read once beside its own keyboard-accessible citati
   await details.focus();
   await page.keyboard.press("Enter");
   await expect(second.getByText("decisions/launch-approval", { exact: true })).toBeVisible();
-  await expect(second.getByText(`reviewed-1 · characters 60–${60 + Array.from(secondPassage).length}`)).toBeVisible();
+  await expect(second.getByText("reviewed-1 · characters 60–112", { exact: true })).toBeVisible();
+  await page.keyboard.press("Tab");
+  const copyPassage = second.getByRole("button", { name: "Copy passage with citation for Source 2" });
+  await expect(copyPassage).toBeFocused();
+  await page.keyboard.press("Enter");
+  const citation = `Concept: "decisions/launch-approval" · Revision: "reviewed-1" · SHA-256: ${"b".repeat(64)} · Characters: [60, 112)`;
+  await expect.poll(() => page.evaluate(async () => (await navigator.clipboard.readText()).replace(/\r\n/g, "\n"))).toBe(`${secondPassage}\n\n${citation}`);
+  await page.keyboard.press("Shift+Tab");
+  await expect(details).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(second.getByText("decisions/launch-approval", { exact: true })).toBeHidden();
   await expect(details).toBeFocused();
@@ -500,6 +531,11 @@ test("copies one reviewed source and recovers a denied Ask citation until the ac
   const second = `Concept: "decisions/launch-approval" · Revision: "reviewed-1" · SHA-256: ${digest} · Characters: [60, 104)`;
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(second);
 
+  await page.getByRole("region", { name: "Permission-safe knowledge evidence" }).getByText("Source 2 details", { exact: true }).click();
+  const copyPassage = page.getByRole("button", { name: "Copy passage with citation for Source 2" });
+  await copyPassage.click();
+  await expect.poll(() => page.evaluate(async () => (await navigator.clipboard.readText()).replace(/\r\n/g, "\n"))).toBe(`${launchEvidenceText}\n\n${second}`);
+
   await page.getByRole("tab", { name: "Ask a question" }).click();
   await page.getByRole("textbox", { name: "What do you want to know?" }).fill("When was the launch approved?");
   await page.getByRole("button", { name: "Ask Analyst" }).click();
@@ -518,11 +554,23 @@ test("copies one reviewed source and recovers a denied Ask citation until the ac
   await page.evaluate(() => Reflect.deleteProperty(navigator, "clipboard"));
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(first);
 
+  await page.getByRole("list", { name: "Cited passages" }).getByText("Source 1 details", { exact: true }).click();
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined }));
+  await page.getByRole("button", { name: "Copy passage with citation for Source 1" }).click();
+  const passageField = page.getByRole("textbox", { name: "Passage with citation" });
+  await expect(passageField).toBeFocused();
+  const passageWithCitation = `${launchEvidenceText}\n\n${first}`;
+  await expect(passageField).toHaveValue(passageWithCitation);
+  await page.evaluate(() => Reflect.deleteProperty(navigator, "clipboard"));
+  await page.keyboard.press("ControlOrMeta+c");
+  await expect.poll(() => page.evaluate(async () => (await navigator.clipboard.readText()).replace(/\r\n/g, "\n"))).toBe(passageWithCitation);
+
   await page.evaluate(() => {
     (globalThis as unknown as {
       __knowledgeJourney: { recheckConnection: (revision: string) => void };
     }).__knowledgeJourney.recheckConnection("2");
   });
+  await expect(passageField).toHaveCount(0);
   await expect(manual).toHaveCount(0);
   await expect(copyFirst).toHaveCount(0);
   await page.getByRole("tab", { name: "Search sources" }).click();
@@ -749,12 +797,14 @@ for (const task of [
     field: "What reviewed information are you looking for?",
     button: "Search knowledge",
     command: "librarian_query",
+    afterCancel: "Retry search",
   },
   {
     tab: "Ask a question",
     field: "What do you want to know?",
     button: "Ask Analyst",
     command: "analyst_answer",
+    afterCancel: "Retry",
   },
   {
     tab: "Review proposals",
@@ -782,7 +832,7 @@ for (const task of [
     await page.getByRole("button", { name: task.button, exact: true }).click();
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(
-      page.getByRole("button", { name: task.command === "analyst_answer" ? "Retry" : task.button, exact: true }),
+      page.getByRole("button", { name: task.afterCancel ?? task.button, exact: true }),
     ).toBeEnabled();
     await expect(
       page.getByRole("textbox", { name: task.field, exact: true }),

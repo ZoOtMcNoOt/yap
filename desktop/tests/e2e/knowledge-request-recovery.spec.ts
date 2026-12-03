@@ -32,6 +32,7 @@ async function openTask(page: Page, tab: string) {
 
 for (const task of tasks) {
   test(`${task.tab} can recover after a status read fails`, async ({ page }) => {
+    await page.setViewportSize({ width: 640, height: 480 });
     const panel = await openTask(page, task.tab);
     const draft = panel.getByRole("textbox");
     const submit = panel.locator("form").filter({ has: page.getByRole("textbox") }).locator("button[type=submit]");
@@ -39,7 +40,7 @@ for (const task of tasks) {
     await control(page, "delayNextCancellation", task.command);
     await draft.fill("original reviewed request");
     await submit.click();
-    await expect(panel.getByText(/The server could not return the request status/)).toBeVisible();
+    await expect(panel.getByText("The server could not return the request status.", { exact: true })).toBeVisible();
     await expect(draft).toBeDisabled();
     await control(page, "releaseCancellation", task.command);
     await expect(draft).toBeEnabled();
@@ -76,7 +77,7 @@ for (const authority of ["same", "changed"]) {
     await expect.poll(() => control(page, "statusPending", task.command)).toBe(true);
     await panel.getByRole("button", { name: "Cancel", exact: true }).click();
     await control(page, "releaseStatus", task.command);
-    await expect(panel.getByText(/The server could not return the request status/)).toBeVisible();
+    await expect(panel.getByText("The server could not return the request status.", { exact: true })).toBeVisible();
     if (authority === "changed") await control(page, "recheckConnection", "2");
     await expect(draft).toHaveValue(authority === "changed" ? "" : "private prior question");
     await expect(draft).toBeDisabled();
@@ -88,7 +89,7 @@ for (const authority of ["same", "changed"]) {
       await expect(panel.getByRole("button", { name: /retry|ask previous question again/i })).toHaveCount(0);
     } else {
       await expect(panel.getByRole("button", { name: /retry/i })).toBeEnabled();
-      await expect(panel.getByText(/The server could not return the request status/)).toBeVisible();
+      await expect(panel.getByText("The server could not return the request status.", { exact: true })).toBeVisible();
     }
     expect((await mutations(page)).map(({ command }) => command)).toEqual([
       "start_analyst_answer", "cancel_analyst_answer",

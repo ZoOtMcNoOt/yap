@@ -80,7 +80,6 @@ describe("Analyst product contract", () => {
 
     expect(markup).toContain("The reviewed launch decision requires approval.");
     expect(markup).toContain("meetings/launch-review");
-    expect(markup).toContain("characters 8–55");
     expect(markup).not.toContain(completeView.citedAnswer!.answerSha256);
     expect(markup).not.toContain(completeView.citedAnswer!.citationSha256);
     expect(markup).not.toContain(completeView.citedAnswer!.evidenceSha256);

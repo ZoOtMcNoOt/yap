@@ -17,6 +17,12 @@ export function SourceCitation({
   const name =
     citation.conceptId.split("/").pop()?.replace(/[-_]+/g, " ") ||
     citation.conceptId;
+  const citationLine = [
+    `Concept: ${JSON.stringify(citation.conceptId)}`,
+    `Revision: ${JSON.stringify(citation.sourceRevision)}`,
+    `SHA-256: ${citation.contentSha256}`,
+    `Characters: [${citation.charStart}, ${citation.charEnd})`,
+  ].join(" · ");
   return (
     <div className="grid min-w-0 gap-2 border-l-2 border-primary/40 pl-3">
       <p className="break-words text-sm font-medium">
@@ -30,22 +36,28 @@ export function SourceCitation({
           Source {index + 1} details
         </summary>
         <p className="mt-2 break-all">{citation.conceptId}</p>
-        <p className="break-all">
-          {citation.sourceRevision} · characters {citation.charStart}–
-          {citation.charEnd}
+        <p>
+          <span className="wrap-anywhere">{citation.sourceRevision}</span> · characters{" "}
+          <span className="inline-block max-w-full wrap-anywhere">
+            {citation.charStart}–{citation.charEnd}
+          </span>
         </p>
-        {copyable && <p className="break-all">SHA-256: {citation.contentSha256}</p>}
+        {copyable && (
+          <>
+            <p className="mb-2 break-all">SHA-256: {citation.contentSha256}</p>
+            <CopyReviewValue
+              label={`Copy passage with citation for Source ${index + 1}`}
+              name="Passage with citation"
+              value={`${citation.text}\n\n${citationLine}`}
+            />
+          </>
+        )}
       </details>
       {copyable && (
         <CopyReviewValue
           label={`Copy source citation for Source ${index + 1}`}
           name="Source citation"
-          value={[
-            `Concept: ${JSON.stringify(citation.conceptId)}`,
-            `Revision: ${JSON.stringify(citation.sourceRevision)}`,
-            `SHA-256: ${citation.contentSha256}`,
-            `Characters: [${citation.charStart}, ${citation.charEnd})`,
-          ].join(" · ")}
+          value={citationLine}
         />
       )}
       {children}
