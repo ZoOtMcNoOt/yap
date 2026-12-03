@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from contextlib import ExitStack
 from http import HTTPStatus
 import hashlib
 import json
@@ -721,10 +722,9 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
         self.assertEqual(self.server.registry.active_session_count, 0)
 
     def test_connection_capacity_applies_handshake_backpressure(self) -> None:
-        connections: list[ClientConnection] = []
-        try:
+        with ExitStack() as connections:
             for _ in range(MAX_LIVE_CONNECTIONS):
-                connections.append(self._connect())
+                connections.enter_context(self._connect())
             with self.assertRaises(InvalidStatus) as at_capacity:
                 self._connect()
             self.assertEqual(
@@ -735,9 +735,6 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
                 at_capacity.exception.response.headers["Retry-After"],
                 "1",
             )
-        finally:
-            for connection in connections:
-                connection.close()
 
         deadline = time.monotonic() + 1
         while self.server.active_connection_count and time.monotonic() < deadline:
@@ -783,12 +780,10 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
             # Model the transport returning after the 101 response fails,
             # before the application connection handler is invoked.
 
-        dependency_server = SimpleNamespace(handler=dependency_handler)
-
         def run_handler() -> None:
             try:
                 server._run_socket_handler(
-                    dependency_server,
+                    dependency_handler,
                     handler_socket,
                     ("127.0.0.1", 1),
                 )
@@ -796,10 +791,7 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
                 errors.append(error)
 
         handler_thread = threading.Thread(target=run_handler)
-        self.assertTrue(server._handler_slots.acquire(blocking=False))
-        with server._connections_lock:
-            server._handler_threads.add(handler_thread)
-            server._handler_sockets[handler_thread] = handler_socket
+        self.assertTrue(server._admit_socket(handler_socket))
         handler_thread.start()
         handler_thread.join(timeout=1)
 
@@ -843,36 +835,46 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
             for raw_socket in sockets:
                 raw_socket.close()
 
+    def test_active_session_receives_going_away_and_is_cleared_before_restart(
+        self,
+    ) -> None:
+        with self._connect() as connection:
+            _send_json(connection, _start_event())
+            self.assertEqual(_recv_json(connection)["eventType"], "session.accepted")
+            self.server.close()
+            with self.assertRaises(ConnectionClosed) as closed:
+                connection.recv(timeout=1)
+            self.assertEqual(closed.exception.rcvd.code, 1001)
+
+        self.server.start()
+        with self._connect() as new_connection:
+            _send_json(new_connection, _start_event())
+            self.assertEqual(
+                _recv_json(new_connection)["eventType"], "session.accepted"
+            )
+
     def test_failed_shutdown_retains_registry_and_handler_ownership(self) -> None:
-        registry = Mock()
-        server = PrivateLiveWebSocketServer(
-            self.authenticator,
-            port=0,
-            registry=registry,
-        )
-        release = threading.Event()
-        handler = threading.Thread(target=release.wait, daemon=True)
-        handler.start()
-        with server._connections_lock:
-            server._handler_threads.add(handler)
-        try:
-            with (
-                patch(
-                    "yap_server.live.websocket_server._SHUTDOWN_TIMEOUT_SECONDS",
-                    0.01,
-                ),
-                self.assertRaisesRegex(RuntimeError, "did not stop"),
-            ):
-                server.close()
-            registry.clear.assert_not_called()
-            self.assertIn(handler, server._handler_threads)
-        finally:
-            release.set()
-            handler.join(timeout=1)
-            with server._connections_lock:
-                server._handler_threads.discard(handler)
-            server.close()
-        registry.clear.assert_called_once_with()
+        with self._connect() as connection:
+            _send_json(connection, _start_event())
+            self.assertEqual(_recv_json(connection)["eventType"], "session.accepted")
+            self.authenticator.block_one_admission_check()
+            self.assertTrue(self.authenticator.admission_check_entered.wait(timeout=1))
+            try:
+                with (
+                    patch(
+                        "yap_server.live.websocket_server._SHUTDOWN_TIMEOUT_SECONDS",
+                        0.02,
+                    ),
+                    self.assertRaisesRegex(RuntimeError, "did not stop"),
+                ):
+                    self.server.close()
+                self.assertEqual(self.server.registry.active_session_count, 1)
+                self.assertEqual(self.server.active_handler_count, 1)
+            finally:
+                self.authenticator.admission_check_release.set()
+            self.server.close()
+        self.assertEqual(self.server.registry.active_session_count, 0)
+        self.assertEqual(self.server.active_handler_count, 0)
 
     def test_start_rejects_properties_outside_the_bounded_contract(self) -> None:
         invalid = _start_event("session-invalid-start")

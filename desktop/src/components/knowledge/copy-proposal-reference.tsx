@@ -19,11 +19,12 @@ export function CopyReviewValue({
   const copiedToast = `${name} copied`;
   const [manual, setManual] = useState<{ origin: Element | null }>();
   const field = useRef<HTMLInputElement>(null);
+  const multilineField = useRef<HTMLTextAreaElement>(null);
   const copying = useRef(false);
 
   useEffect(() => {
     if (manual && document.activeElement === manual.origin) {
-      (fallbackField ?? field).current?.focus();
+      (fallbackField?.current ?? multilineField.current ?? field.current)?.focus();
     }
   }, [manual, fallbackField]);
 
@@ -55,13 +56,28 @@ export function CopyReviewValue({
         <div className="grid min-w-0 gap-1">
           {!fallbackField && <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
             {name}
-            <Input
+            {/[\r\n]/.test(value) ? <textarea
+              className="max-h-32 min-w-0 resize-y rounded-md border bg-background px-3 py-2 text-sm"
+              onFocus={(event) => event.currentTarget.select()}
+              onCopy={(event) => {
+                // Textareas normalize line endings. A full selection preserves the native value.
+                const input = event.currentTarget;
+                if (input.selectionStart === 0 && input.selectionEnd === input.value.length) {
+                  event.clipboardData.setData("text/plain", value);
+                  event.preventDefault();
+                }
+              }}
+              readOnly
+              ref={multilineField}
+              rows={3}
+              value={value}
+            /> : <Input
               className="font-mono text-xs"
               onFocus={(event) => event.currentTarget.select()}
               readOnly
               ref={field}
               value={value}
-            />
+            />}
           </label>}
           <p role="status" className="text-xs text-muted-foreground">
             Use your desktop’s Copy command on the selected text.
