@@ -23,6 +23,18 @@ function Find-Control([string]$Name, [Windows.Automation.ControlType]$Type, $Roo
   $byType = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, $Type)
   return $Root.FindFirst([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.AndCondition]::new($byName, $byType))
 }
+function Show-HistoryControl($Control) {
+  if (-not $Control -or -not $Control.Current.IsEnabled) { return $false }
+  if ($Control.Current.IsOffscreen) {
+    $scrollItem = $null
+    if ($Control.TryGetCurrentPattern([Windows.Automation.ScrollItemPattern]::Pattern, [ref]$scrollItem)) {
+      $scrollItem.ScrollIntoView()
+    } elseif ($Control.Current.IsKeyboardFocusable) {
+      $Control.SetFocus()
+    }
+  }
+  return -not $Control.Current.IsOffscreen
+}
 function Wait-Control([string]$Label, [Windows.Automation.ControlType]$Type, $Root = $workspace) {
   $deadline = [Diagnostics.Stopwatch]::StartNew()
   while ($deadline.Elapsed.TotalSeconds -lt 30) {
@@ -31,17 +43,7 @@ function Wait-Control([string]$Label, [Windows.Automation.ControlType]$Type, $Ro
       $skip.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
     } else {
       $control = Find-Control $Label $Type $Root
-      if ($control -and $control.Current.IsEnabled) {
-        if ($control.Current.IsOffscreen) {
-          $scrollItem = $null
-          if ($control.TryGetCurrentPattern([Windows.Automation.ScrollItemPattern]::Pattern, [ref]$scrollItem)) {
-            $scrollItem.ScrollIntoView()
-          } elseif ($control.Current.IsKeyboardFocusable) {
-            $control.SetFocus()
-          }
-        }
-        if (-not $control.Current.IsOffscreen) { return $control }
-      }
+      if (Show-HistoryControl $control) { return $control }
     }
     Start-Sleep -Milliseconds 150
   }
@@ -72,15 +74,18 @@ function Press-Button([string]$Label, [switch]$Expand) {
   }
   Press-FocusedEnter $button
 }
-function Press-FocusedEnter($Button) {
-  $Button.SetFocus()
+function Focus-HistoryControl($Control) {
+  $Control.SetFocus()
   $timer = [Diagnostics.Stopwatch]::StartNew()
-  while (-not $Button.Current.HasKeyboardFocus -and $timer.Elapsed.TotalSeconds -lt 5) {
+  while (-not $Control.Current.HasKeyboardFocus -and $timer.Elapsed.TotalSeconds -lt 5) {
     Start-Sleep -Milliseconds 100
   }
-  if (-not $Button.Current.HasKeyboardFocus -or [HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) {
-    throw "The installed workspace did not give '$($Button.Current.Name)' keyboard focus."
+  if (-not $Control.Current.HasKeyboardFocus -or [HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) {
+    throw "The installed workspace did not give '$($Control.Current.Name)' keyboard focus."
   }
+}
+function Press-FocusedEnter($Button) {
+  Focus-HistoryControl $Button
   [Windows.Forms.SendKeys]::SendWait("{ENTER}")
 }
 function Open-HistoryDialog([string]$Label, [string]$ExpectedTitle, [switch]$Keyboard) {
@@ -283,16 +288,33 @@ function Test-ReaderCopy($Dialog, [string]$Recording, [string]$SourceText) {
   } while ($true)
 }
 
-function Get-RecordingReader([string]$Recording) {
+function Get-RecordingReader([string]$Recording, [string]$OpenerLabel) {
+  $button = [Windows.Automation.ControlType]::Button
+  $edit = [Windows.Automation.ControlType]::Edit
   $byName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Recording)
-  Wait-FindState "the visible '$Recording' reader with its own Copy and Find controls" -PassThru {
-    foreach ($dialog in $workspace.FindAll([Windows.Automation.TreeScope]::Descendants, $byName)) {
-      if (-not $dialog.Current.IsEnabled -or $dialog.Current.IsOffscreen) { continue }
-      $copy = Find-Control "Copy transcript for $Recording" ([Windows.Automation.ControlType]::Button) $dialog
-      $find = Find-Control "Find in transcript" ([Windows.Automation.ControlType]::Edit) $dialog
-      if ($copy -and $copy.Current.IsEnabled -and -not $copy.Current.IsOffscreen -and
-          $find -and $find.Current.IsEnabled -and -not $find.Current.IsOffscreen) { return $dialog }
+  try {
+    Wait-FindState "the visible '$Recording' reader with its own Copy and Find controls" -PassThru {
+      foreach ($dialog in $workspace.FindAll([Windows.Automation.TreeScope]::Descendants, $byName)) {
+        if (-not $dialog.Current.IsEnabled -or $dialog.Current.IsOffscreen) { continue }
+        $copy = Find-Control "Copy transcript for $Recording" $button $dialog
+        $find = Find-Control "Find in transcript" $edit $dialog
+        if (-not $copy -or -not $find -or -not $copy.Current.IsEnabled -or -not $find.Current.IsEnabled) { continue }
+        if ((Show-HistoryControl $copy) -and (Show-HistoryControl $find)) { return $dialog }
+      }
     }
+  } catch {
+    $opener = Find-Control $OpenerLabel $button
+    $candidates = $workspace.FindAll([Windows.Automation.TreeScope]::Descendants, $byName)
+    $states = foreach ($candidate in $candidates) {
+      try {
+        $copy = Find-Control "Copy transcript for $Recording" $button $candidate
+        $find = Find-Control "Find in transcript" $edit $candidate
+        "visible=$(-not $candidate.Current.IsOffscreen), enabled=$($candidate.Current.IsEnabled), copy=$([bool]$copy), copyEnabled=$($copy -and $copy.Current.IsEnabled), copyVisible=$($copy -and -not $copy.Current.IsOffscreen), find=$([bool]$find), findEnabled=$($find -and $find.Current.IsEnabled), findVisible=$($find -and -not $find.Current.IsOffscreen)"
+      } catch [Windows.Automation.ElementNotAvailableException] { "disappeared" }
+    }
+    $foreground = [HistoryDesktop]::GetForegroundWindow() -eq [IntPtr]$WindowHandle
+    Write-Host "After '$OpenerLabel': foreground=$foreground, openerFocused=$($opener -and $opener.Current.HasKeyboardFocus), namedCandidates=$($candidates.Count), states=$($states -join '; ')."
+    throw
   }
 }
 
@@ -393,22 +415,7 @@ function Test-CorrectionReaderReturn([string]$Reference) {
   $button = [Windows.Automation.ControlType]::Button
   $original = "tone-mono-vorbis.webm"
   Press-FocusedEnter (Wait-Control "Read original transcript" $button)
-  try {
-    $dialog = Get-RecordingReader $original
-  } catch {
-    $opener = Find-Control "Read original transcript" $button
-    $named = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $original)
-    $candidates = $workspace.FindAll([Windows.Automation.TreeScope]::Descendants, $named)
-    $states = foreach ($candidate in $candidates) {
-      try {
-        $copy = Find-Control "Copy transcript for $original" $button $candidate
-        $find = Find-Control "Find in transcript" ([Windows.Automation.ControlType]::Edit) $candidate
-        "visible=$(-not $candidate.Current.IsOffscreen), enabled=$($candidate.Current.IsEnabled), copy=$([bool]$copy), copyVisible=$($copy -and -not $copy.Current.IsOffscreen), find=$([bool]$find), findVisible=$($find -and -not $find.Current.IsOffscreen)"
-      } catch [Windows.Automation.ElementNotAvailableException] { "disappeared" }
-    }
-    Write-Host "After Enter on Read original transcript: openerFocused=$($opener -and $opener.Current.HasKeyboardFocus), namedCandidates=$($candidates.Count), states=$($states -join '; ')."
-    throw
-  }
+  $dialog = Get-RecordingReader $original "Read original transcript"
   Wait-ReaderMatch $dialog "o" "2 of 2"
   Test-ReaderCopy $dialog $original ([IO.File]::ReadAllText($Reference))
   [Windows.Forms.SendKeys]::SendWait("{ESC}")
@@ -432,7 +439,7 @@ function Test-HistoryFind([string]$Recording) {
     (Find-Control $rowName $button) -and -not (Find-Control "Review recording meeting.wav" $button)
   }
   Press-FocusedEnter (Wait-Control $rowName $button)
-  $dialog = Get-RecordingReader $Recording
+  $dialog = Get-RecordingReader $Recording $rowName
 
   Wait-ReaderMatch $dialog "portrait" "1 of 1"
   $close = Wait-Control "Close" $button $dialog
@@ -536,7 +543,7 @@ if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "
 [Windows.Forms.SendKeys]::SendWait("{ESC}")
 Press-Button "Review recording tone-mono-vorbis.webm"
 if ($Recover -eq "earlier") {
-  $dialog = Get-RecordingReader "tone-mono-vorbis.webm"
+  $dialog = Get-RecordingReader "tone-mono-vorbis.webm" "Review recording tone-mono-vorbis.webm"
   $find = Wait-Control "Find in transcript" ([Windows.Automation.ControlType]::Edit) $dialog
   $find.SetFocus()
   Wait-FindState "focus in the correction source's Find field" { $find.Current.HasKeyboardFocus }
@@ -590,25 +597,33 @@ foreach ($number in 2, 1) {
     $selector = Wait-Control "Accepted revision" ([Windows.Automation.ControlType]::ComboBox)
     if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The correction review lost focus before choosing an earlier revision." }
     $disclosure = $selector.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
-    $disclosure.Expand()
-    $option = Wait-Control "Revision 1" ([Windows.Automation.ControlType]::ListItem) $selector
-    $option.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
-    $selector = Wait-Control "Accepted revision" ([Windows.Automation.ControlType]::ComboBox)
-    $disclosure = $selector.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
     if ($disclosure.Current.ExpandCollapseState -ne [Windows.Automation.ExpandCollapseState]::Collapsed) {
-      if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The correction review lost focus before closing the revision selector." }
       $disclosure.Collapse()
     }
-  }
-  $null = Wait-Control "Saved accepted revision $number" ([Windows.Automation.ControlType]::Text)
-  if ($number -eq 1) {
-    Wait-FindState "revision 1 selected with the revision list closed" {
+    Wait-FindState "the accepted revision selector to close before keyboard selection" {
+      $disclosure.Current.ExpandCollapseState -eq [Windows.Automation.ExpandCollapseState]::Collapsed
+    }
+    # Revisions are ordered newest first. End selects revision 1 on the closed native select.
+    Focus-HistoryControl $selector
+    [Windows.Forms.SendKeys]::SendWait("{END}")
+    try {
+      Wait-FindState "revision 1 selected with the revision list closed" {
+        $selector = Find-Control "Accepted revision" ([Windows.Automation.ControlType]::ComboBox)
+        $saved = Find-Control "Saved accepted revision 1" ([Windows.Automation.ControlType]::Text)
+        $selector -and (Show-HistoryControl $saved) -and
+          $selector.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Current.ExpandCollapseState -eq [Windows.Automation.ExpandCollapseState]::Collapsed
+      }
+    } catch {
       $selector = Find-Control "Accepted revision" ([Windows.Automation.ControlType]::ComboBox)
-      $saved = Find-Control "Saved accepted revision 1" ([Windows.Automation.ControlType]::Text)
-      $selector -and $saved -and -not $saved.Current.IsOffscreen -and
-        $selector.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Current.ExpandCollapseState -eq [Windows.Automation.ExpandCollapseState]::Collapsed
+      $state = if ($selector) { $selector.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Current.ExpandCollapseState }
+      $previous = Find-Control "Saved accepted revision 2" ([Windows.Automation.ControlType]::Text)
+      $first = Find-Control "Saved accepted revision 1" ([Windows.Automation.ControlType]::Text)
+      Write-Host "After End on Accepted revision: selector=$([bool]$selector), focused=$($selector -and $selector.Current.HasKeyboardFocus), popup=$state, revision1=$([bool]$first), revision2=$([bool]$previous)."
+      throw
     }
     Write-Host "Confirmed saved revision 1 with the revision list closed."
+  } else {
+    $null = Wait-Control "Saved accepted revision $number" ([Windows.Automation.ControlType]::Text)
   }
   if ($number -eq 1 -and $Recover -eq "earlier") {
     $originalFile = Join-Path (Split-Path $revisions -Parent) "result-00000000000000000001/transcript.txt"
