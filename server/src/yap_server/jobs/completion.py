@@ -33,7 +33,12 @@ from .result_bundle import (
     result_bundle_fingerprint,
 )
 from .result_contract import capture_duration_ms, validate_result_revision
-from .stage_attempts import canonical_json_sha256, finish_stage, start_stage
+from .stage_attempts import (
+    cancel_running_stages,
+    canonical_json_sha256,
+    finish_stage,
+    start_stage,
+)
 
 
 _RESULT_COMPONENT_REVISION = "result-schema-1-alignment-v1"
@@ -663,15 +668,7 @@ class JobCompletionCoordinator:
         )
 
     def _cancel_running_stages(self, job_id: str, cancelled_at: str) -> None:
-        for stage in ("asr", "alignment", "result_publication"):
-            self._finish_running_stage(
-                job_id,
-                stage,
-                state="cancelled",
-                retryable=False,
-                reason="JOB_CANCELLED",
-                completed_at_utc=cancelled_at,
-            )
+        cancel_running_stages(self._state.stage_attempts[job_id], cancelled_at)
 
     def _discard_future(self, job_id: str, future: object) -> None:
         if self._futures.get(job_id) is future:

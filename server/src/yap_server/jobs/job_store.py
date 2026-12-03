@@ -41,7 +41,12 @@ from .result_contract import (
     validate_result_revision,
 )
 from .state_schema import PERSISTED_JOB_STATE_SCHEMA_VERSION, persisted_state_metadata
-from .stage_attempts import canonical_json_sha256, finish_stage, validate_stage_attempts
+from .stage_attempts import (
+    cancel_running_stages,
+    canonical_json_sha256,
+    finish_stage,
+    validate_stage_attempts,
+)
 
 
 _JOB_DIRECTORY = re.compile(r"^job-[0-9a-f]{32}$")
@@ -320,25 +325,30 @@ class RecordingJobStore:
             raise ValueError("active persisted job is missing frozen ASR routing")
         attempts = validate_stage_attempts(state.stage_attempts[job_id])
         projection_revision = state.projection_revisions[job_id] + 1
-        publish_json(
-            self.root / "jobs" / job_id / "state.json",
-            {
-                "schemaVersion": PERSISTED_JOB_STATE_SCHEMA_VERSION,
-                "owner": {
-                    "tenantId": state.owners[job_id].tenant_id,
-                    "subjectId": state.owners[job_id].subject_id,
-                },
-                "createIdempotencyKey": state.create_keys[job_id],
-                "cancellationRequested": job_id in state.cancelled,
-                "asrRouting": None if routing is None else routing.to_persisted(),
-                "stageHistoryComplete": state.stage_history_complete[job_id],
-                "stageAttempts": attempts,
-                "projectionRevision": projection_revision,
-                "creation": state.requests[job_id],
-                "projection": state.jobs[job_id],
-                "receipts": receipts,
+        state_path = self.root / "jobs" / job_id / "state.json"
+        document = {
+            "schemaVersion": PERSISTED_JOB_STATE_SCHEMA_VERSION,
+            "owner": {
+                "tenantId": state.owners[job_id].tenant_id,
+                "subjectId": state.owners[job_id].subject_id,
             },
-        )
+            "createIdempotencyKey": state.create_keys[job_id],
+            "cancellationRequested": job_id in state.cancelled,
+            "asrRouting": None if routing is None else routing.to_persisted(),
+            "stageHistoryComplete": state.stage_history_complete[job_id],
+            "stageAttempts": attempts,
+            "projectionRevision": projection_revision,
+            "creation": state.requests[job_id],
+            "projection": state.jobs[job_id],
+            "receipts": receipts,
+        }
+        if state.jobs[job_id].get("status") == "cancelled":
+            # Cleanup may be replayed after a crash between publishing the receipt
+            # and unlinking private artifacts. Keep its public revision on a replay.
+            durable = read_json_file(state_path)
+            if durable == {**document, "projectionRevision": projection_revision - 1}:
+                return
+        publish_json(state_path, document)
         state.projection_revisions[job_id] = projection_revision
 
     def purge_private_audio(self, state: DurableJobState, job_id: str) -> None:
@@ -562,10 +572,14 @@ class RecordingJobStore:
             and isinstance(error, Mapping)
             and error.get("code") == "ASR_CLEANUP_UNVERIFIED"
         )
+        has_unclosed_cancellation = status == "cancelled" and any(
+            attempt["state"] == "running" for attempt in state.stage_attempts[job_id]
+        )
         if (
             cancellation_requested
             or status == "server_processing"
             or cleanup_was_unverified
+            or has_unclosed_cancellation
         ) and not self._startup_worker_cleanup_verified:
             raise ValueError("persisted worker state requires verified startup cleanup")
         if cancellation_requested and status != "cancelled":
@@ -573,6 +587,7 @@ class RecordingJobStore:
             projection["status"] = "cancelled"
             projection["updatedAtUtc"] = self._now()
             projection.pop("error", None)
+            cancel_running_stages(state.stage_attempts[job_id], projection["updatedAtUtc"])
             if retention_expired:
                 self.persist(state, job_id)
             else:
@@ -581,8 +596,14 @@ class RecordingJobStore:
         status = self._load_result(state, job_id, job_root, projection, status)
         if status == "cancelled":
             state.cancelled.add(job_id)
+            if has_unclosed_cancellation:
+                cancel_running_stages(
+                    state.stage_attempts[job_id], projection["updatedAtUtc"]
+                )
             if not retention_expired:
                 self.purge_private_audio(state, job_id)
+            elif has_unclosed_cancellation:
+                self.persist(state, job_id)
         elif status == "failed":
             error = projection.get("error")
             retryable = isinstance(error, Mapping) and error.get("retryable") is True
