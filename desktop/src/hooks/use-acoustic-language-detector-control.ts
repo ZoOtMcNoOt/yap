@@ -1,3 +1,4 @@
+import { artifacts } from "../../model-artifacts.lock.json";
 import {
   type AuxiliaryModelControl,
   useAuxiliaryModelControl,
@@ -25,18 +26,32 @@ const acousticLanguageDetectorPort = {
   verify: verifyAcousticLanguageDetector,
 };
 
+const classifier = artifacts.find(({ role }) => role === "client-acoustic-language-identification")!.distribution.files![0];
+export const languageDetectorFileName = classifier.fileName;
+
+function errorCode(error: unknown) {
+  return typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+}
+
+function requiredFileMessage() {
+  return `Choose ${classifier.fileName} (${classifier.sizeBytes.toLocaleString()} bytes) with SHA-256 ${classifier.sha256}.`;
+}
+
 const acousticLanguageDetectorCopy = {
+  inlineFailure: true,
   installFailure(error: unknown) {
-    const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+    const code = errorCode(error);
     if (code === "MODEL_INSTALL_CANCELLED") return null;
-    if (code === "MODEL_CORRUPT") return "Model file failed verification. Choose the verified AmberNet ONNX file.";
+    if (code === "MODEL_CORRUPT") return `This file failed verification. ${requiredFileMessage()}`;
     return "Language detector import failed. Try choosing the local ONNX file again.";
   },
   installed: "Offline language detector imported",
   noun: "Language detector",
-  removeFailure: "Language detector removal failed",
+  removeFailure: "Language detector removal did not finish. Check its current status.",
   removed: "Offline language detector removed",
-  verificationFailure: "Language detector verification failed",
+  verificationFailure: (error: unknown) => errorCode(error) === "MODEL_CORRUPT"
+    ? `The installed detector failed verification. ${requiredFileMessage()}`
+    : "The language detector could not be verified. Check its status and try again.",
   verified: "Offline language detector verified",
 };
 
