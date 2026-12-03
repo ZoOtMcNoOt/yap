@@ -37,6 +37,7 @@ import { fireAndReport } from "@/lib/fire-and-report";
 import { historyCatalogEntryKey } from "@/history-catalog";
 import type { TranscriptFindPlace } from "@/components/transcript-reading";
 import { cn } from "@/lib/utils";
+import { serverCanRouteImportedRecording } from "@/server";
 import {
   fixedBatchLanguageOptions,
   recordingImportLanguageOptions,
@@ -211,9 +212,11 @@ export default function App() {
     () => fixedBatchLanguageOptions(languageCatalog),
     [languageCatalog],
   );
+  const recordingServiceUnavailable = settings.serverState === "ready"
+    && !serverCanRouteImportedRecording(settings.serverSnapshot);
   const importLanguageOptions = useMemo(
-    () => recordingImportLanguageOptions(languageCatalog),
-    [languageCatalog],
+    () => recordingImportLanguageOptions(recordingServiceUnavailable ? null : languageCatalog),
+    [languageCatalog, recordingServiceUnavailable],
   );
   const primaryLanguageBcp47 = settings.language.status?.confirmedLanguageBcp47 ?? null;
   useEffect(() => {
@@ -482,7 +485,7 @@ export default function App() {
           onPickFiles={() => void pickFiles()}
           onInspectServerSettings={() => showDetails("server")}
           onOpenSettings={() => openWorkspace("details", "server")}
-          serverState={settings.serverState}
+          serverState={recordingServiceUnavailable ? "noRecordingService" : settings.serverState}
           loadingLanguages={settings.language.pending}
           onRetryConnection={() => reportRecordingAction(settings.refreshServerState, "Could not retry the connection")}
           onReloadLanguages={() => reportRecordingAction(settings.language.reload, "Could not load recording languages")}

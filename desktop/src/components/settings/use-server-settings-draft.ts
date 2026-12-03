@@ -238,7 +238,7 @@ export function useServerSettingsDraft(open: boolean): ServerSettingsDraftContro
     ...draft,
     error,
     identity,
-    identityError,
+    identityError: identity?.providerStatusError ?? identityError,
     canForgetSavedSignIn,
     retryIdentity,
     notice,
