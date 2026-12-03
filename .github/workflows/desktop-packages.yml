@@ -323,7 +323,7 @@ jobs:
         timeout-minutes: 4
         shell: pwsh
         working-directory: ${{ github.workspace }}
-        run: ruby --disable-gems verification/install-windows-pnpm.rb
+        run: ruby verification/install-windows-pnpm.rb
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version

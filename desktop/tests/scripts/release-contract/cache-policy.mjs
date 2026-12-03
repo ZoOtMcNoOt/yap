@@ -108,7 +108,7 @@ export function assertExactPnpmStoreBindings(workflow, workflowPath) {
         "timeout-minutes": 4,
         shell: "pwsh",
         "working-directory": "${{ github.workspace }}",
-        run: "ruby --disable-gems verification/install-windows-pnpm.rb",
+        run: "ruby verification/install-windows-pnpm.rb",
       }, `${workflowPath} ${jobName} must use the locked Windows pnpm installer`);
     } else {
       assert.equal(setups[0].step.uses, reviewedActions.setupPnpm);
