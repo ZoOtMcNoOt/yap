@@ -40,9 +40,11 @@ ffmpeg -i mobydick_001_002_melville.mp4 \
   -ac 1 -ar 16000 -c:a pcm_s16le -map_metadata -1 original-reading.wav
 ```
 
-From the source XHTML, join the text of the first three prose paragraphs with a single space between words and append LF. Use the already verified model directory and a disposable app profile. The x86-64 profiler executable SHA-256 for the reported run was `63d89f5c1cd45c887f464614db01583e1f082ac1a74fbc36fae6cf610d3edfe9`.
+From the source XHTML, join the text of the first three prose paragraphs with a single space between words and append LF. The UTF-8 reference file has SHA-256 `6bc35518879809293e59299640c69ea6b28e7c6bbba6193628ffc2171950c81f`. Use the already verified model directory and a disposable app profile. The x86-64 profiler executable SHA-256 for the reported run was `63d89f5c1cd45c887f464614db01583e1f082ac1a74fbc36fae6cf610d3edfe9`.
 
 ```sh
 nemotron_profile --verify-model
 nemotron_profile original-reading.wav reference.txt
 ```
+
+To check the exact final text before scoring, take the UTF-8 bytes after `transcript=` up to the line ending. Their SHA-256 was `cf7b53d218c4494b56ab27dec92727a95b95c1f01355cb662a6b86cdae2a02e5` in both runs.
