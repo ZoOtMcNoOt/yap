@@ -1,3 +1,5 @@
+import { savedLiveSessionActionIdentity } from "@/native-history";
+import { saveRecordingCopy } from "@/hooks/use-history-actions";
 import type { TranscriptReviewFailure } from "@/hooks/use-transcript-file-actions";
 import type { TimedExportFormat } from "@/speaker-transcript-export";
 import type { ComponentProps } from "react";
@@ -148,6 +150,8 @@ export function AppOverlays({
       <TranscriptReviewDialog
         key={JSON.stringify([settings.serverSnapshot.authorityRevision, selectedHistoryEntry && historyCatalogEntryKey(selectedHistoryEntry)])}
         knowledgeStaging={knowledgeStaging}
+        onSaveAudio={selectedHistoryEntry && savedLiveSessionActionIdentity(selectedHistoryEntry)
+          ? () => void saveRecordingCopy(selectedHistoryEntry) : undefined}
         onExportTimed={onExportTimed}
         speakerFailure={speakerFailure}
         exportBusy={exportBusy}

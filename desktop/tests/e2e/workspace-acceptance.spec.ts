@@ -449,6 +449,28 @@ async function maintenanceTitle(page: Page, hour: 10 | 11) {
   }, hour);
 }
 
+test("saved audio copies use the catalog recording while transcript and recovery actions stay distinct", async ({ page }) => {
+  await installWorkspaceAcceptanceBridge(page, { maintenance: true });
+  await page.goto("/");
+  const savedTitle = await maintenanceTitle(page, 10);
+  const partialTitle = await maintenanceTitle(page, 11);
+  await page.getByRole("button", { name: `Review recording ${savedTitle}` }).click();
+  const reader = page.getByRole("dialog", { name: savedTitle, exact: true });
+  await reader.getByRole("button", { name: "Save WAV copy…" }).click();
+  await expect(page.getByText("WAV copy saved", { exact: true })).toBeVisible();
+  await expect(reader.getByRole("button", { name: `Export original transcript for ${savedTitle}` })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: `Actions for ${savedTitle}` }).click();
+  await page.getByRole("menuitem", { name: "Save WAV copy…" }).click();
+  expect((await calls(page)).filter(call => call.command === "export_saved_recording")).toEqual([
+    { command: "export_saved_recording", args: { sessionId: "saved-1" } },
+    { command: "export_saved_recording", args: { sessionId: "saved-1" } },
+  ]);
+  await page.getByRole("button", { name: `Actions for ${partialTitle}` }).click();
+  await expect(page.getByRole("menuitem", { name: "Recover", exact: true })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Save WAV copy…" })).toHaveCount(0);
+});
+
 test("partial recovery failures retain the artifact and retry the native identity", async ({ page }) => {
   await installWorkspaceAcceptanceBridge(page, { maintenance: true });
   await page.goto("/");

@@ -89,6 +89,7 @@ export function TranscriptPanel({
   onExportTimed,
   speakerFailure,
   onOpen,
+  onSaveAudio,
   onOpenHelp,
   onRetry,
   onReloadText,
@@ -116,6 +117,7 @@ export function TranscriptPanel({
   onExportTimed?: (format: TimedExportFormat) => void;
   speakerFailure?: TranscriptReviewFailure;
   onOpen: (path: string) => void;
+  onSaveAudio?: () => void;
   onOpenHelp?: () => void;
   onRetry: (id: string) => void;
   onReloadText?: (path: string) => void;
@@ -403,6 +405,7 @@ export function TranscriptPanel({
             onReadyAudio={setReadyAudio}
             onManualSeek={turnSeek.cancelPendingSeek}
             verifiedPlaybackPath={turnSeek.verifiedPlaybackPath}
+            onSaveAudio={onSaveAudio}
             onOpen={onOpen}
             onReveal={onReveal}
             variant={variant}

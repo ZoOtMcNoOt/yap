@@ -245,7 +245,7 @@ func goToPath(_ path: String, saveOperation: String? = nil) throws -> AXUIElemen
         guard let role = attribute(field, kAXRoleAttribute) as? String,
               [kAXTextFieldRole, kAXComboBoxRole].contains(role),
               let value = attribute(field, kAXValueAttribute) as? String,
-              !value.hasPrefix("transcript"), !value.hasPrefix("correction-") else { return false }
+              !value.hasPrefix("transcript"), !value.hasPrefix("correction-"), !value.hasPrefix("live-s-") else { return false }
         pathField = field
         if value == path { return true }
         guard AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, path as CFString) == .success else {
@@ -398,7 +398,6 @@ func saveDiagnostics() -> String {
 var lastExportDirectory: URL?
 func exerciseExport(_ exportLabel: String, directory target: URL, cancelled: String, saved: String) throws {
     let directory = target.path
-    let folder = target.lastPathComponent
     let existing = try Set(FileManager.default.contentsOfDirectory(atPath: directory))
     progress("Cancelling \(exportLabel).")
     try clickButton(exportLabel)
@@ -411,6 +410,12 @@ func exerciseExport(_ exportLabel: String, directory target: URL, cancelled: Str
     }
     progress("Saving \(exportLabel).")
     try clickButton(exportLabel)
+    try saveOpenExport(exportLabel, directory: target, existing: existing, saved: saved)
+}
+
+func saveOpenExport(_ exportLabel: String, directory target: URL, existing: Set<String>, saved: String) throws {
+    let directory = target.path
+    let folder = target.lastPathComponent
     try waitFor("Save dialog for \(exportLabel) (\(saveDiagnostics()))") {
         find(app, role: kAXButtonRole, label: "Save") != nil
     }
@@ -444,6 +449,56 @@ func exerciseExport(_ exportLabel: String, directory target: URL, cancelled: Str
         throw HistoryFailure("\(exportLabel) did not add a file in \(folder)")
     }
     lastExportDirectory = target
+}
+
+func exerciseSavedWavCopy(_ source: URL, directory: URL, transcript: String) throws {
+    let label = "Save WAV copy…"
+    let original = try Data(contentsOf: source)
+    func readerContent() -> AXUIElement? {
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+              let window = attribute(app, kAXFocusedWindowAttribute),
+              CFGetTypeID(window) == AXUIElementGetTypeID(),
+              let content = find(window as! AXUIElement, label: "Recording review content"),
+              find(content, role: kAXStaticTextRole, label: transcript) != nil else { return nil }
+        return content
+    }
+    func openFromReader() throws {
+        try waitFor("Save WAV copy in the focused dictation reader") {
+            guard let content = readerContent(),
+                  let action = find(content, role: kAXButtonRole, label: label, enabledOnly: true) else { return false }
+            try press(action, label)
+            return true
+        }
+    }
+
+    try openFromReader()
+    try waitFor("native Save panel for the WAV copy") { find(app, role: kAXButtonRole, label: "Save") != nil }
+    try goToPath(directory.path, saveOperation: label)
+    try waitFor("Cancel in the native Save panel at the chosen WAV destination") {
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+              let save = find(app, role: kAXButtonRole, label: "Save", enabledOnly: true),
+              let panel = containingPanel(save),
+              [kAXPopUpButtonRole, kAXButtonRole, kAXStaticTextRole].contains(where: {
+                  find(panel, role: $0, label: directory.lastPathComponent) != nil
+              }),
+              let cancel = find(panel, role: kAXButtonRole, label: "Cancel", enabledOnly: true) else { return false }
+        try press(cancel, "Cancel WAV copy")
+        return true
+    }
+    try waitFor("cancelled WAV copy to return to the saved dictation") {
+        find(app, role: kAXButtonRole, label: "Save") == nil && readerContent() != nil
+    }
+    guard try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty else {
+        throw HistoryFailure("Cancelling the WAV copy created a file")
+    }
+    try openFromReader()
+    try saveOpenExport(label, directory: directory, existing: [], saved: "WAV copy saved")
+    let copy = directory.appendingPathComponent(source.lastPathComponent)
+    guard try Data(contentsOf: copy) == original else {
+        throw HistoryFailure("Saved WAV copy differs from the committed dictation")
+    }
+    try waitFor("saved WAV copy to return to the dictation reader") { readerContent() != nil }
+    print("Cancelled and saved the full \(original.count)-byte WAV through the installed Mac reader.")
 }
 
 switch Array(CommandLine.arguments.dropFirst(2)) {
@@ -506,12 +561,17 @@ default:
         }
     }
     if exporting {
+        let root = URL(fileURLWithPath: CommandLine.arguments[5])
+        if !both {
+            let folder = root.deletingLastPathComponent().appendingPathComponent("WAV copies")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            let source = URL(fileURLWithPath: CommandLine.arguments[9]).appendingPathComponent("live-recordings/\(recording).wav")
+            try exerciseSavedWavCopy(source, directory: folder, transcript: displayed)
+        }
         try verifyCopiedTranscript(recordingTitle, reference: reference)
         progress("Copy in installed History wrote the full transcript to the Mac pasteboard.")
 
-        let directory = CommandLine.arguments[5]
         let exportLabel = "Export original transcript for \(recordingTitle)"
-        let root = URL(fileURLWithPath: directory)
         try exerciseExport(exportLabel, directory: root, cancelled: "Export cancelled", saved: "Transcript exported")
         if both {
             try focusReaderFind()

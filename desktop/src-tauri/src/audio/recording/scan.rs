@@ -159,7 +159,6 @@ fn validate_committed_capture(
     manifest: CaptureCommitManifest,
 ) -> Result<CommittedCapture, String> {
     let mut audio = open_regular_artifact(directory, &manifest.audio_file)?;
-    let mut sidecar = open_regular_artifact(directory, &manifest.capture_sidecar_file)?;
     if audio
         .metadata()
         .map_err(|error| format!("Failed to inspect committed audio: {error}"))?
@@ -168,22 +167,43 @@ fn validate_committed_capture(
     {
         return Err("committed audio size does not match the manifest".into());
     }
-    if sha256_open_file(&mut audio)? != manifest.audio_sha256
-        || sha256_open_file(&mut sidecar)? != manifest.capture_sidecar_sha256
-    {
+    if sha256_open_file(&mut audio)? != manifest.audio_sha256 {
         return Err("committed recording artifact hash does not match the manifest".into());
     }
-    let sidecar_text = read_open_file(&mut sidecar)
-        .map_err(|error| format!("Failed to read capture sidecar: {error}"))?;
-    let sidecar: CaptureSidecar = serde_json::from_str(&sidecar_text)
-        .map_err(|error| format!("Failed to parse capture sidecar: {error}"))?;
-    sidecar.validate(&manifest)?;
+    let sidecar = verified_capture_sidecar(directory, &manifest)?;
     Ok(CommittedCapture {
         has_capture_gaps: !sidecar.timeline_gaps.is_empty(),
         has_asr_drops: sidecar.asr_dropped_frames.is_some(),
         manifest,
         directory: directory.to_path_buf(),
     })
+}
+
+fn verified_capture_sidecar(
+    directory: &Path,
+    manifest: &CaptureCommitManifest,
+) -> Result<CaptureSidecar, String> {
+    let (text, digest) = read_and_hash_regular_artifact(directory, &manifest.capture_sidecar_file)?;
+    if digest != manifest.capture_sidecar_sha256 {
+        return Err("committed recording artifact hash does not match the manifest".into());
+    }
+    let sidecar: CaptureSidecar = serde_json::from_str(&text)
+        .map_err(|error| format!("Failed to parse capture sidecar: {error}"))?;
+    sidecar.validate(manifest)?;
+    Ok(sidecar)
+}
+
+/// Checks the publication record. The exporter verifies the PCM file's length and digest as it copies.
+pub(crate) fn saved_wav_manifest(
+    directory: &Path,
+    session: &SessionId,
+) -> Result<CaptureCommitManifest, String> {
+    let manifest = read_manifest(directory, &format!("live-{session}.commit.json"))?;
+    if &manifest.session_id != session {
+        return Err("capture commit belongs to a different session".into());
+    }
+    verified_capture_sidecar(directory, &manifest)?;
+    Ok(manifest)
 }
 
 pub(crate) fn is_regular_artifact(path: &Path) -> bool {

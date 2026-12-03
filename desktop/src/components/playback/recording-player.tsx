@@ -1,5 +1,6 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { ArrowClockwise } from "@phosphor-icons/react/ArrowClockwise";
+import { DownloadSimple } from "@phosphor-icons/react/DownloadSimple";
 import { FileAudio } from "@phosphor-icons/react/FileAudio";
 import { FolderOpen } from "@phosphor-icons/react/FolderOpen";
 import { Pause } from "@phosphor-icons/react/Pause";
@@ -22,6 +23,7 @@ import { cn } from "@/lib/utils";
 type RecordingPlayerProps = {
   item: RecordingJobView;
   onOpen: (path: string) => void;
+  onSaveAudio?: () => void;
   onReveal: (path: string) => void;
   onReadyAudio?: (element: HTMLAudioElement | null) => void;
   onManualSeek?: () => void;
@@ -56,7 +58,7 @@ export function RecordingPlayer({
 }
 
 function RecordingTransport({
-  item, onOpen, onReveal, onReadyAudio, onManualSeek, onInteract, onFocusChange, recordingPath,
+  item, onOpen, onSaveAudio, onReveal, onReadyAudio, onManualSeek, onInteract, onFocusChange, recordingPath,
   pickedPlaybackPath, focusPlayButton, onPickedUnavailable, variant = "panel",
 }: RecordingPlayerProps & { onInteract: () => void; onFocusChange: (focused: boolean) => void; recordingPath?: string }) {
   const displayedSecondRef = useRef(0);
@@ -91,7 +93,16 @@ function RecordingTransport({
     if (focusPlayButton) playButton.current?.focus({ preventScroll: true });
   }, [focusPlayButton]);
 
-  if (!isTauri() || !recordingPath || (!sourcePath && !pickedPlaybackPath)) return null;
+  if (!isTauri()) return null;
+  const saveCopy = onSaveAudio && (
+    <Button onClick={onSaveAudio} size="sm" type="button" variant="outline">
+      <DownloadSimple data-icon="inline-start" />
+      Save WAV copy…
+    </Button>
+  );
+  if (!recordingPath || (!sourcePath && !pickedPlaybackPath)) {
+    return saveCopy ? <section aria-label="Recording actions" className="border-b px-5 py-3 sm:px-8">{saveCopy}</section> : null;
+  }
 
   function setDisplaySeconds(seconds: number) {
     const wholeSeconds = Math.floor(seconds);
@@ -280,6 +291,7 @@ function RecordingTransport({
         </div>
         {sourcePath && (
           <ButtonGroup aria-label="Recording actions">
+            {saveCopy}
             <Button
               aria-label={`Open recording ${item.name}`}
               onClick={() => onOpen(sourcePath)}
