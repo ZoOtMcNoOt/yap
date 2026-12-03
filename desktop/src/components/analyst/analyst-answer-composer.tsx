@@ -109,9 +109,7 @@ export function AnalystAnswerComposer({ available, authorityRevision }: { availa
 
         {analyst.error ? (
           <Alert variant="destructive">
-            <AlertDescription>
-              {analyst.error} Knowledge search and local controls are unchanged.
-            </AlertDescription>
+            <AlertDescription>{analyst.error}</AlertDescription>
           </Alert>
         ) : null}
 
