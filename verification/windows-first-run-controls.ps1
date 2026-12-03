@@ -13,6 +13,7 @@ using System.Runtime.InteropServices;
 public static class FirstRunWindow {
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr handle);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr handle, out uint pid);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string windowClass, string title);
 }
 '@
@@ -87,8 +88,34 @@ function Tab-To([string]$Name, $Type) {
     }
 }
 
-if ([FirstRunWindow]::GetForegroundWindow() -ne $window) { $null = [FirstRunWindow]::SetForegroundWindow($window) }
-Wait-Focused 'Welcome to Yap'
+function Wait-WelcomeFocus {
+    # The visible top-level HWND can precede its WebView2 document or an initial focus change.
+    $entry = @{ Ready = $false; Activation = 'not requested' }
+    try {
+        $null = Wait-For 'the rendered first-run workspace and its focused Welcome heading' {
+            if (-not $entry.Ready) {
+                $language = Find-Named $workspace 'Primary language' ([Windows.Automation.ControlType]::ComboBox)
+                if (-not $language -or $language.Current.IsOffscreen) { return $false }
+                $entry.Ready = $true
+                if ([FirstRunWindow]::GetForegroundWindow() -ne $window) {
+                    $entry.Activation = [FirstRunWindow]::SetForegroundWindow($window)
+                }
+            }
+            $focus = [Windows.Automation.AutomationElement]::FocusedElement
+            [FirstRunWindow]::GetForegroundWindow() -eq $window -and $focus -and
+                $focus.Current.Name -ceq 'Welcome to Yap' -and (Test-Heading $focus 1)
+        }
+    } catch {
+        $foreground = [FirstRunWindow]::GetForegroundWindow()
+        [uint32]$owner = 0
+        $null = [FirstRunWindow]::GetWindowThreadProcessId($foreground, [ref]$owner)
+        $focus = [Windows.Automation.AutomationElement]::FocusedElement
+        $windows = "workspace=$window (PID $AppPid), foreground=$foreground (PID $owner)"
+        $focused = "type=$($focus.Current.ControlType.ProgrammaticName), PID=$($focus.Current.ProcessId), Welcome=$($focus.Current.Name -ceq 'Welcome to Yap')"
+        throw "First-run focus failed. Language observed=$($entry.Ready), activation=$($entry.Activation), $windows, focus: $focused."
+    }
+}
+Wait-WelcomeFocus
 if ($Route -eq 'recovery') {
     Tab-To 'Retry setup check' ([Windows.Automation.ControlType]::Button)
     $preference = Join-Path $env:YAP_APP_DATA_DIR 'primary-language.json'

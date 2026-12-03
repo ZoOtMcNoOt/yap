@@ -1,3 +1,4 @@
+import type { currentHistoryCalendar } from "@/lib/display-format";
 import type { TranscriptHistoryEntry } from "@/history-model";
 
 export type HistoryEntryActions = {
@@ -15,6 +16,8 @@ export type HistoryEntryActions = {
 export type HistoryPanelProps = Omit<HistoryEntryActions, "onHide"> & {
   authorityRevision: string;
   onHide: (entry: TranscriptHistoryEntry, beforeRemoval: () => void) => Promise<void>;
+  calendar: ReturnType<typeof currentHistoryCalendar>;
+  captureTitles: ReadonlyMap<string, string>;
   entries: TranscriptHistoryEntry[];
   catalogState?: "loading" | "ready" | "error";
   onRetryCatalog?: () => void;

@@ -99,14 +99,6 @@ export function serverCanRouteImportedRecording(
   );
 }
 
-export function serverCanRouteLive(
-  snapshot: ServerConnectionSnapshot | null | undefined,
-) {
-  return (
-    snapshot?.state === "ready" && snapshot.capabilities?.liveStreaming === true
-  );
-}
-
 export function catalogSupportsMode(
   catalog: AsrCapabilityCatalog | null | undefined,
   languageBcp47: string,

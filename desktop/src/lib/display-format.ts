@@ -1,3 +1,4 @@
+import { historyEntryTime } from "@/history-model";
 import type { ServerConnectionSnapshot } from "@/server";
 
 const retryClock = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" });
@@ -14,11 +15,6 @@ function localDayKey(date: Date) {
     String(date.getMonth() + 1).padStart(2, "0"),
     String(date.getDate()).padStart(2, "0"),
   ].join("-");
-}
-
-function historyEntryTime(entry: { createdAt: string }) {
-  const time = Date.parse(entry.createdAt);
-  return Number.isFinite(time) ? time : 0;
 }
 
 export function formatElapsed(seconds: number) {

@@ -152,7 +152,7 @@ fn list_history_sources_from_dir_at_while_owned(
                 source_path: stable_existing_path_string(&audio),
                 output_path: stable_existing_path_string(&output),
                 created_at_ms: committed_at_ms(&committed.manifest.committed_at_utc),
-                warning: super::with_capture_gap_warning(warning, Some(&committed)),
+                warning: super::with_capture_warning(warning, false, Some(&committed)),
                 capture_commit_path: Some(stable_existing_path_string(&dir.join(format!(
                     "live-{}.commit.json",
                     committed.manifest.session_id

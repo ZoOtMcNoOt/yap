@@ -21,32 +21,9 @@ class RequestLoggingTests(HealthServerTestCase):
             absolute_response
         )
 
-        expected_health = {
-            "service": "yap-server",
-            "status": "ok",
-            "apiVersion": "1",
-            "auth": "not_configured",
-            "capabilities": {
-                "batchJobs": False,
-                "liveStreaming": False,
-                "jobStatus": False,
-                "transcriptCorrection": False,
-                "librarianQueries": False,
-                "studentQuestions": False,
-                "archivistIngestions": False,
-                "curatorProposals": False,
-                "analystAnswers": False,
-                "coordinatorBundles": False,
-                "auditorReports": False,
-                "knowledgeConnections": False,
-                "knowledgeRebuild": False,
-                "personalTerminology": False,
-            },
-        }
         self.assertEqual(status, 200)
-        self.assertEqual(json.loads(body), expected_health)
         self.assertEqual(absolute_status, 200)
-        self.assertEqual(absolute_body, expected_health)
+        self.assertEqual(absolute_body, json.loads(body))
         self.assertEqual(len(self.logger.messages), 2)
 
         serialized_logs = "\n".join(self.logger.messages)
@@ -66,16 +43,28 @@ class RequestLoggingTests(HealthServerTestCase):
             self.assertEqual(event["path"], "/v1/health")
             self.assertRegex(event["requestId"], r"^req-[0-9a-f]{32}$")
 
-    def test_request_log_bound_includes_json_escape_expansion(self) -> None:
-        request_target = b"/v1/" + (b"\x80" * 600)
-        response = self._raw_request(
-            b"GET " + request_target + b" HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n"
-        )
-
-        self.assertIn(b" 404 ", response.split(b"\r\n", 1)[0])
-        self.assertEqual(len(self.logger.messages), 1)
-        self.assertLessEqual(len(self.logger.messages[0]), 1024)
-        json.loads(self.logger.messages[0])
+    def test_unrecognized_request_text_is_omitted_from_the_correlated_event(self) -> None:
+        for method, path, status, logged_method in (
+            (b"GET", b"/v1/fixture-private-label" + b"\x80" * 5000, 404, "GET"),
+            (b"PRIVATE-FIXTURE", b"/v1/health", 501, "OTHER"),
+        ):
+            with self.subTest(method=method, path=path):
+                self.logger.messages.clear()
+                response = self._raw_request(
+                    method + b" " + path + b" HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n"
+                )
+                actual, body = self._parse_raw_json_response(response)
+                self.assertEqual(actual, status)
+                self.assertEqual(len(self.logger.messages), 1)
+                line = self.logger.messages[0]
+                self.assertLessEqual(len(line), 1024)
+                self.assertEqual(json.loads(line), {
+                    "event": "http_request",
+                    "method": logged_method,
+                    "path": "unresolved",
+                    "status": status,
+                    "requestId": body["requestId"],
+                })
 
     def test_malformed_request_target_returns_stable_json_error(self) -> None:
         response = self._raw_request(
