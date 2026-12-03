@@ -203,8 +203,8 @@ pub(crate) fn ensure_surface_for(
     if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
         ensure_dimensions(&window, width, height)?;
         position(app, &window, width)?;
-        apply_visible_region(&window, width, height)?;
         IDLE_COLLAPSED_ACTIVE.store(surface == "collapsed", Ordering::Release);
+        apply_visible_region(&window, width, height)?;
         // Refreshing a visible pill does not need to map or activate it again.
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         if window.is_visible().unwrap_or(false) {
@@ -241,9 +241,9 @@ pub(crate) fn ensure_surface_for(
     window
         .set_focusable(true)
         .map_err(|err| format!("Failed to make live overlay keyboard accessible: {err}"))?;
+    IDLE_COLLAPSED_ACTIVE.store(surface == "collapsed", Ordering::Release);
     make_system_window(&window)?;
     apply_visible_region(&window, width, height)?;
-    IDLE_COLLAPSED_ACTIVE.store(surface == "collapsed", Ordering::Release);
     position(app, &window, width)?;
     #[cfg(target_os = "linux")]
     show_overlay(&window)?;
@@ -352,7 +352,12 @@ pub(crate) fn sync_reveal(app: &tauri::AppHandle) {
         return;
     }
     OVERLAY_REVEALED.store(revealed, Ordering::Release);
-    // A retracted strip must not eat clicks meant for the desktop beneath it.
+    #[cfg(target_os = "linux")]
+    if let Err(error) = with_gtk_overlay(&window, refresh_x11_shape) {
+        crate::diagnostics::log(&error);
+    }
+    // X11 window managers can derive frame input from the current bounds.
+    // Set input after restoring the visible area on reveal.
     let _ = window.set_ignore_cursor_events(!revealed);
     crate::live::events::emit_overlay_session(app, &view);
 }
@@ -604,7 +609,16 @@ fn create_region_with_corner_radius(
     Ok(region)
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "linux")]
+fn apply_visible_region(
+    window: &tauri::WebviewWindow,
+    _window_width: f64,
+    _window_height: f64,
+) -> Result<(), String> {
+    with_gtk_overlay(window, refresh_x11_shape)
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
 fn apply_visible_region(
     _window: &tauri::WebviewWindow,
     _window_width: f64,
@@ -694,7 +708,82 @@ fn show_overlay(window: &tauri::WebviewWindow) -> Result<(), String> {
         .map_err(|err| format!("Failed to show live overlay: {err}"))
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "linux")]
+fn refresh_x11_shape(
+    _window: &tauri::WebviewWindow,
+    gtk: &gtk::ApplicationWindow,
+) -> tauri::Result<()> {
+    use gtk::prelude::*;
+    if let Some(surface) = gtk.window().filter(|w| w.is::<gdkx11::X11Window>()) {
+        sync_x11_shape(&surface);
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn is_retracted() -> bool {
+    IDLE_COLLAPSED_ACTIVE.load(Ordering::Acquire) && !is_revealed()
+}
+
+#[cfg(target_os = "linux")]
+fn sync_x11_shape(surface: &gtk::gdk::Window) {
+    // A noncomposited X11 desktop paints transparent pixels black. Leave the
+    // retracted HUD mapped for keyboard focus and the native edge monitor.
+    let retracted = is_retracted();
+    if retracted && !surface.screen().is_composited() && !surface.is_shaped() {
+        surface.shape_combine_region(Some(&gtk::cairo::Region::create()), 0, 0);
+    } else if !retracted && surface.is_shaped() {
+        // Restoring the bounds at rest can let the window manager's frame
+        // intercept clicks even when the client has an empty input shape.
+        surface.shape_combine_region(None, 0, 0);
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn make_system_window(window: &tauri::WebviewWindow) -> Result<(), String> {
+    use gtk::{glib, prelude::*};
+
+    fn watch_screen(gtk: &gtk::ApplicationWindow) {
+        let Some(surface) = gtk.window().filter(|w| w.is::<gdkx11::X11Window>()) else {
+            return;
+        };
+        surface.screen().connect_closure(
+            "composited-changed",
+            false,
+            glib::closure_local!(@watch surface => move |_screen: gtk::gdk::Screen| {
+                sync_x11_shape(&surface);
+            }),
+        );
+        // The window manager can install its frame after the initial client
+        // input shape. A new resting window has no previous animation to show.
+        if is_retracted() {
+            surface.shape_combine_region(Some(&gtk::cairo::Region::create()), 0, 0);
+        }
+    }
+    with_gtk_overlay(window, |_, gtk| {
+        gtk.connect_configure_event(|widget, event| {
+            if let Some(surface) = widget.window().filter(|w| w.is::<gdkx11::X11Window>()) {
+                // Xfwm derives frame input on shape notifications; it can keep
+                // the old strip even after the expanded surface is visible.
+                let (w, h) = if is_revealed() { event.size() } else { (1, 1) };
+                let bounds = gtk::cairo::RectangleInt::new(0, 0, w as i32, h as i32);
+                surface.input_shape_combine_region(
+                    &gtk::cairo::Region::create_rectangle(&bounds),
+                    0,
+                    0,
+                );
+            }
+            false
+        });
+        gtk.connect_realize(watch_screen);
+        if gtk.is_realized() {
+            watch_screen(gtk);
+        }
+        Ok(())
+    })
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
 fn make_system_window(_window: &tauri::WebviewWindow) -> Result<(), String> {
     Ok(())
 }

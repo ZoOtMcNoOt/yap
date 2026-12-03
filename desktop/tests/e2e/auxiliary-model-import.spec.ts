@@ -3,13 +3,18 @@ import { installRecordingJourneyBridge } from "./recording-journey-bridge";
 
 type DetectorReply = "cancel" | "cancelAfterExternalInstall" | "cancelWithDelayedStatus" | "wrongFile" | "import" | "damaged" | "removed" | "delayedDamage";
 
-async function openModelSettings(page: Page, initial: "missing" | "corrupted" | "ready", replies: DetectorReply[]) {
+async function openModelSettings(
+  page: Page, initial: "missing" | "corrupted" | "ready", replies: DetectorReply[],
+  statusFailures: Record<string, number> = {},
+) {
   await installRecordingJourneyBridge(page, "complete");
-  await page.addInitScript(({ initial, replies }) => {
+  await page.addInitScript(({ initial, replies, statusFailures }) => {
     const host = window as unknown as {
       __TAURI_INTERNALS__: { invoke(command: string, args?: unknown): Promise<unknown> };
+      __modelCalls: string[];
     };
     const original = host.__TAURI_INTERNALS__.invoke;
+    host.__modelCalls = [];
     let detectorStatus: "missing" | "corrupted" | "ready" = initial;
     let vadStatus = "missing";
     let delayNextDetectorStatus = false;
@@ -17,6 +22,11 @@ async function openModelSettings(page: Page, initial: "missing" | "corrupted" | 
       id, status, revision: "fixture", expectedBytes: 16, modelPath: "", installActive: false,
     });
     host.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      if (command.startsWith("silero_vad_") || command.startsWith("acoustic_language_detector_")) host.__modelCalls.push(command);
+      if (statusFailures[command] > 0) {
+        statusFailures[command]--;
+        throw new Error("/private/model-directory");
+      }
       if (command === "acoustic_language_detector_status") {
         const observed = view("detector", detectorStatus);
         if (delayNextDetectorStatus) {
@@ -51,12 +61,13 @@ async function openModelSettings(page: Page, initial: "missing" | "corrupted" | 
       }
       return original(command, args);
     };
-  }, { initial, replies });
+  }, { initial, replies, statusFailures });
   await page.goto("/");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const settings = page.getByRole("dialog", { name: "Settings" });
   await settings.getByRole("button", { name: "System", exact: true }).click();
-  if (initial !== "corrupted") await settings.getByRole("button", { name: "Advanced", exact: true }).click();
+  const advanced = settings.getByRole("button", { name: "Advanced", exact: true });
+  if (await advanced.getAttribute("aria-expanded") !== "true") await advanced.click();
   return settings;
 }
 
@@ -160,4 +171,32 @@ test("finishing detector verification leaves keyboard focus at the setting the u
   await page.evaluate(() => window.dispatchEvent(new Event("finish-verification")));
   await expect(row.getByRole("alert")).toContainText("The installed detector failed verification.");
   await expect(other).toBeFocused();
+});
+
+test("retrying an unreadable local model status checks only that model and preserves keyboard focus", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 480 });
+  const languageStatus = "acoustic_language_detector_status";
+  const speechStatus = "silero_vad_status";
+  const settings = await openModelSettings(page, "ready", [], { [languageStatus]: 2, [speechStatus]: 1 });
+  const language = settings.getByRole("group", { name: "Automatic language switching" });
+  const speech = settings.getByRole("group", { name: "Speech detection" });
+  for (const row of [language, speech]) {
+    await expect(row.getByRole("status")).toContainText("Status unavailable");
+    await expect(row.getByRole("button")).toHaveCount(1);
+  }
+
+  const retry = language.getByRole("button", { name: "Check again" });
+  await retry.press("Enter");
+  await expect(language.getByRole("status")).toContainText("Status unavailable");
+  await expect(retry).toBeFocused();
+  await retry.press("Enter");
+  await expect(language.getByRole("button", { name: "Verify" })).toBeFocused();
+  await expect(language.getByText("Speech detection status unavailable")).toBeVisible();
+
+  await speech.getByRole("button", { name: "Check again" }).press("Enter");
+  await expect(speech.getByRole("button", { name: "Install" })).toBeFocused();
+  await expect(language.getByText("Needs speech detection")).toBeVisible();
+  await expect(settings.getByText("/private/model-directory")).toHaveCount(0);
+  const calls = await page.evaluate(() => (window as unknown as { __modelCalls: string[] }).__modelCalls);
+  expect(calls.sort()).toEqual([languageStatus, languageStatus, languageStatus, speechStatus, speechStatus].sort());
 });
