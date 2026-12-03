@@ -72,83 +72,67 @@ TERMINOLOGY_RECORD_PATH = re.compile(
 )
 
 
-def allowed_methods(path: str) -> frozenset[str] | None:
-    if path in PURPOSE_CONTROL_PATHS:
-        return frozenset({"POST"})
-    if path in {"/v1/knowledge/rollbacks", "/v1/knowledge/embedding-preparations"}:
-        return frozenset({"POST"})
-    if path in {
-        "/v1/knowledge/concepts",
-        "/v1/knowledge/connections",
-        "/v1/knowledge/connection-proposals",
-    }:
-        return frozenset({"GET"})
-    if path in {"/v1/knowledge/publications", "/v1/knowledge/source-preparations"}:
-        return frozenset({"GET", "POST"})
-    if path == "/v1/knowledge/connection-proposal":
-        return frozenset({"GET", "DELETE"})
-    if path == TERMINOLOGY_SCOPES_PATH:
-        return frozenset({"GET"})
-    if path == TERMINOLOGY_PATH:
-        return frozenset({"GET", "POST"})
-    if TERMINOLOGY_RECORD_PATH.fullmatch(path):
-        return frozenset({"GET", "PUT", "DELETE"})
-    if path == "/v1/health":
-        return frozenset({"GET"})
-    if path == "/v1/asr/capabilities":
-        return frozenset({"GET"})
-    if path == LID_PREFLIGHT_PATH:
-        return frozenset({"POST"})
-    if LID_PREFLIGHT_CANCEL_PATH.fullmatch(path):
-        return frozenset({"DELETE"})
-    if path == TRANSCRIPT_CORRECTIONS_PATH:
-        return frozenset({"POST"})
-    if TRANSCRIPT_CORRECTION_PATH.fullmatch(path):
-        return frozenset({"DELETE", "GET"})
-    if path == LIBRARIAN_QUERIES_PATH:
-        return frozenset({"POST"})
-    if LIBRARIAN_QUERY_PATH.fullmatch(path):
-        return frozenset({"DELETE", "GET"})
-    if path == STUDENT_QUESTIONS_PATH:
-        return frozenset({"POST"})
-    if STUDENT_QUESTION_PATH.fullmatch(path):
-        return frozenset({"DELETE", "GET"})
-    if path == ARCHIVIST_INGESTIONS_PATH:
-        return frozenset({"POST"})
-    if ARCHIVIST_INGESTION_PATH.fullmatch(path):
-        return frozenset({"DELETE", "GET"})
-    if path == CURATOR_PROPOSALS_PATH:
-        return frozenset({"POST"})
-    if CURATOR_PROPOSAL_PATH.fullmatch(path):
-        return frozenset({"DELETE", "GET"})
-    if path == ANALYST_ANSWERS_PATH:
-        return frozenset({"POST"})
-    if ANALYST_ANSWER_PATH.fullmatch(path):
-        return frozenset({"DELETE", "GET"})
-    if path == COORDINATOR_BUNDLES_PATH:
-        return frozenset({"POST"})
-    if COORDINATOR_BUNDLE_PATH.fullmatch(path):
-        return frozenset({"DELETE", "GET"})
-    if path == AUDITOR_REPORTS_PATH:
-        return frozenset({"POST"})
-    if AUDITOR_REPORT_PATH.fullmatch(path):
-        return frozenset({"DELETE", "GET"})
-    if path == "/v1/jobs":
-        return frozenset({"POST"})
-    if JOB_PATH.fullmatch(path):
-        return frozenset({"DELETE", "GET"})
-    if RESULT_PATH.fullmatch(path):
-        return frozenset({"GET"})
-    if SPEAKER_RESULT_PATH.fullmatch(path):
-        return frozenset({"GET"})
-    if CHUNK_PATH.fullmatch(path):
-        return frozenset({"PUT"})
-    if COMMIT_PATH.fullmatch(path):
-        return frozenset({"POST"})
-    if STAGES_PATH.fullmatch(path):
-        return frozenset({"GET"})
-    if STAGE_RETRY_PATH.fullmatch(path):
-        return frozenset({"POST"})
-    if path == "/v1/live":
-        return frozenset({"GET"})
+_GET = frozenset({"GET"})
+_POST = frozenset({"POST"})
+_PUT = frozenset({"PUT"})
+_DELETE = frozenset({"DELETE"})
+_READ_OR_CREATE = _GET | _POST
+_READ_OR_DELETE = _GET | _DELETE
+
+_STATIC_METHODS = {
+    "/v1/health": _GET,
+    "/v1/asr/capabilities": _GET,
+    "/v1/jobs": _POST,
+    "/v1/live": _GET,
+    LID_PREFLIGHT_PATH: _POST,
+    TRANSCRIPT_CORRECTIONS_PATH: _POST,
+    LIBRARIAN_QUERIES_PATH: _POST,
+    STUDENT_QUESTIONS_PATH: _POST,
+    ARCHIVIST_INGESTIONS_PATH: _POST,
+    CURATOR_PROPOSALS_PATH: _POST,
+    ANALYST_ANSWERS_PATH: _POST,
+    COORDINATOR_BUNDLES_PATH: _POST,
+    AUDITOR_REPORTS_PATH: _POST,
+    TERMINOLOGY_PATH: _READ_OR_CREATE,
+    TERMINOLOGY_SCOPES_PATH: _GET,
+    "/v1/knowledge/rollbacks": _POST,
+    "/v1/knowledge/embedding-preparations": _POST,
+    "/v1/knowledge/concepts": _GET,
+    "/v1/knowledge/connections": _GET,
+    "/v1/knowledge/connection-proposals": _GET,
+    "/v1/knowledge/connection-proposal": _READ_OR_DELETE,
+    "/v1/knowledge/publications": _READ_OR_CREATE,
+    "/v1/knowledge/source-preparations": _READ_OR_CREATE,
+    **dict.fromkeys(PURPOSE_CONTROL_PATHS, _POST),
+}
+
+_DYNAMIC_ROUTES = (
+    (JOB_PATH, "/v1/jobs/{jobId}", _READ_OR_DELETE),
+    (STAGES_PATH, "/v1/jobs/{jobId}/stages", _GET),
+    (STAGE_RETRY_PATH, "/v1/jobs/{jobId}/stages/{stage}/retry", _POST),
+    (RESULT_PATH, "/v1/jobs/{jobId}/result", _GET),
+    (SPEAKER_RESULT_PATH, "/v1/jobs/{jobId}/speaker-result", _GET),
+    (CHUNK_PATH, "/v1/jobs/{jobId}/chunks/{trackId}/{sequenceStart}-{sequenceEnd}", _PUT),
+    (COMMIT_PATH, "/v1/jobs/{jobId}/commit", _POST),
+    (LID_PREFLIGHT_CANCEL_PATH, "/v1/lid/preflights/{requestId}", _DELETE),
+    (TRANSCRIPT_CORRECTION_PATH, "/v1/transcript-corrections/{requestId}", _READ_OR_DELETE),
+    (LIBRARIAN_QUERY_PATH, "/v1/librarian-queries/{requestId}", _READ_OR_DELETE),
+    (STUDENT_QUESTION_PATH, "/v1/student-questions/{requestId}", _READ_OR_DELETE),
+    (ARCHIVIST_INGESTION_PATH, "/v1/archivist-ingestions/{requestId}", _READ_OR_DELETE),
+    (CURATOR_PROPOSAL_PATH, "/v1/curator-proposals/{requestId}", _READ_OR_DELETE),
+    (ANALYST_ANSWER_PATH, "/v1/analyst-answers/{requestId}", _READ_OR_DELETE),
+    (COORDINATOR_BUNDLE_PATH, "/v1/coordinator-bundles/{requestId}", _READ_OR_DELETE),
+    (AUDITOR_REPORT_PATH, "/v1/auditor-reports/{requestId}", _READ_OR_DELETE),
+    (TERMINOLOGY_RECORD_PATH, "/v1/terminology/{recordId}", _READ_OR_DELETE | _PUT),
+)
+
+
+def resolve_route(path: str) -> tuple[str, frozenset[str]] | None:
+    """Return the registered path template and allowed methods."""
+    methods = _STATIC_METHODS.get(path)
+    if methods is not None:
+        return path, methods
+    for pattern, template, methods in _DYNAMIC_ROUTES:
+        if pattern.fullmatch(path):
+            return template, methods
     return None
