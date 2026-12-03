@@ -309,8 +309,8 @@ function Read-TranscriptRegion($Region) {
   return ($leaves | ForEach-Object { $_.Current.Name }) -join " "
 }
 
-function Wait-FindState([string]$Description, [scriptblock]$Observe, [switch]$PassThru) {
-  $timer = [Diagnostics.Stopwatch]::StartNew()
+function Wait-FindState([string]$Description, [scriptblock]$Observe, [switch]$PassThru,
+                        [Diagnostics.Stopwatch]$Timer = [Diagnostics.Stopwatch]::StartNew()) {
   do {
     if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus while checking $Description." }
     try {
@@ -787,31 +787,43 @@ foreach ($number in $missing) {
 }
 foreach ($number in 2, 1) {
   if ($number -eq 1) {
+    if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The correction review lost foreground before locating the revision selector." }
     $selector = Wait-Control "Accepted revision" ([Windows.Automation.ControlType]::ComboBox)
-    if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The correction review lost focus before choosing an earlier revision." }
-    $disclosure = $selector.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
-    if ($disclosure.Current.ExpandCollapseState -ne [Windows.Automation.ExpandCollapseState]::Collapsed) {
-      $disclosure.Collapse()
-    }
-    Wait-FindState "the accepted revision selector to close before keyboard selection" {
-      $disclosure.Current.ExpandCollapseState -eq [Windows.Automation.ExpandCollapseState]::Collapsed
-    }
-    # Revisions are ordered newest first. End selects revision 1 on the closed native select.
+    if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The correction review lost foreground before focusing the revision selector." }
     Focus-HistoryControl $selector
-    [Windows.Forms.SendKeys]::SendWait("{END}")
+    $disclosure = $selector.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $step = "opening the revision list"
     try {
+      if ($disclosure.Current.ExpandCollapseState -eq [Windows.Automation.ExpandCollapseState]::Collapsed) {
+        if (-not $selector.Current.HasKeyboardFocus -or [HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) {
+          throw "The correction review lost selector focus before opening the revision list."
+        }
+        [Windows.Forms.SendKeys]::SendWait("%{DOWN}")
+      }
+      Wait-FindState "the Accepted revision list to open" {
+        $disclosure.Current.ExpandCollapseState -eq [Windows.Automation.ExpandCollapseState]::Expanded
+      } -Timer $timer
+      $step = "choosing the oldest revision"
+      if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The revision list lost foreground before End." }
+      [Windows.Forms.SendKeys]::SendWait("{END}")
+      if ($disclosure.Current.ExpandCollapseState -eq [Windows.Automation.ExpandCollapseState]::Expanded) {
+        if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The revision list lost foreground before Enter." }
+        [Windows.Forms.SendKeys]::SendWait("{ENTER}")
+      }
+      $step = "confirming the saved revision"
       Wait-FindState "revision 1 selected with the revision list closed" {
         $selector = Find-Control "Accepted revision" ([Windows.Automation.ControlType]::ComboBox)
         $saved = Find-Control "Saved accepted revision 1" ([Windows.Automation.ControlType]::Text)
         $selector -and (Show-HistoryControl $saved) -and
           $selector.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Current.ExpandCollapseState -eq [Windows.Automation.ExpandCollapseState]::Collapsed
-      }
+      } -Timer $timer
     } catch {
       $selector = Find-Control "Accepted revision" ([Windows.Automation.ControlType]::ComboBox)
       $state = if ($selector) { $selector.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Current.ExpandCollapseState }
       $previous = Find-Control "Saved accepted revision 2" ([Windows.Automation.ControlType]::Text)
       $first = Find-Control "Saved accepted revision 1" ([Windows.Automation.ControlType]::Text)
-      Write-Host "After End on Accepted revision: selector=$([bool]$selector), focused=$($selector -and $selector.Current.HasKeyboardFocus), popup=$state, revision1=$([bool]$first), revision2=$([bool]$previous)."
+      Write-Host "While ${step}: selector=$([bool]$selector), focused=$($selector -and $selector.Current.HasKeyboardFocus), popup=$state, revision1=$([bool]$first), revision2=$([bool]$previous)."
       throw
     }
     Write-Host "Confirmed saved revision 1 with the revision list closed."
