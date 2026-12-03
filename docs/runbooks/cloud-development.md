@@ -178,6 +178,20 @@ excess size fail startup with redacted errors. Labels are readable text up to
 claim automatic directory synchronization. Keep policy/credential files outside
 source control and apply the organization's actual access policy before deployment.
 
+### Rehearse a terminology restore
+
+Use a private scratch cluster and synthetic terms. Stop or drain every writer to the canonical database and the identity store for the recovery point. Preserve the versioned records, deletion tombstones, frozen snapshots and job bindings together in a PostgreSQL logical backup. For the SQLite identity adapter, take a consistent SQLite backup separately. A blank identity directory loses previously recorded access decisions. Keep the operator-approved **current** shared policy, identity registration and private connection configuration available independently.
+
+With PostgreSQL client service aliases pointing at the intended source and a **new empty** destination, run the following commands. Keep credentials in the operator's private client configuration, and keep the archive outside the repository. The destination needs the database roles that own the objects or hold grants and any extensions used by the source. The disposable rehearsal used one owner role on both clusters.
+
+```bash
+umask 077
+pg_dump --dbname="service=$source_service" --format=custom --file="$private_dir/terms.dump"
+pg_restore --dbname="service=$restore_service" --exit-on-error --single-transaction "$private_dir/terms.dump"
+```
+
+Keep the restored service isolated while reconciling any withdrawals and deletions recorded after the backup. Configure its private DSN for the destination, restore current identity admission state, and install the current team policy before startup. With two independently owned scopes, verify exact IDs and versions, a deleted term, an existing frozen binding, a permitted read and a denied write. Check both a former member and a separately revoked principal. Use a disposable record for the final stale-version and successful edit checks. [Two-cluster rehearsal and limits](../evidence/shared-terminology/2026-10-03-verification.md#fresh-cluster-restore)
+
 ## Enable knowledge connections on a private server
 
 Configure organization authentication, the canonical knowledge database and the
