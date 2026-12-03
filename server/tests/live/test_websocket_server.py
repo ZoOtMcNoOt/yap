@@ -281,12 +281,20 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
             self.assertEqual(connection.subprotocol, LIVE_SUBPROTOCOL)
             _send_json(connection, chunk)
             connection.send(payload)
+
+        with self._connect() as connection:
+            _send_json(connection, start)
+            resumed = _recv_json(connection)
+            self.assertEqual(
+                (resumed["eventType"], resumed["eventSequence"]),
+                ("session.accepted", 1),
+            )
             ping = _ping_event(2)
             _send_json(connection, ping)
             pong = _recv_json(connection)
             self.assertEqual(
                 (pong["eventType"], pong["eventSequence"], pong["nonce"]),
-                ("pong", 1, "ping-1"),
+                ("pong", 2, "ping-1"),
             )
             _send_json(connection, ping)
             with self.assertRaises(TimeoutError):
@@ -295,14 +303,14 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
         with self._connect() as connection:
             _send_json(connection, start)
             accepted = _recv_json(connection)
-            self.assertEqual(accepted["eventSequence"], 2)
+            self.assertEqual(accepted["eventSequence"], 3)
             _send_json(connection, chunk)
             connection.send(payload)
             _send_json(connection, _ping_event(3, nonce="reconnected"))
             pong = _recv_json(connection)
             self.assertEqual(
                 (pong["eventSequence"], pong["nonce"]),
-                (3, "reconnected"),
+                (4, "reconnected"),
             )
 
             conflicting_payload = b"\x02\x00" * 160
