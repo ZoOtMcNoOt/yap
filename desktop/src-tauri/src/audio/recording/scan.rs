@@ -33,9 +33,7 @@ pub fn scan_recordings(directory: &Path) -> Result<RecordingScan, String> {
         let Some(session) = session_from_commit_artifact(name) else {
             continue;
         };
-        match read_manifest(directory, name)
-            .and_then(|manifest| validate_committed_capture(directory, manifest))
-        {
+        match read_committed_capture(directory, &session) {
             Ok(committed) => scan.complete.push(committed),
             Err(complete_error) => match read_recovered_partial_capture(directory, &session) {
                 Ok(_) => scan.recovered_partial.push(RecoveredPartialCapture {
@@ -127,11 +125,14 @@ pub(crate) fn read_recovered_partial_capture(
     Ok(commit)
 }
 
-fn validate_committed_capture(
+pub(crate) fn read_committed_capture(
     directory: &Path,
-    manifest: CaptureCommitManifest,
+    session: &SessionId,
 ) -> Result<CommittedCapture, String> {
-    manifest.validate()?;
+    let manifest = read_manifest(directory, &format!("live-{session}.commit.json"))?;
+    if &manifest.session_id != session {
+        return Err("capture commit session does not match its file name".into());
+    }
     let mut audio = open_regular_artifact(directory, &manifest.audio_file)?;
     let mut sidecar = open_regular_artifact(directory, &manifest.capture_sidecar_file)?;
     if audio
