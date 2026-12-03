@@ -3,6 +3,7 @@ from __future__ import annotations
 import array
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
+from dataclasses import replace
 import json
 from pathlib import Path
 import socket
@@ -11,9 +12,15 @@ import threading
 import unittest
 
 from yap_server.auth import PrincipalKey
-from yap_server.pools.batch_contract import ProviderServiceUnavailable
+from yap_server.pools.batch_contract import (
+    ProviderServiceUnavailable,
+    WorkerContainmentError,
+    WorkerExecutionError,
+)
 from yap_server.pools.cohere_admission import CohereLease, current_lease
 from yap_server.pools.vllm_transcription_client import VllmTranscriptionClient
+
+from .batch_asr_fixtures import test_lock as _lock
 
 
 @contextmanager
@@ -29,6 +36,78 @@ def endpoint():
     hasattr(socket.socket, "recvmsg"), "Unix supervisor transport required"
 )
 class SupervisedRecordingTransportTests(unittest.TestCase):
+    def test_startup_uses_one_private_identity_and_idle_receipt(self):
+        lock = replace(
+            _lock(),
+            runtime_overlay_packages=(("vllm", "test"),),
+            runtime_reported_serving_version="fixture-version",
+        )
+        endpoint = "http://127.0.0.1:8000"
+        identity = dict(
+            schemaVersion=1,
+            outcome="inspected",
+            providerGeneration=1,
+            modelId=lock.model_id,
+            servingVersion="fixture-version",
+            endpoint=endpoint,
+            idle=True,
+        )
+        observations = [
+            ({}, None),
+            ({"providerGeneration": 2}, None),
+            ({"modelId": "other-model"}, WorkerExecutionError),
+            ({"servingVersion": "other-version"}, WorkerExecutionError),
+            ({"endpoint": "http://127.0.0.1:8001"}, ProviderServiceUnavailable),
+            ({"idle": False}, WorkerContainmentError),
+            ({"idle": 1}, ProviderServiceUnavailable),
+        ]
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            closing(socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)) as supervisor,
+            ThreadPoolExecutor(max_workers=1) as workers,
+        ):
+            path = Path(directory) / "admission.sock"
+            supervisor.bind(str(path))
+            path.chmod(0o600)
+            supervisor.listen()
+            supervisor.settimeout(3)
+
+            def inspect():
+                for changes, _ in observations:
+                    channel, _ = supervisor.accept()
+                    with channel, channel.makefile("rb") as requests:
+                        channel.settimeout(3)
+                        self.assertEqual(
+                            json.loads(requests.readline()),
+                            {"schemaVersion": 1, "command": "inspect"},
+                        )
+                        channel.sendall(
+                            json.dumps({**identity, **changes}).encode() + b"\n"
+                        )
+
+            server = workers.submit(inspect)
+
+            def no_direct_management_connection(*_args):
+                self.fail(
+                    "supervised readiness contacted the numeric endpoint directly"
+                )
+
+            client = VllmTranscriptionClient(
+                endpoint=endpoint,
+                api_key="fixture-only",
+                timeout_seconds=1,
+                admission_socket=path,
+                connection_factory=no_direct_management_connection,
+            )
+            for changes, error in observations:
+                with self.subTest(changes=changes):
+                    if error is None:
+                        client.verify_ready(lock, require_idle=True)
+                    else:
+                        with self.assertRaises(error):
+                            client.verify_ready(lock, require_idle=True)
+            server.result(3)
+
     def exercise_admission(
         self, *, wrong_peer=False, interrupted=False, wrong_generation=False
     ):
@@ -156,7 +235,7 @@ class SupervisedRecordingTransportTests(unittest.TestCase):
                         endpoint=f"http://{host}:{port}",
                         api_key="fixture-key",
                         timeout_seconds=3,
-                        supervised=True,
+                        admission_socket=path,
                     )
                     token = current_lease.set(lease)
                     try:
@@ -175,10 +254,6 @@ class SupervisedRecordingTransportTests(unittest.TestCase):
                             with self.assertRaises(ProviderServiceUnavailable):
                                 transcribe()
                         elif interrupted:
-                            from yap_server.pools.batch_contract import (
-                                WorkerExecutionError,
-                            )
-
                             with self.assertRaises(WorkerExecutionError):
                                 transcribe()
                         else:

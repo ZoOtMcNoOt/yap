@@ -66,6 +66,7 @@ def _exchange(
     request: dict,
     *,
     expect_fd: bool = False,
+    timeout: float = _TIMEOUT,
 ) -> tuple[dict, socket.socket | None]:
     descriptors = array.array("i")
     try:
@@ -75,8 +76,8 @@ def _exchange(
         )
         if len(request_frame) > _MAX_FRAME:
             raise _unavailable()
-        deadline = time.monotonic() + _TIMEOUT
-        channel.settimeout(_TIMEOUT)
+        deadline = time.monotonic() + timeout
+        channel.settimeout(timeout)
         channel.sendall(request_frame)
         response = bytearray()
         while len(response) < _MAX_FRAME and not response.endswith(b"\n"):
@@ -100,6 +101,8 @@ def _exchange(
             bytes(response), field="supervisor reply"
         )
         expected_keys = {"schemaVersion", "outcome", "providerGeneration"}
+        if request["command"] == "inspect" and reply.get("outcome") == "inspected":
+            expected_keys.update(("modelId", "servingVersion", "endpoint", "idle"))
         if reply.get("outcome") == "admitted":
             expected_keys.add("leaseKey")
             key = reply.get("leaseKey")
@@ -137,6 +140,22 @@ def _exchange(
     finally:
         for fd in descriptors:
             os.close(fd)
+
+
+def inspect_supervised_provider(path: Path, endpoint: str) -> dict:
+    # The checker reads authenticated model identity and activity inside its
+    # own provider container. Host startup sends only this nonsecret command.
+    with _open(path) as channel:
+        reply, _ = _exchange(channel, {"command": "inspect"}, timeout=4.0)
+    if (
+        reply["outcome"] != "inspected"
+        or reply["endpoint"] != endpoint
+        or not isinstance(reply["modelId"], str)
+        or not isinstance(reply["servingVersion"], str)
+        or type(reply["idle"]) is not bool
+    ):
+        raise _unavailable()
+    return reply
 
 
 class CohereLease:

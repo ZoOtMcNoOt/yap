@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import http.client
 from ipaddress import ip_address
+from pathlib import Path
 import math
 import re
 import secrets
@@ -11,7 +12,7 @@ import threading
 import time
 from typing import Callable, Protocol
 
-from yap_server.pools.cohere_admission import CohereLease, current_lease
+from yap_server.pools.cohere_admission import CohereLease, current_lease, inspect_supervised_provider
 from yap_server.limits import MAX_WORKER_RESULT_BYTES
 from yap_server.pools.authenticated_loopback_http import (
     HttpConnection as _HttpConnection,
@@ -81,13 +82,16 @@ class VllmTranscriptionClient:
         api_key: str,
         timeout_seconds: float,
         connection_factory: ConnectionFactory | None = None,
-        supervised: bool = False,
+        admission_socket: Path | None = None,
     ) -> None:
         host, port = _parse_loopback_http_endpoint(endpoint)
         _validate_api_key(api_key)
         if timeout_seconds <= 0:
             raise ValueError("vLLM request timeout must be positive")
-        self._supervised = supervised
+        self._admission_socket = admission_socket
+        self._endpoint = (
+            f"http://[{host}]:{port}" if ":" in host else f"http://{host}:{port}"
+        )
         self._host = host
         self._port = port
         self._api_key = api_key
@@ -97,7 +101,7 @@ class VllmTranscriptionClient:
         self._active_lock = threading.Lock()
         self._active: dict[str, _ActiveRequest] = {}
 
-    def verify_ready(self, lock: ModelPoolLock) -> None:
+    def verify_ready(self, lock: ModelPoolLock, *, require_idle: bool = False) -> None:
         """Fail closed unless one exact locked model is served by pinned vLLM."""
 
         if "vllm" not in dict(lock.runtime_overlay_packages):
@@ -105,6 +109,20 @@ class VllmTranscriptionClient:
         expected_version = lock.runtime_reported_serving_version
         if expected_version is None:
             raise WorkerExecutionError("vLLM runtime lock omitted its reported version")
+        if self._admission_socket is not None:
+            inspected = inspect_supervised_provider(
+                self._admission_socket, self._endpoint
+            )
+            if (inspected["modelId"], inspected["servingVersion"]) != (
+                lock.model_id,
+                expected_version,
+            ):
+                raise WorkerExecutionError(
+                    "Supervised vLLM identity differs from the model lock"
+                )
+            if require_idle:
+                self._verify_supervised_idle(inspected)
+            return
         version = self._get_json("/version", authenticated=False)
         if version != {"version": expected_version}:
             raise WorkerExecutionError("vLLM runtime version differs from the lock")
@@ -120,6 +138,8 @@ class VllmTranscriptionClient:
             or data[0].get("object") != "model"
         ):
             raise WorkerExecutionError("vLLM served model differs from the lock")
+        if require_idle:
+            self.verify_startup_idle()
 
     def verify_startup_idle(self) -> None:
         """Prove no request from a previous Yap owner remains in vLLM."""
@@ -129,11 +149,23 @@ class VllmTranscriptionClient:
                 raise WorkerContainmentError(
                     "vLLM startup reconciliation found local active requests"
                 )
+        if self._admission_socket is not None:
+            self._verify_supervised_idle(
+                inspect_supervised_provider(self._admission_socket, self._endpoint)
+            )
+            return
         running, waiting = self._request_activity()
         if running != 0 or waiting != 0:
             raise WorkerContainmentError(
                 "vLLM still owns active requests from a previous runtime"
             )
+
+    def _verify_supervised_idle(self, inspected: dict) -> None:
+        with self._active_lock:
+            if self._active or not inspected["idle"]:
+                raise WorkerContainmentError(
+                    "Supervised vLLM still owns active requests"
+                )
 
     def transcribe(
         self,
@@ -154,8 +186,8 @@ class VllmTranscriptionClient:
         ):
             raise WorkerExecutionError("vLLM transcription audio is invalid")
 
-        lease = current_lease.get() if self._supervised else None
-        if self._supervised and lease is None:
+        lease = current_lease.get() if self._admission_socket is not None else None
+        if self._admission_socket is not None and lease is None:
             raise ProviderServiceUnavailable("Recording admission is unavailable.")
         completed = threading.Event()
         active = _ActiveRequest(

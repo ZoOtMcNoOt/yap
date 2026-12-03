@@ -258,7 +258,11 @@ to the same absolute Unix socket path for this supervisor and the recording
 server. Give their common service account a private directory with mode
 `0700`. Rust creates the socket with mode `0600`. Set the recording server’s
 `YAP_COHERE_VLLM_ENDPOINT` to the same numeric loopback address and port
-as the supervised listener. The server reserves each job using its saved tenant,
+as the supervised listener. On startup the server requests a fresh private
+receipt. The generation’s checker reads the pinned version, authenticated model
+list and idle metrics inside its own container. The server checks the endpoint,
+version and model against its own configuration and requires an idle provider
+before it reconciles saved jobs. The server reserves each job using its saved tenant,
 subject and PCM byte count, including on explicit retry and restart. It submits
 the recording only after Rust admits that job and supplies its connected
 provider socket. Only that socket carries the transcription request.
