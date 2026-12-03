@@ -712,6 +712,52 @@ test("opening a failed queue row brings its recovery message into view", async (
   await expect(page.getByRole("button", { name: "Retry transcription" })).toBeFocused();
 });
 
+test("a keyboard retry returns to the queue and the published notice opens that recording", async ({ page }) => {
+  await installRecordingJourneyBridge(page, "failed", "retry-this.wav");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Transcribe", exact: true }).click();
+  await page.getByRole("button", { name: "Choose files", exact: true }).click();
+  await page.evaluate(() => (window as any).__recordingJourney.setState("failed"));
+  await page.getByRole("button", { name: "Select retry-this.wav" }).click();
+  const retry = page.getByRole("button", { name: "Retry transcription" });
+  await retry.focus();
+  await page.keyboard.press("Enter");
+  const heading = page.getByRole("heading", { name: /^Queue/ });
+  await expect(heading).toBeFocused();
+  await page.evaluate(() => (window as any).__recordingJourney.setState("complete"));
+  await expect(page.getByRole("button", { name: "Select retry-this.wav" })).toHaveCount(0);
+  await expect(heading).toBeFocused();
+  await expect(page.getByRole("button", { name: "Select restored.mp3" })).toBeVisible();
+  const review = page.getByRole("button", { name: "Review transcript", exact: true });
+  await review.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "retry-this.wav", exact: true })).toBeVisible();
+});
+
+test("completion of an outstanding queue retry preserves a newer keyboard destination", async ({ page }) => {
+  await installRecordingJourneyBridge(page, "failed");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Transcribe", exact: true }).click();
+  await page.getByRole("button", { name: "Select restored.mp3" }).click();
+  await page.evaluate(() => {
+    const bridge = (window as any).__TAURI_INTERNALS__;
+    const invoke = bridge.invoke;
+    bridge.invoke = async (command: string, args: unknown) => {
+      if (command === "recording_job_retry") {
+        await new Promise<void>(resolve => window.addEventListener("finish-retry", () => resolve(), { once: true }));
+      }
+      return invoke(command, args);
+    };
+  });
+  await page.getByRole("button", { name: "Retry transcription" }).focus();
+  await page.keyboard.press("Enter");
+  const choose = page.getByRole("button", { name: "Choose files", exact: true });
+  await choose.focus();
+  await page.evaluate(() => window.dispatchEvent(new Event("finish-retry")));
+  await expect(page.getByRole("button", { name: "Retry transcription" })).toHaveCount(0);
+  await expect(choose).toBeFocused();
+});
+
 test("rejected imports and queue actions explain the failure and preserve the queued recording", async ({ page }) => {
   await installRecordingJourneyBridge(page, "failed");
   await page.goto("/");
@@ -728,6 +774,7 @@ test("rejected imports and queue actions explain the failure and preserve the qu
   expect(await page.evaluate(() => (window as any).__recordingJourney.mutations)).toEqual([]);
   await page.getByRole("button", { name: "Retry transcription" }).click();
   await expect(page.getByText(/Could not retry recording:.*Could not update/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Retry transcription" })).toBeFocused();
   await page.evaluate(() => (window as any).__recordingJourney.failNextAction("restored-1", "recording_job_dismiss"));
   await page.getByRole("button", { name: "Dismiss failed import" }).click();
   await expect(page.getByText(/Could not remove recording:.*Could not update/)).toBeVisible();
