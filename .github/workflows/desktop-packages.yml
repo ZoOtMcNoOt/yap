@@ -24,7 +24,9 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     outputs:
-      unchanged: ${{ steps.compare.outputs.unchanged }}
+      linux: ${{ steps.compare.outputs.linux }}
+      macos: ${{ steps.compare.outputs.macos }}
+      windows: ${{ steps.compare.outputs.windows }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -37,21 +39,40 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           # The default checkout brings in both parents of the proposed merge.
-          # Only unbundled product documentation and evidence can skip native work.
-          unchanged=false
-          if git diff --quiet --no-renames --no-ext-diff --ignore-submodules=none "$BASE_SHA" "$HEAD_SHA" -- . \
+          compare=(git diff --no-ext-diff --no-renames --no-color --ignore-submodules=none)
+          scope=all
+          if "${compare[@]}" --quiet "$BASE_SHA" "$HEAD_SHA" -- . \
             ':(exclude,literal)docs/CURRENT-STATUS.md' \
             ':(exclude,literal)docs/plans/active/2026-10-02-yap-project-hill-climb.md' \
             ':(exclude,glob)docs/evidence/**/*.md' \
             ':(exclude,glob)docs/evidence/offline-dictation/*.csv'; then
-            unchanged=true
-            echo "Only unbundled product documentation or evidence differs. Skipping desktop package checks."
+            scope=none
+          elif change=$("${compare[@]}" --name-status "$BASE_SHA" "$HEAD_SHA" --); then
+            # Match a single, modified installed verifier. Multiple records, renames,
+            # additions, removals and shared helpers use the full package workflow.
+            case "$change" in
+              $'M\tverification/test-installed-model-repair.py') scope=linux ;;
+              $'M\tverification/test-macos-saved-history.swift'|\
+              $'M\tverification/test-macos-reopen.swift'|\
+              $'M\tverification/macos-review-controls.swift') scope=macos ;;
+              $'M\tdesktop/tests/scripts/read-installed-history.ps1'|\
+              $'M\tverification/windows-review-controls.ps1'|\
+              $'M\tverification/windows-first-run-controls.ps1'|\
+              $'M\tverification/windows-installed-brand.ps1') scope=windows ;;
+            esac
           fi
-          echo "unchanged=$unchanged" >> "$GITHUB_OUTPUT"
+          echo "Desktop package scope for this PR is $scope."
+          for platform in linux macos windows; do
+            if [[ $scope == all || $scope == "$platform" ]]; then
+              echo "$platform=true"
+            else
+              echo "$platform=false"
+            fi
+          done >> "$GITHUB_OUTPUT"
 
   linux:
     needs: package-inputs
-    if: &run-package ${{ !cancelled() && needs.package-inputs.outputs.unchanged != 'true' }}
+    if: ${{ !cancelled() && (needs.package-inputs.result != 'success' || needs.package-inputs.outputs.linux != 'false') }}
     name: ${{ matrix.check_name }}
     runs-on: ubuntu-24.04
     strategy:
@@ -256,7 +277,7 @@ jobs:
 
   mac-stock:
     needs: package-inputs
-    if: *run-package
+    if: &run-macos-package ${{ !cancelled() && (needs.package-inputs.result != 'success' || needs.package-inputs.outputs.macos != 'false') }}
     name: Build stock installer (${{ matrix.sherpa_platform }})
     runs-on: macos-15
     strategy:
@@ -275,7 +296,7 @@ jobs:
 
   mac:
     needs: package-inputs
-    if: *run-package
+    if: *run-macos-package
     name: macOS / ${{ matrix.suite }}
     runs-on: macos-15
     strategy:
@@ -289,7 +310,7 @@ jobs:
 
   windows:
     needs: package-inputs
-    if: *run-package
+    if: &run-windows-package ${{ !cancelled() && (needs.package-inputs.result != 'success' || needs.package-inputs.outputs.windows != 'false') }}
     name: Build stock installer (windows-x86_64)
     outputs: *review-outputs
     runs-on: windows-2025
@@ -352,7 +373,7 @@ jobs:
   stock-macos:
     name: macOS / mac-package
     needs: [package-inputs, mac-stock]
-    if: *run-package
+    if: *run-macos-package
     runs-on: &stock-macos-runner ${{ needs.mac-stock.result == 'success' && needs.mac-stock.outputs.required == 'true' && 'macos-15' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     env: &mac-package-result
@@ -420,7 +441,7 @@ jobs:
   stock-windows:
     name: Windows / windows-package
     needs: [package-inputs, windows]
-    if: *run-package
+    if: *run-windows-package
     runs-on: &stock-windows-runner ${{ needs.windows.result == 'success' && needs.windows.outputs.required == 'true' && 'windows-2025' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     env: &windows-package-result
@@ -447,7 +468,7 @@ jobs:
   review-macos:
     name: review (macos-15, dmg, macos-aarch64, python3)
     needs: [package-inputs, mac-stock]
-    if: ${{ github.event_name == 'pull_request' && !cancelled() && needs.package-inputs.outputs.unchanged != 'true' && needs.mac-stock.outputs.required != 'false' }}
+    if: ${{ github.event_name == 'pull_request' && !cancelled() && (needs.package-inputs.result != 'success' || needs.package-inputs.outputs.macos != 'false') && needs.mac-stock.outputs.required != 'false' }}
     runs-on: *stock-macos-runner
     timeout-minutes: 15
     env: *mac-package-result
@@ -463,7 +484,7 @@ jobs:
   review-windows:
     name: review (windows-2025, nsis, windows-x86_64, python)
     needs: [package-inputs, windows]
-    if: ${{ github.event_name == 'pull_request' && !cancelled() && needs.package-inputs.outputs.unchanged != 'true' && needs.windows.outputs.required != 'false' }}
+    if: ${{ github.event_name == 'pull_request' && !cancelled() && (needs.package-inputs.result != 'success' || needs.package-inputs.outputs.windows != 'false') && needs.windows.outputs.required != 'false' }}
     runs-on: *stock-windows-runner
     timeout-minutes: 15
     env: *windows-package-result
@@ -478,7 +499,7 @@ jobs:
 
   windows-native:
     needs: package-inputs
-    if: *run-package
+    if: *run-windows-package
     name: Windows / native-tests
     runs-on: windows-2025
     timeout-minutes: 60
@@ -494,7 +515,7 @@ jobs:
   mac-result:
     name: package (macos-15, macos-aarch64)
     needs: [package-inputs, stock-macos, mac]
-    if: &require-package-results ${{ always() && needs.package-inputs.outputs.unchanged != 'true' }}
+    if: ${{ always() && (needs.package-inputs.result != 'success' || needs.package-inputs.outputs.macos != 'false') }}
     runs-on: ubuntu-24.04
     steps:
       - name: Require macOS package, dictation and native tests
@@ -506,7 +527,7 @@ jobs:
   windows-result:
     name: windows-package
     needs: [package-inputs, stock-windows, windows-native]
-    if: *require-package-results
+    if: ${{ always() && (needs.package-inputs.result != 'success' || needs.package-inputs.outputs.windows != 'false') }}
     runs-on: ubuntu-24.04
     steps:
       - name: Require Windows package and native tests

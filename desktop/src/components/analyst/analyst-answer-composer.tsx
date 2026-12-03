@@ -1,14 +1,36 @@
 import { Repeat } from "@phosphor-icons/react/Repeat";
-import { Sparkle } from "@phosphor-icons/react/Sparkle";
 
 import { AnalystAnswerResult } from "@/components/analyst/analyst-answer-result";
 import { useAnalystAnswer } from "@/components/analyst/use-analyst-answer";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { RequestCancelButton } from "@/components/ui/request-cancel-button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
+
+function SubmittedQuestion({ question }: { question: string }) {
+  const longQuestion = question.length > 200 || question.split("\n").length > 3;
+  const textClass = "whitespace-pre-wrap wrap-anywhere text-sm";
+  if (longQuestion) {
+    return (
+      <details className="group w-full min-w-0 text-sm">
+        <summary className="cursor-pointer rounded-sm text-xs font-medium text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring">
+          Submitted question
+          <span aria-hidden="true" className={`mt-1 line-clamp-2 text-foreground group-open:hidden ${textClass}`}>
+            {question}
+          </span>
+        </summary>
+        <p className={`mt-1 ${textClass}`}>{question}</p>
+      </details>
+    );
+  }
+  return (
+    <>
+      <p className="text-xs font-medium text-muted-foreground">Submitted question</p>
+      <p className={`max-w-full ${textClass}`}>{question}</p>
+    </>
+  );
+}
 
 export function AnalystAnswerComposer({ available, authorityRevision }: { available: boolean; authorityRevision: string }) {
   const analyst = useAnalystAnswer({ available, authorityRevision });
@@ -16,13 +38,9 @@ export function AnalystAnswerComposer({ available, authorityRevision }: { availa
   return (
     <Card className="border-primary/25 bg-[var(--surface-transcript)] py-0 shadow-none">
       <CardHeader className="p-4 pb-2">
-        <Badge className="w-fit" variant={available ? "default" : "secondary"}>
-          <Sparkle data-icon="inline-start" />
-          Analyst
-        </Badge>
-        <CardTitle className="mt-2 text-lg">Ask for a cited answer</CardTitle>
-        <CardDescription className="leading-5">
-          Analyst answers only with exact text from current, permission-safe organization evidence.
+        <CardTitle className="text-lg">Ask for a cited answer</CardTitle>
+        <CardDescription className="leading-5" id="analyst-question-help">
+          Answers quote up to three passages from organization sources you can access.
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-3 p-4 pt-2">
@@ -56,29 +74,37 @@ export function AnalystAnswerComposer({ available, authorityRevision }: { availa
             placeholder="Example: Why was the reviewed launch approved?"
             value={analyst.question}
           />
-          <p className="text-xs leading-5 text-muted-foreground" id="analyst-question-help">
-            Up to three exact supporting excerpts may be used. Hidden matches are never revealed.
-          </p>
           <div className="flex flex-wrap gap-2">
             {analyst.active ? (
               <RequestCancelButton onCancel={analyst.cancel} requestId={analyst.view?.requestId} />
             ) : (
               <Button disabled={!analyst.canRun} type="submit">
-                Ask Analyst
+                {analyst.retryCurrent ? "Retry" : "Ask Analyst"}
               </Button>
             )}
-            {!analyst.active && analyst.view ? (
-              <Button onClick={() => void analyst.retry()} type="button" variant="secondary">
-                <Repeat data-icon="inline-start" />
-                Retry
-              </Button>
-            ) : null}
           </div>
         </form>
 
-        <div aria-live="polite" className="flex items-center gap-2 text-sm leading-6 text-muted-foreground">
+        {analyst.previousQuestion ? (
+          <div className="grid min-w-0 grid-cols-1 justify-items-start gap-1 border-l-2 border-primary/35 pl-3">
+            <SubmittedQuestion question={analyst.previousQuestion} />
+            <Button
+              aria-disabled={analyst.active || undefined}
+              className="h-auto min-h-8 max-w-full py-1 text-left whitespace-normal aria-disabled:opacity-50"
+              onClick={() => { if (!analyst.active) void analyst.retry(); }}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              <Repeat data-icon="inline-start" />
+              Ask previous question again
+            </Button>
+          </div>
+        ) : null}
+
+        <div aria-live="polite" className="flex items-center gap-2 text-sm leading-6 text-muted-foreground empty:sr-only">
           {analyst.active ? <Spinner aria-hidden="true" /> : null}
-          <p>{analyst.statusLine}</p>
+          {analyst.statusLine}
         </div>
 
         {analyst.error ? (
