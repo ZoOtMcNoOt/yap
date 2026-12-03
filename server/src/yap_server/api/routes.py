@@ -61,6 +61,10 @@ STAGE_RETRY_PATH = re.compile(
 )
 
 SUPPORTED_HTTP_VERSIONS = frozenset({"HTTP/1.0", "HTTP/1.1"})
+PURPOSE_GRANT_PATH = "/v1/identity/purpose-grants/grant"
+PURPOSE_INSPECT_PATH = "/v1/identity/purpose-grants/inspect"
+PURPOSE_REVOKE_PATH = "/v1/identity/purpose-grants/revoke"
+PURPOSE_CONTROL_PATHS = frozenset({PURPOSE_GRANT_PATH, PURPOSE_INSPECT_PATH, PURPOSE_REVOKE_PATH})
 TERMINOLOGY_PATH = "/v1/terminology"
 TERMINOLOGY_SCOPES_PATH = "/v1/terminology/scopes"
 TERMINOLOGY_RECORD_PATH = re.compile(
@@ -69,6 +73,8 @@ TERMINOLOGY_RECORD_PATH = re.compile(
 
 
 def allowed_methods(path: str) -> frozenset[str] | None:
+    if path in PURPOSE_CONTROL_PATHS:
+        return frozenset({"POST"})
     if path in {"/v1/knowledge/rollbacks", "/v1/knowledge/embedding-preparations"}:
         return frozenset({"POST"})
     if path in {
