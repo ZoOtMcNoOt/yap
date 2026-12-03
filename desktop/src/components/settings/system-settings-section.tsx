@@ -4,7 +4,7 @@ import { SettingsDisclosure, SettingsGroup, SettingsRow } from "@/components/set
 import { ServerSettingsRows } from "@/components/settings/server-settings-rows";
 import type { FallbackLifecycleActionId, FallbackLifecycleProjection } from "@/components/settings/settings-lifecycle";
 import type { ServerSettingsDraftController } from "@/components/settings/use-server-settings-draft";
-import type { AcousticLanguageDetectorControl } from "@/hooks/use-acoustic-language-detector-control";
+import { languageDetectorFileName, type AcousticLanguageDetectorControl } from "@/hooks/use-acoustic-language-detector-control";
 import type { SileroVadControl } from "@/hooks/use-silero-vad-control";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -81,6 +81,30 @@ export function SystemSettingsSection({
     onFallbackAction(action);
   }
 
+  const detectorPrimary = useRef<HTMLButtonElement>(null);
+  const detectorRemove = useRef<HTMLButtonElement>(null);
+  const detectorFocus = useRef<{ row: HTMLElement; removing: boolean } | null>(null);
+  useLayoutEffect(() => {
+    if (!open) detectorFocus.current = null;
+    if (!detectorFocus.current || languageDetector.action !== null) return;
+    const { row, removing } = detectorFocus.current;
+    detectorFocus.current = null;
+    if (document.activeElement === row) {
+      const button = (removing && languageDetector.view?.status === "ready" && detectorRemove.current) || detectorPrimary.current;
+      if (button && !button.disabled) button.focus({ preventScroll: true });
+    }
+  }, [open, languageDetector.action, languageDetector.failure, languageDetector.view?.status]);
+
+  function runDetectorAction(button: HTMLButtonElement, action: () => Promise<void>) {
+    const row = button.closest<HTMLElement>('[role="group"]');
+    if (row && document.activeElement === button) {
+      detectorFocus.current = { row, removing: button === detectorRemove.current };
+      row.focus({ preventScroll: true });
+      row.addEventListener("blur", () => { detectorFocus.current = null; }, { once: true });
+    }
+    void action();
+  }
+
   const vadInstalling = sileroVad.action === "install" || sileroVad.view?.installActive === true;
   const vadPercent = sileroVad.progress?.totalBytes
     ? Math.round((sileroVad.progress.downloadedBytes / sileroVad.progress.totalBytes) * 100)
@@ -133,7 +157,7 @@ export function SystemSettingsSection({
       ? "The classifier is installed, but automatic switching also requires the Speech detection model below."
       : languageDetector.view?.status === "corrupted"
         ? "The language detector failed size or hash verification. Repair it before automatic switching can run."
-        : "Optional language detector: import the verified detector model file explicitly. Yap never downloads it during startup or capture.";
+        : `Import ${languageDetectorFileName} from this device. Yap never downloads it during startup or capture.`;
 
   // Optional auxiliary models that need attention must not hide behind a
   // closed disclosure. The primary on-device model is outside Advanced.
@@ -212,7 +236,10 @@ export function SystemSettingsSection({
           </Select>
         </SettingsRow>
         <SettingsRow
-          detail={liveActive ? "Stop live before changing language support." : lidDetail}
+          detail={liveActive ? "Stop live before changing language support." : languageDetector.failure ? undefined : lidDetail}
+          error={languageDetector.failure ?? undefined}
+          errorId="settings-language-detector-error"
+          id="settings-language-detector"
           label="Automatic language switching"
           value={lidValue}
         >
@@ -229,7 +256,9 @@ export function SystemSettingsSection({
               <>
                 <Button
                   disabled={liveActive || languageDetector.action !== null}
-                  onClick={() => void languageDetector.verify()}
+                  ref={detectorPrimary}
+                  aria-describedby={languageDetector.failure ? "settings-language-detector-error" : "settings-language-detector-detail"}
+                  onClick={(event) => runDetectorAction(event.currentTarget, languageDetector.verify)}
                   type="button"
                   variant="secondary"
                 >
@@ -237,7 +266,9 @@ export function SystemSettingsSection({
                 </Button>
                 <Button
                   disabled={liveActive || languageDetector.action !== null}
-                  onClick={() => void languageDetector.remove()}
+                  ref={detectorRemove}
+                  aria-describedby={languageDetector.failure ? "settings-language-detector-error" : undefined}
+                  onClick={(event) => runDetectorAction(event.currentTarget, languageDetector.remove)}
                   type="button"
                   variant="secondary"
                 >
@@ -251,7 +282,9 @@ export function SystemSettingsSection({
                     liveActive || languageDetector.action !== null ||
                       languageDetector.view === null
                   }
-                  onClick={() => void languageDetector.importModel()}
+                  ref={detectorPrimary}
+                  aria-describedby={languageDetector.failure ? "settings-language-detector-error" : "settings-language-detector-detail"}
+                  onClick={(event) => runDetectorAction(event.currentTarget, languageDetector.importModel)}
                   type="button"
                 >
                   {languageDetector.view?.status === "corrupted" ? "Re-import" : "Import"}
@@ -259,7 +292,9 @@ export function SystemSettingsSection({
                 {languageDetector.view?.status === "corrupted" ? (
                   <Button
                     disabled={liveActive || languageDetector.action !== null}
-                    onClick={() => void languageDetector.remove()}
+                    ref={detectorRemove}
+                    aria-describedby={languageDetector.failure ? "settings-language-detector-error" : undefined}
+                    onClick={(event) => runDetectorAction(event.currentTarget, languageDetector.remove)}
                     type="button"
                     variant="secondary"
                   >
