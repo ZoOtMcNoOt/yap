@@ -9,6 +9,22 @@ use yap_server_orchestrator::{
 };
 
 #[test]
+fn speech_readiness_cannot_admit_or_disrupt_agent_work() {
+    let mut scheduler = ready_scheduler();
+    let mut snapshot = ready_snapshot(ProviderService::RapidAutomation, 1);
+    snapshot.service = ProviderService::CohereBatch;
+    snapshot.profile_id = snapshot.service.as_str().to_owned();
+    assert!(scheduler.observe_provider(&snapshot).is_err());
+    let pending = work(0, "alice", AgentRole::Scribe, Duration::from_secs(60));
+    scheduler.submit(pending.clone(), Duration::ZERO);
+    scheduler.dispatch(Duration::ZERO);
+    assert!(matches!(
+        scheduler.status(pending.request_id(), pending.cancellation_token()),
+        AdmissionStatus::Admitted(_)
+    ));
+}
+
+#[test]
 fn invalid_provider_identity_is_contained_and_reported_on_the_next_dispatch() {
     let mut scheduler = ready_scheduler();
     let active = work(0, "alice", AgentRole::Scribe, Duration::from_secs(60));

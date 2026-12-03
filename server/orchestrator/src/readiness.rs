@@ -17,6 +17,11 @@ pub(crate) async fn probe_exact_service(config: &SupervisedServiceConfig) -> boo
     if parse_success_body(&health_response).is_none() {
         return false;
     }
+    // The batch launcher verifies model identity inside its owned container. The host
+    // checks reachability without credentials.
+    if config.service() == crate::ProviderService::CohereBatch {
+        return true;
+    }
     let Some(model_response) = request_loopback(config.endpoint(), "/v1/models").await else {
         return false;
     };

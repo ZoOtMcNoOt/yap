@@ -33,6 +33,7 @@ type AppOverlaysProps = {
   historyJob: (entry: TranscriptHistoryEntry) => RecordingJobView;
   historyReviewOpen: boolean;
   onReviewCorrections?: () => void;
+  originalPlaybackRequest?: ComponentProps<typeof TranscriptReviewDialog>["originalPlaybackRequest"];
   originalReaderOpener?: HTMLButtonElement;
   languageOptions: FixedBatchLanguageOption[];
   onDetailsOpenChange: (open: boolean) => void;
@@ -74,6 +75,7 @@ export function AppOverlays({
   historyReviewOpen,
   onReviewCorrections,
   originalReaderOpener,
+  originalPlaybackRequest,
   languageOptions,
   onDetailsOpenChange,
   onHelpOpenChange,
@@ -167,6 +169,7 @@ export function AppOverlays({
         findVisit={findVisit}
         onCopy={copyTranscript}
         onCorrect={onReviewCorrections}
+        originalPlaybackRequest={originalPlaybackRequest}
         returnFocusTo={originalReaderOpener}
         onOpen={(path) => void openAppPath(path)}
         onOpenChange={(open) => {

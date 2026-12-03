@@ -198,7 +198,7 @@ where
                 value,
                 "provider service profile digest",
             )?,
-            "--candidate-lock" => set_once(&mut candidate_lock, value, "agent candidate lock")?,
+            "--candidate-lock" => set_once(&mut candidate_lock, value, "provider candidate lock")?,
             "--state-path" => set_once(&mut state_path, value, "service state destination")?,
             "--launcher" => set_once(&mut launcher, value, "provider launcher")?,
             _ => {
@@ -216,19 +216,48 @@ where
     }
     let service_value = require_text(service, "provider service")?;
     let service = ProviderService::parse(&service_value)?;
-    let profile_path = PathBuf::from(
-        profile.ok_or_else(|| OrchestratorError::new("provider service profile is required"))?,
-    );
-    let profile_sha256 = require_text(profile_sha256, "provider service profile digest")?;
     let candidate_lock_path = PathBuf::from(
-        candidate_lock.ok_or_else(|| OrchestratorError::new("agent candidate lock is required"))?,
+        candidate_lock
+            .ok_or_else(|| OrchestratorError::new("provider candidate lock is required"))?,
     );
-    let identity = load_service_profile(
-        &profile_path,
-        &profile_sha256,
-        &candidate_lock_path,
-        service,
-    )?;
+    let (identity, mut bound_launcher_arguments) = if service == ProviderService::CohereBatch {
+        if profile.is_some() || profile_sha256.is_some() || !launcher_arguments.is_empty() {
+            return Err(OrchestratorError::new(
+                "batch service uses only the checked serving lock",
+            ));
+        }
+        let identity = crate::cohere_batch::load_identity(&candidate_lock_path)?;
+        let args = vec![
+            OsString::from("--verified-serving-lock"),
+            candidate_lock_path.into_os_string(),
+            OsString::from(identity.candidate_lock_sha256()),
+            OsString::from(identity.expected_model()),
+            OsString::from(crate::cohere_batch::reported_version()),
+        ];
+        (identity, args)
+    } else {
+        let profile_path = PathBuf::from(
+            profile
+                .ok_or_else(|| OrchestratorError::new("provider service profile is required"))?,
+        );
+        let profile_sha256 = require_text(profile_sha256, "provider service profile digest")?;
+        let identity = load_service_profile(
+            &profile_path,
+            &profile_sha256,
+            &candidate_lock_path,
+            service,
+        )?;
+        let args = vec![
+            OsString::from("--profile"),
+            profile_path.into_os_string(),
+            OsString::from("--profile-sha256"),
+            OsString::from(profile_sha256),
+            OsString::from("--candidate-lock"),
+            candidate_lock_path.into_os_string(),
+        ];
+        (identity, args)
+    };
+    bound_launcher_arguments.append(&mut launcher_arguments);
     let state_path = PathBuf::from(
         state_path
             .ok_or_else(|| OrchestratorError::new("service state destination is required"))?,
@@ -236,15 +265,6 @@ where
     let launcher = PathBuf::from(
         launcher.ok_or_else(|| OrchestratorError::new("provider launcher is required"))?,
     );
-    let mut bound_launcher_arguments = vec![
-        OsString::from("--profile"),
-        profile_path.into_os_string(),
-        OsString::from("--profile-sha256"),
-        OsString::from(&profile_sha256),
-        OsString::from("--candidate-lock"),
-        candidate_lock_path.into_os_string(),
-    ];
-    bound_launcher_arguments.append(&mut launcher_arguments);
     SupervisedServiceConfig::new(
         identity,
         state_path,
