@@ -244,65 +244,32 @@ export function SystemSettingsSection({
           value={lidValue}
         >
           <div className="flex flex-wrap justify-end gap-2">
-            {lidImporting ? (
+            <Button
+              aria-describedby={languageDetector.failure ? "settings-language-detector-error" : "settings-language-detector-detail"}
+              disabled={!lidImporting && (liveActive || languageDetector.action !== null || languageDetector.view === null)}
+              onClick={event => {
+                if (lidImporting) void languageDetector.cancelInstall();
+                else if (lidReady) runDetectorAction(event.currentTarget, languageDetector.verify);
+                else void languageDetector.importModel();
+              }}
+              ref={detectorPrimary}
+              type="button"
+              variant={lidImporting || lidReady ? "secondary" : "default"}
+            >
+              {lidImporting ? "Cancel" : lidReady ? "Verify" : languageDetector.view?.status === "corrupted" ? "Re-import" : "Import"}
+            </Button>
+            {!lidImporting && (lidReady || languageDetector.view?.status === "corrupted") ? (
               <Button
-                onClick={() => void languageDetector.cancelInstall()}
+                aria-describedby={languageDetector.failure ? "settings-language-detector-error" : undefined}
+                disabled={liveActive || languageDetector.action !== null}
+                onClick={event => runDetectorAction(event.currentTarget, languageDetector.remove)}
+                ref={detectorRemove}
                 type="button"
                 variant="secondary"
               >
-                Cancel
+                Remove
               </Button>
-            ) : languageDetector.view?.status === "ready" ? (
-              <>
-                <Button
-                  disabled={liveActive || languageDetector.action !== null}
-                  ref={detectorPrimary}
-                  aria-describedby={languageDetector.failure ? "settings-language-detector-error" : "settings-language-detector-detail"}
-                  onClick={(event) => runDetectorAction(event.currentTarget, languageDetector.verify)}
-                  type="button"
-                  variant="secondary"
-                >
-                  Verify
-                </Button>
-                <Button
-                  disabled={liveActive || languageDetector.action !== null}
-                  ref={detectorRemove}
-                  aria-describedby={languageDetector.failure ? "settings-language-detector-error" : undefined}
-                  onClick={(event) => runDetectorAction(event.currentTarget, languageDetector.remove)}
-                  type="button"
-                  variant="secondary"
-                >
-                  Remove
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button
-                  disabled={
-                    liveActive || languageDetector.action !== null ||
-                      languageDetector.view === null
-                  }
-                  ref={detectorPrimary}
-                  aria-describedby={languageDetector.failure ? "settings-language-detector-error" : "settings-language-detector-detail"}
-                  onClick={(event) => runDetectorAction(event.currentTarget, languageDetector.importModel)}
-                  type="button"
-                >
-                  {languageDetector.view?.status === "corrupted" ? "Re-import" : "Import"}
-                </Button>
-                {languageDetector.view?.status === "corrupted" ? (
-                  <Button
-                    disabled={liveActive || languageDetector.action !== null}
-                    ref={detectorRemove}
-                    aria-describedby={languageDetector.failure ? "settings-language-detector-error" : undefined}
-                    onClick={(event) => runDetectorAction(event.currentTarget, languageDetector.remove)}
-                    type="button"
-                    variant="secondary"
-                  >
-                    Remove
-                  </Button>
-                ) : null}
-              </>
-            )}
+            ) : null}
           </div>
         </SettingsRow>
         <SettingsRow detail={vadDetail} label="Speech detection" value={vadValue}>
