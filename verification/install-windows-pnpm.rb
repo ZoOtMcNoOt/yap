@@ -30,10 +30,14 @@ File.open(binary, "wb", 0o755) do |output|
   system("tar.exe", "-xOf", archive, "package/pnpm.exe", out: output, exception: true)
 end
 File.delete(archive)
-actual = IO.popen([binary, "--version"], chdir: directory, &:read).strip
-abort "The verified pnpm executable didn't report #{version}" unless $?.success? && actual == version
+%w[pnpm pn pnpx pnx].each do |name|
+  File.link(binary, File.join(directory, "#{name}.exe")) unless name == "pnpm"
+  File.binwrite(File.join(directory, "#{name}.cmd"), %Q(@"%~dp0#{name}.exe" %*\r\n@exit /b %ERRORLEVEL%\r\n))
+end
 
-%w[pn pnpx pnx].each { |name| File.link(binary, File.join(directory, "#{name}.exe")) }
+actual = IO.popen([ENV.fetch("ComSpec"), "/d", "/s", "/c", ".\\pnpm.cmd", "--version"], chdir: directory, &:read).strip
+abort "The verified pnpm.cmd didn't report #{version}" unless $?.success? && actual == version
+
 File.open(ENV.fetch("GITHUB_PATH"), "a:utf-8") { |file| file.puts directory }
 File.open(ENV.fetch("GITHUB_ENV"), "a:utf-8") { |file| file.puts "PNPM_HOME=#{directory}" }
 puts "Verified pnpm #{actual} for Windows x64"
