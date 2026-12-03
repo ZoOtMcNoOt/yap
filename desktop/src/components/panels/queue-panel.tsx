@@ -1,6 +1,6 @@
 import { Trash as Trash2 } from "@phosphor-icons/react/Trash";
 
-import { useState } from "react";
+import { type Ref, useState } from "react";
 
 import { StackedUpload } from "@/components/stacked-upload";
 import {
@@ -21,13 +21,13 @@ import {
   CardAction,
   CardContent,
   CardHeader,
-  CardTitle,
 } from "@/components/ui/card";
 import { recordingQueueAction, type RecordingJobView, type RecordingQueueStatus } from "@/lib/recording-job";
 import type { FixedBatchLanguageOption } from "@/language-preference";
 
 export function QueuePanel({
   clearing,
+  headingRef,
   onClear,
   onConfirmLanguage,
   onRemove,
@@ -40,6 +40,7 @@ export function QueuePanel({
   selectedId,
 }: {
   clearing: boolean;
+  headingRef?: Ref<HTMLHeadingElement>;
   onClear: (items: RecordingJobView[]) => void | Promise<void>;
   onConfirmLanguage: (jobId: string, languageBcp47: string) => Promise<void>;
   onRemove: (id: string) => void | Promise<void>;
@@ -57,10 +58,10 @@ export function QueuePanel({
     <Card className="surface-workspace-inset h-full min-w-0 gap-0 bg-card py-0">
       <CardHeader className="flex flex-wrap items-center justify-between gap-2 p-4 sm:p-5">
         <div className="min-w-0">
-          <CardTitle className="flex items-center gap-2 text-xl">
+          <h2 ref={headingRef} tabIndex={-1} className="flex scroll-mt-4 items-center gap-2 rounded-sm text-xl font-semibold focus-visible:outline-2 focus-visible:outline-ring">
             Queue
             {queueStatus === "ready" && <Badge className="tabular-nums" variant="secondary">{queue.length}</Badge>}
-          </CardTitle>
+          </h2>
         </div>
         <CardAction className="self-center">
           <AlertDialog open={reviewed !== null} onOpenChange={(open) => setReviewed(open ? eligible : null)}>

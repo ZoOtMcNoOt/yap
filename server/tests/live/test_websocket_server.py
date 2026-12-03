@@ -835,6 +835,17 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
             for raw_socket in sockets:
                 raw_socket.close()
 
+    def test_idle_listener_releases_its_address_for_the_next_session(self) -> None:
+        host, port = self.server.address
+        self.server.close()
+        self.server = PrivateLiveWebSocketServer(
+            self.authenticator, port=port, clock=lambda: self.now
+        ).start()
+        self.assertEqual(self.server.address, (host, port))
+        with self._connect() as connection:
+            _send_json(connection, _start_event())
+            self.assertEqual(_recv_json(connection)["eventType"], "session.accepted")
+
     def test_active_session_receives_going_away_and_is_cleared_before_restart(
         self,
     ) -> None:
