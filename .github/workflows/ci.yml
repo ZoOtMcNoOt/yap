@@ -100,9 +100,11 @@ jobs:
           '@
           & $env:YAP_POWERSHELL_74 -NoProfile -NonInteractive -Command $parserProbe
           if ($LASTEXITCODE -ne 0) { throw "Tracked scripts failed PowerShell 7.4 parsing." }
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
-        with:
-          version: 12.25.1
+      - name: Install locked Windows pnpm
+        timeout-minutes: 4
+        shell: pwsh
+        working-directory: ${{ github.workspace }}
+        run: ruby --disable-gems verification/install-windows-pnpm.rb
       - &desktop-node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
