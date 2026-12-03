@@ -179,6 +179,7 @@ export function useConnectionProposal(
           if (receipt.response.kind !== "pending") throw { code: "invalidResponse" };
           const page = receipt.response.value;
           setSaved(page);
+          if (discardRecovery === "reload") setError("");
           setDiscardRecovery(undefined);
           if (selection.state === "pending" && !page.proposals.some((item) => item.proposalId === reference.trim())) {
             setSelection({ reference: "", state: "removed" });
@@ -286,7 +287,7 @@ export function useConnectionProposal(
         }
       }
     },
-    [available, owned, reference, selection.state, view, lastSavedExport, discardUnconfirmed, snapshot.authorityRevision],
+    [available, owned, reference, selection.state, view, lastSavedExport, discardUnconfirmed, discardRecovery, snapshot.authorityRevision],
   );
   useEffect(() => {
     if (withdrawn) {

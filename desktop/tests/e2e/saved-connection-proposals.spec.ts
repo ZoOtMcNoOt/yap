@@ -222,6 +222,30 @@ for (const action of ["inspect", "discard"]) {
   });
 }
 
+test("only a successful owner list resolves an unconfirmed discard when the connection stays ready", async ({ page }) => {
+  await enter(page);
+  await load(page);
+  await row(page).click();
+  await expect(article(page)).toBeVisible();
+  await control(page, "mode", "identityChanged");
+  await discard(page);
+  const unconfirmed = page.getByText(/Discard could not be confirmed/);
+  await expect(unconfirmed).toBeVisible();
+
+  await control(page, "mode", "unavailable");
+  await page.getByRole("button", { name: "Load saved proposals", exact: true }).click();
+  await expect(page.getByText(/Saved proposals could not be loaded/)).toBeVisible();
+  await expect(unconfirmed).toBeVisible();
+  await control(page, "mode", "success");
+  await load(page);
+  await expect(row(page)).toBeEnabled();
+  await expect(unconfirmed).toHaveCount(0);
+  await expect(page.getByText(/discard may have completed/i)).toHaveCount(0);
+  await expect(article(page)).toHaveCount(0);
+  expect((await calls(page)).map((call: any) => call.args.request.action))
+    .toEqual(["pending", "proposal", "discard", "pending", "pending"]);
+});
+
 test("refresh retires an interrupted row inspection and preserves an unsubmitted reference", async ({ page }) => {
   await enter(page);
   await load(page);
