@@ -106,6 +106,7 @@ export function AppOverlays({
         fallbackInstallError={settings.fallback.installError}
         fallbackModel={settings.fallback.model}
         liveBusy={settings.live.busy}
+        microphoneCheckPending={settings.live.microphoneCheckPending}
         liveStartPending={settings.live.startPending}
         liveLanguageRouting={settings.languageRouting}
         liveSettingsError={settings.live.settingsError}

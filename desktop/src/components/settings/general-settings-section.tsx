@@ -33,9 +33,34 @@ type LiveOverlayAction = {
   label: string;
 };
 
+const permissionDeniedPrefix = "Microphone permission denied:";
+
+function microphoneRecovery(error?: string | null) {
+  if (error?.startsWith(permissionDeniedPrefix)) {
+    return {
+      status: "Microphone access denied",
+      detail: "Review microphone access for Yap in your system settings, then check again.",
+    };
+  }
+  if (error === "No input detected." || error === "Selected microphone is unavailable.") {
+    return {
+      status: "No microphone input detected",
+      detail: "Connect or enable an input, or choose another microphone, then check again.",
+    };
+  }
+  if (error?.startsWith("Microphone preflight stopped") ||
+      /^Microphone (device enumeration|device metadata|default input configuration|input stream build|input stream playback) failed:/.test(error ?? "")) {
+    return {
+      status: "Microphone input unavailable",
+      detail: "Check your system audio input or choose another microphone, then check again.",
+    };
+  }
+}
+
 export function GeneralSettingsSection({
   liveActive,
   liveBusy,
+  microphoneCheckPending,
   liveLanguageRouting,
   liveOverlayAction,
   liveSettingsError,
@@ -58,6 +83,7 @@ export function GeneralSettingsSection({
 }: {
   liveActive: boolean;
   liveBusy: boolean;
+  microphoneCheckPending: boolean;
   liveLanguageRouting: LiveLanguageRoutingControl;
   liveOverlayAction: LiveOverlayAction;
   liveSettingsError: string;
@@ -92,7 +118,11 @@ export function GeneralSettingsSection({
       setMicrophones(devices);
       setDiscoveryMessage("");
     }, (error: unknown) => {
-      if (current) setDiscoveryMessage(`Couldn’t list microphones. ${String(error)} Reopen the list to try again.`);
+      if (!current) return;
+      const message = error instanceof Error ? error.message : error;
+      setDiscoveryMessage(typeof message === "string" && message.startsWith(permissionDeniedPrefix)
+        ? "Microphone access denied. Review microphone access for Yap in your system settings, then reopen this list."
+        : "Couldn’t list microphones. Check your system audio input, then reopen this list.");
     });
     return () => { current = false; };
   }, [microphoneMenuOpen]);
@@ -105,7 +135,9 @@ export function GeneralSettingsSection({
   const savedMicrophoneUnavailable = Boolean(microphones && liveView.inputDeviceId && !selectedMicrophone);
   const inputLabel = liveView.inputDeviceLabel;
   const fallbackInput = inputLabel && liveView.preferredInputDeviceLabel && inputLabel !== liveView.preferredInputDeviceLabel;
-  const listMessage = discoveryMessage || (microphones?.length === 0 ? "No microphones found." : "");
+  const listMessage = discoveryMessage || (microphones?.length === 0
+    ? "No microphones found. Connect or enable an input, then reopen this list." : "");
+  const inputProblem = liveView.status === "blocked" ? microphoneRecovery(liveView.error) : undefined;
 
   function changeMicrophoneMenu(open: boolean) {
     if (open && isTauri()) {
@@ -138,18 +170,24 @@ export function GeneralSettingsSection({
       <SettingsRow
         action={(
           <Button
-            disabled={liveBusy || liveActive}
-            onClick={onPreflightLiveInput}
+            aria-describedby="settings-microphone-detail"
+            aria-disabled={microphoneCheckPending || undefined}
+            disabled={liveActive || (liveBusy && !microphoneCheckPending)}
+            onClick={() => { if (!microphoneCheckPending) onPreflightLiveInput(); }}
             type="button"
             variant="secondary"
           >
-            Check
+            {inputProblem ? "Check again" : "Check"}
           </Button>
         )}
-        detail={liveActive ? "Stop live before changing microphones." : "If your microphone is unavailable, Yap tries the system default first."}
+        detail={liveActive ? "Stop live before changing microphones."
+          : microphoneCheckPending ? "This check does not save a recording." : inputProblem?.detail
+          ?? "If your microphone is unavailable, Yap tries the system default first."}
         id="settings-microphone"
         label="Microphone"
-        value={fallbackInput ? `Using ${inputLabel}` : inputLabel || "Check to confirm input"}
+        liveStatus
+        value={microphoneCheckPending ? "Checking microphone…" : inputProblem?.status
+          ?? (fallbackInput ? `Using ${inputLabel}` : inputLabel || "Check to confirm input")}
       >
         <Label className="sr-only" id={micLabelId}>Microphone</Label>
         <Select
@@ -216,7 +254,7 @@ export function GeneralSettingsSection({
           </Button>
         )}
         detail={
-          liveFeedbackMessage(liveView.error || liveSettingsError, liveView.delivery)
+          liveFeedbackMessage(inputProblem ? liveSettingsError : liveView.error || liveSettingsError, liveView.delivery)
           || "Small overlay stays available for live dictation."
         }
         label="Overlay"

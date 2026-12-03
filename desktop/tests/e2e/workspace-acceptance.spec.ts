@@ -860,7 +860,7 @@ test("History skips microphone discovery and Settings can list inputs during a m
   await expect(picker).toHaveText("Saved desk mic");
   expect(choices).toEqual([]);
   await picker.click();
-  await expect(page.getByText(/Couldn’t list microphones.*Audio service unavailable/)).toBeVisible();
+  await expect(page.getByText("Couldn’t list microphones. Check your system audio input, then reopen this list.")).toBeVisible();
   await page.keyboard.press("Escape");
   await picker.click();
   await expect(page.getByRole("option", { name: "USB microphone" })).toBeVisible();

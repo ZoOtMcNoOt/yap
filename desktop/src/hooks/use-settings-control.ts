@@ -356,6 +356,7 @@ export function useSettingsControl({
       clearPasteShortcut: live.clearLivePasteShortcut,
       clearShortcut: live.clearLiveShortcut,
       preflightInput: live.preflightLiveInput,
+      microphoneCheckPending: live.microphoneCheckPending,
       resetHotkey: live.resetLiveHotkey,
       resetPasteHotkey: live.resetLivePasteHotkey,
       settingsError: live.liveSettingsError,
