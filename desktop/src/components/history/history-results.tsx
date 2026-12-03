@@ -134,7 +134,7 @@ const HistoryEntryRow = memo(function HistoryEntryRow({
               <TooltipContent>Copy</TooltipContent>
             </Tooltip>
           ) : null}
-          <HistoryActionMenu actions={actions} entry={entry} name={name} />
+          <HistoryActionMenu actions={actions} entry={entry} isPrimaryAction={!selectable && !audioOnly} name={name} />
         </div>
         {!captureTitle && <span className="recording-time mt-1 hidden text-xs text-muted-foreground @max-sm/library:block">{time}</span>}
       </TableCell>
