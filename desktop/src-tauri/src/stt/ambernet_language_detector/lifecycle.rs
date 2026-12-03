@@ -290,7 +290,13 @@ mod tests {
             .iter()
             .find(|entry| entry["id"] == "ambernet-1.12.0-int8-qdq-acoustic-lid")
             .expect("AmberNet entry in the packaged model lock");
-        let files = model["distribution"]["files"].as_array().unwrap();
+        let distribution = &model["distribution"];
+        let view = status_at(&test_root("published-file"), ARTIFACTS);
+        assert_eq!(
+            view.expected_bytes,
+            distribution["totalSizeBytes"].as_u64().unwrap()
+        );
+        let files = distribution["files"].as_array().unwrap();
         assert_eq!(ARTIFACTS.len(), files.len());
         for (native, published) in ARTIFACTS.iter().zip(files) {
             assert_eq!(native.file, published["fileName"].as_str().unwrap());
