@@ -12,6 +12,8 @@ export type AuxiliaryModelAction = "install" | "verify" | "remove" | null;
 
 export type AuxiliaryModelControl<View extends AuxiliaryModelView = AuxiliaryModelView> = {
   action: AuxiliaryModelAction;
+  statusCheck: "unavailable" | "retrying" | null;
+  retryStatus: () => Promise<void>;
   failure: string | null;
   cancelInstall: () => Promise<void>;
   install: () => Promise<void>;
@@ -48,6 +50,7 @@ export function useAuxiliaryModelControl<View extends AuxiliaryModelView>(
   copy: AuxiliaryModelCopy,
 ): AuxiliaryModelControl<View> {
   const [action, setAction] = useState<AuxiliaryModelAction>(null);
+  const [statusCheck, setStatusCheck] = useState<"unavailable" | "retrying" | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [progress, setProgress] = useState<AuxiliaryModelDownloadProgress | null>(null);
   const [view, setView] = useState<View | null>(null);
@@ -64,13 +67,22 @@ export function useAuxiliaryModelControl<View extends AuxiliaryModelView>(
     const revision = ++viewRevision.current;
     try {
       const next = await port.status();
-      if (revision === viewRevision.current) setView(next);
+      if (revision !== viewRevision.current) return;
+      setView(next);
+      setStatusCheck(null);
     } catch {
-      if (notifyOnFailure && revision === viewRevision.current) {
-        toast.error(`${copy.noun} status could not be checked.`);
-      }
+      if (revision !== viewRevision.current) return;
+      setView(null);
+      setStatusCheck("unavailable");
+      if (notifyOnFailure) toast.error(`${copy.noun} status could not be checked.`);
     }
   }, [copy, port]);
+
+  const retryStatus = useCallback(async () => {
+    if (statusCheck !== "unavailable") return;
+    setStatusCheck("retrying");
+    await refresh();
+  }, [refresh, statusCheck]);
 
   useEffect(() => {
     void refresh(true);
@@ -165,5 +177,5 @@ export function useAuxiliaryModelControl<View extends AuxiliaryModelView>(
     }
   }, [action, copy, port, refresh, reportFailure]);
 
-  return { action, failure, cancelInstall, install, progress, remove, verify, view };
+  return { action, failure, cancelInstall, install, progress, remove, retryStatus, statusCheck, verify, view };
 }
