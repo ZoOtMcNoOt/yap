@@ -146,32 +146,39 @@ func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) throws {
     for e in [down, up] { e.flags = flags; e.post(tap: .cghidEventTap) }
 }
 
+func centerOfElement(_ element: AXUIElement) -> CGPoint? {
+    guard let position = attribute(element, kAXPositionAttribute), let size = attribute(element, kAXSizeAttribute),
+          CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
+    var origin = CGPoint.zero
+    var bounds = CGSize.zero
+    guard AXValueGetValue(position as! AXValue, .cgPoint, &origin), AXValueGetValue(size as! AXValue, .cgSize, &bounds),
+          bounds.width > 0, bounds.height > 0 else { return nil }
+    let center = CGPoint(x: origin.x + bounds.width / 2, y: origin.y + bounds.height / 2)
+    return center.x.isFinite && center.y.isFinite ? center : nil
+}
+
+func primaryClick(at center: CGPoint, label: String) throws {
+    guard let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: center, mouseButton: .left),
+          let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: center, mouseButton: .left) else {
+        throw ReviewFailure("Could not click \(label)")
+    }
+    for event in [down, up] {
+        event.setIntegerValueField(.mouseEventClickState, value: 1)
+        event.post(tap: .cghidEventTap)
+    }
+}
+
 func clickPickerButton(_ label: String) throws {
     var center: CGPoint?
     try wait("enabled picker button \(label)") {
-        guard let button = find(label, roles: [kAXButtonRole]),
-              attribute(button, kAXEnabledAttribute) as? Bool == true,
-              let position = attribute(button, kAXPositionAttribute),
-              let size = attribute(button, kAXSizeAttribute),
-              CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else { return false }
-        var origin = CGPoint.zero
-        var bounds = CGSize.zero
-        guard AXValueGetValue(position as! AXValue, .cgPoint, &origin),
-              AXValueGetValue(size as! AXValue, .cgSize, &bounds),
-              bounds.width > 0, bounds.height > 0 else { return false }
-        center = CGPoint(x: origin.x + bounds.width / 2, y: origin.y + bounds.height / 2)
-        return true
+        guard let button = find(label, roles: [kAXButtonRole]), attribute(button, kAXEnabledAttribute) as? Bool == true else { return false }
+        center = centerOfElement(button)
+        return center != nil
     }
     guard let center, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
         throw ReviewFailure("The installed app lost the picker before clicking \(label)")
     }
-    for type in [CGEventType.leftMouseDown, .leftMouseUp] {
-        guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: center, mouseButton: .left) else {
-            throw ReviewFailure("Could not click picker button \(label)")
-        }
-        event.setIntegerValueField(.mouseEventClickState, value: 1)
-        event.post(tap: .cghidEventTap)
-    }
+    try primaryClick(at: center, label: label)
 }
 
 func focusedElement() -> AXUIElement? {
@@ -318,16 +325,85 @@ func installedBrand(_ executable: String) throws {
         print("LaunchServices icon, rows \(rows): mean RGBA difference \(mean)/255.")
     }
     print("The running bundle's declared ICNS matches the canonical launcher icon byte-for-byte.")
-    if let extras = attribute(app, kAXExtrasMenuBarAttribute), CFGetTypeID(extras) == AXUIElementGetTypeID(),
-       let items = attribute(extras as! AXUIElement, kAXChildrenAttribute) as? [AXUIElement],
-       items.contains(where: { item in
-           attribute(item, kAXRoleAttribute) as? String == kAXMenuBarItemRole &&
-               (controlNames(item).contains("Yap") || attribute(item, kAXHelpAttribute) as? String == "Yap")
-       }) {
+    if !yapMenuExtras().isEmpty {
         print("The installed process exposes its Yap menu-bar item through Accessibility. Displayed tray pixels were not sampled.")
     } else {
         print("The runner did not expose a named Yap menu-bar item. Displayed tray pixels are unverified.")
     }
+}
+
+func elementAttribute(_ element: AXUIElement, _ key: String) -> AXUIElement? {
+    guard let value = attribute(element, key), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+    return (value as! AXUIElement)
+}
+
+func yapMenuExtras() -> [AXUIElement] {
+    guard let bar = elementAttribute(app, kAXExtrasMenuBarAttribute),
+          let items = attribute(bar, kAXChildrenAttribute) as? [AXUIElement] else { return [] }
+    return items.filter { item in
+        attribute(item, kAXRoleAttribute) as? String == kAXMenuBarItemRole &&
+            (controlNames(item).contains("Yap") || attribute(item, kAXHelpAttribute) as? String == "Yap")
+    }
+}
+
+func verifyMenuExtraReturn() throws {
+    let system = AXUIElementCreateSystemWide()
+    guard let window = elementAttribute(app, kAXFocusedWindowAttribute), controlNames(window).contains("Yap"),
+          let originalFocus = focusedElement(), hasFocus("Recording library", roles: ["AXHeading"]) else { throw ReviewFailure("The installed Library workspace was not focused before hiding") }
+    try key(4, .maskCommand)
+    try wait("the Library workspace to hide") {
+        attribute(app, kAXHiddenAttribute) as? Bool == true && attribute(app, kAXFrontmostAttribute) as? Bool == false
+    }
+
+    var center: CGPoint?
+    var observation = "menu extra not observed"
+    let deadline = ProcessInfo.processInfo.systemUptime + 10
+    repeat {
+        let items = yapMenuExtras()
+        var itemPid: pid_t = 0
+        if items.count != 1 {
+            observation = "found \(items.count) named items"
+        } else if AXUIElementGetPid(items[0], &itemPid) != .success || itemPid != pid {
+            observation = "menu extra owner did not match installed process"
+        } else if let point = centerOfElement(items[0]) {
+            var hit: AXUIElement?
+            let result = AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &hit)
+            observation = "screen hit status \(result.rawValue), ownership unconfirmed"
+            if result == .success {
+                for _ in 0..<8 {
+                    guard let element = hit else { break }
+                    if CFEqual(element, items[0]) { center = point; break }
+                    hit = elementAttribute(element, kAXParentAttribute)
+                }
+            }
+        } else {
+            observation = "named item had no usable screen frame"
+        }
+        if center != nil { break }
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+    } while ProcessInfo.processInfo.systemUptime < deadline
+    guard let center else { throw ReviewFailure("Could not target the installed menu extra: \(observation)") }
+    guard attribute(app, kAXHiddenAttribute) as? Bool == true else { throw ReviewFailure("Yap reappeared before the menu-bar click") }
+    guard CGPreflightPostEventAccess() else { throw ReviewFailure("The runner cannot post the menu-bar click") }
+    try primaryClick(at: center, label: "Yap menu extra")
+    var returnState = "hidden or unfocused"
+    do {
+        try wait("the original Library workspace after the menu-bar click") {
+            let hidden = attribute(app, kAXHiddenAttribute) as? Bool
+            let front = elementAttribute(system, kAXFocusedApplicationAttribute).map { CFEqual($0, app) } == true
+            let restored = elementAttribute(app, kAXFocusedWindowAttribute)
+            let sameWindow = restored.map { CFEqual($0, window) } == true
+            let visible = hidden == false && attribute(window, kAXMinimizedAttribute) as? Bool == false
+            let focus = focusedElement()
+            let focusInWindow = focus.flatMap { elementAttribute($0, kAXWindowAttribute) }.map { CFEqual($0, window) } == true
+            let keyboard = focus.map { CFEqual($0, originalFocus) || (focusInWindow && !CFEqual($0, window)) } == true
+            returnState = "visible=\(visible) foreground=\(front) originalWindow=\(sameWindow) keyboard=\(keyboard)"
+            return visible && front && sameWindow && keyboard
+        }
+    } catch {
+        throw ReviewFailure("One click on the installed menu extra did not restore the Library: \(returnState)")
+    }
+    print("One primary click on the installed Yap menu extra restored its original Library window and keyboard focus.")
 }
 
 if let launched {
@@ -335,6 +411,7 @@ if let launched {
     let result = Result<Void, Error> {
         if value == "import" { try installedBrand(args[1]) }
         try firstRun(value)
+        if value == "library" { try verifyMenuExtraReturn() }
     }
     try stopInstalledBundle(launched)
     try result.get()
