@@ -6,7 +6,7 @@ $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 Add-Type -AssemblyName System.Windows.Forms
-Add-Type -ReferencedAssemblies ([Windows.Automation.AutomationElement].Assembly.Location), ([Windows.Automation.InvokePatternIdentifiers].Assembly.Location), ([Windows.Rect].Assembly.Location) -TypeDefinition @"
+Add-Type -ReferencedAssemblies ([Windows.Automation.AutomationElement].Assembly.Location), ([Windows.Automation.InvokePatternIdentifiers].Assembly.Location) -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
 using System.Threading;
