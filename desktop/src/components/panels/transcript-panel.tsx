@@ -121,7 +121,7 @@ export function TranscriptPanel({
   speakerFailure?: TranscriptReviewFailure;
   onOpen: (path: string) => void;
   onOpenHelp?: () => void;
-  onRetry: (id: string) => void;
+  onRetry: (id: string, opener: HTMLButtonElement) => void;
   onReloadText?: (path: string) => void;
   onReveal: (path: string) => void;
   running: boolean;
@@ -542,7 +542,7 @@ export function TranscriptPanel({
                   <HelpCircle />
                   <AlertDescription>{item.error}</AlertDescription>
                 </Alert>
-                <Button className="w-fit" onClick={chooseSource?.run ?? (() => onRetry(item.id))} type="button">
+                <Button className="w-fit" onClick={chooseSource?.run ?? ((event) => onRetry(item.id, event.currentTarget))} type="button">
                   {chooseSource ? <FolderOpen data-icon="inline-start" /> : <RotateCcw data-icon="inline-start" />}
                   {chooseSource?.label ?? "Retry transcription"}
                 </Button>
