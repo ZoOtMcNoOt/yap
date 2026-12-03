@@ -99,7 +99,7 @@ from .routes import (
     SUPPORTED_HTTP_VERSIONS,
     TRANSCRIPT_CORRECTION_PATH,
     TRANSCRIPT_CORRECTIONS_PATH,
-    allowed_methods as methods_for_path,
+    resolve_route,
 )
 from .transcript_correction_requests import (
     TranscriptCorrectionRequestMixin,
@@ -176,6 +176,7 @@ class _HealthRequestHandler(
         self._asr_capabilities = asr_capabilities
         self._request_id = f"req-{uuid4().hex}"
         self._request_logged = False
+        self._request_route = "unresolved"
         self._request_body = BoundedRequestBody(self)
         self.requestline = ""
         self.request_version = ""
@@ -233,8 +234,8 @@ class _HealthRequestHandler(
                 message="Request target is invalid.",
             )
             return
-        allowed_methods = methods_for_path(path)
-        if allowed_methods is None:
+        route = resolve_route(path)
+        if route is None:
             self._send_error(
                 HTTPStatus.NOT_FOUND,
                 code="NOT_FOUND",
@@ -242,6 +243,7 @@ class _HealthRequestHandler(
             )
             return
 
+        self._request_route, allowed_methods = route
         if self.command not in allowed_methods:
             self._send_error(
                 HTTPStatus.METHOD_NOT_ALLOWED,
