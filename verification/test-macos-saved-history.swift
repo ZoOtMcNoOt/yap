@@ -169,7 +169,7 @@ func savedCaptureTitle(_ stem: String, reference: URL) throws -> String {
     let iso = ISO8601DateFormatter()
     iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
     guard commit.audioFile == "\(stem).wav", "live-\(commit.sessionId)" == stem,
-          let instant = iso.date(from: commit.committedAtUtc) else {
+          let instant = iso.date(from: commit.committedAtUtc) ?? ISO8601DateFormatter().date(from: commit.committedAtUtc) else {
         throw HistoryFailure("The saved capture reference does not own the requested recording.")
     }
     let formatter = DateFormatter()
