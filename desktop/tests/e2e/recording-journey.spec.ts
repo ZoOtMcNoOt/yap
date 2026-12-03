@@ -47,7 +47,8 @@ test("keyboard review follows each matching passage and returns to the filtered 
   const row = page.getByRole("button", { name: "Review recording restored.mp3" });
   await search.fill("Café");
   await expect(row.locator("mark")).toHaveText("cafe\u0301");
-  await row.focus();
+  await search.press("ArrowDown");
+  await expect(row).toBeFocused();
   await page.keyboard.press("Enter");
   const review = page.getByRole("dialog", { name: "restored.mp3" });
   const reader = review.getByRole("region", { name: "Transcript text" });
@@ -77,6 +78,43 @@ test("keyboard review follows each matching passage and returns to the filtered 
   await expect(reader).toBeVisible();
   await expect(reader.locator("mark")).toHaveCount(0);
   await expect(review.getByRole("group", { name: "Transcript search matches" })).toHaveCount(0);
+});
+
+test("browsing filtered recordings opens the chosen result and keeps its actions available", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 480 });
+  await installRecordingJourneyBridge(page, "queued_server");
+  await page.addInitScript(() => {
+    const entries = ["Pilot notes", "Unrelated", "Pilot interview"].map((name, index) => ({
+      name, createdAt: new Date(Date.UTC(2025, 0, index + 1)).toISOString(),
+      sourcePath: `/archive/${name}.wav`, outputPath: `/archive/${name}.txt`,
+    }));
+    localStorage.setItem("yap.transcriptHistory.v1", JSON.stringify(entries));
+  });
+  await page.goto("/");
+  const search = page.getByRole("textbox", { name: "Search past transcripts" });
+  const first = page.getByRole("button", { name: "Review recording Pilot interview", exact: true });
+  const second = page.getByRole("button", { name: "Review recording Pilot notes", exact: true });
+  await search.fill("Pilot");
+  await expect(second).toBeVisible();
+  await search.press("ArrowDown");
+  await expect(first).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(search).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await expect(second).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(second).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Pilot notes", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(second).toBeFocused();
+  await expect(search).toHaveValue("Pilot");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Copy transcript for Pilot notes" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("menu")).toBeVisible();
 });
 
 async function holdNextHistoryRead(page: Page, command: "read_text_file" | "read_text_preview", replacement?: string) {
