@@ -515,7 +515,7 @@ function Get-PackageCaptureTitle([string]$Stem, [string]$Reference) {
   }
 }
 
-function Test-HistoryFind([string]$Recording, [string]$SourceText) {
+function Test-HistoryFind([string]$Recording) {
   $edit = [Windows.Automation.ControlType]::Edit
   $button = [Windows.Automation.ControlType]::Button
   $value = [Windows.Automation.ValuePattern]::Pattern
@@ -543,7 +543,11 @@ function Test-HistoryFind([string]$Recording, [string]$SourceText) {
   [Windows.Forms.SendKeys]::SendWait("{ENTER}")
   $dialog = Get-RecordingReader $Recording $rowName
   Wait-ReaderMatch $dialog "the" "1 of 1"
-  Test-ReaderCopy $dialog $Recording $SourceText
+  Test-ReaderCopy $dialog $Recording ([IO.File]::ReadAllText($ReferenceFile))
+  Focus-ReaderFind $dialog
+  if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus before searching within the source." }
+  [Windows.Forms.SendKeys]::SendWait("portrait")
+  Wait-ReaderMatch $dialog "portrait" "1 of 1"
   Focus-ReaderFind $dialog
   if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus before typing the reader query." }
   [Windows.Forms.SendKeys]::SendWait("it")
@@ -577,7 +581,7 @@ $search.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue([
 $null = Wait-Control "No recordings match that search." ([Windows.Automation.ControlType]::Text)
 Press-Button "Clear search"
 $recordingTitle = Get-PackageCaptureTitle $recording $ReferenceFile
-if ($Recover -eq "earlier") { Test-HistoryFind $recordingTitle $reference }
+if ($Recover -eq "earlier") { Test-HistoryFind $recordingTitle }
 Press-Button "Review recording $recordingTitle"
 $regionName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, "Transcript text")
 $dialogName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $recordingTitle)
