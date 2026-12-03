@@ -435,7 +435,10 @@ function Test-ReaderFindFocus($Dialog, [hashtable]$Observation) {
 }
 
 function Focus-ReaderFind($Dialog) {
-  $close = Wait-Control "Close" ([Windows.Automation.ControlType]::Button) $dialog
+  $close = Wait-FindState "a visible Close button in the reader" -PassThru {
+    $button = Find-Control "Close" ([Windows.Automation.ControlType]::Button) $dialog
+    if ($button -and $button.Current.IsEnabled -and -not $button.Current.IsOffscreen) { $button }
+  }
   Focus-HistoryControl $close -RequireDesktopFocus
   [Windows.Forms.SendKeys]::SendWait("^f")
   $observed = @{ state = "unavailable" }
