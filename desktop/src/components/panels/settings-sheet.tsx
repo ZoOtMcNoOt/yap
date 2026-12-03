@@ -201,7 +201,7 @@ export function SettingsSheet({
           <DialogDescription className="sr-only">Yap settings.</DialogDescription>
           <div className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)] md:grid-cols-[260px_minmax(0,1fr)] md:grid-rows-1">
             <SettingsNavigation onSelect={setSection} section={section} />
-            <div className="min-h-0 overflow-y-auto p-4 sm:p-6 md:p-10">
+            <div className="min-h-0 overflow-y-auto scroll-py-1 p-4 sm:p-6 md:p-10">
               <div className="mx-auto grid max-w-[820px] gap-8">
                 <header>
                   <h2 className="text-balance text-2xl font-medium tracking-normal sm:text-3xl">

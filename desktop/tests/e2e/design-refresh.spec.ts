@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { installQueuedServerBridge } from "./app-server-bridge";
 import { installWorkspaceAcceptanceBridge } from "./workspace-acceptance-bridge";
 
 function contrast(first: string, second: string) {
@@ -13,35 +14,53 @@ function contrast(first: string, second: string) {
   return (light + 0.05) / (dark + 0.05);
 }
 
-async function expectVisibleFocusEdge(page: Page, field: Locator) {
-  const box = await field.boundingBox();
-  if (!box) throw new Error("Focused field is not visible.");
-  // Compare the adjacent surface and the painted indicator above the flat top edge.
-  const sample = await page.screenshot({
-    scale: "css",
-    clip: { x: Math.floor(box.x + box.width / 2), y: Math.round(box.y) - 6, width: 1, height: 6 },
-  });
-  const pixels = await page.evaluate(async (bytes) => {
+async function tabTo(page: Page, control: Locator, key: "Tab" | "Shift+Tab" = "Tab") {
+  await expect.poll(async () => {
+    await page.keyboard.press(key);
+    return control.evaluate(node => document.activeElement === node);
+  }, { intervals: [0] }).toBe(true);
+}
+
+async function expectVisibleFocusOutline(page: Page, control: Locator) {
+  const box = await control.boundingBox();
+  if (!box) throw new Error("Focused control is not visible.");
+  const x = Math.round(box.x);
+  const y = Math.round(box.y);
+  const width = Math.round(box.x + box.width) - x + 6;
+  const height = Math.round(box.y + box.height) - y + 6;
+  // Sample both painted pixels and the gap at the middle of each straight edge.
+  const sample = await page.screenshot({ scale: "css", clip: { x: x - 3, y: y - 3, width, height } });
+  const edges = await page.evaluate(async (bytes) => {
     const bitmap = await createImageBitmap(new Blob([Uint8Array.from(bytes)], { type: "image/png" }));
-    const context = new OffscreenCanvas(1, 6).getContext("2d")!;
+    const { width, height } = bitmap;
+    const context = new OffscreenCanvas(width, height).getContext("2d")!;
     context.drawImage(bitmap, 0, 0);
     bitmap.close();
-    const data = context.getImageData(0, 0, 1, 6).data;
-    return Array.from({ length: 6 }, (_, i) => `rgb(${data.slice(i * 4, i * 4 + 3).join(",")})`);
+    const pixel = (x: number, y: number) => `rgb(${context.getImageData(x, y, 1, 1).data.slice(0, 3).join(",")})`;
+    const midX = Math.floor(width / 2);
+    const midY = Math.floor(height / 2);
+    const offsets = [0, 1, 2];
+    return {
+      top: offsets.map(i => pixel(midX, i)),
+      bottom: offsets.map(i => pixel(midX, height - 1 - i)),
+      left: offsets.map(i => pixel(i, midY)),
+      right: offsets.map(i => pixel(width - 1 - i, midY)),
+    };
   }, Array.from(sample));
-  expect(pixels.filter(color => contrast(color, pixels[0]) >= 3).length).toBeGreaterThanOrEqual(2);
+  for (const [name, [outer, inner, gap]] of Object.entries(edges)) {
+    expect(Math.min(contrast(outer, gap), contrast(inner, gap)), name).toBeGreaterThanOrEqual(3);
+  }
 }
 
 test("rendered knowledge text and form boundaries have readable contrast", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await installWorkspaceAcceptanceBridge(page);
   await page.goto("/");
   await page.getByRole("button", { name: "Knowledge", exact: true }).click();
   const field = page.getByRole("textbox", { name: "What reviewed information are you looking for?" });
-  await field.fill("review notes");
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Shift+Tab");
-  await expect(field).toBeFocused();
-  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(page.getByText("Knowledge search is unavailable on the current server connection.", { exact: false })).toBeVisible();
+  await tabTo(page, field);
+  await page.keyboard.type("review notes");
   for (const colorScheme of ["light", "dark", "light"] as const) {
     await page.emulateMedia({ colorScheme });
     const canvas = await page.locator("body").evaluate((node) => getComputedStyle(node).backgroundColor);
@@ -59,10 +78,28 @@ test("rendered knowledge text and form boundaries have readable contrast", async
     expect(contrast(help.color, help.background)).toBeGreaterThanOrEqual(4.5);
     await expect(field).toBeFocused();
     await expect(field).toHaveValue("review notes");
-    await expectVisibleFocusEdge(page, field);
+    await expectVisibleFocusOutline(page, field);
   }
   await page.emulateMedia({ forcedColors: "active" });
-  await expectVisibleFocusEdge(page, field);
+  await expectVisibleFocusOutline(page, field);
+});
+
+test("compact Settings keeps keyboard focus visible at both scroll boundaries", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 480 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await installQueuedServerBridge(page, "not_set");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("button", { name: "General", exact: true }).click();
+
+  const check = settings.getByRole("button", { name: "Check", exact: true });
+  const reset = settings.getByRole("button", { name: "Reset", exact: true });
+  await tabTo(page, check);
+  await expectVisibleFocusOutline(page, check);
+  await tabTo(page, settings.getByRole("button", { name: "Advanced", exact: true }));
+  await tabTo(page, reset, "Shift+Tab");
+  await expectVisibleFocusOutline(page, reset);
 });
 
 for (const viewport of [
