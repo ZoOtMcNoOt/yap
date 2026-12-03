@@ -231,9 +231,10 @@ export function useConnectionProposal(
           return;
         }
         if (action === "discard") {
-          const canRetry = code !== "denied" && code !== "notFound" && code !== "identityChanged";
-          setDiscardRecovery(canRetry ? "retry" : undefined);
-          if (!canRetry) setView(undefined);
+          const recovery = code === "identityChanged" ? "reload"
+            : code === "denied" || code === "notFound" ? undefined : "retry";
+          setDiscardRecovery(recovery);
+          if (recovery !== "retry") setView(undefined);
           setError(
             code === "notFound"
               ? "This proposal is unavailable for your account. Check its reference."
@@ -391,7 +392,7 @@ export function useConnectionProposal(
         ? disposition
         : undefined,
     discardUnconfirmed: owned && !withdrawn && discardUnconfirmed,
-    recheckDiscard: owned && discardRecovery === "reload",
+    recheckDiscard: owned && discardRecovery === "reload" && !error,
     confirming: available && owned && confirming,
     setConfirming,
     queuedHandoff: owned && !withdrawn ? queuedHandoff : undefined,

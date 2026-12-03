@@ -174,8 +174,12 @@ test("sign-in expiry during discard keeps the outcome uncertain until the list i
   await expect(article(page)).toBeVisible();
   await control(page, "delay");
   await discard(page);
+  await expect(page.getByText("Discarding saved proposal…")).toBeVisible();
   await control(page, "connectionState", "sign_in_required");
+  await expect(page.getByText(/Sign in again to review saved proposals/)).toBeVisible();
+  await expect(page.getByText(/discard may have completed/i)).toBeVisible();
   await control(page, "release");
+  await expect(page.getByText("Discarding saved proposal…")).toHaveCount(0);
   await page.locator("summary").filter({ hasText: "Open a proposal reference" }).click();
   await expect(page.getByLabel("Connection proposal reference")).toHaveValue("");
   await expect(page.getByText(/discard may have completed/i)).toBeVisible();
@@ -204,6 +208,17 @@ for (const action of ["inspect", "discard"]) {
     await expect(page.getByLabel("Connection proposal reference")).toHaveValue("");
     await expect(page.getByRole("button", { name: "Discard proposal…" })).toBeDisabled();
     await expect(page.getByRole("button", { name: "Load saved proposals" })).toBeEnabled();
+    if (action === "discard") {
+      // The native receipt can be rejected before the same account's expiry reaches the UI.
+      await control(page, "connectionState", "sign_in_required");
+      await expect(page.getByText(/Sign in again to review saved proposals/)).toBeVisible();
+      await expect(page.getByText(/discard may have completed/i)).toBeVisible();
+      await expect(page.getByLabel("Connection proposal reference")).toHaveValue("");
+      await journey(page, "recheckConnection", "2");
+      await expect(page.getByText(/discard may have completed/i)).toHaveCount(0);
+      await expect(list(page)).toHaveCount(0);
+      await expect(article(page)).toHaveCount(0);
+    }
   });
 }
 
