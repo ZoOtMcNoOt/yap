@@ -3,6 +3,8 @@ use super::*;
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct CaptureSidecar {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) asr_dropped_frames: Option<std::num::NonZeroU64>,
     pub(super) schema_version: u16,
     pub(super) session_id: SessionId,
     pub(super) audio_file: String,
@@ -78,6 +80,9 @@ impl CaptureSidecar {
             self.sink_degraded,
         )?;
         if let Some(evidence) = &self.language_evidence {
+            if self.asr_dropped_frames.is_some() {
+                return Err("capture language evidence cannot cover dropped ASR frames".into());
+            }
             evidence
                 .validate()
                 .map_err(|error| format!("capture language evidence is invalid: {error}"))?;

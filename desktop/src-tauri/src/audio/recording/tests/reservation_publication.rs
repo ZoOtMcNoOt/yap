@@ -113,7 +113,8 @@ fn reservation_handoff_never_adopts_a_replaced_wav_part_path() {
         };
 
         let (sink, receiver) = bounded_sink(SinkKind::Recording, 1);
-        let handle = RecordingSinkHandle::spawn_reserved(reservation, sink, receiver);
+        let handle =
+            RecordingSinkHandle::spawn_reserved(reservation, Default::default(), sink, receiver);
         let result = handle.finalize().unwrap();
 
         assert_eq!(result.status, CaptureStatus::Partial);
