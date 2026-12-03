@@ -422,21 +422,28 @@ function Get-RecordingReader([string]$Recording, [string]$OpenerLabel) {
   }
 }
 
-function Test-ReaderFindFocus($Dialog) {
+function Test-ReaderFindFocus($Dialog, [hashtable]$Observation) {
   $find = Find-Control "Find in transcript" ([Windows.Automation.ControlType]::Edit) $dialog
   $focused = [Windows.Automation.AutomationElement]::FocusedElement
-  $find -and $find.Current.IsEnabled -and -not $find.Current.IsOffscreen -and $find.Current.HasKeyboardFocus -and
-    $focused -and [Windows.Automation.Automation]::Compare($find, $focused)
+  $usable = $find -and $find.Current.IsEnabled -and -not $find.Current.IsOffscreen
+  $localFocus = $find -and $find.Current.HasKeyboardFocus
+  $desktopFocus = $find -and $focused -and [Windows.Automation.Automation]::Compare($find, $focused)
+  if ($null -ne $Observation) {
+    $Observation.state = "usable=$usable, localFocus=$localFocus, desktopFocus=$desktopFocus"
+  }
+  $usable -and $localFocus -and $desktopFocus
 }
 
 function Focus-ReaderFind($Dialog) {
   $close = Wait-Control "Close" ([Windows.Automation.ControlType]::Button) $dialog
-  $close.SetFocus()
-  Wait-FindState "keyboard focus on the review's Close button" { $close.Current.HasKeyboardFocus }
-  if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus before Ctrl+F." }
+  Focus-HistoryControl $close -RequireDesktopFocus
   [Windows.Forms.SendKeys]::SendWait("^f")
-  Wait-FindState "Ctrl+F focus in the reader" {
-    Test-ReaderFindFocus $dialog
+  $observed = @{ state = "unavailable" }
+  try {
+    Wait-FindState "Ctrl+F focus in the reader" { Test-ReaderFindFocus $dialog $observed }
+  } catch {
+    Write-Host "After one Ctrl+F from the desktop-focused reader Close button, scoped Find: $($observed.state)."
+    throw
   }
 }
 
