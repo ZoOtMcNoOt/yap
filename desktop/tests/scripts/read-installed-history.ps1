@@ -155,9 +155,8 @@ function Press-FocusedEnter($Button) {
   Focus-HistoryControl $Button
   [Windows.Forms.SendKeys]::SendWait("{ENTER}")
 }
-function Open-HistoryDialog([string]$Label, [string]$ExpectedTitle, [switch]$Keyboard, $Root = $workspace) {
-  if ($Keyboard) { Press-FocusedEnter (Wait-Control $Label ([Windows.Automation.ControlType]::Button) $Root) }
-  else { Press-Button $Label -Root $Root }
+function Open-HistoryDialog([string]$Label, [string]$ExpectedTitle) {
+  Press-Button $Label
   Wait-HistoryDialog $Label $ExpectedTitle
 }
 function Wait-HistoryDialog([string]$Label, [string]$ExpectedTitle, $Reader, [string]$PriorMessage) {
@@ -190,10 +189,10 @@ function Wait-HistoryDialog([string]$Label, [string]$ExpectedTitle, $Reader, [st
     try {
       $text = [Windows.Automation.ControlType]::Text
       if (Find-Control "Waiting for the original recording$([char]0x2026)" $text $Reader) { $renderer = "waiting for native picker" }
-      elseif (Find-Control $PriorMessage $text $Reader) { $renderer = "prior choice feedback still shown" }
+      elseif (Find-Control $PriorMessage $text $Reader) { $renderer = "previous chooser message still shown" }
       else { $renderer = "reader state changed" }
     } catch [Windows.Automation.ElementNotAvailableException] {}
-    Write-Host "After one Enter on the retained chooser: $renderer; matching native windows=$($windows.Count) [$($windows -join '; ')]; workspaceForeground=$([HistoryDesktop]::GetForegroundWindow() -eq $owner)."
+    Write-Host "After one Enter on the reader chooser: $renderer; matching native windows=$($windows.Count) [$($windows -join '; ')]; workspaceForeground=$([HistoryDesktop]::GetForegroundWindow() -eq $owner)."
   }
   throw "The installed workspace did not foreground '$ExpectedTitle' after '$Label' (visible owned window=$sawOwned, expected title and process=$sawExpected)."
 }
@@ -488,15 +487,23 @@ function Test-TimedOriginal([string]$FixtureDirectory, [switch]$Flac) {
   }
   $choose = "Choose original recording"
   $button = [Windows.Automation.ControlType]::Button
-  $chooser = Wait-Control $choose $button
-  $dialog = $chooser
-  while ($dialog -and $dialog.Current.Name -cne $name) {
-    $dialog = [Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($dialog)
-  }
-  if (-not $dialog) { throw "The original recording chooser was outside the $name review." }
-
   Write-Host "Checking the initial original-file choice for $name."
-  $picker = Open-HistoryDialog $choose $choose -Keyboard -Root $dialog
+  $byName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $name)
+  $target = Wait-FindState "the visible original-file chooser in the $name reader" -PassThru {
+    foreach ($reader in $workspace.FindAll([Windows.Automation.TreeScope]::Descendants, $byName)) {
+      if ($reader.Current.IsOffscreen -or -not $reader.Current.IsEnabled) { continue }
+      $chooser = Find-Control $choose $button $reader
+      if ($chooser -and $chooser.Current.IsEnabled -and -not $chooser.Current.IsOffscreen) {
+        return @{ reader = $reader; button = $chooser }
+      }
+    }
+  }
+  $dialog = $target.reader
+  $format = if ($Flac) { "FLAC" } else { "WAV" }
+  $initialMessage = "Choose the original $format to listen from a timestamp."
+  Focus-HistoryControl $target.button -RequireDesktopFocus
+  [Windows.Forms.SendKeys]::SendWait("{ENTER}")
+  $picker = Wait-HistoryDialog $choose $choose $dialog $initialMessage
   if ($Flac) {
     Set-PickerFilename $picker (Join-Path $ProfileDirectory "retagged/markers.flac")
     Complete-HistoryDialog $picker "Open"
