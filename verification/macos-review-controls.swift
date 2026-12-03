@@ -346,13 +346,90 @@ func yapMenuExtras() -> [AXUIElement] {
     }
 }
 
+// WindowServer keeps an ID for the lifetime of a window, even when its AX
+// focused-window attribute disappears. Window titles need Screen Recording
+// permission; owner, bounds, layer and number are sufficient on this fresh profile.
+func onscreenWorkspaceIDs() -> [CGWindowID]? {
+    guard let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] else { return nil }
+    return windows.compactMap { info in
+        guard info[kCGWindowOwnerPID as String] as? Int32 == pid,
+              info[kCGWindowLayer as String] as? Int == 0,
+              let bounds = info[kCGWindowBounds as String] as? [String: Double],
+              let width = bounds["Width"], let height = bounds["Height"], width >= 640, height >= 480 else { return nil }
+        return (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value
+    }
+}
+
+func trayObservation(_ message: String) {
+    FileHandle.standardError.write(Data(("Installed tray " + message + "\n").utf8))
+}
+
+func reportTrayEvents(_ file: FileHandle) {
+    let lines = String(decoding: file.readDataToEndOfFile(), as: UTF8.self).split(separator: "\n")
+    var phases: [String] = []
+    for line in lines {
+        guard let event = line.split(separator: " ", maxSplits: 1).last else { continue }
+        switch event {
+        case "macOS tray: primary down", "macOS tray: primary up", "macOS tray reopen: open started",
+             "macOS tray reopen: open exited 0", "macOS workspace request: main window absent",
+             "macOS tray reopen: executable unavailable", "macOS tray reopen: bundle unavailable",
+             "macOS asked Yap to reopen the main window":
+            phases.append(String(event))
+        default:
+            let requests = #"^macOS workspace requests: app_show=(true|false) unminimize=(true|false) window_show=(true|false) focus=(true|false)$"#
+            if event.range(of: requests, options: .regularExpression) != nil {
+                phases.append(String(event))
+            } else if event.hasPrefix("macOS tray reopen failed:") || event.hasPrefix("macOS tray reopen exited with ") ||
+                      event.hasPrefix("macOS tray reopen could not finish:") {
+                phases.append("open failed")
+            }
+        }
+    }
+    trayObservation("native events since Hide: " + (phases.isEmpty ? "(none)" : phases.joined(separator: " -> ")))
+}
+
 func verifyMenuExtraReturn() throws {
     let system = AXUIElementCreateSystemWide()
     guard let window = elementAttribute(app, kAXFocusedWindowAttribute), controlNames(window).contains("Yap"),
           let originalFocus = focusedElement(), hasFocus("Recording library", roles: ["AXHeading"]) else { throw ReviewFailure("The installed Library workspace was not focused before hiding") }
+    guard let ids = onscreenWorkspaceIDs(), ids.count == 1, let originalID = ids.first,
+          let profile = ProcessInfo.processInfo.environment["YAP_APP_DATA_DIR"] else {
+        throw ReviewFailure("The original installed workspace could not be identified on screen")
+    }
+    let log = try FileHandle(forReadingFrom: URL(fileURLWithPath: profile).appendingPathComponent("logs/yap.log"))
+    log.seekToEndOfFile()
+    defer { reportTrayEvents(log); log.closeFile() }
+
+    func observe() -> (restored: Bool, detail: String) {
+        let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1
+        var axPID: pid_t = -1
+        let axFront = elementAttribute(system, kAXFocusedApplicationAttribute)
+        let axSameApp = axFront.map { CFEqual($0, app) }
+        if let axApp = axFront {
+            if AXUIElementGetPid(axApp, &axPID) != .success { axPID = -1 }
+        }
+        let ids = onscreenWorkspaceIDs()
+        let hidden = attribute(app, kAXHiddenAttribute) as? Bool
+        let minimized = attribute(window, kAXMinimizedAttribute) as? Bool
+        let focusedWindow = elementAttribute(app, kAXFocusedWindowAttribute)
+        let sameWindow = focusedWindow.map { CFEqual($0, window) } ?? false
+        let focus = focusedElement()
+        let focusInWindow = focus.flatMap { elementAttribute($0, kAXWindowAttribute) }.map { CFEqual($0, window) } == true
+        let sameFocus = focus.map { CFEqual($0, originalFocus) } == true
+        let keyboard = sameFocus || (focusInWindow && focus.map { !CFEqual($0, window) } == true)
+        let restored = ids?.contains(originalID) == true && hidden == false && minimized == false &&
+            frontPID == pid && axPID == pid && sameWindow && keyboard
+        let windowState = focusedWindow == nil ? "absent" : sameWindow ? "original" : "different"
+        let focusState = focus == nil ? "absent" : sameFocus ? "original" : keyboard ? "in-original-window" : "other"
+        let state = "onscreen=\(ids.map { String(describing: $0) } ?? "unavailable") hidden=\(String(describing: hidden)) minimized=\(String(describing: minimized)) frontPID=\(frontPID) axFrontPID=\(axPID) AXAppEqual=\(String(describing: axSameApp)) AXWindow=\(windowState) keyboard=\(focusState)"
+        return (restored, state)
+    }
+
+    trayObservation("before Hide pid=\(pid) originalWindowID=\(originalID) \(observe().detail)")
     try key(4, .maskCommand)
     try wait("the Library workspace to hide") {
-        attribute(app, kAXHiddenAttribute) as? Bool == true && attribute(app, kAXFrontmostAttribute) as? Bool == false
+        attribute(app, kAXHiddenAttribute) as? Bool == true && attribute(app, kAXFrontmostAttribute) as? Bool == false &&
+            onscreenWorkspaceIDs()?.contains(originalID) == false
     }
 
     var center: CGPoint?
@@ -385,24 +462,25 @@ func verifyMenuExtraReturn() throws {
     guard let center else { throw ReviewFailure("Could not target the installed menu extra: \(observation)") }
     guard attribute(app, kAXHiddenAttribute) as? Bool == true else { throw ReviewFailure("Yap reappeared before the menu-bar click") }
     guard CGPreflightPostEventAccess() else { throw ReviewFailure("The runner cannot post the menu-bar click") }
+    trayObservation("hidden, before click: \(observe().detail)")
     try primaryClick(at: center, label: "Yap menu extra")
-    var returnState = "hidden or unfocused"
-    do {
-        try wait("the original Library workspace after the menu-bar click") {
-            let hidden = attribute(app, kAXHiddenAttribute) as? Bool
-            let front = elementAttribute(system, kAXFocusedApplicationAttribute).map { CFEqual($0, app) } == true
-            let restored = elementAttribute(app, kAXFocusedWindowAttribute)
-            let sameWindow = restored.map { CFEqual($0, window) } == true
-            let visible = hidden == false && attribute(window, kAXMinimizedAttribute) as? Bool == false
-            let focus = focusedElement()
-            let focusInWindow = focus.flatMap { elementAttribute($0, kAXWindowAttribute) }.map { CFEqual($0, window) } == true
-            let keyboard = focus.map { CFEqual($0, originalFocus) || (focusInWindow && !CFEqual($0, window)) } == true
-            returnState = "visible=\(visible) foreground=\(front) originalWindow=\(sameWindow) keyboard=\(keyboard)"
-            return visible && front && sameWindow && keyboard
+    let returnDeadline = ProcessInfo.processInfo.systemUptime + 22
+    var last = ""
+    var changes = 0
+    repeat {
+        let state = observe()
+        if state.detail != last && changes < 6 {
+            trayObservation("after click: \(state.detail)")
+            changes += 1
         }
-    } catch {
-        throw ReviewFailure("One click on the installed menu extra did not restore the Library: \(returnState)")
-    }
+        last = state.detail
+        if state.restored { break }
+        guard ProcessInfo.processInfo.systemUptime < returnDeadline else {
+            throw ReviewFailure("One click did not restore the original Library: \(last)")
+        }
+        // AppKit delivers frontmost-application updates on the main run loop.
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.15))
+    } while true
     print("One primary click on the installed Yap menu extra restored its original Library window and keyboard focus.")
 }
 

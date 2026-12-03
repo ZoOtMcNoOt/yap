@@ -23,9 +23,11 @@ fn show_from_tray(app: &tauri::AppHandle) {
     #[cfg(target_os = "macos")]
     {
         let Ok(executable) = tauri::utils::platform::current_exe() else {
+            crate::diagnostics::log("macOS tray reopen: executable unavailable");
             return;
         };
         let Some(bundle) = installed_bundle(&executable) else {
+            crate::diagnostics::log("macOS tray reopen: bundle unavailable");
             return;
         };
         // Showing a window can unhide Yap without activating it. Use the same
@@ -41,8 +43,11 @@ fn show_from_tray(app: &tauri::AppHandle) {
                 return;
             }
         };
+        crate::diagnostics::log("macOS tray reopen: open started");
         tauri::async_runtime::spawn_blocking(move || match opener.wait() {
-            Ok(status) if status.success() => {}
+            Ok(status) if status.success() => {
+                crate::diagnostics::log("macOS tray reopen: open exited 0")
+            }
             Ok(status) => {
                 crate::diagnostics::log(&format!("macOS tray reopen exited with {status}"))
             }
@@ -95,6 +100,18 @@ pub(crate) fn install(app: &tauri::AppHandle) -> tauri::Result<()> {
             dispatch_menu_action(app, event.id().as_ref());
         })
         .on_tray_icon_event(|tray, event| {
+            #[cfg(target_os = "macos")]
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state,
+                ..
+            } = &event
+            {
+                crate::diagnostics::log(match button_state {
+                    MouseButtonState::Down => "macOS tray: primary down",
+                    MouseButtonState::Up => "macOS tray: primary up",
+                });
+            }
             if matches!(
                 event,
                 TrayIconEvent::Click {
