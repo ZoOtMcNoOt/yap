@@ -146,7 +146,7 @@ Four trials per build used the same 716-byte transcript, the same 2,000 files an
 
 These measurements used warm files in a virtual desktop. The logical byte count includes other native process reads during the interval. Timing through confirmation of the clipboard URI varied from 510 to 540 ms before the change and 287 to 602 ms afterward. [Eight timed runs](selected-recording-file-manager.csv) · [Stock 400-recording fixture](#installed-debian-storage) · [Open and reveal checks](../../../../desktop/src-tauri/src/file_actions/tests/playback_paths.rs)
 
-Fourteen additional **Show in folder** actions per build exercised saved transcripts and audio-only recordings. Changing one byte of the selected WAV, changing the case of its receipt name or supplying another session’s receipt produced **Reveal failed** and zero file manager requests. A missing transcript revision or changed transcript also refused the request. Thunar still selected an intact file when a neighboring WAV changed. Both profiles passed a final check after the original files were restored.
+Fourteen additional **Show in folder** actions per build exercised saved transcripts and audio-only recordings. Changing one byte of the selected WAV, changing the case of its receipt name or supplying another session’s receipt produced **Reveal failed** and zero file manager requests. A missing transcript revision or changed transcript also refused the request. When a neighboring WAV changed, Thunar still opened for the correct file URI. Both profiles passed a final check after the original files were restored.
 
 ## Hiding a recording in the Library
 
