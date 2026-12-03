@@ -202,6 +202,27 @@ test("a long saved comparison takes both panes to each change and drops the old 
   await expect(next).toHaveCount(0);
 });
 
+test("when the two texts fit, keyboard focus remains in the saved comparison", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 480 });
+  const original = "Red begins. " + "The saved transcript has some words. ".repeat(12) + " Blue finishes.";
+  await installSelectionBridge(page, original.replace("Red", "Gold").replace("Blue", "Green"), original);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Review recording planning.mp3" }).press("Enter");
+  await page.getByRole("button", { name: "Review corrections", exact: true }).press("Enter");
+  const next = page.getByRole("button", { name: "Next change" });
+  const selector = page.getByRole("combobox", { name: "Accepted revision" });
+  await next.press("Enter");
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await expect(next).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Compare original and saved revision 2" })).toBeFocused();
+  await page.setViewportSize({ width: 360, height: 480 });
+  await expect(next).toBeVisible();
+  await selector.focus();
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await expect(next).toHaveCount(0);
+  await expect(selector).toBeFocused();
+});
+
 test("a late earlier read cannot replace the latest selection", async ({ page }) => {
   await installSelectionBridge(page);
   await page.goto("/");

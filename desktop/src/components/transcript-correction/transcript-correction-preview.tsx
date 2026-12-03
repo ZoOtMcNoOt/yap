@@ -144,6 +144,7 @@ export function TranscriptCorrectionPreview({
   const passages = useMemo(() => savedComparison && changes ? reviewPassages(changes) : [], [changes, savedComparison]);
   const starts = useMemo(() => new Map(passages.map(({ start }, i) => [start, i])), [passages]);
   const preview = useRef<HTMLDivElement>(null);
+  const navigation = useRef<HTMLDivElement>(null);
   const [overflowing, setOverflowing] = useState(false);
   const [current, setCurrent] = useState<number>();
   useLayoutEffect(() => {
@@ -151,7 +152,13 @@ export function TranscriptCorrectionPreview({
     const element = preview.current;
     if (passages.length < 2 || !element) { setOverflowing(false); return; }
     const viewports = [...element.querySelectorAll<HTMLElement>('[data-slot="scroll-area-viewport"]')];
-    const measure = () => setOverflowing(viewports.some(view => view.scrollHeight > view.clientHeight + 1));
+    const measure = () => {
+      const needsScrolling = viewports.some(view => view.scrollHeight > view.clientHeight + 1);
+      if (!needsScrolling && navigation.current?.contains(document.activeElement)) {
+        element.focus({ preventScroll: true });
+      }
+      setOverflowing(needsScrolling);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     for (const viewport of viewports) {
@@ -189,9 +196,15 @@ export function TranscriptCorrectionPreview({
   const before = excerpt(selected, "original");
   const after = excerpt(selected, "saved");
   return (
-    <div ref={preview} className="min-w-0 overflow-hidden rounded-lg border bg-[var(--surface-transcript)]">
+    <div
+      ref={preview}
+      role={savedComparison ? "group" : undefined}
+      aria-label={savedComparison ? `Compare original and ${correctedTitle.toLowerCase()}` : undefined}
+      tabIndex={savedComparison ? -1 : undefined}
+      className="min-w-0 overflow-hidden rounded-lg border bg-[var(--surface-transcript)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+    >
       {canNavigate && (
-        <div className="flex items-start justify-between gap-2 border-b p-3">
+        <div ref={navigation} className="flex items-start justify-between gap-2 border-b p-3">
           <p className="min-w-0 break-words text-sm" role="status" aria-atomic="true">
             <span className="font-medium">
               {current === undefined ? `${passages.length} changed passages` : `Change ${current + 1} of ${passages.length}`}
