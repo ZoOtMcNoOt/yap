@@ -244,9 +244,8 @@ export function savedSessionToTranscriptHistoryEntry(session: SavedTranscriptSes
 }
 
 export function projectSavedSession(session: SavedTranscriptSession): TranscriptHistoryEntry {
-  const createdAt = Number.isFinite(session.createdAtMs) && session.createdAtMs > 0
-    ? new Date(session.createdAtMs).toISOString()
-    : new Date().toISOString();
+  const date = new Date(session.createdAtMs);
+  const createdAt = session.createdAtMs > 0 && Number.isFinite(date.getTime()) ? date.toISOString() : "";
 
   return {
     captureCommitPath: session.captureCommitPath ?? undefined,

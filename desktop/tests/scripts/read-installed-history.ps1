@@ -420,6 +420,27 @@ function Test-CorrectionReaderReturn([string]$Reference) {
   Write-Host "Revision 1 reopened its original at the second Find occurrence. Copy matched the saved source and Escape restored focus to Read original transcript."
 }
 
+function Get-PackageCaptureTitle([string]$Stem, [string]$Reference) {
+  $commit = Get-Content -LiteralPath ([IO.Path]::ChangeExtension($Reference, "commit.json")) -Raw | ConvertFrom-Json
+  if ($commit.audioFile -cne "$Stem.wav" -or "live-$($commit.sessionId)" -cne $Stem) {
+    throw "The saved capture reference does not own the package recording."
+  }
+  $instant = [DateTimeOffset]$commit.committedAtUtc
+  $culture = [Globalization.CultureInfo]::CurrentCulture
+  $pattern = $culture.DateTimeFormat.LongTimePattern.Replace("HH","H").Replace("hh","h")
+  $clock = $instant.ToLocalTime().ToString($pattern, $culture)
+  # ICU and the native formatter can use different spaces before the day period.
+  $titles = foreach ($space in " ", [string][char]0x202f, [string][char]0x00a0) {
+    ($clock -replace '[\s\u202f\u00a0]+', $space) + " $([char]0x00b7) Recording"
+  }
+  Wait-FindState "the saved capture at $clock in the installed recording library" -PassThru {
+    foreach ($title in ($titles | Select-Object -Unique)) {
+      $row = Find-Control "Review recording $title" ([Windows.Automation.ControlType]::Button)
+      if ($row -and $row.Current.IsEnabled -and -not $row.Current.IsOffscreen) { return $title }
+    }
+  }
+}
+
 function Get-ReaderSelectionCrop($Dialog) {
   $field = Find-Control "Find in transcript" ([Windows.Automation.ControlType]::Edit) $Dialog
   if (-not $field -or -not $field.Current.IsEnabled -or $field.Current.IsOffscreen -or -not $field.Current.HasKeyboardFocus -or
@@ -524,11 +545,12 @@ $search = Wait-Control "Search past transcripts" ([Windows.Automation.ControlTyp
 $search.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue([string][char]0x03A9)
 $null = Wait-Control "No recordings match that search." ([Windows.Automation.ControlType]::Text)
 Press-Button "Clear search"
-if ($Recover -eq "earlier") { Test-HistoryFind $recording }
-Press-Button "Review recording $recording"
+$recordingTitle = Get-PackageCaptureTitle $recording $ReferenceFile
+if ($Recover -eq "earlier") { Test-HistoryFind $recordingTitle }
+Press-Button "Review recording $recordingTitle"
 $regionName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, "Transcript text")
-$dialogName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $recording)
-$actionName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, "Open transcript for $recording")
+$dialogName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $recordingTitle)
+$actionName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, "Open transcript for $recordingTitle")
 $buttonType = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
 $openAction = [Windows.Automation.AndCondition]::new($actionName, $buttonType)
 $expected = ($reference -replace '\s+', ' ').Trim()
@@ -566,9 +588,9 @@ if (-not $matched) {
   throw "History verification timed out. Open action=$foundAction, visible transcript region=$foundRegion, text length=$observedLength, expected length=$($expected.Length)."
 }
 
-Test-ReaderCopy $container $recording $reference
+Test-ReaderCopy $container $recordingTitle $reference
 Write-Host "Installed Windows History displayed and copied the complete saved transcript."
-Test-HistoryExport "Export original transcript for $recording" "Export original transcript" "transcript-export.txt" ([IO.File]::ReadAllBytes($ReferenceFile))
+Test-HistoryExport "Export original transcript for $recordingTitle" "Export original transcript" "transcript-export.txt" ([IO.File]::ReadAllBytes($ReferenceFile))
 if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The recording review lost focus before closing." }
 [Windows.Forms.SendKeys]::SendWait("{ESC}")
 $meetingFixtures = Split-Path (Split-Path $ReferenceFile -Parent) -Parent
