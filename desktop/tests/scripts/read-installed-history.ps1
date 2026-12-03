@@ -130,15 +130,26 @@ function Press-Button([string]$Label, [switch]$Expand, $Root = $workspace) {
   }
   Press-FocusedEnter $button
 }
-function Focus-HistoryControl($Control) {
+function Focus-HistoryControl($Control, [switch]$RequireDesktopFocus) {
+  if ($RequireDesktopFocus -and [HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) {
+    throw "The installed workspace lost foreground before focusing '$($Control.Current.Name)'."
+  }
   $Control.SetFocus()
   $timer = [Diagnostics.Stopwatch]::StartNew()
-  while (-not $Control.Current.HasKeyboardFocus -and $timer.Elapsed.TotalSeconds -lt 5) {
+  do {
+    $ownsFocus = $Control.Current.HasKeyboardFocus
+    if ($ownsFocus -and $RequireDesktopFocus) {
+      $focused = [Windows.Automation.AutomationElement]::FocusedElement
+      $ownsFocus = $focused -and [Windows.Automation.Automation]::Compare($Control, $focused)
+    }
+    if ($ownsFocus) {
+      if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { break }
+      return
+    }
     Start-Sleep -Milliseconds 100
-  }
-  if (-not $Control.Current.HasKeyboardFocus -or [HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) {
-    throw "The installed workspace did not give '$($Control.Current.Name)' keyboard focus."
-  }
+  } while ($timer.Elapsed.TotalSeconds -lt 5)
+  if ($RequireDesktopFocus) { throw "The foreground workspace did not give '$($Control.Current.Name)' desktop keyboard focus." }
+  throw "The installed workspace did not give '$($Control.Current.Name)' keyboard focus."
 }
 function Press-FocusedEnter($Button) {
   Focus-HistoryControl $Button
@@ -338,7 +349,8 @@ function Test-ReaderCopy($Dialog, [string]$Recording, [string]$SourceText) {
   try { $activation = [ReaderCopyActivation]::new($copy) }
   catch { Write-Host "The Windows UI Automation Copy activation observer was unavailable." }
   try {
-    Press-FocusedEnter $copy
+    Focus-HistoryControl $copy -RequireDesktopFocus
+    [Windows.Forms.SendKeys]::SendWait("{ENTER}")
 
     $timer = [Diagnostics.Stopwatch]::StartNew()
     $copied = $marker
