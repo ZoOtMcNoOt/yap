@@ -503,6 +503,7 @@ class BatchRuntimeTests(unittest.TestCase):
             endpoint=endpoint,
             api_key="private-test-key",
             timeout_seconds=1800,
+            supervised=False,
         )
         worker_type.assert_called_once_with(
             lock=lock,

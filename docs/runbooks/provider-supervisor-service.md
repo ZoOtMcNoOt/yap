@@ -251,7 +251,24 @@ identify the serving lock.
 Send TERM to the supervisor to stop. Rust first signals the batch launcher so
 it can retire its container, private proxy and readiness client. The existing
 bounded process-group fallback handles a launcher that fails to exit. The
-batch worker still owns request reconciliation and transcription admission.
+recording server still owns authenticated jobs, uploaded audio and result publication.
+
+To enable owner-fair recording admission, set `YAP_COHERE_BATCH_ADMISSION_SOCKET`
+to the same absolute Unix socket path for this supervisor and the recording
+server. Give their common service account a private directory with mode
+`0700`. Rust creates the socket with mode `0600`. Set the recording server’s
+`YAP_COHERE_VLLM_ENDPOINT` to the same numeric loopback address and port
+as the supervised listener. The server reserves each job using its saved tenant,
+subject and PCM byte count, including on explicit retry and restart. It submits
+the recording only after Rust admits that job and supplies its connected
+provider socket. Only that socket carries the transcription request.
+
+Cancelling queued work returns its reservation. If a transcription request
+has begun and the provider disconnects without a terminal response, its slot
+and bytes stay reserved in that generation. The owner can see the failed
+cleanup receipt and other admitted jobs can finish. Retire the provider using
+its supervised lifecycle, then reopen the recording server after its startup
+idle check succeeds to reconcile the stored cancellation intent.
 
 The Linux CLI fixture used the approved serving lock and the production
 checker on separate local sockets. A missing or changed lock prevented the

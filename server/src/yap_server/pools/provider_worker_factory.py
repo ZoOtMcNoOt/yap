@@ -9,6 +9,7 @@ from yap_server.config.runtime_environment import (
     ASR_WORKER_IMAGE_ENV,
     CHECKED_HEAD_ENV,
     COHERE_ASR_RUNTIME_ENV,
+    COHERE_BATCH_ADMISSION_SOCKET_ENV,
     COHERE_VLLM_API_KEY_ENV,
     COHERE_VLLM_ENDPOINT_ENV,
     DOCKER_BINARY_ENV,
@@ -237,6 +238,7 @@ def _build_cohere_vllm_plan(
         )
     verify_model_artifacts(lock, model_dir)
     client = VllmTranscriptionClient(
+        supervised=COHERE_BATCH_ADMISSION_SOCKET_ENV in source,
         endpoint=endpoint,
         api_key=api_key,
         timeout_seconds=timeout_seconds,
