@@ -5,11 +5,12 @@ from contextlib import closing
 import hashlib
 import http.client
 import runpy
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
 import socket
+import signal
 import subprocess
 import sys
 import tempfile
@@ -33,7 +34,20 @@ def serve(lock_path, digest, expected_model, expected_version):
     root = Path(os.environ["FIXTURE_DIR"])
     (root / "pid").write_text(str(os.getpid()), encoding="ascii")
 
+    supervised = "YAP_COHERE_BATCH_ADMISSION_SOCKET" in os.environ
+
     class Peer(BaseHTTPRequestHandler):
+        def do_POST(self):
+            assert supervised and self.server is public
+            assert self.path == "/v1/audio/transcriptions"
+            assert (
+                self.headers["Authorization"]
+                == "Bearer " + os.environ["YAP_COHERE_VLLM_API_KEY"]
+            )
+            from cohere_recording_queue import transcribe
+
+            transcribe(self, root, wait)
+
         def do_GET(self):
             private = self.server is internal
             expected_key = (
@@ -45,6 +59,16 @@ def serve(lock_path, digest, expected_model, expected_version):
             assert private or self.path == "/health"
             with (root / "requests").open("a", encoding="ascii") as log:
                 print("container" if private else "host", self.path, file=log)
+            if self.path == "/metrics":
+                assert private and supervised
+                active = sum(1 for _ in root.glob("active-*"))
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain")
+                self.end_headers()
+                self.wfile.write(
+                    f"vllm:num_requests_running {active}\nvllm:num_requests_waiting 0\n".encode()
+                )
+                return
             settings = json.loads((root / "model.json").read_bytes())
             response = {
                 "/health": {},
@@ -63,7 +87,7 @@ def serve(lock_path, digest, expected_model, expected_version):
 
     assert lock["pool"]["id"] == "cohere-batch"
     with (
-        HTTPServer(
+        (ThreadingHTTPServer if supervised else HTTPServer)(
             ("127.0.0.1", int(os.environ["YAP_COHERE_VLLM_PORT"])), Peer
         ) as public,
         HTTPServer(("127.0.0.1", 0), Peer) as internal,
@@ -71,6 +95,8 @@ def serve(lock_path, digest, expected_model, expected_version):
         for endpoint in (public, internal):
             Thread(target=endpoint.serve_forever, daemon=True).start()
         wait(lambda: (root / "announce").is_file())
+        if supervised:
+            os.write(1, f"P{os.getpid()}\n".encode())
         # Simulate the container namespace on a distinct ephemeral socket; run the stock checker.
         connect = http.client.HTTPConnection
 
@@ -87,7 +113,7 @@ def serve(lock_path, digest, expected_model, expected_version):
         runpy.run_path(str(probe))["main"](expected_model, expected_version)
 
 
-def qualify(binary, serving_lock):
+def qualify(binary, serving_lock, *, recordings=False):
     source = Path(serving_lock).read_bytes()
     locked = json.loads(source)
     with tempfile.TemporaryDirectory() as temp:
@@ -103,6 +129,7 @@ def qualify(binary, serving_lock):
             port = sock.getsockname()[1]
         env = dict(os.environ, FIXTURE_DIR=str(root), YAP_COHERE_VLLM_PORT=str(port))
         env.pop("YAP_COHERE_VLLM_API_KEY", None)
+        env.pop("YAP_COHERE_BATCH_ADMISSION_SOCKET", None)
         command = [
             binary,
             "--service",
@@ -137,6 +164,8 @@ def qualify(binary, serving_lock):
 
         key = "private-fixture-readiness-key"
         env["YAP_COHERE_VLLM_API_KEY"] = key
+        if recordings:
+            env["YAP_COHERE_BATCH_ADMISSION_SOCKET"] = str(root / "recordings.sock")
         model_path = root / "model.json"
 
         def stage(model, version):
@@ -173,6 +202,10 @@ def qualify(binary, serving_lock):
                     == first["profileSha256"]
                     == hashlib.sha256(source).hexdigest()
                 )
+                if recordings:
+                    from cohere_recording_queue import exercise
+
+                    exercise(root, port, key, lock_path, wait)
                 first_pid = int((root / "pid").read_text())
                 stage("lost-model", expected_version)
                 wait(lambda: state()["state"] == "restart-backoff")
@@ -193,11 +226,14 @@ def qualify(binary, serving_lock):
                 assert state()["state"] == "stopped" and state()["restartCount"] == 1
                 assert key.encode() not in output + errors + state_path.read_bytes()
                 assert not Path(f"/proc/{second_pid}").exists()
-                assert set(requests.read_text().splitlines()) == {
+                expected_routes = {
                     "host /health",
                     "container /version",
                     "container /v1/models",
                 }
+                if recordings:
+                    expected_routes.add("container /metrics")
+                assert set(requests.read_text().splitlines()) == expected_routes
                 with closing(socket.socket()) as sock:
                     assert sock.connect_ex(("127.0.0.1", port)) != 0
             finally:
@@ -207,7 +243,25 @@ def qualify(binary, serving_lock):
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "--verified-serving-lock":
+    if (
+        sys.argv[1] == "--verified-serving-lock"
+        and "YAP_COHERE_BATCH_ADMISSION_SOCKET" in os.environ
+    ):
+        # Production starts a distinct forwarding session and announces its PID.
+        # In this fixture that owned process serves the deterministic POST itself.
+        with subprocess.Popen(
+            [sys.executable, __file__, "--owned-peer", *sys.argv[2:]],
+            start_new_session=True,
+        ) as peer:
+            signal.signal(signal.SIGTERM, lambda *_: peer.terminate())
+            try:
+                sys.exit(peer.wait())
+            finally:
+                if peer.poll() is None:
+                    peer.kill()
+    elif sys.argv[1] in ("--verified-serving-lock", "--owned-peer"):
         serve(*sys.argv[2:])
+    elif sys.argv[1] == "--recording-owners":
+        qualify(*sys.argv[2:], recordings=True)
     else:
         qualify(*sys.argv[1:])

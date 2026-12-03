@@ -292,3 +292,23 @@ recovery files. On the integrated tree `e4969d3e`, 56 orchestrator tests and
 80 Python model, operator and owner-retry checks passed. Deployment qualification
 still requires the approved weights, ARM64 GPU image and a real batch request
 under the intended workload.
+
+
+The named CLI fixture can replay two owners submitting recordings through the
+job service, the Rust queue and the generation-owned provider connection. Run
+the following from the repository root on Linux with the locked server Python
+environment active and a kernel that permits the supervisor to inspect its
+forwarder’s connected socket. The fixture hosts its own deterministic loopback
+provider. It needs neither model weights nor a GPU.
+
+```bash
+PYTHONPATH=server/src:server python server/orchestrator/tests/fixtures/cohere_lifecycle.py \
+  --recording-owners server/orchestrator/target/release/yap-provider-supervisor \
+  server/cohere-vllm-serving.lock.json
+```
+
+Eight recordings from Alice hold the provider slots. Alice queues two more,
+Bob queues one, and Alice cancels her last recording. The first completed POST
+must admit Bob’s recording before Alice’s remaining request. The test verifies
+Bob’s published transcript, the absence of a POST for the cancelled recording
+and the supervisor’s existing restart and shutdown checks.
