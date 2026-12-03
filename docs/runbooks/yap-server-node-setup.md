@@ -187,6 +187,23 @@ is a development profile, not an enterprise deployment:
   different loopback port and API key. None is a persistent supervised
   production service.
 
+### Inspect a failed recording job
+
+With the recording owner’s existing authorized connection, read
+`GET /v1/jobs/{jobId}/stages`. This returns the latest attempt number, state,
+timestamp, reason code and retryability for each recorded stage, together with
+the job ID, projection revision and whether the history is complete. Save the
+JSON in an owner-private location to inspect it offline. Retrieving it leaves
+the recording and retry state untouched.
+
+For an HTTP error, match the response’s server-issued `requestId` to the
+`requestId` in the Yap service’s private structured request log. Its `path` is
+the registered route template. An unrecognized or unparsed request has
+`path: "unresolved"`. The line contains the method, status and request ID,
+without the caller’s track, job, or terminology record identifiers. The stage
+receipt belongs to its owner. Share only the fields needed for the incident
+and delete any saved diagnostic copy when the review ends.
+
 ### Phase 7 application-authentication mode
 
 The executable Entra mode is an application boundary, not permission to invent

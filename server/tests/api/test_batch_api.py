@@ -136,6 +136,10 @@ class BatchJobApiTests(BatchJobApiTestCase):
         )
         self.assertEqual(status, 201)
         self.assertEqual(receipt["disposition"], "accepted")
+        self.assertEqual(
+            json.loads(self.logger.messages[-1])["path"],
+            "/v1/jobs/{jobId}/chunks/{trackId}/{sequenceStart}-{sequenceEnd}",
+        )
 
         status, _, committed = self._request(
             f"/v1/jobs/{job_id}/commit",
@@ -194,6 +198,10 @@ class BatchJobApiTests(BatchJobApiTestCase):
         )
         self.assertEqual(speaker_status, 409)
         self.assertEqual(speaker_result["code"], "SPEAKER_RESULT_NOT_READY")
+        error_event = json.loads(self.logger.messages[-1])
+        self.assertEqual(error_event["requestId"], speaker_result["requestId"])
+        self.assertEqual(error_event["status"], 409)
+        self.assertEqual(error_event["path"], "/v1/jobs/{jobId}/speaker-result")
 
         job_root = Path(self.temporary.name) / "jobs" / job_id
         self.assertTrue((job_root / "input.wav").is_file())
