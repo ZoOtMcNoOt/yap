@@ -114,6 +114,19 @@ With 400 recordings, progressive findings made unchanged result rows and their a
 
 For the earlier 40-recording multilingual workload with longer transcripts the cold median was 521 ms before and 522 ms after. Under mixed load, the median worst frame interval in the 400-recording cold trial rose from 192 to 317 ms. On a separate four-pair run after other browser checks finished it fell from 383 to 67 ms. The repeatable improvement was time to complete results. Native file reads were supplied by an in-memory fixture. The keyboard retained the Library filter and reopened the correct passage after more rows arrived. [Library journeys](../../../../desktop/tests/e2e/app-history.spec.ts) · [Reader Find](../../../../desktop/tests/e2e/transcript-find.spec.ts)
 
+### Installed Debian storage
+
+An offline 640 × 480 Debian 13 trial searched 400 locally committed recordings in the installed app. Each had a copy of the 237,964-byte LibriSpeech WAV and its own synthetic transcript, capture sidecar, commit and revision. The phrase “budget runway” occurred in recordings 81 and 400. Neither appeared in the initial 80 rows. [WAV provenance](../../../../server/tests/fixtures/asr/README.md) · [Capture fixture](../../../../verification/fixtures/package-profile/local-dictation)
+
+| Stock debug build | Last match after typing, first launch / restart | Logical bytes read by the native process during search |
+| --- | ---: | ---: |
+| Full-library validation, `b57ed75a` | 40.189 s / 41.453 s | 48.10 GB / 48.06 GB |
+| Selected-capture validation, `cff7711b` | 2.320 s / 1.512 s | 127.61 MB / 121.01 MB |
+
+Each launch began with an empty application preview cache. The operating system could reuse cached files. Times run from completion of keyboard input until the Linux accessibility client observed the last matching row in WebKitGTK 2.54.3. Polling can add up to about a second. The byte counts include other application reads during that interval. [Native read and preview](../../../../desktop/src-tauri/src/file_actions/transcripts.rs)
+
+Find retained focus as matches arrived. On a separate launch, six Tabs reached the last matching recording. Enter opened its reader, Copy returned the original 716 UTF-8 bytes including the final newline, and Escape restored focus to that row with the query intact. All 2,000 source files retained their names and bytes. Each read still verifies the selected WAV and sidecar, validates the revision chain and checks the held transcript’s digest. Revision lookup still scans directory entries. Full catalog discovery continues to inspect all captures. [Transcript validation](../../../../desktop/src-tauri/src/live/recordings/artifacts.rs) · [Receipt and changed-audio checks](../../../../desktop/src-tauri/src/file_actions/tests/transcript_read.rs) · [Recovery preservation](../../../../desktop/src-tauri/src/live/recordings/tests/recovery.rs)
+
 ## Governed source references
 
 Ask and Search sources expose an individual citation for each result. Copying packages its existing concept, revision, content digest and half-open Unicode character range. The quotation stays out of the clipboard. If the clipboard denies access, the same reference can be selected and copied manually. Switching organization accounts clears the previous results. [Citation control](../../../../desktop/src/components/knowledge/source-citation.tsx) · [Reference format](../../../specs/knowledge-connections.md) · [Knowledge journeys](../../../../desktop/tests/e2e/knowledge-journey.spec.ts)
