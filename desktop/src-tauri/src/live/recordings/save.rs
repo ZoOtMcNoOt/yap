@@ -150,9 +150,9 @@ where
     )
     .map_err(|error| format!("Failed to save live transcript: {error}"))?;
 
-    let warning = with_capture_gap_warning(
-        view.transcription_degraded
-            .then_some(TRANSCRIPT_DEGRADED_WARNING.to_string()),
+    let warning = with_capture_warning(
+        None,
+        view.transcription_degraded,
         capture.committed.as_ref(),
     );
     let created_at_ms = unix_millis_now()?;
@@ -275,7 +275,7 @@ fn saved_audio_without_transcript(
         source_path: path.clone(),
         output_path: path,
         created_at_ms: unix_millis_now()?,
-        warning: with_capture_gap_warning(Some(warning.into()), capture.committed.as_ref()),
+        warning: with_capture_warning(Some(warning.into()), false, capture.committed.as_ref()),
         capture_commit_path: commit,
         recovery_state,
     })

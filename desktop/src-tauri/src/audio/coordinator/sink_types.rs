@@ -57,11 +57,21 @@ impl Default for SinkCompletionGate {
     }
 }
 
+/// A session-local, read-only observation which does not retain the audio queue.
+#[derive(Clone, Default)]
+pub(crate) struct SinkDropCount(pub(super) Arc<AtomicU64>);
+
+impl SinkDropCount {
+    pub(crate) fn get(&self) -> u64 {
+        self.0.load(std::sync::atomic::Ordering::Acquire)
+    }
+}
+
 pub(super) struct BoundedSinkState<T> {
     pub(super) sender: Mutex<Option<mpsc::SyncSender<T>>>,
     pub(super) queue_capacity: usize,
     pub(super) accepted_frames: AtomicU64,
-    pub(super) dropped_frames: AtomicU64,
+    pub(super) dropped_frames: Arc<AtomicU64>,
     pub(super) queued_frames: AtomicUsize,
     pub(super) published_frames: AtomicUsize,
     pub(super) high_water_mark: AtomicUsize,
@@ -100,7 +110,7 @@ pub fn bounded_sink<T>(kind: SinkKind, capacity: usize) -> (BoundedSink<T>, Boun
         sender: Mutex::new(Some(sender)),
         queue_capacity: capacity,
         accepted_frames: AtomicU64::new(0),
-        dropped_frames: AtomicU64::new(0),
+        dropped_frames: Arc::new(AtomicU64::new(0)),
         queued_frames: AtomicUsize::new(0),
         published_frames: AtomicUsize::new(0),
         high_water_mark: AtomicUsize::new(0),

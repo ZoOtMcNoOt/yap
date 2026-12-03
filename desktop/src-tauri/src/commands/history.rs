@@ -16,7 +16,6 @@ use crate::jobs::{
 use catalog::{collect_history_catalog, project_history_catalog, resolve_current_native_identity};
 use visibility::HistoryVisibility;
 
-const RECOVERY_WINDOW_MS: u64 = 24 * 60 * 60 * 1_000;
 const MAX_HISTORY_SESSIONS: usize = 500;
 const MAX_HISTORY_PATH_CHARS: usize = 32_768;
 

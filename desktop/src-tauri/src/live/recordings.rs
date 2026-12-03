@@ -64,10 +64,17 @@ use transcripts::{
 
 const AUDIO_SAVE_FAILED_WARNING: &str = "Live audio could not be saved. Transcript was saved.";
 const TRANSCRIPT_DEGRADED_WARNING: &str = "Live transcript may be incomplete. Audio was saved.";
-fn with_capture_gap_warning(
+fn with_capture_warning(
     warning: Option<String>,
+    transcription_degraded: bool,
     capture: Option<&recording::CommittedCapture>,
 ) -> Option<String> {
+    let warning = if transcription_degraded || capture.is_some_and(|capture| capture.has_asr_drops)
+    {
+        save::combine_warning(warning, TRANSCRIPT_DEGRADED_WARNING)
+    } else {
+        warning
+    };
     if capture.is_some_and(|capture| capture.has_capture_gaps) {
         save::combine_warning(
             warning,
@@ -130,6 +137,8 @@ pub struct RecoverableLiveSession {
     pub audio_partial_path: Option<String>,
     pub journal_partial_path: Option<String>,
     pub reason: String,
+    #[serde(skip)]
+    pub(crate) artifact_time_ms: Option<u64>,
     pub expires_at_ms: u64,
 }
 

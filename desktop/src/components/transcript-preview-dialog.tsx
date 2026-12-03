@@ -16,6 +16,7 @@ import type { TranscriptHistoryEntry } from "@/history-model";
 import { projectTranscriptText } from "@/lib/transcript-text";
 
 export function TranscriptPreviewDialog({
+  displayTitle,
   entry,
   onCopy,
   onOpen,
@@ -25,6 +26,7 @@ export function TranscriptPreviewDialog({
   error,
   text,
 }: {
+  displayTitle?: string;
   entry?: TranscriptHistoryEntry;
   onCopy: (entry: TranscriptHistoryEntry) => void;
   onOpen: (entry: TranscriptHistoryEntry) => void;
@@ -40,7 +42,7 @@ export function TranscriptPreviewDialog({
     <Dialog onOpenChange={onOpenChange} open={Boolean(entry)}>
       <DialogContent className="max-h-[86vh] overflow-hidden sm:max-w-3xl">
         <DialogHeader>
-          <DialogTitle>{entry?.name ?? "Transcript preview"}</DialogTitle>
+          <DialogTitle>{displayTitle ?? entry?.name ?? "Transcript preview"}</DialogTitle>
           <DialogDescription className="truncate">{entry?.outputPath ?? "Local transcript"}</DialogDescription>
         </DialogHeader>
         <ScrollArea className="max-h-[58vh] rounded-md border bg-muted">
