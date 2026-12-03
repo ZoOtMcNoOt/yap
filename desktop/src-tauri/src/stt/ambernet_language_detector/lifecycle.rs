@@ -281,8 +281,22 @@ mod tests {
     }
 
     #[test]
-    fn expected_size_matches_the_frozen_artifact() {
-        assert_eq!(expected_bytes(ARTIFACTS).unwrap(), 29_613_392);
+    fn native_import_requires_the_file_identified_in_settings() {
+        let lock: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../model-artifacts.lock.json")).unwrap();
+        let model = lock["artifacts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["id"] == "ambernet-1.12.0-int8-qdq-acoustic-lid")
+            .expect("AmberNet entry in the packaged model lock");
+        let files = model["distribution"]["files"].as_array().unwrap();
+        assert_eq!(ARTIFACTS.len(), files.len());
+        for (native, published) in ARTIFACTS.iter().zip(files) {
+            assert_eq!(native.file, published["fileName"].as_str().unwrap());
+            assert_eq!(native.bytes, published["sizeBytes"].as_u64().unwrap());
+            assert_eq!(native.sha256, published["sha256"].as_str().unwrap());
+        }
     }
 
     #[test]
