@@ -240,6 +240,9 @@ backup, deletion, audit-retention, and administrator-access policy. The current
 SQLite adapter is for executable development/restart evidence; it is not the
 approved production database or audit sink.
 
+For operator commands to inspect, grant or withdraw one purpose, see
+[Organization purpose grants](organization-purpose-grants.md).
+
 The mock-OIDC dependency is digest-pinned in
 [`verification/mock-oidc-provider.lock.json`](../../verification/mock-oidc-provider.lock.json),
 and its bounded owner-flow harness is
@@ -519,6 +522,15 @@ YAP_LANGUAGE_DETECTION_PREPARATION_RECEIPT_SHA256="$YAP_LANGUAGE_DETECTION_PREPA
 YAP_UV_BINARY="/absolute/path/to/uv" \
 bash infra/yap-server-node/development-batch-server.sh
 ```
+
+If a saved batch job reports that the private speech service is unavailable,
+restore the resident service and check its model readiness. The recording owner
+can then read `GET /v1/jobs/{jobId}/stages` and retry the failed ASR attempt
+with `POST /v1/jobs/{jobId}/stages/asr/retry`. Supply `stage: "asr"`, the
+failed `attempt`, the current `projectionRevision` and the saved job’s
+`captureManifest.sha256` as `captureManifestSha256`. The retry uses the audio
+already admitted for that job. A stale projection requires another stage read.
+[Owner-scoped retry](../../server/src/yap_server/jobs/service.py) · [Resident HTTP checks](../../server/tests/model_pools/test_vllm_transcription_client.py)
 
 Omit the five language-detection variables only when intentionally testing
 the explicit manual-review fallback. In that mode the server does not

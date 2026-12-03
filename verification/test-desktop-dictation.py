@@ -1,6 +1,7 @@
 """Exercise the native desktop recognizer with the licensed LibriSpeech recording."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import contextmanager
 import hashlib
 import json
@@ -24,6 +25,7 @@ MODEL_ID = "nemotron-3.5-asr-streaming-0.6b-1120ms-int8"
 RELEASE = f"sherpa-onnx-{MODEL_ID}-2026-06-11"
 MODEL_REVISION = "d2f58fb3c1ae44829133de74c1b5aa6e3e6dda04"
 MODEL_FILES = ("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt")
+MODEL_CONNECT_TIMEOUT_SECONDS = 15
 ARCHIVE_SHA256 = "adbdd5e9fef87300c37cebfcfc4f1ebe56845c860c8a760af0a1dd65ce9beed3"
 
 
@@ -59,7 +61,7 @@ def stage_model(directory):
     if os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted":
         # The desktop verifier checks every file against the Rust catalog before inference.
         source = f"https://huggingface.co/csukuangfj2/{RELEASE}/resolve/{MODEL_REVISION}"
-        command = ["curl", "--fail-early", "--parallel", "-fsSL", "--connect-timeout", "15",
+        command = ["curl", "--fail-early", "--parallel", "-fsSL", "--connect-timeout", str(MODEL_CONNECT_TIMEOUT_SECONDS),
                    "--retry", "2", "--speed-limit", "1024", "--speed-time", "30"]
         for name in MODEL_FILES:
             command.extend(["-o", str(model / name), f"{source}/{name}"])
@@ -139,14 +141,26 @@ def main():
         audio_ms = samples * 1000 // wav.getframerate()
         params = wav.getparams()
 
-    command = ["cargo", "run", "--locked", "--example", "nemotron_profile", "--"]
+    cargo_target = ["--locked", "--example", "nemotron_profile"]
+    command = ["cargo", "run", *cargo_target, "--"]
     with TemporaryDirectory(prefix="yap-dictation-") as tmp:
         stage = args.keep_verified_model.resolve() if args.keep_verified_model else Path(tmp)
         models = args.installed_models.resolve() if args.installed_models else stage / "models"
         env = {**os.environ, "YAP_APP_DATA_DIR": tmp, "YAP_MODELS_DIR": str(models)}
         cwd = ROOT / "desktop/src-tauri"
         if args.installed_models is None:
-            stage_model(stage)
+            if os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted":
+                # The compiler only needs the locked sources. Inference needs the verified model.
+                with ThreadPoolExecutor(max_workers=1) as executor:
+                    download = executor.submit(stage_model, stage)
+                    # macOS benefits from an early build. Other hosted runners usually finish
+                    # downloading in one connect window and can use the normal cargo run below.
+                    grace = 0 if os.environ.get("RUNNER_OS") == "macOS" else MODEL_CONNECT_TIMEOUT_SECONDS
+                    if wait([download], timeout=grace).not_done:
+                        subprocess.run(["cargo", "build", *cargo_target], cwd=cwd, env=env, check=True)
+                    download.result()
+            else:
+                stage_model(stage)
             subprocess.run([*command, "--verify-model"], cwd=cwd, env=env, check=True)
         silence = Path(tmp) / "silence.wav"
         with wave.open(str(silence), "wb") as wav:

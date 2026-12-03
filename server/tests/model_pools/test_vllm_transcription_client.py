@@ -409,24 +409,26 @@ class VllmTranscriptionClientTests(unittest.TestCase):
             len(body),
         )
 
-    def test_transcription_preserves_retryable_provider_backpressure(self) -> None:
-        connection = _Connection(_Response(429, {"error": "busy"}))
-        client = VllmTranscriptionClient(
-            endpoint="http://127.0.0.1:8000",
-            api_key="private-test-key",
-            timeout_seconds=2,
-            connection_factory=_ConnectionFactory(connection),
-        )
+    def test_transcription_distinguishes_capacity_and_unavailable_responses(self) -> None:
+        for status, error_type in ((429, ProviderCapacityUnavailable), (503, ProviderServiceUnavailable)):
+            with self.subTest(status=status):
+                connection = _Connection(_Response(status, {"error": "provider detail"}))
+                client = VllmTranscriptionClient(
+                    endpoint="http://127.0.0.1:8000",
+                    api_key="private-test-key",
+                    timeout_seconds=2,
+                    connection_factory=_ConnectionFactory(connection),
+                )
 
-        with self.assertRaisesRegex(ProviderCapacityUnavailable, "admission is full"):
-            client.transcribe(
-                job_id="job-busy",
-                encoded_wav=b"RIFF-test-wav",
-                model="CohereLabs/cohere-transcribe-03-2026",
-                language="en",
-                cancellation=threading.Event(),
-                shutdown=threading.Event(),
-            )
+                with self.assertRaises(error_type):
+                    client.transcribe(
+                        job_id="job-busy",
+                        encoded_wav=b"RIFF-test-wav",
+                        model="CohereLabs/cohere-transcribe-03-2026",
+                        language="en",
+                        cancellation=threading.Event(),
+                        shutdown=threading.Event(),
+                    )
 
     def test_cancellation_closes_and_joins_the_active_http_request(self) -> None:
         connection = _Connection(None, block_until_closed=True)
