@@ -249,36 +249,50 @@ test("history keeps committed review actions separate from recoverable capture a
 
   const rows = page.locator("tr[data-history-entry-row]");
   await expect(rows).toHaveCount(3);
-  const audioRow = rows.filter({ has: page.getByRole("button", { name: `Open recording ${audioName}` }) });
+  const [committedTitle, audioTitle, recoverableTitle] = await page.evaluate(() => {
+    const time: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit", second: "2-digit" };
+    const millisecondTime = { ...time, fractionalSecondDigits: 3 };
+    const sharedClock = new Intl.DateTimeFormat(undefined, millisecondTime).format(new Date("2026-07-11T12:00:00Z"));
+    const partialClock = new Intl.DateTimeFormat(undefined, time).format(new Date("2026-07-11T12:01:00Z"));
+    return [`${sharedClock} · Recording · 2a-0`, `${sharedClock} · Recording · 2a-2`, `${partialClock} · Recording`];
+  });
+  const search = page.getByRole("textbox", { name: "Search past transcripts" });
+  await search.fill(committedName);
+  await expect(rows).toHaveCount(1);
+  await expect(rows.getByRole("button", { name: `Review recording ${committedTitle}` })).toBeVisible();
+  await search.fill(committedTitle);
+  await expect(rows).toHaveCount(1);
+  await page.getByRole("button", { name: "Clear search" }).click();
+  const audioRow = rows.filter({ has: page.getByRole("button", { name: `Open recording ${audioTitle}` }) });
   await expect(audioRow.getByText(/could not verify the matching text file/)).toBeVisible();
   await expect(audioRow.getByRole("button", { name: /Copy transcript/ })).toHaveCount(0);
-  await audioRow.getByRole("button", { name: `Actions for ${audioName}` }).click();
+  await audioRow.getByRole("button", { name: `Actions for ${audioTitle}` }).click();
   await expect(page.getByRole("menuitem", { name: "Preview" })).toHaveCount(0);
   await page.getByRole("menuitem", { name: "Show in folder" }).click();
   await expect.poll(() => page.evaluate(() => localStorage.getItem("revealedRecording"))).toBe(`${recordingsDir}\\${audioName}.wav`);
 
   const committedRow = rows.filter({
-    has: page.getByRole("button", { name: `Review recording ${committedName}` }),
+    has: page.getByRole("button", { name: `Review recording ${committedTitle}` }),
   });
   const captureWarning = "Some microphone audio is missing from this recording.";
   await expect(committedRow.getByText(captureWarning)).toBeVisible();
   await expect(audioRow.getByText(captureWarning)).toHaveCount(0);
-  await committedRow.getByRole("button", { name: `Copy transcript for ${committedName}` }).click();
+  await committedRow.getByRole("button", { name: `Copy transcript for ${committedTitle}` }).click();
   await expect(page.getByText("Empty transcript copied")).toBeVisible();
 
-  await committedRow.getByRole("button", { name: `Review recording ${committedName}` }).click();
-  await expect(page.getByRole("dialog", { name: committedName }).getByText(captureWarning)).toBeVisible();
+  await committedRow.getByRole("button", { name: `Review recording ${committedTitle}` }).click();
+  await expect(page.getByRole("dialog", { name: committedTitle }).getByText(captureWarning)).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog", { name: committedName })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: committedTitle })).toHaveCount(0);
 
   const recoverableRow = rows.filter({ hasText: "Partial" });
   await expect(recoverableRow).toHaveCount(1);
   await expect(recoverableRow.getByText("Partial recording", { exact: true })).toBeVisible();
-  await expect(recoverableRow.getByRole("button", { name: `Copy transcript for ${recoverableName}` })).toHaveCount(0);
-  await expect(recoverableRow.getByRole("button", { name: `Review recording ${recoverableName}` })).toHaveCount(0);
+  await expect(recoverableRow.getByRole("button", { name: `Copy transcript for ${recoverableTitle}` })).toHaveCount(0);
+  await expect(recoverableRow.getByRole("button", { name: `Review recording ${recoverableTitle}` })).toHaveCount(0);
 
   const cardCount = await page.locator('[data-slot="card"]').count();
-  await recoverableRow.getByRole("button", { name: `Actions for ${recoverableName}` }).click();
+  await recoverableRow.getByRole("button", { name: `Actions for ${recoverableTitle}` }).click();
   const menu = page.getByRole("menu");
   await expect(menu).toBeVisible();
   await expect(menu.getByRole("menuitem")).toHaveText(["Recover", "Hide", "Delete"]);

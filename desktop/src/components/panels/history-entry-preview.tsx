@@ -7,12 +7,16 @@ import type { TranscriptHistoryEntry } from "@/history-model";
 
 export function HistoryEntryPreview({
   entry,
+  name = entry.name,
+  wrapTitle,
   onLoadPreviewText,
   previewText,
   onReview,
   passage,
 }: {
   entry: TranscriptHistoryEntry;
+  name?: string;
+  wrapTitle?: boolean;
   onLoadPreviewText?: (entry: TranscriptHistoryEntry) => Promise<string>;
   previewText?: string;
   onReview?: () => void;
@@ -68,7 +72,7 @@ export function HistoryEntryPreview({
   if (!onLoadPreviewText) {
     return (
       <span className="flex min-w-0 flex-col gap-1">
-        <span className="truncate font-medium">{entry.name}</span>
+        <span className="truncate font-medium">{name}</span>
         <TranscriptResultSummaryLine summary={entry.resultSummary} />
       </span>
     );
@@ -82,7 +86,7 @@ export function HistoryEntryPreview({
     <Button
       ref={buttonRef}
       aria-describedby={label !== entry.name ? previewId : undefined}
-      aria-label={`Review recording ${entry.name}`}
+      aria-label={`Review recording ${name}`}
       className="group h-auto w-full min-w-0 justify-start rounded-sm p-0 text-left font-medium hover:bg-transparent active:scale-100"
       onClick={(event) => {
         event.stopPropagation();
@@ -93,7 +97,7 @@ export function HistoryEntryPreview({
       variant="ghost"
     >
       <span className="flex min-w-0 flex-col gap-1">
-        <span className="recording-title block w-full truncate text-left text-[15px] font-semibold group-hover:underline group-focus-visible:underline">{entry.name}</span>
+        <span className={`recording-title block w-full text-left text-[15px] font-semibold group-hover:underline group-focus-visible:underline ${wrapTitle ? "whitespace-normal wrap-anywhere" : "truncate"}`}>{name}</span>
         {label !== entry.name && (
           <span id={previewId} className="line-clamp-2 wrap-anywhere whitespace-normal text-left font-normal text-muted-foreground">
             {match ? (

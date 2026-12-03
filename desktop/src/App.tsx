@@ -1,3 +1,5 @@
+import { localCaptureTitles } from "@/lib/local-capture-titles";
+import { useHistoryCalendar } from "@/hooks/use-history-calendar";
 import type { TimedExportFormat } from "@/speaker-transcript-export";
 import { isTauri } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -108,6 +110,8 @@ export default function App() {
     replaceRecoveredHistoryEntry,
     rememberHiddenHistoryEntry,
   } = useTranscriptHistory();
+  const calendar = useHistoryCalendar();
+  const captureTitles = useMemo(() => localCaptureTitles(history, calendar), [history, calendar]);
   const {
     activeRail,
     detailsOpen,
@@ -141,6 +145,7 @@ export default function App() {
     selectedId,
     selectedItem,
   } = useRecordingSelection({
+    captureTitles,
     history, queue, authorityRevision: settings.serverSnapshot.authorityRevision,
     reviewWorkspace: !detailsOpen && !helpOpen && (workspaceView === "home" || workspaceView === "correct") ? workspaceView : undefined,
   });
@@ -348,6 +353,8 @@ export default function App() {
 
       {showHistory ? (
         <HistoryPanel
+          calendar={calendar}
+          captureTitles={captureTitles}
           authorityRevision={authority}
           catalogState={catalogState}
           entries={history}
@@ -537,6 +544,7 @@ export default function App() {
         openAppPath={openAppPath}
         openWorkspace={openWorkspace}
         previewEntry={previewEntry}
+        previewTitle={previewEntry && captureTitles.get(previewEntry.outputPath)}
         previewError={previewError}
         previewHistoryEntry={previewHistoryEntry}
         previewText={previewText}

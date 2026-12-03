@@ -411,19 +411,28 @@ test("a native workspace action dismisses review and retains its correction sour
   await expect(page.getByText("restored.mp3", { exact: true }).first()).toBeVisible();
 });
 
+async function maintenanceTitle(page: Page, hour: 10 | 11) {
+  return page.evaluate(hour => {
+    const at = new Date(Date.UTC(2026, 9, 2, hour));
+    const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" });
+    return `${time.format(at)} · Recording`;
+  }, hour);
+}
+
 test("partial recovery failures retain the artifact and retry the native identity", async ({ page }) => {
   await installWorkspaceAcceptanceBridge(page, { maintenance: true });
   await page.goto("/");
-  await page.getByRole("button", { name: "Actions for live-partial-1" }).click();
+  const partialTitle = await maintenanceTitle(page, 11);
+  await page.getByRole("button", { name: `Actions for ${partialTitle}` }).click();
   await page.getByRole("menuitem", { name: "Recover", exact: true }).click();
   await expect(page.getByText("Error: Recovery interrupted. Try again.", { exact: true })).toBeVisible();
   await page.evaluate(makeHistoryCacheReadOnly);
-  await page.getByRole("button", { name: "Actions for live-partial-1" }).click();
+  await page.getByRole("button", { name: `Actions for ${partialTitle}` }).click();
   await page.getByRole("menuitem", { name: "Recover", exact: true }).click();
   await expect(page.getByText("Partial recording recovered", { exact: true })).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await page.getByRole("button", { name: "Open recovered recording live-partial-1" }).click();
-  await page.getByRole("button", { name: "Actions for live-partial-1" }).click();
+  await page.getByRole("button", { name: `Open recovered recording ${partialTitle}` }).click();
+  await page.getByRole("button", { name: `Actions for ${partialTitle}` }).click();
   await expect(page.getByRole("menuitem")).toHaveText(["Open recovered recording", "Export recovered WAV…", "Hide", "Delete"]);
   await page.getByRole("menuitem", { name: "Export recovered WAV…" }).click();
   await expect(page.getByText("Recovered WAV exported", { exact: true })).toBeVisible();
@@ -440,26 +449,27 @@ for (const name of ["live-partial-1", "live-saved-1"]) {
   test(`deleting ${name} requires confirmation and retains the row after native refusal`, async ({ page }) => {
     await installWorkspaceAcceptanceBridge(page, { maintenance: true });
     await page.goto("/");
+    const title = await maintenanceTitle(page, name === "live-partial-1" ? 11 : 10);
     async function askDelete() {
-      await page.getByRole("button", { name: `Actions for ${name}` }).click();
+      await page.getByRole("button", { name: `Actions for ${title}` }).click();
       await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
     }
     await askDelete();
     await page.getByRole("alertdialog").getByRole("button", { name: "Cancel", exact: true }).click();
-    await expect(page.getByRole("button", { name: `Actions for ${name}` })).toBeFocused();
+    await expect(page.getByRole("button", { name: `Actions for ${title}` })).toBeFocused();
     expect((await calls(page)).filter((entry) => entry.command.startsWith("delete_"))).toHaveLength(0);
     await askDelete();
     await page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
     await expect(page.getByText("Error: Native identity changed. Refresh and try again.", { exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: `Actions for ${name}` })).toBeVisible();
+    await expect(page.getByRole("button", { name: `Actions for ${title}` })).toBeVisible();
     await holdHistoryRefresh(page);
     await page.evaluate(makeHistoryCacheReadOnly);
     await askDelete();
     await page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
-    await expect(page.getByRole("button", { name: `Actions for ${name}` })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: `Actions for ${title}` })).toHaveCount(0);
     expect(await page.getByText("Transcript history removal could not be saved.", { exact: true }).count()).toBe(0);
     await finishHistoryRefresh(page);
-    await expect(page.getByRole("button", { name: `Actions for ${name}` })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: `Actions for ${title}` })).toHaveCount(0);
   });
 }
 
@@ -472,17 +482,18 @@ test("failed native hiding retains the row until an acknowledged retry", async (
   });
   await page.goto("/");
   await expect(page.getByRole("button", { name: "Review recording Old interview" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Actions for live-partial-1" })).toBeVisible();
+  const partialTitle = await maintenanceTitle(page, 11);
+  await expect(page.getByRole("button", { name: `Actions for ${partialTitle}` })).toBeVisible();
   await holdHistoryRefresh(page);
   for (let attempt = 0; attempt < 2; attempt++) {
-    await page.getByRole("button", { name: "Actions for live-partial-1" }).click();
+    await page.getByRole("button", { name: `Actions for ${partialTitle}` }).click();
     await page.getByRole("menuitem", { name: "Hide", exact: true }).click();
-    if (attempt === 0) await expect(page.getByRole("button", { name: "Actions for live-partial-1" })).toBeVisible();
+    if (attempt === 0) await expect(page.getByRole("button", { name: `Actions for ${partialTitle}` })).toBeVisible();
   }
-  await expect(page.getByRole("button", { name: "Actions for live-partial-1" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: `Actions for ${partialTitle}` })).toHaveCount(0);
   expect((await calls(page)).filter((entry) => entry.command === "history_hide_native")).toHaveLength(2);
   await finishHistoryRefresh(page);
-  await expect(page.getByRole("button", { name: "Actions for live-partial-1" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: `Actions for ${partialTitle}` })).toHaveCount(0);
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("yap.transcriptHistory.v1") ?? "[]"));
   expect(stored).toMatchObject([{ name: "Old interview", outputPath: "interview.txt" }]);
 });

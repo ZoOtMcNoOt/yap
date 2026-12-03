@@ -32,10 +32,12 @@ type HistoryPreviewState = {
 };
 
 export function useHistorySearch({
+  captureTitles,
   entries,
   onLoadPreviewText,
   query,
 }: {
+  captureTitles: ReadonlyMap<string, string>;
   entries: TranscriptHistoryEntry[];
   onLoadPreviewText?: (entry: TranscriptHistoryEntry) => Promise<string>;
   query: string;
@@ -256,11 +258,11 @@ export function useHistorySearch({
     return normalizedQuery
       ? searchableEntries.filter((entry) =>
           normalizeHistorySearchText(
-            `${entry.name} ${entry.sourcePath} ${searchBodies ? previewTextByPath[entry.outputPath] ?? "" : ""}`,
+            `${entry.name} ${captureTitles.get(entry.outputPath) ?? ""} ${entry.sourcePath} ${searchBodies ? previewTextByPath[entry.outputPath] ?? "" : ""}`,
           ).includes(normalizedQuery),
         )
       : searchableEntries;
-  }, [normalizedQuery, previewTextByPath, searchBodies, searchableEntries]);
+  }, [captureTitles, normalizedQuery, previewTextByPath, searchBodies, searchableEntries]);
 
   const previewMatchPaths = useMemo(
     () => new Set(previewMatches.map((entry) => entry.outputPath)),
