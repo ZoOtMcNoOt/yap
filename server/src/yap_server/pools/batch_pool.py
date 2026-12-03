@@ -55,12 +55,35 @@ class BatchPoolReservation:
             if self._consumed:
                 raise RuntimeError("batch reservation is already consumed")
             self._consumed = True
-            return self._pool._start_reserved(
-                self._job_id,
-                self._cancellation,
-                factory,
-                self.lease,
-            )
+            activated = False
+            try:
+                if self.lease is not None:
+                    # The service has committed this attempt and still holds the
+                    # ledger lock. Enqueue now, so thread scheduling cannot reorder
+                    # successive accepted jobs from the same owner.
+                    self.lease.admitted(activate=True)
+                    activated = True
+                return self._pool._start_reserved(
+                    self._job_id,
+                    self._cancellation,
+                    factory,
+                    self.lease,
+                )
+            except BaseException as error:
+                self._pool._abort_reserved(self._job_id, self._cancellation)
+                if self.lease is not None:
+                    try:
+                        if activated:
+                            self.lease.release()
+                    finally:
+                        self.lease.close()
+                if isinstance(error, ProviderServiceUnavailable):
+                    # The attempt is already durable. Make the outage observable
+                    # through its ordinary retryable stage completion.
+                    failed: Future[dict[str, object]] = Future()
+                    failed.set_exception(error)
+                    return failed
+                raise
 
     def abort(self) -> None:
         with self._lock:
@@ -213,8 +236,6 @@ class BatchAsrPool:
     ) -> Future[dict[str, object]]:
         with self._lock:
             if self._shutdown:
-                if lease is not None:
-                    lease.close()
                 self._release_unstarted_locked(job_id, cancellation)
                 raise PoolFenced("batch ASR pool is shut down")
             if (
@@ -238,8 +259,6 @@ class BatchAsrPool:
                         lease,
                     )
             except BaseException:
-                if lease is not None:
-                    lease.close()
                 self._outstanding.discard(job_id)
                 self._cancellations.pop(job_id, None)
                 pcm_byte_length = self._pcm_byte_lengths.pop(job_id)
@@ -248,7 +267,19 @@ class BatchAsrPool:
                 raise
             self._futures[job_id] = future
         if lease is not None:
-            future.add_done_callback(lambda _: lease.close())
+
+            def retire(completed):
+                try:
+                    if completed.cancelled():
+                        # The executor never started this already-activated ticket.
+                        # No provider could have received a request.
+                        lease.release()
+                except ProviderServiceUnavailable:
+                    pass  # A lost generation keeps its grant fenced on disconnect.
+                finally:
+                    lease.close()
+
+            future.add_done_callback(retire)
         future.add_done_callback(lambda _future: self._release(job_id))
         return future
 
@@ -300,11 +331,9 @@ class BatchAsrPool:
 
         contained = True
         try:
-            admitted = lease.admitted(activate=True)
-            while not admitted:
+            while not lease.admitted():
                 if cancellation.wait(0.1):
                     raise CancelledError()
-                admitted = lease.admitted()
             if cancellation.is_set():
                 raise CancelledError()
             worker = self._executor.submit(run_admitted)
