@@ -234,6 +234,14 @@ production same-origin HTTPS/WSS edge or managed/live discovery mechanism
 exists, so do not publish `18766` directly or treat this admission
 boundary as a promoted live-ASR service.
 
+Check `GET /v1/health` before selecting a recording route. With the stock batch
+profile, `batchJobs` and `jobStatus` are true and `liveStreaming` is false.
+An authorized `GET /v1/asr/capabilities` lists the configured model modes.
+The stock catalog lists only `fixedBatch` for `en-US`. A health-only service
+returns 501 for that authenticated catalog request. Both checks use no audio.
+On the desktop, microphone dictation runs locally when the fallback is ready
+and otherwise asks for setup. Importing a saved recording is a separate action.
+
 Before any real-provider test, verify the identity directory is private,
 untracked, outside hosted artifacts, and covered by the approved encryption,
 backup, deletion, audit-retention, and administrator-access policy. The current

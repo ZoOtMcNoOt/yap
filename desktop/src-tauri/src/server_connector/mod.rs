@@ -62,6 +62,22 @@ fn allow_insecure_private_server() -> bool {
     std::env::var("YAP_ALLOW_INSECURE_PRIVATE_SERVER").as_deref() == Ok("1")
 }
 
+fn task_rejection_message(
+    status: reqwest::StatusCode,
+    retryable: bool,
+    diagnostic: &impl std::fmt::Display,
+) -> String {
+    match (status, retryable) {
+        (reqwest::StatusCode::TOO_MANY_REQUESTS, true) => {
+            "The organization service is busy. Try again in a moment.".into()
+        }
+        (reqwest::StatusCode::SERVICE_UNAVAILABLE, true) => {
+            "The organization service is temporarily unavailable. Try again in a moment.".into()
+        }
+        _ => diagnostic.to_string(),
+    }
+}
+
 fn canonical_json_sha256(mut value: serde_json::Value) -> Option<String> {
     value.sort_all_objects();
     let bytes = serde_json::to_vec(&value).ok()?;

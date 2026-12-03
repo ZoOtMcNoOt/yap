@@ -104,6 +104,10 @@ describe("client workflow projections", () => {
     expect(serverCanRouteImportedRecording({
       ...readyWithoutCapabilities,
       capabilities: { ...readyWithoutCapabilities.capabilities, batchJobs: true },
+    })).toBe(false);
+    expect(serverCanRouteImportedRecording({
+      ...readyWithoutCapabilities,
+      capabilities: { ...readyWithoutCapabilities.capabilities, batchJobs: true, jobStatus: true },
     })).toBe(true);
     expect(serverCanRouteLive({
       ...readyWithoutCapabilities,

@@ -395,6 +395,8 @@ export function TranscriptCorrectionPanel({
 
         {correction.ready || originalText !== undefined ? (
           <TranscriptCorrectionPreview
+            key={JSON.stringify([item?.outputPath, saved.revision?.revision, saved.acceptedRevisionSha256])}
+            savedComparison={!correction.correctedText && Boolean(saved.revision && saved.acceptedRevisionSha256)}
             corrected={correction.correctedText ?? saved.revision?.correctedText}
             correctedTitle={
               correction.correctedText

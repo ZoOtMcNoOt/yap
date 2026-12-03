@@ -2,7 +2,7 @@ import { FileAudio } from "@phosphor-icons/react/FileAudio";
 import { Plus } from "@phosphor-icons/react/Plus";
 import { MagnifyingGlass as Search } from "@phosphor-icons/react/MagnifyingGlass";
 import { X } from "@phosphor-icons/react/X";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { HistoryEntryActions, HistoryPanelProps } from "@/components/history/history-panel-contract";
 import { HistoryResults } from "@/components/history/history-results";
@@ -18,6 +18,7 @@ import { currentHistoryCalendar, groupHistoryByDay } from "@/lib/display-format"
 import { expandedHistoryLimit, renderHistoryWindow } from "@/lib/history-render-window";
 
 export function HistoryPanel({
+  authorityRevision,
   catalogState = "ready",
   entries,
   onCopy,
@@ -36,7 +37,11 @@ export function HistoryPanel({
   onTranscribe,
   selectedOutputPath,
 }: HistoryPanelProps) {
+  const library = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
+  const transcribeAction = useRef<HTMLButtonElement>(null);
+  const hideRequest = useRef(0);
+  const afterHide = useRef<{ trigger: HTMLButtonElement; neighbors: HTMLButtonElement[] }>(undefined);
   const [searchFilter, setSearchFilter] = useState("");
   const [expandedPaths, setExpandedPaths] = useState<ReadonlySet<string>>();
   const [calendar, setCalendar] = useState(currentHistoryCalendar);
@@ -86,17 +91,44 @@ export function HistoryPanel({
     hasResults: visibleGroups.length > 0,
     indexingBodies,
   });
+  useLayoutEffect(() => () => {
+    hideRequest.current++;
+    afterHide.current = undefined;
+  }, [authorityRevision, searchFilter]);
+
+  const hideEntry = useCallback((entry: TranscriptHistoryEntry, trigger: HTMLButtonElement) => {
+    const request = ++hideRequest.current;
+    const menuItem = document.activeElement;
+    void onHide(entry, () => {
+      if (request !== hideRequest.current || !library.current?.contains(trigger)) return;
+      if (document.activeElement !== trigger && document.activeElement !== menuItem) return;
+      const visible = Array.from(library.current.querySelectorAll<HTMLButtonElement>("[data-history-actions]"));
+      const index = visible.indexOf(trigger);
+      afterHide.current = { trigger, neighbors: [visible[index + 1], visible[index - 1]].filter(Boolean) };
+    });
+  }, [onHide]);
+
+  useLayoutEffect(() => {
+    const handoff = afterHide.current;
+    if (!handoff || handoff.trigger.isConnected) return;
+    afterHide.current = undefined;
+    if (!document.hasFocus() || document.activeElement !== document.body) return;
+    const target = handoff.neighbors.find((button) => button.isConnected)
+      ?? searchInput.current ?? transcribeAction.current;
+    target?.focus();
+  }, [entries]);
+
   const actions = useMemo<HistoryEntryActions>(() => ({
     onCopy,
     onDelete,
     onDeleteRecoverable,
     onExportRecovered,
-    onHide,
+    onHide: hideEntry,
     onOpen,
     onPreview,
     onRecover,
     onReveal,
-  }), [onCopy, onDelete, onDeleteRecoverable, onExportRecovered, onHide, onOpen, onPreview, onRecover, onReveal]);
+  }), [onCopy, onDelete, onDeleteRecoverable, onExportRecovered, hideEntry, onOpen, onPreview, onRecover, onReveal]);
   const selectEntry = useCallback(
     (entry: TranscriptHistoryEntry) => onSelect(entry, bodyQuery),
     [bodyQuery, onSelect],
@@ -118,14 +150,14 @@ export function HistoryPanel({
   }
 
   const transcribeButton = onTranscribe && (
-    <Button onClick={onTranscribe} type="button">
+    <Button onClick={onTranscribe} ref={transcribeAction} type="button">
       <Plus aria-hidden="true" data-icon="inline-start" />
       Transcribe a recording
     </Button>
   );
 
   return (
-    <Card className="surface-workspace-inset min-w-0 bg-card py-0">
+    <Card ref={library} className="surface-workspace-inset min-w-0 bg-card py-0">
       <CardContent className="grid gap-4 p-4 sm:p-5">
         {catalogState === "loading" ? (
           <p className="text-sm text-muted-foreground" role="status">Loading transcript history…</p>

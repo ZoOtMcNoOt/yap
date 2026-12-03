@@ -57,12 +57,17 @@ export const HistoryActionMenu = memo(function HistoryActionMenu({
   const audioOnly = isAudioOnlySavedRecording(entry);
   const hideOnly = isUntrustedNativeLiveTranscriptHistoryEntry(entry);
 
+  function hide() {
+    if (menuTrigger.current) actions.onHide(entry, menuTrigger.current);
+  }
+
   return (
     <>
       <DropdownMenu onOpenChange={setMenuOpen} open={menuOpen}>
         <DropdownMenuTrigger asChild>
           <Button
             aria-label={`Actions for ${entry.name}`}
+            data-history-actions
             ref={menuTrigger}
             onClick={(event) => event.stopPropagation()}
             size="icon-xs"
@@ -95,7 +100,7 @@ export const HistoryActionMenu = memo(function HistoryActionMenu({
                   Recover
                 </DropdownMenuItem>
               ) : null}
-              <DropdownMenuItem onSelect={() => actions.onHide(entry)}>
+              <DropdownMenuItem onSelect={hide}>
                 <EyeSlash />
                 Hide
               </DropdownMenuItem>
@@ -114,7 +119,7 @@ export const HistoryActionMenu = memo(function HistoryActionMenu({
               ) : null}
             </DropdownMenuGroup>
           ) : hideOnly ? (
-            <DropdownMenuItem onSelect={() => actions.onHide(entry)}>
+            <DropdownMenuItem onSelect={hide}>
               <EyeSlash />
               Hide
             </DropdownMenuItem>
@@ -147,7 +152,7 @@ export const HistoryActionMenu = memo(function HistoryActionMenu({
                 </DropdownMenuItem>
               </DropdownMenuGroup>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => actions.onHide(entry)}>
+              <DropdownMenuItem onSelect={hide}>
                 <EyeSlash />
                 Hide
               </DropdownMenuItem>

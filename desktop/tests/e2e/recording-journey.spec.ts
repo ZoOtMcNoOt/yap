@@ -821,6 +821,7 @@ test("Transcribe reloads recording languages when an offline server returns or i
     let ready = false;
     let revision = "1";
     let releaseCatalog: (() => void) | undefined;
+    let missingCatalogRead = false;
     const snapshot = async () => ({
       ...await original("server_connection_status") as object,
       state: ready ? "ready" : "offline",
@@ -839,7 +840,11 @@ test("Transcribe reloads recording languages when an offline server returns or i
       if (cmd === "server_connection_status" || cmd === "refresh_server_connection") return snapshot();
       if (cmd === "primary_language_status") {
         const status = await original(cmd, args) as { capabilityCatalog: unknown };
-        if (!ready || revision === "3") return { ...status, capabilityCatalog: null };
+        if (!ready) return { ...status, capabilityCatalog: null };
+        if (revision === "3" && !missingCatalogRead) {
+          missingCatalogRead = true;
+          return { ...status, capabilityCatalog: null };
+        }
         if (revision === "2") await new Promise<void>(resolve => { releaseCatalog = resolve; });
         return status;
       }
@@ -857,8 +862,11 @@ test("Transcribe reloads recording languages when an offline server returns or i
   await expect(page.getByRole("heading", { name: "Loading recording languages" })).toBeVisible();
   await page.evaluate(() => (window as any).changeRecordingConnection(true, "3"));
   await page.evaluate(() => (window as any).releaseRecordingCatalog());
-  await expect(page.getByRole("button", { name: "Reload languages" })).toBeVisible();
+  const reload = page.getByRole("button", { name: "Reload languages" });
+  await expect(reload).toBeVisible();
   await expect(choose).toHaveCount(0);
+  await reload.press("Enter");
+  await expect(choose).toBeEnabled();
   await expect(page.getByRole("button", { name: "Select restored.mp3" })).toBeVisible();
 });
 

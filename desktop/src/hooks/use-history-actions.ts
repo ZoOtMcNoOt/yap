@@ -52,8 +52,10 @@ export async function runHideHistoryEntry(
   entry: TranscriptHistoryEntry,
   ports: HistoryActionPorts,
   runtime: HistoryActionRuntime = nativeHistoryActionRuntime,
+  beforeRemoval?: () => void,
 ) {
   if (!await ports.rememberHiddenHistoryEntry(entry)) return;
+  beforeRemoval?.();
   ports.forgetHistoryEntry(entry);
   ports.clearHistorySelectionIf(entry.outputPath);
   runtime.showSuccess("Hidden from history");
@@ -150,8 +152,8 @@ export function useHistoryActions(ports: HistoryActionPorts) {
   const portsRef = useRef(ports);
   portsRef.current = ports;
 
-  const hideHistoryEntry = useCallback(async (entry: TranscriptHistoryEntry) => {
-    await runHideHistoryEntry(entry, portsRef.current);
+  const hideHistoryEntry = useCallback(async (entry: TranscriptHistoryEntry, beforeRemoval: () => void) => {
+    await runHideHistoryEntry(entry, portsRef.current, nativeHistoryActionRuntime, beforeRemoval);
   }, []);
 
   const deleteHistoryEntry = useCallback(async (entry: TranscriptHistoryEntry) => {
