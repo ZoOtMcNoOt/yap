@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "kind": "connection-review",
+  "status": "proposed",
+  "proposalId": "3dcc94cf38c184542fcda65e2f40c521723f41236565c78a1e2f0f8e47c752c1",
+  "generationSha256": "9b34498141ff689241ffab0f8d21ab4e2370edd0a320d57e875b6f9f6e6009cf",
+  "candidate": {
+    "schemaVersion": 1,
+    "sourceConceptId": "projects/voiceos",
+    "targetConceptId": "decisions/release",
+    "relationshipType": "supports",
+    "rationale": "The project supplied test evidence that the release decision explicitly relied on."
+  },
+  "sources": [
+    {
+      "node": {
+        "conceptId": "decisions/release",
+        "type": "Decision",
+        "title": "Release",
+        "sourcePath": "decisions/release.md",
+        "sourceRevision": "2541b5b37f9062c08e7f9a6a8f67735eb41d23ba",
+        "contentSha256": "81b40f1b0c1bb6435d8c25d0f431e8a611a4a8a52e00c313dc2224e188c1a05d"
+      },
+      "citation": {
+        "conceptId": "decisions/release",
+        "sourceRevision": "2541b5b37f9062c08e7f9a6a8f67735eb41d23ba",
+        "contentSha256": "81b40f1b0c1bb6435d8c25d0f431e8a611a4a8a52e00c313dc2224e188c1a05d",
+        "charStart": 11,
+        "charEnd": 83
+      },
+      "text": "The release decision relied on the VoiceOS offline capture test results."
+    },
+    {
+      "node": {
+        "conceptId": "projects/voiceos",
+        "type": "Project",
+        "title": "VoiceOS",
+        "sourcePath": "projects/voiceos.md",
+        "sourceRevision": "2541b5b37f9062c08e7f9a6a8f67735eb41d23ba",
+        "contentSha256": "0746abe3761c9229cf6c15b53a46b68827fc9dd11575bf054e7042d23640f556"
+      },
+      "citation": {
+        "conceptId": "projects/voiceos",
+        "sourceRevision": "2541b5b37f9062c08e7f9a6a8f67735eb41d23ba",
+        "contentSha256": "0746abe3761c9229cf6c15b53a46b68827fc9dd11575bf054e7042d23640f556",
+        "charStart": 63,
+        "charEnd": 144
+      },
+      "text": "The VoiceOS offline capture tests supplied the evidence for the release decision."
+    }
+  ]
+}
