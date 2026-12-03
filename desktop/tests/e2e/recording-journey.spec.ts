@@ -616,7 +616,7 @@ for (const status of ["queued_server", "failed", "complete"] as const) {
   });
 }
 
-test("recording preparation failure and retry fit a narrow window", async ({ page }) => {
+test("a narrow recording queue can retry a failure and cancel during upload", async ({ page }) => {
   const filename = "interview.m4a";
   await page.setViewportSize({ width: 360, height: 900 });
   await installRecordingJourneyBridge(page, undefined, filename);
@@ -658,9 +658,13 @@ test("recording preparation failure and retry fit a narrow window", async ({ pag
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(360);
-  await page
-    .getByRole("button", { name: "Cancel recording", exact: true })
-    .click();
+  await page.evaluate(() =>
+    (globalThis as unknown as { __recordingJourney: { setState: (status: string) => void } })
+      .__recordingJourney.setState("uploading"),
+  );
+  const row = page.getByRole("listitem").filter({ has: title });
+  await expect(row.getByText("Uploading", { exact: true })).toBeVisible();
+  await row.getByRole("button", { name: "Cancel recording", exact: true }).press("Enter");
   await expect(page.getByText("No audio queued")).toBeVisible();
 });
 
