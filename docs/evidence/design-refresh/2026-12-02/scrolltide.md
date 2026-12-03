@@ -15,6 +15,8 @@ Scrolltide publishes one agent skill, `scrolltide-ai-studio`, in version 1.0.0 o
 | [Pattern index](https://github.com/scrolltide/ai-studio-skill/blob/986fb5684907d44624f9a0b7ba7933f3cad73c8f/plugins/ai-studio/skills/scrolltide-ai-studio/patterns/INDEX.md) | Maps each visual effect to the type of storytelling it serves. Native reading order and search navigation establish which effects fit the reader. |
 | [Build index](https://github.com/scrolltide/ai-studio-skill/blob/986fb5684907d44624f9a0b7ba7933f3cad73c8f/plugins/ai-studio/skills/scrolltide-ai-studio/library/INDEX.md) | Records the nine examples’ source, visual mechanism, stack and asset cost. The media-heavy examples make the cost of borrowing a whole hero visible. |
 
+The skill’s **scrollshot** helper photographs the document at five scroll positions by default. Its optional reduced-motion pass uses the first selected viewport. In a local Chromium check, a transcript-like pane had 5,360 px of internal scroll range while the document itself fit the window. The helper reported a single 0% checkpoint in each pass and no blocking findings. For Yap’s reader, the existing 640×480 keyboard test advances Find to a match 50 lines away and checks that the highlighted words enter the viewport while Find retains focus. [Publisher’s helper](https://github.com/scrolltide/ai-studio-skill/blob/986fb5684907d44624f9a0b7ba7933f3cad73c8f/plugins/ai-studio/skills/scrolltide-ai-studio/scripts/scrollshot.mjs) · [Yap transcript Find test](../../../../desktop/tests/e2e/transcript-find.spec.ts)
+
 ## Eight patterns
 
 | Pattern | Mechanism and relevance |
