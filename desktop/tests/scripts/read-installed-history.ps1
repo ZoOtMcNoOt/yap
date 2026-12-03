@@ -630,14 +630,32 @@ function Test-HistoryFind([string]$Recording) {
   $value = [Windows.Automation.ValuePattern]::Pattern
   $search = Wait-Control "Search past transcripts" $edit
   Wait-FindState "previous library search to clear" { $search.GetCurrentPattern($value).Current.Value -ceq "" }
-  $search.GetCurrentPattern($value).SetValue("portrait")
+  Focus-HistoryControl $search
+  [Windows.Forms.SendKeys]::SendWait("the")
   $rowName = "Review recording $Recording"
-  Wait-FindState "the filtered portrait recording" {
-    (Find-Control $rowName $button) -and -not (Find-Control "Review recording meeting.wav" $button)
+  $firstRow = "Review recording tone-mono-vorbis.webm"
+  Wait-FindState "the two original transcripts matching 'the' with Library search focused" {
+    $search.Current.HasKeyboardFocus -and $search.GetCurrentPattern($value).Current.Value -ceq "the" -and
+      (Find-Control $firstRow $button) -and (Find-Control $rowName $button) -and
+      -not (Find-Control "Review recording meeting.wav" $button) -and -not (Find-Control "Review recording markers.flac" $button)
   }
-  Press-FocusedEnter (Wait-Control $rowName $button)
+  foreach ($expected in $firstRow, $rowName) {
+    if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus before Down." }
+    [Windows.Forms.SendKeys]::SendWait("{DOWN}")
+    Wait-FindState "Down to focus '$expected' in the Library" {
+      $row = Find-Control $expected $button
+      $row -and $row.Current.IsEnabled -and -not $row.Current.IsOffscreen -and $row.Current.HasKeyboardFocus -and
+        -not (Find-Control "Find in transcript" $edit)
+    }
+  }
+  if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus before opening the second result." }
+  [Windows.Forms.SendKeys]::SendWait("{ENTER}")
   $dialog = Get-RecordingReader $Recording $rowName
-
+  Wait-ReaderMatch $dialog "the" "1 of 1"
+  Test-ReaderCopy $dialog $Recording ([IO.File]::ReadAllText($ReferenceFile))
+  Focus-ReaderFind $dialog
+  if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus before searching within the source." }
+  [Windows.Forms.SendKeys]::SendWait("portrait")
   Wait-ReaderMatch $dialog "portrait" "1 of 1"
   Focus-ReaderFind $dialog
   Test-ReaderSelectionAppearance $dialog
@@ -658,12 +676,12 @@ function Test-HistoryFind([string]$Recording) {
     $row = Find-Control $rowName $button
     $retained = Find-Control "Search past transcripts" $edit
     $row -and $row.Current.HasKeyboardFocus -and $retained -and
-      $retained.GetCurrentPattern($value).Current.Value -ceq "portrait" -and
+      $retained.GetCurrentPattern($value).Current.Value -ceq "the" -and
       -not (Find-Control "Find in transcript" $edit)
   }
   Press-Button "Clear search"
   Wait-FindState "all saved recordings to return" { Find-Control "Review recording meeting.wav" $button }
-  Write-Host "Installed library filter 'portrait' seeded the reader. Ctrl+F found three matches for 'it', and Escape restored focus to the filtered recording."
+  Write-Host "Two Down keys focused distinct filtered recordings. Enter opened the second, Copy matched the saved source, Ctrl+F found three matches for 'it', and Escape restored the selected result."
 }
 
 $recording = "live-s-package-dictation"

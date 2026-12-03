@@ -453,7 +453,12 @@ test("partial recovery failures retain the artifact and retry the native identit
   await installWorkspaceAcceptanceBridge(page, { maintenance: true });
   await page.goto("/");
   const partialTitle = await maintenanceTitle(page, 11);
-  await page.getByRole("button", { name: `Actions for ${partialTitle}` }).click();
+  const search = page.getByRole("textbox", { name: "Search past transcripts" });
+  const actionsMenu = page.getByRole("button", { name: `Actions for ${partialTitle}` });
+  await search.fill("Recording");
+  await search.press("ArrowDown");
+  await expect(actionsMenu).toBeFocused();
+  await actionsMenu.press("ArrowDown");
   await page.getByRole("menuitem", { name: "Recover", exact: true }).click();
   await expect(page.getByText("Error: Recovery interrupted. Try again.", { exact: true })).toBeVisible();
   await page.evaluate(makeHistoryCacheReadOnly);
@@ -461,7 +466,12 @@ test("partial recovery failures retain the artifact and retry the native identit
   await page.getByRole("menuitem", { name: "Recover", exact: true }).click();
   await expect(page.getByText("Partial recording recovered", { exact: true })).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await page.getByRole("button", { name: `Open recovered recording ${partialTitle}` }).click();
+  const recoveredRecording = page.getByRole("button", { name: `Open recovered recording ${partialTitle}` });
+  await search.press("ArrowDown");
+  await expect(recoveredRecording).toBeFocused();
+  await recoveredRecording.press("ArrowDown");
+  await expect(page.getByRole("button", { name: `Review recording ${await maintenanceTitle(page, 10)}` })).toBeFocused();
+  await recoveredRecording.click();
   await page.getByRole("button", { name: `Actions for ${partialTitle}` }).click();
   await expect(page.getByRole("menuitem")).toHaveText(["Open recovered recording", "Export recovered WAV…", "Hide", "Delete"]);
   await page.getByRole("menuitem", { name: "Export recovered WAV…" }).click();
