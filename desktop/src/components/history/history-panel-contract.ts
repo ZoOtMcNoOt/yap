@@ -5,14 +5,16 @@ export type HistoryEntryActions = {
   onDelete: (entry: TranscriptHistoryEntry) => void;
   onDeleteRecoverable: (entry: TranscriptHistoryEntry) => void;
   onExportRecovered: (sessionId: string) => void;
-  onHide: (entry: TranscriptHistoryEntry) => void;
+  onHide: (entry: TranscriptHistoryEntry, trigger: HTMLButtonElement) => void;
   onOpen: (entry: TranscriptHistoryEntry) => void;
   onPreview: (entry: TranscriptHistoryEntry) => void;
   onRecover: (entry: TranscriptHistoryEntry) => void;
   onReveal: (entry: TranscriptHistoryEntry) => void;
 };
 
-export type HistoryPanelProps = HistoryEntryActions & {
+export type HistoryPanelProps = Omit<HistoryEntryActions, "onHide"> & {
+  authorityRevision: string;
+  onHide: (entry: TranscriptHistoryEntry, beforeRemoval: () => void) => Promise<void>;
   entries: TranscriptHistoryEntry[];
   catalogState?: "loading" | "ready" | "error";
   onRetryCatalog?: () => void;
