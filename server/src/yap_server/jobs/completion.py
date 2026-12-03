@@ -13,6 +13,7 @@ from yap_server.alignment_contract import (
 )
 from yap_server.pools.batch_contract import (
     ProviderCapacityUnavailable,
+    ProviderServiceUnavailable,
     WorkerContainmentError,
 )
 from yap_server.transcript_text import canonical_transcript
@@ -126,6 +127,14 @@ class JobCompletionCoordinator:
                 future,
                 code="SERVER_BUSY",
                 message="Server capacity is temporarily unavailable.",
+            )
+            return
+        except ProviderServiceUnavailable:
+            self._mark_failed_unless_cancelled(
+                job_id,
+                future,
+                code="ASR_WORKER_FAILED",
+                message="The private speech service is unavailable. Retry the ASR stage when the service is ready.",
             )
             return
         except BatchInputIntegrityError:

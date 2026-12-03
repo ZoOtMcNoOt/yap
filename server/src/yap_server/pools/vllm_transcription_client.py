@@ -261,6 +261,8 @@ class VllmTranscriptionClient:
                 raise WorkerCancellationAcknowledged(
                     "vLLM transcription request was cancelled"
                 )
+            if isinstance(error, LoopbackHttpResponseStatusError) and error.status == 503:
+                raise ProviderServiceUnavailable("vLLM is unavailable") from error
             if isinstance(
                 error,
                 (ProviderCapacityUnavailable, WorkerContainmentError),

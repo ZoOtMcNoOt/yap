@@ -25,6 +25,7 @@ from yap_server.language_span_contract import (
 from yap_server.pools.batch_contract import (
     AsrRouteDecision,
     ProviderCapacityUnavailable,
+    ProviderServiceUnavailable,
 )
 
 from .service_fixtures import (
@@ -792,7 +793,14 @@ class RecordingJobProcessingTests(unittest.TestCase):
                 created["jobId"],
                 {"captureManifest": request["captureManifest"], "chunkCount": 1},
             )
-            processor.future.set_exception(RuntimeError("first attempt failed"))
+            processor.future.set_exception(ProviderServiceUnavailable("private provider details"))
+            error = service.get(created["jobId"])["error"]
+            self.assertEqual(error["code"], "ASR_WORKER_FAILED")
+            self.assertTrue(error["retryable"])
+            self.assertEqual(
+                error["message"],
+                "The private speech service is unavailable. Retry the ASR stage when the service is ready.",
+            )
             failed_stages = service.get_stages(created["jobId"])
             retry_request = {
                 "stage": "asr",
