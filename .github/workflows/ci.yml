@@ -134,6 +134,7 @@ jobs:
       - run: pnpm build
       - run: pnpm exec playwright install chromium
       - run: pnpm test:e2e --workers=3
+      - run: node --test tests/scripts/check-shipped-browser.mjs
       - &windows-final-proof
         name: Verify exact GitHub-hosted checkout remained unchanged
         shell: 'C:\Windows\System32\cmd.exe /d /s /c ""C:\Program Files\PowerShell\7\pwsh.exe" -NoLogo -NoProfile -NonInteractive -Command - < "{0}""'

@@ -163,10 +163,43 @@ func focusReaderFind() throws {
     }
 }
 
+func savedCaptureTitle(_ stem: String, reference: URL) throws -> String {
+    struct Commit: Decodable { let audioFile, sessionId, committedAtUtc: String }
+    let manifest = reference.deletingPathExtension().appendingPathExtension("commit.json")
+    let commit = try JSONDecoder().decode(Commit.self, from: Data(contentsOf: manifest))
+    let iso = ISO8601DateFormatter()
+    iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    guard commit.audioFile == "\(stem).wav", "live-\(commit.sessionId)" == stem,
+          let instant = iso.date(from: commit.committedAtUtc) ?? ISO8601DateFormatter().date(from: commit.committedAtUtc) else {
+        throw HistoryFailure("The saved capture reference does not own the requested recording.")
+    }
+    let formatter = DateFormatter()
+    formatter.locale = .current
+    formatter.timeZone = .current
+    formatter.setLocalizedDateFormatFromTemplate("jmmss")
+    let clock = formatter.string(from: instant)
+        .replacingOccurrences(of: "^0(?=[0-9])", with: "", options: .regularExpression)
+        .components(separatedBy: .whitespaces).filter { !$0.isEmpty }
+    let spaces = clock.count == 1 ? [" "] : [" ", "\u{202F}", "\u{00A0}"]
+    let candidates = spaces.map { "\(clock.joined(separator: $0)) · Recording" }
+    // ICU and Foundation can use different spaces before the day period.
+    var title: String?
+    try waitFor("the saved capture at \(clock.joined(separator: " ")) in the installed recording library") {
+        for candidate in candidates {
+            if find(app, role: kAXButtonRole, label: "Review recording \(candidate)", enabledOnly: true) != nil {
+                title = candidate
+                return true
+            }
+        }
+        return false
+    }
+    guard let title else { throw HistoryFailure("The installed capture had no title.") }
+    return title
+}
+
 func openMatchingPassage(_ recording: String) throws {
     let row = "Review recording \(recording)"
     let otherRow = "Review recording meeting.wav"
-    try clickButton("Clear search")
     try waitFor("both unfiltered recordings and focused empty library search") {
         guard let search = find(app, role: kAXTextFieldRole, label: "Search past transcripts") else { return false }
         return attribute(search, kAXValueAttribute) as? String == "" &&
@@ -461,22 +494,23 @@ default:
     try waitFor("empty filtered History") {
         find(app, role: kAXStaticTextRole, label: "No recordings match that search.") != nil
     }
+    try clickButton("Clear search")
+    let recordingTitle = try savedCaptureTitle(recording, reference: URL(fileURLWithPath: CommandLine.arguments[4]))
     if both {
-        try openMatchingPassage(recording)
+        try openMatchingPassage(recordingTitle)
     } else {
-        try clickButton("Clear search")
-        try clickButton("Review recording \(recording)")
+        try clickButton("Review recording \(recordingTitle)")
         try waitFor("saved transcript and its open action") {
-            find(app, role: kAXButtonRole, label: "Open transcript for \(recording)") != nil &&
+            find(app, role: kAXButtonRole, label: "Open transcript for \(recordingTitle)") != nil &&
                 find(app, role: kAXStaticTextRole, label: displayed) != nil
         }
     }
     if exporting {
-        try verifyCopiedTranscript(recording, reference: reference)
+        try verifyCopiedTranscript(recordingTitle, reference: reference)
         progress("Copy in installed History wrote the full transcript to the Mac pasteboard.")
 
         let directory = CommandLine.arguments[5]
-        let exportLabel = "Export original transcript for \(recording)"
+        let exportLabel = "Export original transcript for \(recordingTitle)"
         let root = URL(fileURLWithPath: directory)
         try exerciseExport(exportLabel, directory: root, cancelled: "Export cancelled", saved: "Transcript exported")
         if both {
@@ -491,7 +525,7 @@ default:
         try key(53)
         if both {
             try waitFor("Escape to return focus to the matching History result and retain the library query") {
-                guard let button = find(app, role: kAXButtonRole, label: "Review recording \(recording)"),
+                guard let button = find(app, role: kAXButtonRole, label: "Review recording \(recordingTitle)"),
                       let search = find(app, role: kAXTextFieldRole, label: "Search past transcripts") else { return false }
                 return attribute(button, kAXFocusedAttribute) as? Bool == true &&
                     attribute(search, kAXValueAttribute) as? String == "portrait"

@@ -30,6 +30,7 @@ import { cn } from "@/lib/utils";
 const HistoryEntryRow = memo(function HistoryEntryRow({
   actions,
   entry,
+  captureTitle,
   time,
   loadPreviewText,
   previewText,
@@ -39,6 +40,7 @@ const HistoryEntryRow = memo(function HistoryEntryRow({
 }: {
   actions: HistoryEntryActions;
   entry: TranscriptHistoryEntry;
+  captureTitle?: string;
   time: string;
   loadPreviewText: (entry: TranscriptHistoryEntry) => Promise<string>;
   previewText?: string;
@@ -46,6 +48,7 @@ const HistoryEntryRow = memo(function HistoryEntryRow({
   selected: boolean;
   passage?: HistorySearchPassage;
 }) {
+  const name = captureTitle ?? entry.name;
   const recoverable = isRecoverableTranscriptHistoryEntry(entry);
   const hideOnly = isUntrustedNativeLiveTranscriptHistoryEntry(entry);
   const audioOnly = isAudioOnlySavedRecording(entry);
@@ -66,6 +69,7 @@ const HistoryEntryRow = memo(function HistoryEntryRow({
       data-history-entry-row
     >
       <TableCell
+        colSpan={captureTitle ? 2 : 1}
         className={cn(
           "max-w-0 py-3 whitespace-normal align-top",
           selectable && "cursor-pointer",
@@ -74,19 +78,21 @@ const HistoryEntryRow = memo(function HistoryEntryRow({
       >
         <div className="flex min-w-0 items-start gap-2">
           {audioOnly ? (
-            <button aria-label={`${recoveredAudio ? "Open recovered recording" : "Open recording"} ${entry.name}`} className="min-w-0 text-left" onClick={() => actions.onOpen(entry)} type="button">
-              <span className="block truncate font-medium">{entry.name}</span>
+            <button aria-label={`${recoveredAudio ? "Open recovered recording" : "Open recording"} ${name}`} className="min-w-0 text-left" onClick={() => actions.onOpen(entry)} type="button">
+              <span className={captureTitle ? "block wrap-anywhere font-medium" : "block truncate font-medium"}>{name}</span>
               <span className="text-xs text-muted-foreground">{recoveredAudio ? "Recovered partial audio" : "Saved audio"}</span>
             </button>
           ) : recoverable ? (
             <div className="min-w-0">
-              <span className="block truncate font-medium">{entry.name}</span>
+              <span className={captureTitle ? "block wrap-anywhere font-medium" : "block truncate font-medium"}>{name}</span>
               <span className="text-xs text-muted-foreground">Partial recording</span>
             </div>
           ) : hideOnly ? (
-            <span className="truncate text-sm text-muted-foreground">{entry.name}</span>
+            <span className="truncate text-sm text-muted-foreground">{name}</span>
           ) : (
             <HistoryEntryPreview
+              name={name}
+              wrapTitle={Boolean(captureTitle)}
               entry={entry}
               onLoadPreviewText={loadPreviewText}
               previewText={previewText}
@@ -99,19 +105,19 @@ const HistoryEntryRow = memo(function HistoryEntryRow({
           <p className="mt-1 text-xs text-muted-foreground">{entry.warning}</p>
         ) : null}
       </TableCell>
-      <TableCell
+      {!captureTitle && <TableCell
         className={cn("w-px py-3.5 text-right align-top text-xs tabular-nums text-muted-foreground", selectable && "cursor-pointer")}
         onClick={selectable ? selectEntry : undefined}
       >
         <span className="recording-time">{time}</span>
-      </TableCell>
+      </TableCell>}
       <TableCell className="w-px py-2 align-top text-right">
         <div className="flex items-center justify-end gap-0.5">
           {selectable ? (
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
-                  aria-label={`Copy transcript for ${entry.name}`}
+                  aria-label={`Copy transcript for ${name}`}
                   onClick={(event) => {
                     event.stopPropagation();
                     actions.onCopy(entry);
@@ -127,7 +133,7 @@ const HistoryEntryRow = memo(function HistoryEntryRow({
               <TooltipContent>Copy</TooltipContent>
             </Tooltip>
           ) : null}
-          <HistoryActionMenu actions={actions} entry={entry} />
+          <HistoryActionMenu actions={actions} entry={entry} name={name} />
         </div>
       </TableCell>
     </TableRow>
@@ -135,6 +141,7 @@ const HistoryEntryRow = memo(function HistoryEntryRow({
 });
 
 export function HistoryResults({
+  captureTitles,
   actions,
   groups,
   hiddenCount,
@@ -150,6 +157,7 @@ export function HistoryResults({
   unavailablePreviewPaths,
 }: {
   actions: HistoryEntryActions;
+  captureTitles: ReadonlyMap<string, string>;
   groups: HistoryDayGroup<TranscriptHistoryEntry>[];
   hiddenCount: number;
   indexingBodies: boolean;
@@ -193,6 +201,7 @@ export function HistoryResults({
               {group.rows.map(({ entry, time }) => (
                 <HistoryEntryRow
                   actions={actions}
+                  captureTitle={captureTitles.get(entry.outputPath)}
                   entry={entry}
                   key={entry.outputPath}
                   time={time}
