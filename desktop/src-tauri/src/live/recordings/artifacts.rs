@@ -75,28 +75,43 @@ pub(crate) fn canonical_committed_live_path_from_dir(
     let path = requested
         .canonicalize()
         .map_err(|_| "Yap recording is unavailable.".to_string())?;
+    let invalid = "Yap recording is not a canonical committed session artifact.";
     if path.parent() != Some(owned_dir.as_path()) || !recording::is_regular_artifact(&path) {
-        return Err("Yap recording is not a canonical committed session artifact.".into());
+        return Err(invalid.into());
     }
-    let scan = recording::scan_recordings(&owned_dir)?;
-    for capture in scan.complete {
-        let session_id = &capture.manifest.session_id;
-        let audio = owned_dir.join(&capture.manifest.audio_file);
-        let text = owned_dir.join(format!("live-{session_id}.txt"));
-        if path == audio && !require_transcript {
+    let is_transcript = match path.extension().and_then(|extension| extension.to_str()) {
+        Some("txt") => true,
+        Some("wav") if !require_transcript => false,
+        _ => return Err(invalid.into()),
+    };
+    let session_id = path
+        .file_stem()
+        .and_then(|stem| stem.to_str()?.strip_prefix("live-"))
+        .and_then(|id| crate::audio::session::SessionId::new(id).ok())
+        .ok_or(invalid)?;
+    let capture = recording::read_committed_capture(&owned_dir, &session_id)
+        .map_err(|_| invalid.to_string())?;
+    if is_transcript {
+        return has_valid_transcript_revision(
+            &owned_dir,
+            &session_id,
+            &capture.manifest.capture_sidecar_sha256,
+        )
+        .then_some(path)
+        .ok_or_else(|| invalid.to_string());
+    }
+    // A case-insensitive lookup can find a receipt that the recording catalog would skip.
+    let commit_name = format!("live-{session_id}.commit.json");
+    for entry in owned_dir
+        .read_dir()
+        .map_err(|error| format!("Failed to read live recordings: {error}"))?
+    {
+        let entry = entry.map_err(|error| format!("Failed to read live recording: {error}"))?;
+        if entry.file_name() == std::ffi::OsStr::new(&commit_name) {
             return Ok(path);
         }
-        if path == text
-            && has_valid_transcript_revision(
-                &owned_dir,
-                session_id,
-                &capture.manifest.capture_sidecar_sha256,
-            )
-        {
-            return Ok(path);
-        }
     }
-    Err("Yap recording is not a canonical committed session artifact.".into())
+    Err(invalid.into())
 }
 
 pub(crate) fn open_committed_live_transcript_from_dir(
