@@ -1,31 +1,31 @@
 import { Quotes } from "@phosphor-icons/react/Quotes";
 
-import { SourceCitation } from "@/components/knowledge/source-citation";
-
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { AnalystAnswer } from "@/analyst";
+import { CopyReviewValue } from "@/components/knowledge/copy-proposal-reference";
+import { SourceCitation } from "@/components/knowledge/source-citation";
+import { Card, CardContent } from "@/components/ui/card";
 
 export function AnalystAnswerResult({ answer }: { answer: AnalystAnswer }) {
   return (
-    <Card className="border-primary/20 bg-card py-0 shadow-none">
-      <CardHeader className="gap-2 p-4 pb-2">
-        <Badge className="w-fit" variant="secondary">
-          <Quotes data-icon="inline-start" />
+    <Card className="gap-3 border-primary/20 bg-card py-4 shadow-none">
+      <div className="flex flex-wrap items-start justify-between gap-2 px-4">
+        <h3 className="flex min-h-9 items-center gap-2 text-base font-semibold">
+          <Quotes aria-hidden="true" className="size-4 text-muted-foreground" />
           Cited answer
-        </Badge>
-        <CardTitle className="whitespace-pre-wrap text-lg leading-7">{answer.answer}</CardTitle>
-      </CardHeader>
-      <CardContent className="grid gap-3 p-4 pt-1">
-        <h4 className="text-sm font-semibold">Sources</h4>
-        {answer.citations.map((citation, index) => (
-          <SourceCitation
-            citation={citation}
-            copyable
-            index={index}
-            key={`${citation.conceptId}:${citation.sourceRevision}:${citation.charStart}:${citation.charEnd}`}
-          />
-        ))}
+        </h3>
+        <CopyReviewValue name="Answer" value={answer.answer} />
+      </div>
+      <CardContent className="px-4">
+        <ol aria-label="Cited passages" className="grid grid-cols-1 gap-4">
+          {answer.citations.map((citation, index) => (
+            <li key={JSON.stringify([
+              citation.conceptId, citation.sourceRevision, citation.contentSha256,
+              citation.charStart, citation.charEnd,
+            ])}>
+              <SourceCitation citation={citation} copyable index={index} />
+            </li>
+          ))}
+        </ol>
       </CardContent>
     </Card>
   );
