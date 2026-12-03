@@ -110,7 +110,7 @@ export function HistoryEntryPreview({
             ) : label}
           </span>
         )}
-        <TranscriptResultSummaryLine summary={entry.resultSummary} />
+        <TranscriptResultSummaryLine className="whitespace-normal wrap-anywhere" summary={entry.resultSummary} />
       </span>
     </Button>
   );
