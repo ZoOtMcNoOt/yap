@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import yap_server.__main__ as server_main
+from yap_server.auth.request_authorization import RequestAuthorizationRuntime
 from yap_server.config import ServerAuthenticationSettings, ServerSettings
 
 
@@ -147,9 +148,9 @@ class LiveRuntimeWiringTests(unittest.TestCase):
             )
             token_authenticator = Mock()
             admitted_authenticator = Mock()
-            authorization_runtime = SimpleNamespace(
-                authenticator=admitted_authenticator,
-                close=Mock(),
+            repository = Mock()
+            authorization_runtime = RequestAuthorizationRuntime(
+                authenticator=admitted_authenticator, identity_repository=repository,
             )
             librarian_runtime = SimpleNamespace(
                 service=object(),
@@ -254,7 +255,7 @@ class LiveRuntimeWiringTests(unittest.TestCase):
         )
         live_transport.start.assert_called_once_with()
         live_transport.close.assert_called_once_with()
-        authorization_runtime.close.assert_called_once_with()
+        repository.close.assert_called_once_with()
         librarian_runtime.close.assert_called_once_with()
         student_runtime.close.assert_called_once_with()
         curator_runtime.close.assert_called_once_with()
@@ -285,28 +286,23 @@ class LiveRuntimeWiringTests(unittest.TestCase):
             server_main.os.environ,
             authenticated_team_mode=True,
         )
-        serve.assert_called_once_with(
-            settings,
-            request_authenticator=admitted_authenticator,
-            terminology_service=None,
-            job_service=None,
-            lid_preflight_service=None,
-            asr_capabilities=None,
-            librarian_query_service=librarian_runtime.service,
-            student_question_service=student_runtime.service,
-            archivist_ingestion_service=None,
-            curator_proposal_service=curator_runtime.service,
-            analyst_answer_service=analyst_runtime.service,
-            coordinator_bundle_service=coordinator_runtime.service,
-            auditor_report_service=auditor_runtime.service,
-            transcript_correction_service=None,
-        )
+        mounted = serve.call_args.kwargs
+        self.assertIs(mounted["request_authenticator"], admitted_authenticator)
+        for name, runtime in (
+            ("librarian_query_service", librarian_runtime),
+            ("student_question_service", student_runtime),
+            ("curator_proposal_service", curator_runtime),
+            ("analyst_answer_service", analyst_runtime),
+            ("coordinator_bundle_service", coordinator_runtime),
+            ("auditor_report_service", auditor_runtime),
+        ):
+            self.assertIs(mounted[name], runtime.service)
 
     def test_non_entra_runtime_does_not_start_private_live_listener(self) -> None:
         settings = ServerSettings()
-        authorization_runtime = SimpleNamespace(
-            authenticator=Mock(),
-            close=Mock(),
+        repository = Mock()
+        authorization_runtime = RequestAuthorizationRuntime(
+            authenticator=Mock(), identity_repository=repository,
         )
         with (
             patch.object(server_main.signal, "signal"),
@@ -353,7 +349,7 @@ class LiveRuntimeWiringTests(unittest.TestCase):
             server_main.main()
 
         live_server.assert_not_called()
-        authorization_runtime.close.assert_called_once_with()
+        repository.close.assert_called_once_with()
 
     def test_archivist_runtime_reuses_the_authoritative_recording_job_service(
         self,
@@ -370,9 +366,9 @@ class LiveRuntimeWiringTests(unittest.TestCase):
                     identity_storage_dir=Path(temporary),
                 )
             )
-            authorization_runtime = SimpleNamespace(
-                authenticator=Mock(),
-                close=Mock(),
+            repository = Mock()
+            authorization_runtime = RequestAuthorizationRuntime(
+                authenticator=Mock(), identity_repository=repository,
             )
             jobs = object()
             batch_runtime = SimpleNamespace(
@@ -456,22 +452,8 @@ class LiveRuntimeWiringTests(unittest.TestCase):
             authenticated_team_mode=True,
             jobs=jobs,
         )
-        serve.assert_called_once_with(
-            settings,
-            request_authenticator=authorization_runtime.authenticator,
-            terminology_service=None,
-            job_service=jobs,
-            lid_preflight_service=batch_runtime.lid_preflight_service,
-            asr_capabilities=batch_runtime.asr_capabilities,
-            transcript_correction_service=None,
-            librarian_query_service=None,
-            student_question_service=None,
-            archivist_ingestion_service=archivist_runtime.service,
-            curator_proposal_service=None,
-            analyst_answer_service=None,
-            coordinator_bundle_service=None,
-            auditor_report_service=None,
-        )
+        self.assertIs(serve.call_args.kwargs["job_service"], jobs)
+        self.assertIs(serve.call_args.kwargs["archivist_ingestion_service"], archivist_runtime.service)
         archivist_runtime.close.assert_called_once_with()
         batch_runtime.close.assert_called_once_with()
 

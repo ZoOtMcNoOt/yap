@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 import tempfile
 import threading
@@ -17,9 +20,8 @@ from yap_server.api.app import create_server
 from yap_server.auth import (
     AuthenticatedPrincipal,
     EntraAccessTokenAuthenticator,
-    RepositoryBackedRequestAuthenticator,
+    build_request_authorization_runtime,
 )
-from yap_server.auth.identity_repository import SqliteIdentityRepository
 from yap_server.config import ServerAuthenticationSettings, ServerSettings
 from yap_server.jobs import RecordingJobService
 
@@ -67,6 +69,7 @@ class AuthenticatedOwnerFlowTests(unittest.TestCase):
                 audience=AUDIENCE,
                 required_scope="access_as_user",
                 allowed_client_ids=(CLIENT_ID,),
+                allowed_roles=("Yap.IdentityAdministrator",),
                 identity_storage_dir=self.root / "identity",
             ),
         )
@@ -77,18 +80,14 @@ class AuthenticatedOwnerFlowTests(unittest.TestCase):
         self.temporary.cleanup()
 
     def _start(self) -> None:
-        (self.root / "identity").mkdir(exist_ok=True)
-        self.repository = SqliteIdentityRepository(
-            self.root / "identity" / "identity.sqlite3"
-        )
         token_authenticator = EntraAccessTokenAuthenticator(
             self.settings.authentication,
             _FixedSigningKeys(self.private_key.public_key()),
         )
-        self.authenticator = RepositoryBackedRequestAuthenticator(
-            token_authenticator,
-            self.repository,
+        self.authorization = build_request_authorization_runtime(
+            self.settings.authentication, token_authenticator,
         )
+        self.repository = self.authorization.identity_repository
         self.jobs = RecordingJobService(
             self.root / "jobs",
             processor=ControlledJobProcessor(),
@@ -98,7 +97,8 @@ class AuthenticatedOwnerFlowTests(unittest.TestCase):
         )
         self.server = create_server(
             self.settings,
-            request_authenticator=self.authenticator,
+            request_authenticator=self.authorization.authenticator,
+            purpose_authorization=self.authorization.purpose_authorization,
             job_service=self.jobs,
         )
         host, port = self.server.server_address[:2]
@@ -115,9 +115,11 @@ class AuthenticatedOwnerFlowTests(unittest.TestCase):
         self.server.server_close()
         self.thread.join(timeout=2)
         self.assertFalse(self.thread.is_alive())
-        self.repository.close()
+        self.authorization.close()
 
-    def _token(self, subject_id: str, *, tenant_id: str = TENANT_ID) -> str:
+    def _token(
+        self, subject_id: str, *, tenant_id: str = TENANT_ID, roles: tuple[str, ...] = ()
+    ) -> str:
         now = datetime.now(UTC)
         claims = {
             "iss": f"https://login.microsoftonline.com/{tenant_id}/v2.0",
@@ -130,6 +132,7 @@ class AuthenticatedOwnerFlowTests(unittest.TestCase):
             "oid": subject_id,
             "azp": CLIENT_ID,
             "scp": "access_as_user",
+            "roles": list(roles),
         }
         return jwt.encode(
             claims,
@@ -144,13 +147,13 @@ class AuthenticatedOwnerFlowTests(unittest.TestCase):
         *,
         token: str,
         method: str = "GET",
-        payload: dict[str, object] | None = None,
+        payload: dict[str, object] | bytes | None = None,
         idempotency_key: str | None = None,
     ) -> tuple[int, dict[str, object]]:
         headers = {"Authorization": f"Bearer {token}"}
         body = None
         if payload is not None:
-            body = json.dumps(payload).encode("utf-8")
+            body = payload if isinstance(payload, bytes) else json.dumps(payload).encode("utf-8")
             headers["Content-Type"] = "application/json"
         if idempotency_key is not None:
             headers["Idempotency-Key"] = idempotency_key
@@ -166,6 +169,133 @@ class AuthenticatedOwnerFlowTests(unittest.TestCase):
             response = error
         with response:
             return response.status, json.loads(response.read())
+
+    def test_operator_grants_and_withdraws_one_purpose_across_restart(self) -> None:
+        admin = self._token(ADMIN_ID, roles=("Yap.IdentityAdministrator",))
+        user = self._token(ALICE_ID)
+        target = {
+            "targetTenantId": TENANT_ID,
+            "targetSubjectId": ALICE_ID,
+            "purpose": "matching",
+        }
+        grant = {
+            **target,
+            "expectedEpoch": 0,
+            "grantId": "12345678-5555-4555-8555-555555555555",
+            "legalBasisCode": "synthetic-basis",
+            "privacyAssessmentRef": "synthetic-review",
+            "noticeVersion": "synthetic-notice",
+        }
+
+        def post(action, body, token=admin):
+            return self._request(
+                f"/v1/identity/purpose-grants/{action}",
+                method="POST",
+                payload=body,
+                token=token,
+            )
+
+        # First use admits the caller without conferring an administrator role or voice grant.
+        for action, body in (("inspect", target), ("grant", grant)):
+            for subject in (ALICE_ID, BOB_ID):
+                status, response = post(
+                    action, {**body, "targetSubjectId": subject}, user
+                )
+                self.assertEqual((status, response["code"]), (403, "ACCESS_DENIED"))
+        status, response = post("inspect", {**target, "targetTenantId": BOB_ID})
+        self.assertEqual((status, response["code"]), (403, "ACCESS_DENIED"))
+        self.assertEqual(
+            post("inspect", target),
+            (200, {"state": "absent", "epoch": 0, "grantId": None}),
+        )
+        self.assertEqual(post("grant", {**grant, "actor": ADMIN_ID})[0], 400)
+        ambiguous = json.dumps(grant).replace('"purpose":', '"purpose": "adaptation", "purpose":')
+        self.assertEqual(post("grant", ambiguous.encode())[0], 400)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            attempts = list(pool.map(lambda _: post("grant", grant), range(2)))
+        self.assertEqual(attempts, [(200, {"state": "granted", "epoch": 1})] * 2)
+        self.assertEqual(post("grant", {**grant, "noticeVersion": "different"})[0], 409)
+        self._stop()
+        # The previous release stored these same grant rows without optional privacy fields.
+        with closing(
+            sqlite3.connect(self.root / "identity" / "identity.sqlite3")
+        ) as db:
+            db.executescript("""
+                ALTER TABLE purpose_grant_revision DROP COLUMN special_category_condition;
+                ALTER TABLE purpose_grant_revision DROP COLUMN consent_text_version;
+                PRAGMA user_version = 2;
+            """)
+        self._start()
+        self.assertEqual(
+            post("inspect", target),
+            (200, {"state": "granted", "epoch": 1, "grantId": grant["grantId"]}),
+        )
+        self.assertEqual(
+            post("inspect", {**target, "purpose": "adaptation"})[1]["state"], "absent"
+        )
+        self.assertEqual(post("grant", grant), attempts[0])
+
+        revoke = {**target, "expectedEpoch": 1, "grantId": grant["grantId"]}
+        self.assertEqual(post("revoke", revoke, user)[0], 403)
+        self.assertEqual(post("revoke", {**revoke, "grantId": ADMIN_ID})[0], 409)
+        self.assertEqual(
+            post("revoke", revoke), (200, {"state": "revoked", "epoch": 2})
+        )
+        self._stop()
+        self._start()
+        self.assertEqual(
+            post("revoke", revoke), (200, {"state": "revoked", "epoch": 2})
+        )
+        self.assertEqual(post("grant", grant)[0], 409)
+        self.assertEqual(post("grant", {**grant, "expectedEpoch": 2})[0], 409)
+        replacement = {
+            **grant,
+            "expectedEpoch": 2,
+            "grantId": BOB_ID,
+            "specialCategoryCondition": "approved-condition",
+            "consentTextVersion": "version-2",
+        }
+        self.assertEqual(
+            post("grant", replacement), (200, {"state": "granted", "epoch": 3})
+        )
+        self.assertEqual(post("revoke", revoke)[0], 409)
+        self.assertEqual(
+            post("inspect", target)[1],
+            {"state": "granted", "epoch": 3, "grantId": BOB_ID},
+        )
+        self.assertEqual(
+            post("grant", {**replacement, "consentTextVersion": "changed"})[0], 409
+        )
+        self.assertEqual(
+            post("revoke", {**revoke, "grantId": BOB_ID, "expectedEpoch": 3})[0], 200
+        )
+        with closing(
+            sqlite3.connect(self.root / "identity" / "identity.sqlite3")
+        ) as db:
+            self.assertEqual(
+                db.execute("""
+                SELECT special_category_condition, consent_text_version
+                FROM purpose_grant_revision ORDER BY epoch
+            """).fetchall(),
+                [(None, None)] * 2 + [("approved-condition", "version-2")] * 2,
+            )
+        events = self.repository.audit_events()
+        self.assertEqual(
+            [e["action"] for e in events if e["action"].startswith("purpose.")],
+            ["purpose.granted", "purpose.revoked"] * 2,
+        )
+        evidence = json.dumps(events)
+        for field in (
+            "noticeVersion",
+            "legalBasisCode",
+            "privacyAssessmentRef",
+            "grantId",
+        ):
+            self.assertNotIn(grant[field], evidence)
+        self.assertNotIn("approved-condition", evidence)
+        self.assertNotIn("version-2", evidence)
+        self.repository.verify_audit_chain()
 
     def test_signed_tokens_bind_jobs_to_the_owner_across_restart_and_revocation(
         self,
