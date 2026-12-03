@@ -85,6 +85,8 @@ export function TranscriptPanel({
   languageLabelReview,
   onCopy,
   onCorrect,
+  originalPlaybackRequest,
+  onPlayReady,
   onExport,
   onExportTimed,
   speakerFailure,
@@ -111,13 +113,15 @@ export function TranscriptPanel({
   knowledgeStaging?: ReturnType<typeof useArchivistIngestion>;
   languageLabelReview?: ReactNode;
   onCopy: (item: RecordingJobView) => void;
+  originalPlaybackRequest?: "requested" | "unavailable";
+  onPlayReady?: (button: HTMLButtonElement | null) => void;
   onCorrect?: () => void;
   onExport?: (item: RecordingJobView) => void;
   onExportTimed?: (format: TimedExportFormat) => void;
   speakerFailure?: TranscriptReviewFailure;
   onOpen: (path: string) => void;
   onOpenHelp?: () => void;
-  onRetry: (id: string) => void;
+  onRetry: (id: string, opener: HTMLButtonElement) => void;
   onReloadText?: (path: string) => void;
   onReveal: (path: string) => void;
   running: boolean;
@@ -371,6 +375,11 @@ export function TranscriptPanel({
         role={modal ? "region" : undefined}
         tabIndex={modal ? 0 : undefined}
       >
+        {originalPlaybackRequest && !playbackPath && (
+          <p role="status" className="border-b px-5 py-3 text-sm text-muted-foreground sm:px-8">
+            {originalPlaybackRequest === "unavailable" ? "Original recording unavailable." : "Opening original recording…"}
+          </p>
+        )}
         {pickerSource && picker.state.status !== "ready" ? (
           <section aria-label="Recording playback" className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 border-b bg-muted/40 px-5 py-4 sm:px-8">
             <div className="min-w-0 flex-1 basis-64">
@@ -400,6 +409,7 @@ export function TranscriptPanel({
             pickedPlaybackPath={picked?.timeline.verifiedPlaybackPath}
             focusPlayButton={picked?.focusTransport}
             onPickedUnavailable={picker.lose}
+            onPlayReady={onPlayReady}
             onReadyAudio={setReadyAudio}
             onManualSeek={turnSeek.cancelPendingSeek}
             verifiedPlaybackPath={turnSeek.verifiedPlaybackPath}
@@ -532,7 +542,7 @@ export function TranscriptPanel({
                   <HelpCircle />
                   <AlertDescription>{item.error}</AlertDescription>
                 </Alert>
-                <Button className="w-fit" onClick={chooseSource?.run ?? (() => onRetry(item.id))} type="button">
+                <Button className="w-fit" onClick={chooseSource?.run ?? ((event) => onRetry(item.id, event.currentTarget))} type="button">
                   {chooseSource ? <FolderOpen data-icon="inline-start" /> : <RotateCcw data-icon="inline-start" />}
                   {chooseSource?.label ?? "Retry transcription"}
                 </Button>

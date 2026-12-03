@@ -6,10 +6,12 @@ $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 Add-Type -AssemblyName System.Windows.Forms
-Add-Type @"
+Add-Type -ReferencedAssemblies ([Windows.Automation.AutomationElement].Assembly.Location), ([Windows.Automation.InvokePatternIdentifiers].Assembly.Location) -TypeDefinition @"
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Automation;
 public static class HistoryDesktop {
   [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
   [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
@@ -46,6 +48,27 @@ public static class HistoryDesktop {
       return true;
     }, IntPtr.Zero);
     return windows.ToArray();
+  }
+}
+
+// WebView2 can report the scoped button activation even when the clipboard never changes.
+public sealed class ReaderCopyActivation : IDisposable {
+  private readonly AutomationElement button;
+  private readonly AutomationEventHandler handler;
+  private int observed;
+  public static string State(ReaderCopyActivation listener) {
+    if (listener == null) return "unavailable";
+    return Interlocked.CompareExchange(ref listener.observed, 0, 0) != 0 ? "observed" : "not observed";
+  }
+
+  public ReaderCopyActivation(AutomationElement button) {
+    this.button = button;
+    handler = (sender, args) => Interlocked.Exchange(ref observed, 1);
+    Automation.AddAutomationEventHandler(InvokePattern.InvokedEvent, button, TreeScope.Element, handler);
+  }
+
+  public void Dispose() {
+    Automation.RemoveAutomationEventHandler(InvokePattern.InvokedEvent, button, handler);
   }
 }
 "@
@@ -311,39 +334,50 @@ function Test-ReaderCopy($Dialog, [string]$Recording, [string]$SourceText) {
   $initial = Invoke-ClipboardOperation $WindowHandle $prepare { [Windows.Forms.Clipboard]::GetText() }
   if (-not $marker.Equals($initial, [StringComparison]::Ordinal)) { throw "Could not initialize the disposable clipboard." }
   $before = [HistoryDesktop]::GetClipboardSequenceNumber()
-  Press-FocusedEnter $copy
+  $activation = $null
+  try { $activation = [ReaderCopyActivation]::new($copy) }
+  catch { Write-Host "The Windows UI Automation Copy activation observer was unavailable." }
+  try {
+    Press-FocusedEnter $copy
 
-  $timer = [Diagnostics.Stopwatch]::StartNew()
-  $copied = $marker
-  do {
-    if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus while copying '$Recording'." }
-    $failure = Find-Control "Copy failed" ([Windows.Automation.ControlType]::Text)
-    if ($failure -and -not $failure.Current.IsOffscreen) { throw "The installed reader reported Copy failed for '$Recording'." }
-    $receipt = Find-Control "Transcript copied" ([Windows.Automation.ControlType]::Text)
-    $confirmed = $receipt -and -not $receipt.Current.IsOffscreen
-    $changed = [HistoryDesktop]::GetClipboardSequenceNumber() -ne $before
-    $expired = $timer.Elapsed.TotalSeconds -ge 10
-    # Let WebView2 finish writing before opening the clipboard. Request the final
-    # data even without a sequence change, since Windows can delay rendering it.
-    if ($confirmed -or $changed -or $expired) {
-      try {
-        $copied = [Windows.Forms.Clipboard]::GetText([Windows.Forms.TextDataFormat]::UnicodeText)
-        if (-not $marker.Equals($copied, [StringComparison]::Ordinal) -and
-            $expected.Equals($copied.Replace("`r`n", "`n"), [StringComparison]::Ordinal)) {
-          if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus while copying '$Recording'." }
-          return
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $copied = $marker
+    do {
+      if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus while copying '$Recording'." }
+      $failure = Find-Control "Copy failed" ([Windows.Automation.ControlType]::Text)
+      if ($failure -and -not $failure.Current.IsOffscreen) { throw "The installed reader reported Copy failed for '$Recording'." }
+      $receipt = Find-Control "Transcript copied" ([Windows.Automation.ControlType]::Text)
+      $confirmed = $receipt -and -not $receipt.Current.IsOffscreen
+      $changed = [HistoryDesktop]::GetClipboardSequenceNumber() -ne $before
+      $expired = $timer.Elapsed.TotalSeconds -ge 10
+      # Let WebView2 finish writing before opening the clipboard. Request the final
+      # data even without a sequence change, since Windows can delay rendering it.
+      if ($confirmed -or $changed -or $expired) {
+        try {
+          $copied = [Windows.Forms.Clipboard]::GetText([Windows.Forms.TextDataFormat]::UnicodeText)
+          if (-not $marker.Equals($copied, [StringComparison]::Ordinal) -and
+              $expected.Equals($copied.Replace("`r`n", "`n"), [StringComparison]::Ordinal)) {
+            if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus while copying '$Recording'." }
+            Write-Host "Verified the Windows reader clipboard (Copy activation=$([ReaderCopyActivation]::State($activation)))."
+            return
+          }
+        } catch [System.Runtime.InteropServices.ExternalException] {
+          # CLIPBRD_E_CANT_OPEN means another process still has the clipboard open.
+          if ($_.Exception.GetBaseException().HResult -ne -2147221040 -or $expired) { throw }
         }
-      } catch [System.Runtime.InteropServices.ExternalException] {
-        # CLIPBRD_E_CANT_OPEN means another process still has the clipboard open.
-        if ($_.Exception.GetBaseException().HResult -ne -2147221040 -or $expired) { throw }
       }
+      if ($expired) {
+        $retainedMarker = $marker.Equals($copied, [StringComparison]::Ordinal)
+        throw "Copy from '$Recording' timed out (confirmed=$confirmed, sequence changed=$changed, marker retained=$retainedMarker, button focused=$($copy.Current.HasKeyboardFocus), Copy activation=$([ReaderCopyActivation]::State($activation)), copied length=$($copied.Length), expected length=$($expected.Length))."
+      }
+      Start-Sleep -Milliseconds 100
+    } while ($true)
+  } finally {
+    if ($activation) {
+      try { $activation.Dispose() }
+      catch { Write-Host "The Windows UI Automation Copy activation observer could not be released." }
     }
-    if ($expired) {
-      $retainedMarker = $marker.Equals($copied, [StringComparison]::Ordinal)
-      throw "Copy from '$Recording' timed out (confirmed=$confirmed, sequence changed=$changed, marker retained=$retainedMarker, button focused=$($copy.Current.HasKeyboardFocus), copied length=$($copied.Length), expected length=$($expected.Length))."
-    }
-    Start-Sleep -Milliseconds 100
-  } while ($true)
+  }
 }
 
 function Get-RecordingReader([string]$Recording, [string]$OpenerLabel) {
@@ -521,6 +555,75 @@ function Test-CorrectionReaderReturn([string]$Reference) {
   Write-Host "Revision 1 reopened its original at the second Find occurrence. Copy matched the saved source and Escape restored focus to Read original transcript."
 }
 
+function Get-PackageCaptureTitle([string]$Stem, [string]$Reference) {
+  $commit = Get-Content -LiteralPath ([IO.Path]::ChangeExtension($Reference, "commit.json")) -Raw | ConvertFrom-Json
+  if ($commit.audioFile -cne "$Stem.wav" -or "live-$($commit.sessionId)" -cne $Stem) {
+    throw "The saved capture reference does not own the package recording."
+  }
+  $instant = [DateTimeOffset]$commit.committedAtUtc
+  $culture = [Globalization.CultureInfo]::CurrentCulture
+  $pattern = $culture.DateTimeFormat.LongTimePattern.Replace("HH","H").Replace("hh","h")
+  $clock = $instant.ToLocalTime().ToString($pattern, $culture)
+  # ICU and the native formatter can use different spaces before the day period.
+  $titles = foreach ($space in " ", [string][char]0x202f, [string][char]0x00a0) {
+    ($clock -replace '[\s\u202f\u00a0]+', $space) + " $([char]0x00b7) Recording"
+  }
+  Wait-FindState "the saved capture at $clock in the installed recording library" -PassThru {
+    foreach ($title in ($titles | Select-Object -Unique)) {
+      $row = Find-Control "Review recording $title" ([Windows.Automation.ControlType]::Button)
+      if ($row -and $row.Current.IsEnabled -and -not $row.Current.IsOffscreen) { return $title }
+    }
+  }
+}
+
+function Get-ReaderSelectionCrop($Dialog) {
+  $field = Find-Control "Find in transcript" ([Windows.Automation.ControlType]::Edit) $Dialog
+  if (-not $field -or -not $field.Current.IsEnabled -or $field.Current.IsOffscreen -or -not $field.Current.HasKeyboardFocus -or
+      -not [Windows.Automation.Automation]::Compare($field, [Windows.Automation.AutomationElement]::FocusedElement)) {
+    throw "The named installed reader's Find field must own keyboard focus for pixel sampling."
+  }
+  $ranges = $field.GetCurrentPattern([Windows.Automation.TextPattern]::Pattern).GetSelection()
+  if ($ranges.Count -ne 1 -or $ranges[0].GetText(9) -cne "portrait") { throw "The Find selection must contain exactly the known fixture word." }
+  $bounds = $ranges[0].GetBoundingRectangles()
+  if ($bounds.Count -ne 1) { throw "The selected Find word must expose one visible UIA rectangle." }
+  $r = $bounds[0]
+  $crop = [ReaderSelectionPixels]::Crop($r.X, $r.Y, $r.Width, $r.Height)
+  if (-not $field.Current.BoundingRectangle.Contains([Windows.Rect]::new($crop.X, $crop.Y, $crop.Width, $crop.Height))) {
+    throw "Selected text and adjacent sample must both be inside the focused Find field."
+  }
+  $point = [Windows.Point]::new($r.X + $r.Width / 2, $r.Y + $r.Height / 2)
+  $hit = [Windows.Automation.AutomationElement]::FromPoint($point)
+  for ($level = 0; $hit -and $level -lt 8; $level++) {
+    if ([Windows.Automation.Automation]::Compare($field, $hit)) { return $crop }
+    $hit = [Windows.Automation.TreeWalker]::RawViewWalker.GetParent($hit)
+  }
+  throw "The selected word's physical screen point did not hit the scoped Find field."
+}
+
+function Test-ReaderSelectionAppearance($Dialog) {
+  $elapsed = [Diagnostics.Stopwatch]::StartNew()
+  Add-Type -AssemblyName WindowsBase
+  Add-Type -Path (Join-Path $PSScriptRoot "reader-selection-pixels.cs") -ReferencedAssemblies System.Drawing.dll,System.Core.dll
+  $settings = [Windows.UI.ViewManagement.UISettings,Windows.UI.ViewManagement,ContentType=WindowsRuntime]::new()
+  $type = [Windows.UI.ViewManagement.UIColorType,Windows.UI.ViewManagement,ContentType=WindowsRuntime]::Foreground
+  if ([Windows.Forms.SystemInformation]::HighContrast) { throw "Current Windows high contrast mode requires separate qualification." }
+  $foreground = $settings.GetColorValue($type)
+  $dark = 5 * [int]$foreground.G + 2 * [int]$foreground.R + [int]$foreground.B -gt 8 * 128
+  $previous = [ReaderSelectionPixels]::SetThreadDpiAwarenessContext([IntPtr](-4)) # PER_MONITOR_AWARE_V2
+  if ($previous -eq [IntPtr]::Zero) { throw "Could not establish physical desktop coordinates for the installed reader." }
+  try {
+    $crop = Get-ReaderSelectionCrop $Dialog
+    $observed = [ReaderSelectionPixels]::Capture([IntPtr]$WindowHandle, $crop, $dark)
+    if ($crop -ne (Get-ReaderSelectionCrop $Dialog) -or [HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle -or
+        -not $foreground.Equals($settings.GetColorValue($type)) -or [Windows.Forms.SystemInformation]::HighContrast) {
+      throw "The reader selection, foreground, or desktop setting changed during the sample."
+    }
+    Write-Host "Installed WebView2 Find selection: $observed ($($elapsed.ElapsedMilliseconds) ms)."
+  } finally {
+    if ([ReaderSelectionPixels]::SetThreadDpiAwarenessContext($previous) -eq [IntPtr]::Zero) { throw "Could not restore verifier thread DPI awareness." }
+  }
+}
+
 function Test-HistoryFind([string]$Recording) {
   $edit = [Windows.Automation.ControlType]::Edit
   $button = [Windows.Automation.ControlType]::Button
@@ -537,6 +640,7 @@ function Test-HistoryFind([string]$Recording) {
 
   Wait-ReaderMatch $dialog "portrait" "1 of 1"
   Focus-ReaderFind $dialog
+  Test-ReaderSelectionAppearance $dialog
   if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus before typing the reader query." }
   [Windows.Forms.SendKeys]::SendWait("it")
   Wait-ReaderMatch $dialog "it" "1 of 3"
@@ -568,11 +672,12 @@ $search = Wait-Control "Search past transcripts" ([Windows.Automation.ControlTyp
 $search.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue([string][char]0x03A9)
 $null = Wait-Control "No recordings match that search." ([Windows.Automation.ControlType]::Text)
 Press-Button "Clear search"
-if ($Recover -eq "earlier") { Test-HistoryFind $recording }
-Press-Button "Review recording $recording"
+$recordingTitle = Get-PackageCaptureTitle $recording $ReferenceFile
+if ($Recover -eq "earlier") { Test-HistoryFind $recordingTitle }
+Press-Button "Review recording $recordingTitle"
 $regionName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, "Transcript text")
-$dialogName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $recording)
-$actionName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, "Open transcript for $recording")
+$dialogName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $recordingTitle)
+$actionName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, "Open transcript for $recordingTitle")
 $buttonType = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
 $openAction = [Windows.Automation.AndCondition]::new($actionName, $buttonType)
 $expected = ($reference -replace '\s+', ' ').Trim()
@@ -610,9 +715,9 @@ if (-not $matched) {
   throw "History verification timed out. Open action=$foundAction, visible transcript region=$foundRegion, text length=$observedLength, expected length=$($expected.Length)."
 }
 
-Test-ReaderCopy $container $recording $reference
+Test-ReaderCopy $container $recordingTitle $reference
 Write-Host "Installed Windows History displayed and copied the complete saved transcript."
-Test-HistoryExport "Export original transcript for $recording" "Export original transcript" "transcript-export.txt" ([IO.File]::ReadAllBytes($ReferenceFile))
+Test-HistoryExport "Export original transcript for $recordingTitle" "Export original transcript" "transcript-export.txt" ([IO.File]::ReadAllBytes($ReferenceFile))
 if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The recording review lost focus before closing." }
 [Windows.Forms.SendKeys]::SendWait("{ESC}")
 $meetingFixtures = Split-Path (Split-Path $ReferenceFile -Parent) -Parent

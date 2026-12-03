@@ -9,7 +9,8 @@ import subprocess
 from pathlib import Path
 
 import pyatspi
-from desktop_accessibility import has_text, wait_for
+
+from desktop_accessibility import has_text, saved_dictation_title, wait_for
 
 TOKEN_PREFIX_BYTES = 32 * 1024
 
@@ -41,8 +42,8 @@ def digests(model):
     return result
 
 
-def check_saved_copy():
-    press(button("Copy transcript for live-s-package-dictation"))
+def check_saved_copy(title):
+    press(button(f"Copy transcript for {title}"))
     wait_for("copy confirmation", lambda node: has_text(node, "Transcript copied"))
     copied = subprocess.check_output(["xclip", "-selection", "clipboard", "-out"], timeout=5)
     reference = Path(__file__).parent / "fixtures/package-profile/local-dictation/live-s-package-dictation.txt"
@@ -80,10 +81,8 @@ def check(phase, app):
     profile = Path.home() / ".local/share/com.mcnatg1.yap"
     model, = (profile / "models").glob("nemotron-*")
     record = Path.home() / "model-before-damage.json"
-    start = button("Skip for now", "Review recording live-s-package-dictation")
-    if start.name == "Skip for now":
-        press(start)
-    check_saved_copy()
+    title = saved_dictation_title(profile)
+    check_saved_copy(title)
     press(button("Settings"))
     press(button("System"))
     if phase == "damage":

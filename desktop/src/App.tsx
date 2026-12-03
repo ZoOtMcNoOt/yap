@@ -1,3 +1,5 @@
+import { localCaptureTitles } from "@/lib/local-capture-titles";
+import { useHistoryCalendar } from "@/hooks/use-history-calendar";
 import type { TimedExportFormat } from "@/speaker-transcript-export";
 import { isTauri } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -30,7 +32,7 @@ import { useTranscriptText } from "@/hooks/use-transcript-text";
 import { useTranscriptHistory } from "@/hooks/use-transcript-history";
 import { useWorkspaceNavigation } from "@/hooks/use-workspace-navigation";
 import { type TranscriptHistoryEntry } from "@/history-model";
-import { isAudioOnlySavedRecording, isRecoverableTranscriptHistoryEntry } from "@/native-history";
+import { isAudioOnlySavedRecording, isRecoverableTranscriptHistoryEntry, savedLiveSessionActionIdentity } from "@/native-history";
 import { isRecordingFinished } from "@/lib/recording-job";
 import { workspaceCopy } from "@/lib/workspace";
 import { fireAndReport } from "@/lib/fire-and-report";
@@ -70,6 +72,8 @@ export default function App() {
     }
   }, []);
   const queueFailureRef = useRef<HTMLDivElement>(null);
+  const queueHeadingRef = useRef<HTMLHeadingElement>(null);
+  const retryFocus = useRef<HTMLButtonElement | null>(null);
   const settingsRefreshRef = useRef<() => Promise<void>>(async () => undefined);
   const {
     clearTranscriptText,
@@ -109,6 +113,8 @@ export default function App() {
     replaceRecoveredHistoryEntry,
     rememberHiddenHistoryEntry,
   } = useTranscriptHistory();
+  const calendar = useHistoryCalendar();
+  const captureTitles = useMemo(() => localCaptureTitles(history, calendar), [history, calendar]);
   const {
     activeRail,
     detailsOpen,
@@ -136,12 +142,14 @@ export default function App() {
     selectQueueItem,
     readOriginalFromCorrection,
     originalReaderOpener,
+    originalPlaybackRequest,
     reviewItem,
     reviewEntry,
     selectedHistoryOutput,
     selectedId,
     selectedItem,
   } = useRecordingSelection({
+    captureTitles,
     history, queue, authorityRevision: settings.serverSnapshot.authorityRevision,
     reviewWorkspace: !detailsOpen && !helpOpen && (workspaceView === "home" || workspaceView === "correct") ? workspaceView : undefined,
   });
@@ -326,11 +334,42 @@ export default function App() {
     openWorkspace("home");
   }
 
+  useEffect(() => () => { retryFocus.current = null; }, [authority, workspaceView, detailsOpen, helpOpen]);
+
+  async function retryFromPanel(id: string, opener: HTMLButtonElement) {
+    const heading = queueHeadingRef.current;
+    if (!heading || opener !== document.activeElement || workspaceView !== "transcribe") {
+      return retryItem(id);
+    }
+
+    retryFocus.current = opener;
+    function leave() {
+      if (retryFocus.current === opener) retryFocus.current = null;
+    }
+    function moved(event: FocusEvent) {
+      if (event.target !== opener) leave();
+    }
+    document.addEventListener("focusin", moved);
+    window.addEventListener("blur", leave);
+    try {
+      await retryItem(id);
+      if (retryFocus.current === opener && heading.isConnected &&
+          (document.activeElement === opener || (!opener.isConnected && document.activeElement === document.body))) {
+        heading.focus();
+      }
+    } finally {
+      leave();
+      document.removeEventListener("focusin", moved);
+      window.removeEventListener("blur", leave);
+    }
+  }
+
   const workspaceLeftPane = (
     <>
       {showQueue ? (
         <QueuePanel
           clearing={clearing}
+          headingRef={queueHeadingRef}
           queueStatus={queueStatus}
           onRetryQueue={retryQueue}
           onClear={(items) => reportRecordingAction(() => clearQueue(items), "Could not clear queue")}
@@ -338,6 +377,7 @@ export default function App() {
           onRemove={(id) => reportRecordingAction(() => removeItem(id), "Could not remove recording")}
           onReveal={(path) => void revealPath(path)}
           onSelect={(id) => {
+            retryFocus.current = null;
             selectQueueItem(id);
             if (queue.some((item) => item.id === id && item.status === "failed")) {
               requestAnimationFrame(() => queueFailureRef.current?.focus());
@@ -351,6 +391,8 @@ export default function App() {
 
       {showHistory ? (
         <HistoryPanel
+          calendar={calendar}
+          captureTitles={captureTitles}
           authorityRevision={authority}
           catalogState={catalogState}
           entries={history}
@@ -384,6 +426,9 @@ export default function App() {
           item={selectedItem}
           onOpenHelp={() => openWorkspace("help")}
           onOpenHistory={() => openWorkspace("home")}
+          onListenToOriginal={displayedHistoryEntry && !displayedHistoryEntry.warning
+            && displayedHistoryEntry.sourcePath !== displayedHistoryEntry.outputPath && savedLiveSessionActionIdentity(displayedHistoryEntry)
+            ? opener => readOriginalFromCorrection(opener, "playback") : undefined}
           onReadOriginal={displayedHistoryEntry ? readOriginalFromCorrection : undefined}
           onOpenSettings={() => openWorkspace("details", "server")}
           originalText={selectedItem?.outputPath ? transcriptText[selectedItem.outputPath] : undefined}
@@ -428,7 +473,7 @@ export default function App() {
         onCopy={copyTranscript}
         onOpen={(path) => void openAppPath(path)}
         onOpenHelp={() => openWorkspace("help")}
-        onRetry={(id) => reportRecordingAction(() => retryItem(id), "Could not retry recording")}
+        onRetry={(id, opener) => reportRecordingAction(() => retryFromPanel(id, opener), "Could not retry recording")}
         onReloadText={(path) => void loadTranscriptText(path).catch(() => toast.error("Transcript unavailable"))}
         onReveal={(path) => void revealPath(path)}
         running={false}
@@ -527,6 +572,7 @@ export default function App() {
         historyJob={historyJob}
         historyReviewOpen={historyReviewOpen}
         originalReaderOpener={originalReaderOpener}
+        originalPlaybackRequest={originalPlaybackRequest}
         findVisit={{ current: activeFindPlace, initial: sameCorrection ? correctionPassage.current?.place : undefined }}
         onReviewCorrections={showHistory && historyReviewOpen ? () => {
           rememberCorrectionPassage();
@@ -540,6 +586,7 @@ export default function App() {
         openAppPath={openAppPath}
         openWorkspace={openWorkspace}
         previewEntry={previewEntry}
+        previewTitle={previewEntry && captureTitles.get(previewEntry.outputPath)}
         previewError={previewError}
         previewHistoryEntry={previewHistoryEntry}
         previewText={previewText}

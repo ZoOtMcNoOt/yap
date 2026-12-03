@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from functools import partial
 from http import HTTPStatus
 import json
@@ -13,6 +14,7 @@ from urllib.parse import urlsplit
 
 from websockets.exceptions import ConnectionClosed
 from websockets.http11 import Request, Response
+from websockets.server import ServerProtocol
 from websockets.sync.server import Server, ServerConnection, serve
 
 from yap_server.auth import (
@@ -65,27 +67,46 @@ def _disabled_dependency_logger() -> logging.Logger:
     return logger
 
 
+@dataclass
+class _SocketHandler:
+    started: bool = False
+    transport: ServerConnection | None = None
+
+
+class _OwnedServerConnection(ServerConnection):
+    def __init__(
+        self,
+        sock: socket.socket,
+        protocol: ServerProtocol,
+        server: Server,
+        **options: Any,
+    ) -> None:
+        super().__init__(sock, protocol, server, **options)
+        listener = cast(_BoundedLiveListener, server.socket)
+        listener.owner._own_transport(self)
+
+
 class _BoundedLiveListener(socket.socket):
     """Admit each socket before websockets can start its handler thread."""
 
     def __init__(self, owner: PrivateLiveWebSocketServer, port: int) -> None:
         with socket.create_server((PRIVATE_LIVE_HOST, port)) as listener:
             super().__init__(fileno=listener.detach())
-        self._owner = owner
+        self.owner = owner
         self.last_admitted: socket.socket | None = None
         self.settimeout(_ACCEPT_POLL_SECONDS)
 
     def accept(self) -> tuple[socket.socket, Any]:
         self.last_admitted = None
-        while not self._owner._closing.is_set():
+        while not self.owner._closing.is_set():
             try:
                 accepted, address = super().accept()
             except TimeoutError:
                 continue
-            if self._owner._admit_socket(accepted):
+            if self.owner._admit_socket(accepted):
                 self.last_admitted = accepted
                 return accepted, address
-            self._owner._close_handler_socket(accepted)
+            self.owner._close_handler_socket(accepted)
         raise OSError("private live listener is closing")
 
 
@@ -127,7 +148,7 @@ class PrivateLiveWebSocketServer:
         self._connection_slots = threading.BoundedSemaphore(MAX_LIVE_CONNECTIONS)
         self._handler_context = threading.local()
         self._connections: set[ServerConnection] = set()
-        self._handler_sockets: dict[socket.socket, threading.Thread | None] = {}
+        self._handler_sockets: dict[socket.socket, _SocketHandler] = {}
         self._connections_lock = threading.Condition()
         self._closing = threading.Event()
         self._ready = threading.Event()
@@ -237,6 +258,7 @@ class PrivateLiveWebSocketServer:
         server = serve(
             self._handle_connection,
             sock=listener,
+            create_connection=_OwnedServerConnection,
             origins=[None],
             subprotocols=[LIVE_SUBPROTOCOL],
             compression=None,
@@ -252,10 +274,11 @@ class PrivateLiveWebSocketServer:
             logger=_disabled_dependency_logger(),
         )
         server.handler = partial(self._run_socket_handler, server.handler)
+        accept_stopped = threading.Event()
         shutdown_errors: list[RuntimeError] = []
         stopper = threading.Thread(
             target=self._stop_listener,
-            args=(server, shutdown_errors),
+            args=(server, accept_stopped, shutdown_errors),
             name="yap-private-live-shutdown",
         )
         host, port = listener.getsockname()
@@ -270,6 +293,7 @@ class PrivateLiveWebSocketServer:
                         "private live listener stopped accepting connections"
                     )
             finally:
+                accept_stopped.set()
                 self._closing.set()
                 stopper.join()
         except BaseException:
@@ -280,7 +304,7 @@ class PrivateLiveWebSocketServer:
                 if (
                     pending is not None
                     and pending in self._handler_sockets
-                    and self._handler_sockets[pending] is None
+                    and not self._handler_sockets[pending].started
                 ):
                     self._close_handler_socket(pending)
                     del self._handler_sockets[pending]
@@ -289,18 +313,35 @@ class PrivateLiveWebSocketServer:
         if shutdown_errors:
             raise shutdown_errors[0]
 
-    def _stop_listener(self, server: Server, errors: list[RuntimeError]) -> None:
+    def _stop_listener(
+        self,
+        server: Server,
+        accept_stopped: threading.Event,
+        errors: list[RuntimeError],
+    ) -> None:
         self._closing.wait()
         with self._connections_lock:
-            active = {connection.socket for connection in self._connections}
-            sockets = set(self._handler_sockets) - active
-        for handler_socket in sockets:
+            waiting_for_request = [
+                handler.transport
+                for handler in self._handler_sockets.values()
+                if handler.transport is not None and handler.transport.request is None
+            ]
+        for connection in waiting_for_request:
+            # Wake the transport's reader on its own shutdown socket. Closing the
+            # accepted TCP socket alone needn't wake its selector on Windows.
+            connection.close_socket()
+        if not accept_stopped.is_set():
+            # Windows can leave select() asleep if another thread closes its socket.
+            # Wake it on the still-owned loopback listener. Admission is already closed.
             try:
-                # Keep the descriptor registered until its reader observes EOF.
-                # websockets closes the socket when its handler exits.
-                handler_socket.shutdown(socket.SHUT_RDWR)
+                with socket.create_connection(
+                    server.socket.getsockname(), timeout=_ACCEPT_POLL_SECONDS
+                ):
+                    pass
             except OSError:
                 pass
+            else:
+                accept_stopped.wait()
         try:
             server.shutdown(close_connections=False)
         except RuntimeError as error:
@@ -313,10 +354,17 @@ class PrivateLiveWebSocketServer:
             if self._closing.is_set():
                 return False
             if len(self._handler_sockets) < MAX_LIVE_HANDLER_THREADS:
-                self._handler_sockets[handler_socket] = None
+                self._handler_sockets[handler_socket] = _SocketHandler()
                 return True
         self._safe_log("live_handler_capacity_rejected")
         return False
+
+    def _own_transport(self, connection: ServerConnection) -> None:
+        with self._connections_lock:
+            self._handler_sockets[connection.socket].transport = connection
+            closing = self._closing.is_set() and connection.request is None
+        if closing:
+            connection.close_socket()
 
     def _run_socket_handler(
         self,
@@ -327,7 +375,7 @@ class PrivateLiveWebSocketServer:
         with self._connections_lock:
             if handler_socket not in self._handler_sockets:
                 return
-            self._handler_sockets[handler_socket] = threading.current_thread()
+            self._handler_sockets[handler_socket].started = True
         try:
             handler(handler_socket, address)
         finally:

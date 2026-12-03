@@ -33,6 +33,7 @@ type AppOverlaysProps = {
   historyJob: (entry: TranscriptHistoryEntry) => RecordingJobView;
   historyReviewOpen: boolean;
   onReviewCorrections?: () => void;
+  originalPlaybackRequest?: ComponentProps<typeof TranscriptReviewDialog>["originalPlaybackRequest"];
   originalReaderOpener?: HTMLButtonElement;
   languageOptions: FixedBatchLanguageOption[];
   onDetailsOpenChange: (open: boolean) => void;
@@ -40,6 +41,7 @@ type AppOverlaysProps = {
   openAppPath: (path: string) => unknown;
   openWorkspace: (action: RailAction) => void;
   previewEntry?: TranscriptHistoryEntry;
+  previewTitle?: string;
   previewError: string;
   previewHistoryEntry: (entry: TranscriptHistoryEntry) => Promise<void>;
   previewText?: string;
@@ -73,6 +75,7 @@ export function AppOverlays({
   historyReviewOpen,
   onReviewCorrections,
   originalReaderOpener,
+  originalPlaybackRequest,
   languageOptions,
   onDetailsOpenChange,
   onHelpOpenChange,
@@ -80,6 +83,7 @@ export function AppOverlays({
   openWorkspace,
   previewEntry,
   previewError,
+  previewTitle,
   previewHistoryEntry,
   previewText,
   revealPath,
@@ -165,6 +169,7 @@ export function AppOverlays({
         findVisit={findVisit}
         onCopy={copyTranscript}
         onCorrect={onReviewCorrections}
+        originalPlaybackRequest={originalPlaybackRequest}
         returnFocusTo={originalReaderOpener}
         onOpen={(path) => void openAppPath(path)}
         onOpenChange={(open) => {
@@ -181,6 +186,7 @@ export function AppOverlays({
         textError={selectedHistoryItem?.outputPath ? transcriptTextErrors[selectedHistoryItem.outputPath] : undefined}
       />
       <TranscriptPreviewDialog
+        displayTitle={previewTitle}
         error={previewError}
         entry={!detailsOpen && !helpOpen && !historyReviewOpen ? previewEntry : undefined}
         onCopy={(entry) => void copyTranscript(historyJob(entry))}

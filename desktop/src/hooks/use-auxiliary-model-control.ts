@@ -12,6 +12,9 @@ export type AuxiliaryModelAction = "install" | "verify" | "remove" | null;
 
 export type AuxiliaryModelControl<View extends AuxiliaryModelView = AuxiliaryModelView> = {
   action: AuxiliaryModelAction;
+  statusCheck: "unavailable" | "retrying" | null;
+  retryStatus: () => Promise<void>;
+  failure: string | null;
   cancelInstall: () => Promise<void>;
   install: () => Promise<void>;
   progress: AuxiliaryModelDownloadProgress | null;
@@ -32,12 +35,13 @@ type AuxiliaryModelPort<View extends AuxiliaryModelView> = {
 };
 
 type AuxiliaryModelCopy = {
+  inlineFailure?: boolean;
   installFailure: (error: unknown) => string | null;
   installed: string;
   noun: string;
   removeFailure: string;
   removed: string;
-  verificationFailure: string;
+  verificationFailure: (error: unknown) => string;
   verified: string;
 };
 
@@ -46,23 +50,39 @@ export function useAuxiliaryModelControl<View extends AuxiliaryModelView>(
   copy: AuxiliaryModelCopy,
 ): AuxiliaryModelControl<View> {
   const [action, setAction] = useState<AuxiliaryModelAction>(null);
+  const [statusCheck, setStatusCheck] = useState<"unavailable" | "retrying" | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
   const [progress, setProgress] = useState<AuxiliaryModelDownloadProgress | null>(null);
   const [view, setView] = useState<View | null>(null);
 
   const viewRevision = useRef(0);
 
-  const refresh = useCallback(async (reportFailure = false) => {
+  const reportFailure = useCallback((message: string) => {
+    if (copy.inlineFailure) setFailure(message);
+    else toast.error(message);
+  }, [copy]);
+
+  const refresh = useCallback(async (notifyOnFailure = false) => {
     if (!isTauri()) return;
     const revision = ++viewRevision.current;
     try {
       const next = await port.status();
-      if (revision === viewRevision.current) setView(next);
-    } catch (error) {
-      if (reportFailure && revision === viewRevision.current) {
-        toast.error(`${copy.noun} check failed: ${String(error)}`);
-      }
+      if (revision !== viewRevision.current) return;
+      setView(next);
+      setStatusCheck(null);
+    } catch {
+      if (revision !== viewRevision.current) return;
+      setView(null);
+      setStatusCheck("unavailable");
+      if (notifyOnFailure) toast.error(`${copy.noun} status could not be checked.`);
     }
   }, [copy, port]);
+
+  const retryStatus = useCallback(async () => {
+    if (statusCheck !== "unavailable") return;
+    setStatusCheck("retrying");
+    await refresh();
+  }, [refresh, statusCheck]);
 
   useEffect(() => {
     void refresh(true);
@@ -81,9 +101,9 @@ export function useAuxiliaryModelControl<View extends AuxiliaryModelView>(
       } else {
         unlisten = stop;
       }
-    }).catch((error) => {
+    }).catch(() => {
       if (!cancelled) {
-        toast.error(`${copy.noun} progress listener failed: ${String(error)}`);
+        toast.error(`${copy.noun} progress could not be read.`);
       }
     });
     return () => {
@@ -95,6 +115,7 @@ export function useAuxiliaryModelControl<View extends AuxiliaryModelView>(
   const install = useCallback(async () => {
     if (!isTauri() || action !== null) return;
     viewRevision.current++;
+    setFailure(null);
     setAction("install");
     setProgress(null);
     try {
@@ -105,13 +126,13 @@ export function useAuxiliaryModelControl<View extends AuxiliaryModelView>(
       }
     } catch (error) {
       const message = copy.installFailure(error);
-      if (message) toast.error(message);
+      if (message) reportFailure(message);
     } finally {
       setAction(null);
       setProgress(null);
       void refresh();
     }
-  }, [action, copy, port, refresh]);
+  }, [action, copy, port, refresh, reportFailure]);
 
   const cancelInstall = useCallback(async () => {
     if (!isTauri() || action !== "install") return;
@@ -119,40 +140,42 @@ export function useAuxiliaryModelControl<View extends AuxiliaryModelView>(
     try {
       await port.cancelInstall();
       if (revision === viewRevision.current) toast.info(`${copy.noun} cancellation requested`);
-    } catch (error) {
-      if (revision === viewRevision.current) toast.error(`Cancel failed: ${String(error)}`);
+    } catch {
+      if (revision === viewRevision.current) reportFailure(`${copy.noun} cancellation failed. Try again.`);
     }
-  }, [action, copy, port]);
+  }, [action, copy, port, reportFailure]);
 
   const verify = useCallback(async () => {
     if (!isTauri() || action !== null) return;
     viewRevision.current++;
+    setFailure(null);
     setAction("verify");
     try {
       setView(await port.verify());
       toast.success(copy.verified);
     } catch (error) {
-      toast.error(`${copy.verificationFailure}: ${String(error)}`);
-      void refresh();
+      reportFailure(copy.verificationFailure(error));
+      await refresh();
     } finally {
       setAction(null);
     }
-  }, [action, copy, port, refresh]);
+  }, [action, copy, port, refresh, reportFailure]);
 
   const remove = useCallback(async () => {
     if (!isTauri() || action !== null) return;
     viewRevision.current++;
+    setFailure(null);
     setAction("remove");
     try {
       setView(await port.remove());
       toast.success(copy.removed);
-    } catch (error) {
-      toast.error(`${copy.removeFailure}: ${String(error)}`);
-      void refresh();
+    } catch {
+      reportFailure(copy.removeFailure);
+      await refresh();
     } finally {
       setAction(null);
     }
-  }, [action, copy, port, refresh]);
+  }, [action, copy, port, refresh, reportFailure]);
 
-  return { action, cancelInstall, install, progress, remove, verify, view };
+  return { action, failure, cancelInstall, install, progress, remove, retryStatus, statusCheck, verify, view };
 }

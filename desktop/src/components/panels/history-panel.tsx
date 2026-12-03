@@ -2,7 +2,7 @@ import { FileAudio } from "@phosphor-icons/react/FileAudio";
 import { Plus } from "@phosphor-icons/react/Plus";
 import { MagnifyingGlass as Search } from "@phosphor-icons/react/MagnifyingGlass";
 import { X } from "@phosphor-icons/react/X";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { HistoryEntryActions, HistoryPanelProps } from "@/components/history/history-panel-contract";
 import { HistoryResults } from "@/components/history/history-results";
@@ -14,11 +14,13 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Empty, EmptyDescription, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import type { TranscriptHistoryEntry } from "@/history-model";
-import { currentHistoryCalendar, groupHistoryByDay } from "@/lib/display-format";
+import { groupHistoryByDay } from "@/lib/display-format";
 import { expandedHistoryLimit, renderHistoryWindow } from "@/lib/history-render-window";
 
 export function HistoryPanel({
   authorityRevision,
+  calendar,
+  captureTitles,
   catalogState = "ready",
   entries,
   onCopy,
@@ -44,25 +46,6 @@ export function HistoryPanel({
   const afterHide = useRef<{ trigger: HTMLButtonElement; neighbors: HTMLButtonElement[] }>(undefined);
   const [searchFilter, setSearchFilter] = useState("");
   const [expandedPaths, setExpandedPaths] = useState<ReadonlySet<string>>();
-  const [calendar, setCalendar] = useState(currentHistoryCalendar);
-  useEffect(() => {
-    function updateCalendar() {
-      const next = currentHistoryCalendar();
-      setCalendar((previous) => previous.today === next.today && previous.timeZone === next.timeZone
-        && previous.locale === next.locale ? previous : next);
-    }
-    let timer: number;
-    function tick() {
-      updateCalendar();
-      timer = window.setTimeout(tick, 60_000 - Date.now() % 60_000);
-    }
-    tick();
-    window.addEventListener("focus", updateCalendar);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("focus", updateCalendar);
-    };
-  }, []);
   const {
     bodyQuery,
     filteredEntries,
@@ -73,6 +56,7 @@ export function HistoryPanel({
     retrySearchFailures,
     unavailablePreviewPaths,
   } = useHistorySearch({
+    captureTitles,
     entries,
     onLoadPreviewText,
     query: searchFilter,
@@ -210,6 +194,7 @@ export function HistoryPanel({
             >
               {searchDisplay === "results" ? (
                 <HistoryResults
+                  captureTitles={captureTitles}
                   actions={actions}
                   groups={visibleGroups}
                   hiddenCount={historyWindow.hiddenCount}

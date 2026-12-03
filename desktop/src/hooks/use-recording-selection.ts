@@ -21,6 +21,7 @@ function withHistoryPlaybackAdmission(
 }
 
 export function useRecordingSelection({
+  captureTitles,
   history,
   queue,
   reviewWorkspace,
@@ -29,19 +30,23 @@ export function useRecordingSelection({
   history: TranscriptHistoryEntry[];
   queue: RecordingJobView[];
   reviewWorkspace?: "home" | "correct";
+  captureTitles: ReadonlyMap<string, string>;
   authorityRevision: string;
 }) {
   const [selectedId, setSelectedId] = useState<string>();
   const [selectedHistoryOutput, setSelectedHistoryOutput] = useState<string>();
   const [historyReview, setHistoryReview] = useState<
     { key: string; authorityRevision: string } & (
-      { workspace: "home"; searchQuery?: string } | { workspace: "correct"; opener: HTMLButtonElement }
+      { workspace: "home"; searchQuery?: string } | { workspace: "correct"; opener: HTMLButtonElement; focus?: "playback" }
     )
   >();
 
   const historyJob = useCallback(
-    (entry: TranscriptHistoryEntry) => historyEntryToRecordingJob(entry),
-    [],
+    (entry: TranscriptHistoryEntry) => {
+      const item = historyEntryToRecordingJob(entry);
+      return { ...item, name: captureTitles.get(entry.outputPath) ?? item.name };
+    },
+    [captureTitles],
   );
   const selectedHistoryEntry = history.find((entry) => entry.outputPath === selectedHistoryOutput);
   const selectedHistoryItemWithoutPlayback = selectedHistoryEntry
@@ -60,7 +65,7 @@ export function useRecordingSelection({
     !reviewEntry || historyReview.key !== historyCatalogEntryKey(reviewEntry) || historyReview.authorityRevision !== authorityRevision
   );
   const historyReviewOpen = Boolean(historyReview && reviewEntry && !sourceChanged && historyReview.workspace === reviewWorkspace);
-  const { historyPlaybackAdmissions } = useRegisteredPlayback(queue, history, historyReviewOpen ? reviewEntry : undefined);
+  const { historyPlaybackAdmissions, playbackUnavailable } = useRegisteredPlayback(queue, history, historyReviewOpen ? reviewEntry : undefined);
   const reviewItem = reviewEntry
     ? withHistoryPlaybackAdmission(historyJob(reviewEntry), reviewEntry, historyPlaybackAdmissions)
     : undefined;
@@ -116,9 +121,9 @@ export function useRecordingSelection({
     setHistoryReview({ workspace: "home", key: historyCatalogEntryKey(entry), authorityRevision, searchQuery });
   }, [authorityRevision]);
 
-  function readOriginalFromCorrection(opener: HTMLButtonElement) {
+  function readOriginalFromCorrection(opener: HTMLButtonElement, focus?: "playback") {
     if (displayedHistoryEntry) {
-      setHistoryReview({ workspace: "correct", opener, key: historyCatalogEntryKey(displayedHistoryEntry), authorityRevision });
+      setHistoryReview({ workspace: "correct", opener, focus, key: historyCatalogEntryKey(displayedHistoryEntry), authorityRevision });
     }
   }
 
@@ -130,6 +135,9 @@ export function useRecordingSelection({
     historyReviewOpen,
     reviewSearchQuery: historyReview?.workspace === "home" ? historyReview.searchQuery : undefined,
     readOriginalFromCorrection,
+    originalPlaybackRequest: historyReviewOpen && historyReview?.workspace === "correct" && historyReview.focus === "playback"
+      ? playbackUnavailable ? "unavailable" as const : "requested" as const
+      : undefined,
     originalReaderOpener: historyReview?.workspace === "correct" ? historyReview.opener : undefined,
     reviewItem,
     reviewEntry,

@@ -8,11 +8,11 @@ mod sink_types;
 pub use core::Coordinator;
 #[cfg(test)]
 pub use core::RevisionEvent;
-pub(crate) use sink_types::SinkDegradeResult;
 pub use sink_types::{
     bounded_sink, BoundedReceiver, BoundedSink, CoordinatorPorts, SinkKind, SinkOutcome,
     SinkSendError,
 };
+pub(crate) use sink_types::{SinkDegradeResult, SinkDropCount};
 
 // Ten seconds of ten-millisecond frames keeps capture backpressure bounded
 // while covering transient filesystem stalls and resident-model warmup on
