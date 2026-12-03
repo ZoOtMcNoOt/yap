@@ -6,14 +6,38 @@ $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 Add-Type -AssemblyName System.Windows.Forms
-Add-Type @"
+Add-Type -ReferencedAssemblies ([Windows.Automation.AutomationElement].Assembly.Location), ([Windows.Automation.InvokePatternIdentifiers].Assembly.Location), ([Windows.Rect].Assembly.Location) -TypeDefinition @"
+using System;
 using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Automation;
 public static class HistoryDesktop {
   [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
   [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr window);
   [DllImport("user32.dll")] public static extern bool IsWindow(System.IntPtr window);
   [DllImport("user32.dll")] public static extern System.IntPtr GetLastActivePopup(System.IntPtr owner);
+}
+
+// WebView2 can report the scoped button activation even when the clipboard never changes.
+public sealed class ReaderCopyActivation : IDisposable {
+  private readonly AutomationElement button;
+  private readonly AutomationEventHandler handler;
+  private int observed;
+  public static string State(ReaderCopyActivation listener) {
+    if (listener == null) return "unavailable";
+    return Interlocked.CompareExchange(ref listener.observed, 0, 0) != 0 ? "observed" : "not observed";
+  }
+
+  public ReaderCopyActivation(AutomationElement button) {
+    this.button = button;
+    handler = (sender, args) => Interlocked.Exchange(ref observed, 1);
+    Automation.AddAutomationEventHandler(InvokePattern.InvokedEvent, button, TreeScope.Element, handler);
+  }
+
+  public void Dispose() {
+    Automation.RemoveAutomationEventHandler(InvokePattern.InvokedEvent, button, handler);
+  }
 }
 "@
 
@@ -230,36 +254,49 @@ function Test-ReaderCopy($Dialog, [string]$Recording, [string]$SourceText) {
   [Windows.Forms.Clipboard]::SetText($marker)
   if (-not $marker.Equals([Windows.Forms.Clipboard]::GetText(), [StringComparison]::Ordinal)) { throw "Could not initialize the disposable clipboard." }
   $before = [HistoryDesktop]::GetClipboardSequenceNumber()
-  Press-FocusedEnter $copy
+  $activation = $null
+  try { $activation = [ReaderCopyActivation]::new($copy) }
+  catch { Write-Host "The Windows UI Automation Copy activation observer was unavailable." }
+  try {
+    Press-FocusedEnter $copy
 
-  $timer = [Diagnostics.Stopwatch]::StartNew()
-  $copied = $marker
-  do {
-    if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus while copying '$Recording'." }
-    $failure = Find-Control "Copy failed" ([Windows.Automation.ControlType]::Text)
-    if ($failure -and -not $failure.Current.IsOffscreen) { throw "The installed reader reported Copy failed for '$Recording'." }
-    $receipt = Find-Control "Transcript copied" ([Windows.Automation.ControlType]::Text)
-    $confirmed = $receipt -and -not $receipt.Current.IsOffscreen
-    $changed = [HistoryDesktop]::GetClipboardSequenceNumber() -ne $before
-    $expired = $timer.Elapsed.TotalSeconds -ge 10
-    # Let WebView2 finish writing before opening the clipboard. Request the final
-    # data even without a sequence change, since Windows can delay rendering it.
-    if ($confirmed -or $changed -or $expired) {
-      try {
-        $copied = [Windows.Forms.Clipboard]::GetText([Windows.Forms.TextDataFormat]::UnicodeText)
-        if (-not $marker.Equals($copied, [StringComparison]::Ordinal) -and
-            $expected.Equals($copied.Replace("`r`n", "`n"), [StringComparison]::Ordinal)) { return }
-      } catch [System.Runtime.InteropServices.ExternalException] {
-        # CLIPBRD_E_CANT_OPEN means another process still has the clipboard open.
-        if ($_.Exception.HResult -ne -2147221040 -or $expired) { throw }
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $copied = $marker
+    do {
+      if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus while copying '$Recording'." }
+      $failure = Find-Control "Copy failed" ([Windows.Automation.ControlType]::Text)
+      if ($failure -and -not $failure.Current.IsOffscreen) { throw "The installed reader reported Copy failed for '$Recording'." }
+      $receipt = Find-Control "Transcript copied" ([Windows.Automation.ControlType]::Text)
+      $confirmed = $receipt -and -not $receipt.Current.IsOffscreen
+      $changed = [HistoryDesktop]::GetClipboardSequenceNumber() -ne $before
+      $expired = $timer.Elapsed.TotalSeconds -ge 10
+      # Let WebView2 finish writing before opening the clipboard. Request the final
+      # data even without a sequence change, since Windows can delay rendering it.
+      if ($confirmed -or $changed -or $expired) {
+        try {
+          $copied = [Windows.Forms.Clipboard]::GetText([Windows.Forms.TextDataFormat]::UnicodeText)
+          if (-not $marker.Equals($copied, [StringComparison]::Ordinal) -and
+              $expected.Equals($copied.Replace("`r`n", "`n"), [StringComparison]::Ordinal)) {
+            Write-Host "Verified the Windows reader clipboard (Copy activation=$([ReaderCopyActivation]::State($activation)))."
+            return
+          }
+        } catch [System.Runtime.InteropServices.ExternalException] {
+          # CLIPBRD_E_CANT_OPEN means another process still has the clipboard open.
+          if ($_.Exception.HResult -ne -2147221040 -or $expired) { throw }
+        }
       }
+      if ($expired) {
+        $retainedMarker = $marker.Equals($copied, [StringComparison]::Ordinal)
+        throw "Copy from '$Recording' timed out (confirmed=$confirmed, sequence changed=$changed, marker retained=$retainedMarker, button focused=$($copy.Current.HasKeyboardFocus), Copy activation=$([ReaderCopyActivation]::State($activation)), copied length=$($copied.Length), expected length=$($expected.Length))."
+      }
+      Start-Sleep -Milliseconds 100
+    } while ($true)
+  } finally {
+    if ($activation) {
+      try { $activation.Dispose() }
+      catch { Write-Host "The Windows UI Automation Copy activation observer could not be released." }
     }
-    if ($expired) {
-      $retainedMarker = $marker.Equals($copied, [StringComparison]::Ordinal)
-      throw "Copy from '$Recording' timed out (confirmed=$confirmed, sequence changed=$changed, marker retained=$retainedMarker, button focused=$($copy.Current.HasKeyboardFocus), copied length=$($copied.Length), expected length=$($expected.Length))."
-    }
-    Start-Sleep -Milliseconds 100
-  } while ($true)
+  }
 }
 
 function Get-RecordingReader([string]$Recording) {
