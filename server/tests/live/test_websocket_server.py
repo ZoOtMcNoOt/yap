@@ -872,6 +872,28 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
                 _recv_json(new_connection)["eventType"], "session.accepted"
             )
 
+    def test_upgraded_client_gets_going_away_during_application_handoff(self) -> None:
+        self.server.close()
+        entered = threading.Event()
+
+        class HandoffServer(PrivateLiveWebSocketServer):
+            def _handle_connection(self, connection):
+                entered.set()
+                if not connection.server.socket_closed.wait(timeout=3):
+                    raise AssertionError("listener did not stop during handoff")
+                super()._handle_connection(connection)
+
+        self.server = HandoffServer(
+            self.authenticator, port=0, clock=lambda: self.now
+        ).start()
+        with self._connect() as connection:
+            self.assertTrue(entered.wait(timeout=1))
+            self.server.close()
+            with self.assertRaises(ConnectionClosed) as closed:
+                connection.recv(timeout=1)
+            self.assertIsNotNone(closed.exception.rcvd)
+            self.assertEqual(closed.exception.rcvd.code, 1001)
+
     def test_failed_shutdown_retains_registry_and_handler_ownership(self) -> None:
         with self._connect() as connection:
             _send_json(connection, _start_event())
