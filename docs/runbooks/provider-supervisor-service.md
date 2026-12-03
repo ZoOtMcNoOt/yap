@@ -218,3 +218,56 @@ services to separate owned nodes rather than introduce fallback or swapping.
 Apache-2.0, Unicode-3.0, Unlicense, and LLVM-exception alternatives as declared
 by the locked packages). Any distributed server artifact must add its exact
 SBOM and required notice texts before the later release/deployment gate.
+
+## Supervise the private Cohere batch recognizer
+
+The named `cohere-batch` foreground route uses the reviewed
+[`cohere-vllm-serving.lock.json`](../../server/cohere-vllm-serving.lock.json)
+as its service profile. Its exact bytes must match the copy compiled into the
+supervisor. Use the same checked release for the binary, the stock launcher,
+its adjacent helpers and `server/src`. Stage the model and checked ARM64 image
+using the [server-node setup procedure](yap-server-node-setup.md). Supply its
+non-root owner, private API key, checked internal network, owner token and
+proxy identity path in the launcher environment. Keep the private state
+directory mode 0700. The route uses numeric IPv4 loopback and honors the
+existing `YAP_COHERE_VLLM_PORT` setting (default 18000).
+
+```bash
+"$supervisor" --service cohere-batch \
+  --candidate-lock "$release_root/server/cohere-vllm-serving.lock.json" \
+  --state-path "$private_state_dir/cohere-batch.json" \
+  --launcher "$release_root/infra/yap-server-node/cohere-vllm-server.sh" --
+```
+
+Every child generation verifies the serving-lock digest and staged artifact
+sizes and hashes before it inspects Docker. Rust checks the host proxy’s public
+`/health`. The launcher starts one read-only checker inside its verified
+container by immutable ID. The checker validates the locked `/version` and
+authenticates `/v1/models` against that container’s own loopback. It returns a
+one-byte status on the generation’s private pipe. The host HTTP requests and
+lifecycle snapshot carry no bearer. Both digest fields in the snapshot
+identify the serving lock.
+
+Send TERM to the supervisor to stop. Rust first signals the batch launcher so
+it can retire its container, private proxy and readiness client. The existing
+bounded process-group fallback handles a launcher that fails to exit. The
+batch worker still owns request reconciliation and transcription admission.
+
+The Linux CLI fixture used the approved serving lock and the production
+checker on separate local sockets. A missing or changed lock prevented the
+first launcher from starting. A wrong version or model kept it in Starting.
+The documented manual entry made zero Docker calls with missing or changed
+model bytes and started one provider with nine verified synthetic files.
+[CLI fixture](../../server/orchestrator/tests/fixtures/cohere_lifecycle.py) ·
+[Launcher preflight](../../server/tests/infra/test_cohere_vllm_server.py) ·
+[Manual entry](yap-server-node-setup.md)
+
+Four isolated stock-launcher rehearsals pinned a small synthetic model in a test
+build and used a disposable Docker CLI and HTTP provider. After the listener
+exited, the second generation reached Ready in 2.23–3.07 seconds. After the
+provider reported a different model, the third generation reached Ready in
+6.43–7.03 seconds. Each TERM retired the fixture container, listener and
+recovery files. On the integrated tree `e4969d3e`, 56 orchestrator tests and
+80 Python model, operator and owner-retry checks passed. Deployment qualification
+still requires the approved weights, ARM64 GPU image and a real batch request
+under the intended workload.
