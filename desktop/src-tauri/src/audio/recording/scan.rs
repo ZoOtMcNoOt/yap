@@ -1,11 +1,14 @@
 use super::*;
 
+const MISFILED_COMMIT: &str = "capture commit session does not match its file name";
+
 pub fn scan_recordings(directory: &Path) -> Result<RecordingScan, String> {
     if !directory.exists() {
         return Ok(RecordingScan::default());
     }
     let mut scan = RecordingScan::default();
     let mut partial_ids = BTreeSet::new();
+    let mut misfiled_complete_ids = BTreeSet::new();
     for entry in fs::read_dir(directory)
         .map_err(|error| format!("Failed to read live recordings: {error}"))?
     {
@@ -33,7 +36,19 @@ pub fn scan_recordings(directory: &Path) -> Result<RecordingScan, String> {
         let Some(session) = session_from_commit_artifact(name) else {
             continue;
         };
-        match read_committed_capture(directory, &session) {
+        let complete = read_manifest(directory, name)
+            .and_then(|manifest| validate_committed_capture(directory, manifest));
+        match complete {
+            Ok(committed) if committed.manifest.session_id != session => {
+                // A valid capture under a misplaced receipt cannot authorize reads.
+                // A leftover staging file must not turn its original audio into expiring recovery.
+                misfiled_complete_ids.insert(committed.manifest.session_id.to_string());
+                scan.damaged.push(DamagedCommittedCapture {
+                    session_id: session,
+                    directory: directory.to_path_buf(),
+                    reason: bounded_scan_reason(MISFILED_COMMIT),
+                });
+            }
             Ok(committed) => scan.complete.push(committed),
             Err(complete_error) => match read_recovered_partial_capture(directory, &session) {
                 Ok(_) => scan.recovered_partial.push(RecoveredPartialCapture {
@@ -49,6 +64,9 @@ pub fn scan_recordings(directory: &Path) -> Result<RecordingScan, String> {
         }
     }
     for session in partial_ids {
+        if misfiled_complete_ids.contains(&session) {
+            continue;
+        }
         let session_id =
             SessionId::new(session).expect("private artifact parser validates session IDs");
         if !scan
@@ -131,8 +149,15 @@ pub(crate) fn read_committed_capture(
 ) -> Result<CommittedCapture, String> {
     let manifest = read_manifest(directory, &format!("live-{session}.commit.json"))?;
     if &manifest.session_id != session {
-        return Err("capture commit session does not match its file name".into());
+        return Err(MISFILED_COMMIT.into());
     }
+    validate_committed_capture(directory, manifest)
+}
+
+fn validate_committed_capture(
+    directory: &Path,
+    manifest: CaptureCommitManifest,
+) -> Result<CommittedCapture, String> {
     let mut audio = open_regular_artifact(directory, &manifest.audio_file)?;
     let mut sidecar = open_regular_artifact(directory, &manifest.capture_sidecar_file)?;
     if audio
