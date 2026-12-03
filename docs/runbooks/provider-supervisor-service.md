@@ -267,6 +267,13 @@ subject and PCM byte count, including on explicit retry and restart. It submits
 the recording only after Rust admits that job and supplies its connected
 provider socket. Only that socket carries the transcription request.
 
+The Linux service account must be able to inspect its own forwarding process
+in `/proc` and obtain its accepted socket with `pidfd_getfd`. Local kernel and
+service sandbox policies govern this access. If the supervisor cannot verify
+the connection, it withholds the socket before the client sends credentials
+or audio. Run the two-owner rehearsal below under the intended service policy
+before enabling this route on a deployment node.
+
 Cancelling queued work returns its reservation. If a transcription request
 has begun and the provider disconnects without a terminal response, its slot
 and bytes stay reserved in that generation. The owner can see the failed
