@@ -146,32 +146,39 @@ func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) throws {
     for e in [down, up] { e.flags = flags; e.post(tap: .cghidEventTap) }
 }
 
+func centerOfElement(_ element: AXUIElement) -> CGPoint? {
+    guard let position = attribute(element, kAXPositionAttribute), let size = attribute(element, kAXSizeAttribute),
+          CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
+    var origin = CGPoint.zero
+    var bounds = CGSize.zero
+    guard AXValueGetValue(position as! AXValue, .cgPoint, &origin), AXValueGetValue(size as! AXValue, .cgSize, &bounds),
+          bounds.width > 0, bounds.height > 0 else { return nil }
+    let center = CGPoint(x: origin.x + bounds.width / 2, y: origin.y + bounds.height / 2)
+    return center.x.isFinite && center.y.isFinite ? center : nil
+}
+
+func primaryClick(at center: CGPoint, label: String) throws {
+    guard let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: center, mouseButton: .left),
+          let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: center, mouseButton: .left) else {
+        throw ReviewFailure("Could not click \(label)")
+    }
+    for event in [down, up] {
+        event.setIntegerValueField(.mouseEventClickState, value: 1)
+        event.post(tap: .cghidEventTap)
+    }
+}
+
 func clickPickerButton(_ label: String) throws {
     var center: CGPoint?
     try wait("enabled picker button \(label)") {
-        guard let button = find(label, roles: [kAXButtonRole]),
-              attribute(button, kAXEnabledAttribute) as? Bool == true,
-              let position = attribute(button, kAXPositionAttribute),
-              let size = attribute(button, kAXSizeAttribute),
-              CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else { return false }
-        var origin = CGPoint.zero
-        var bounds = CGSize.zero
-        guard AXValueGetValue(position as! AXValue, .cgPoint, &origin),
-              AXValueGetValue(size as! AXValue, .cgSize, &bounds),
-              bounds.width > 0, bounds.height > 0 else { return false }
-        center = CGPoint(x: origin.x + bounds.width / 2, y: origin.y + bounds.height / 2)
-        return true
+        guard let button = find(label, roles: [kAXButtonRole]), attribute(button, kAXEnabledAttribute) as? Bool == true else { return false }
+        center = centerOfElement(button)
+        return center != nil
     }
     guard let center, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
         throw ReviewFailure("The installed app lost the picker before clicking \(label)")
     }
-    for type in [CGEventType.leftMouseDown, .leftMouseUp] {
-        guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: center, mouseButton: .left) else {
-            throw ReviewFailure("Could not click picker button \(label)")
-        }
-        event.setIntegerValueField(.mouseEventClickState, value: 1)
-        event.post(tap: .cghidEventTap)
-    }
+    try primaryClick(at: center, label: label)
 }
 
 func focusedElement() -> AXUIElement? {
@@ -318,16 +325,163 @@ func installedBrand(_ executable: String) throws {
         print("LaunchServices icon, rows \(rows): mean RGBA difference \(mean)/255.")
     }
     print("The running bundle's declared ICNS matches the canonical launcher icon byte-for-byte.")
-    if let extras = attribute(app, kAXExtrasMenuBarAttribute), CFGetTypeID(extras) == AXUIElementGetTypeID(),
-       let items = attribute(extras as! AXUIElement, kAXChildrenAttribute) as? [AXUIElement],
-       items.contains(where: { item in
-           attribute(item, kAXRoleAttribute) as? String == kAXMenuBarItemRole &&
-               (controlNames(item).contains("Yap") || attribute(item, kAXHelpAttribute) as? String == "Yap")
-       }) {
+    if !yapMenuExtras().isEmpty {
         print("The installed process exposes its Yap menu-bar item through Accessibility. Displayed tray pixels were not sampled.")
     } else {
         print("The runner did not expose a named Yap menu-bar item. Displayed tray pixels are unverified.")
     }
+}
+
+func elementAttribute(_ element: AXUIElement, _ key: String) -> AXUIElement? {
+    guard let value = attribute(element, key), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+    return (value as! AXUIElement)
+}
+
+func yapMenuExtras() -> [AXUIElement] {
+    guard let bar = elementAttribute(app, kAXExtrasMenuBarAttribute),
+          let items = attribute(bar, kAXChildrenAttribute) as? [AXUIElement] else { return [] }
+    return items.filter { item in
+        attribute(item, kAXRoleAttribute) as? String == kAXMenuBarItemRole &&
+            (controlNames(item).contains("Yap") || attribute(item, kAXHelpAttribute) as? String == "Yap")
+    }
+}
+
+// WindowServer keeps an ID for the lifetime of a window, even when its AX
+// focused-window attribute disappears. Window titles need Screen Recording
+// permission; owner, bounds, layer and number are sufficient on this fresh profile.
+func onscreenWorkspaceIDs() -> [CGWindowID]? {
+    guard let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] else { return nil }
+    return windows.compactMap { info in
+        guard info[kCGWindowOwnerPID as String] as? Int32 == pid,
+              info[kCGWindowLayer as String] as? Int == 0,
+              let bounds = info[kCGWindowBounds as String] as? [String: Double],
+              let width = bounds["Width"], let height = bounds["Height"], width >= 640, height >= 480 else { return nil }
+        return (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value
+    }
+}
+
+func trayObservation(_ message: String) {
+    FileHandle.standardError.write(Data(("Installed tray " + message + "\n").utf8))
+}
+
+func reportTrayEvents(_ file: FileHandle) {
+    let lines = String(decoding: file.readDataToEndOfFile(), as: UTF8.self).split(separator: "\n")
+    var phases: [String] = []
+    for line in lines {
+        guard let event = line.split(separator: " ", maxSplits: 1).last else { continue }
+        switch event {
+        case "macOS tray: primary down", "macOS tray: primary up", "macOS tray reopen: open started",
+             "macOS tray reopen: open exited 0", "macOS workspace request: main window absent",
+             "macOS tray reopen: executable unavailable", "macOS tray reopen: bundle unavailable",
+             "macOS asked Yap to reopen the main window":
+            phases.append(String(event))
+        default:
+            let requests = #"^macOS workspace requests: app_show=(true|false) unminimize=(true|false) window_show=(true|false) focus=(true|false)$"#
+            if event.range(of: requests, options: .regularExpression) != nil {
+                phases.append(String(event))
+            } else if event.hasPrefix("macOS tray reopen failed:") || event.hasPrefix("macOS tray reopen exited with ") ||
+                      event.hasPrefix("macOS tray reopen could not finish:") {
+                phases.append("open failed")
+            }
+        }
+    }
+    trayObservation("native events since Hide: " + (phases.isEmpty ? "(none)" : phases.joined(separator: " -> ")))
+}
+
+func verifyMenuExtraReturn() throws {
+    let system = AXUIElementCreateSystemWide()
+    guard let window = elementAttribute(app, kAXFocusedWindowAttribute), controlNames(window).contains("Yap"),
+          let originalFocus = focusedElement(), hasFocus("Recording library", roles: ["AXHeading"]) else { throw ReviewFailure("The installed Library workspace was not focused before hiding") }
+    guard let ids = onscreenWorkspaceIDs(), ids.count == 1, let originalID = ids.first,
+          let profile = ProcessInfo.processInfo.environment["YAP_APP_DATA_DIR"] else {
+        throw ReviewFailure("The original installed workspace could not be identified on screen")
+    }
+    let log = try FileHandle(forReadingFrom: URL(fileURLWithPath: profile).appendingPathComponent("logs/yap.log"))
+    log.seekToEndOfFile()
+    defer { reportTrayEvents(log); log.closeFile() }
+
+    func observe() -> (restored: Bool, detail: String) {
+        let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1
+        var axPID: pid_t = -1
+        let axFront = elementAttribute(system, kAXFocusedApplicationAttribute)
+        let axSameApp = axFront.map { CFEqual($0, app) }
+        if let axApp = axFront {
+            if AXUIElementGetPid(axApp, &axPID) != .success { axPID = -1 }
+        }
+        let ids = onscreenWorkspaceIDs()
+        let hidden = attribute(app, kAXHiddenAttribute) as? Bool
+        let minimized = attribute(window, kAXMinimizedAttribute) as? Bool
+        let focusedWindow = elementAttribute(app, kAXFocusedWindowAttribute)
+        let sameWindow = focusedWindow.map { CFEqual($0, window) } ?? false
+        let focus = focusedElement()
+        let focusInWindow = focus.flatMap { elementAttribute($0, kAXWindowAttribute) }.map { CFEqual($0, window) } == true
+        let sameFocus = focus.map { CFEqual($0, originalFocus) } == true
+        let keyboard = sameFocus || (focusInWindow && focus.map { !CFEqual($0, window) } == true)
+        let restored = ids?.contains(originalID) == true && hidden == false && minimized == false &&
+            frontPID == pid && axPID == pid && sameWindow && keyboard
+        let windowState = focusedWindow == nil ? "absent" : sameWindow ? "original" : "different"
+        let focusState = focus == nil ? "absent" : sameFocus ? "original" : keyboard ? "in-original-window" : "other"
+        let state = "onscreen=\(ids.map { String(describing: $0) } ?? "unavailable") hidden=\(String(describing: hidden)) minimized=\(String(describing: minimized)) frontPID=\(frontPID) axFrontPID=\(axPID) AXAppEqual=\(String(describing: axSameApp)) AXWindow=\(windowState) keyboard=\(focusState)"
+        return (restored, state)
+    }
+
+    trayObservation("before Hide pid=\(pid) originalWindowID=\(originalID) \(observe().detail)")
+    try key(4, .maskCommand)
+    try wait("the Library workspace to hide") {
+        attribute(app, kAXHiddenAttribute) as? Bool == true && attribute(app, kAXFrontmostAttribute) as? Bool == false &&
+            onscreenWorkspaceIDs()?.contains(originalID) == false
+    }
+
+    var center: CGPoint?
+    var observation = "menu extra not observed"
+    let deadline = ProcessInfo.processInfo.systemUptime + 10
+    repeat {
+        let items = yapMenuExtras()
+        var itemPid: pid_t = 0
+        if items.count != 1 {
+            observation = "found \(items.count) named items"
+        } else if AXUIElementGetPid(items[0], &itemPid) != .success || itemPid != pid {
+            observation = "menu extra owner did not match installed process"
+        } else if let point = centerOfElement(items[0]) {
+            var hit: AXUIElement?
+            let result = AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &hit)
+            observation = "screen hit status \(result.rawValue), ownership unconfirmed"
+            if result == .success {
+                for _ in 0..<8 {
+                    guard let element = hit else { break }
+                    if CFEqual(element, items[0]) { center = point; break }
+                    hit = elementAttribute(element, kAXParentAttribute)
+                }
+            }
+        } else {
+            observation = "named item had no usable screen frame"
+        }
+        if center != nil { break }
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+    } while ProcessInfo.processInfo.systemUptime < deadline
+    guard let center else { throw ReviewFailure("Could not target the installed menu extra: \(observation)") }
+    guard attribute(app, kAXHiddenAttribute) as? Bool == true else { throw ReviewFailure("Yap reappeared before the menu-bar click") }
+    guard CGPreflightPostEventAccess() else { throw ReviewFailure("The runner cannot post the menu-bar click") }
+    trayObservation("hidden, before click: \(observe().detail)")
+    try primaryClick(at: center, label: "Yap menu extra")
+    let returnDeadline = ProcessInfo.processInfo.systemUptime + 22
+    var last = ""
+    var changes = 0
+    repeat {
+        let state = observe()
+        if state.detail != last && changes < 6 {
+            trayObservation("after click: \(state.detail)")
+            changes += 1
+        }
+        last = state.detail
+        if state.restored { break }
+        guard ProcessInfo.processInfo.systemUptime < returnDeadline else {
+            throw ReviewFailure("One click did not restore the original Library: \(last)")
+        }
+        // AppKit delivers frontmost-application updates on the main run loop.
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.15))
+    } while true
+    print("One primary click on the installed Yap menu extra restored its original Library window and keyboard focus.")
 }
 
 if let launched {
@@ -335,6 +489,7 @@ if let launched {
     let result = Result<Void, Error> {
         if value == "import" { try installedBrand(args[1]) }
         try firstRun(value)
+        if value == "library" { try verifyMenuExtraReturn() }
     }
     try stopInstalledBundle(launched)
     try result.get()
