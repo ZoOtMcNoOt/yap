@@ -64,10 +64,11 @@ guard AXIsProcessTrusted() else {
 }
 let app = AXUIElementCreateApplication(pid)
 
-func clickButton(_ label: String) throws {
+func clickButton(_ label: String, atLaunch: Bool = false) throws {
     var dismissed = false
     try waitFor(label) {
-        if !dismissed, let skip = find(app, role: kAXButtonRole, label: "Skip for now") {
+        // After the workspace opens, checking for onboarding traverses even the native file lists.
+        if atLaunch && !dismissed, let skip = find(app, role: kAXButtonRole, label: "Skip for now") {
             try press(skip, "Skip for now")
             dismissed = true
             return false
@@ -142,7 +143,7 @@ func waitForReaderMatch(_ query: String, position: String) throws {
     }
 }
 
-func verifyCopiedTranscript(_ recording: String, reference: String, activate: (String) throws -> Void = clickButton) throws {
+func verifyCopiedTranscript(_ recording: String, reference: String, activate: (String) throws -> Void = { try clickButton($0) }) throws {
     let pasteboard = NSPasteboard.general
     let before = pasteboard.changeCount
     try activate("Copy transcript for \(recording)")
@@ -414,12 +415,12 @@ func exerciseExport(_ exportLabel: String, directory target: URL, cancelled: Str
 
 switch Array(CommandLine.arguments.dropFirst(2)) {
 case ["settings"]:
-    try clickButton("Settings")
+    try clickButton("Settings", atLaunch: true)
     try clickButton("General")
 case ["start"]:
-    try clickButton("Start")
+    try clickButton("Start", atLaunch: true)
 case ["stop"]:
-    try clickButton("Stop")
+    try clickButton("Stop", atLaunch: true)
 default:
     let exporting = CommandLine.arguments[2] == "review-and-export"
     guard (exporting && CommandLine.arguments.count == 11) ||
