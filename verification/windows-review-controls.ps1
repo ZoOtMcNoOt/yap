@@ -65,6 +65,12 @@ function Press($Control) {
     $null = Wait-For "focused review control" { $Control.Current.HasKeyboardFocus }
     [Windows.Forms.SendKeys]::SendWait("{ENTER}")
 }
+function Test-FocusedReviewButton($Button) {
+    if (-not $Button -or -not $Button.Current.IsEnabled) { return $false }
+    $focused = [Windows.Automation.AutomationElement]::FocusedElement
+    $focused -and [Windows.Automation.Automation]::Compare($focused, $Button) -and
+        [ReviewWindow]::GetForegroundWindow() -eq [IntPtr]$handle
+}
 function Picker {
     Wait-For "owned Save dialog" {
         $popup = [ReviewWindow]::GetLastActivePopup([IntPtr]$handle)
@@ -83,6 +89,19 @@ switch ($Action) {
             if ($item -and $item.Current.IsEnabled) { $item }
         }
         Press $control
+    }
+    "keyboardSignIn" {
+        $button = Wait-For "enabled $Value" {
+            $item = Element $workspace $Value ([Windows.Automation.ControlType]::Button)
+            if ($item -and $item.Current.IsEnabled) { $item }
+        }
+        if ([ReviewWindow]::GetForegroundWindow() -ne [IntPtr]$handle) { throw "The sign-in workspace lost focus." }
+        $button.SetFocus()
+        $null = Wait-For "keyboard focus on $Value" { Test-FocusedReviewButton $button }
+        [Windows.Forms.SendKeys]::SendWait("{ENTER}")
+        $null = Wait-For "keyboard focus to return to the enabled Sign out button" {
+            Test-FocusedReviewButton (Element $workspace "Sign out" ([Windows.Automation.ControlType]::Button))
+        }
     }
     "openReceipt" {
         Focus-Window $handle
