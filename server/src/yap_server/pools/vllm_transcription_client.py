@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import http.client
+from ipaddress import ip_address
+from pathlib import Path
 import math
 import re
 import secrets
@@ -10,6 +12,7 @@ import threading
 import time
 from typing import Callable, Protocol
 
+from yap_server.pools.cohere_admission import CohereLease, current_lease, inspect_supervised_provider
 from yap_server.limits import MAX_WORKER_RESULT_BYTES
 from yap_server.pools.authenticated_loopback_http import (
     HttpConnection as _HttpConnection,
@@ -79,11 +82,16 @@ class VllmTranscriptionClient:
         api_key: str,
         timeout_seconds: float,
         connection_factory: ConnectionFactory | None = None,
+        admission_socket: Path | None = None,
     ) -> None:
         host, port = _parse_loopback_http_endpoint(endpoint)
         _validate_api_key(api_key)
         if timeout_seconds <= 0:
             raise ValueError("vLLM request timeout must be positive")
+        self._admission_socket = admission_socket
+        self._endpoint = (
+            f"http://[{host}]:{port}" if ":" in host else f"http://{host}:{port}"
+        )
         self._host = host
         self._port = port
         self._api_key = api_key
@@ -93,7 +101,7 @@ class VllmTranscriptionClient:
         self._active_lock = threading.Lock()
         self._active: dict[str, _ActiveRequest] = {}
 
-    def verify_ready(self, lock: ModelPoolLock) -> None:
+    def verify_ready(self, lock: ModelPoolLock, *, require_idle: bool = False) -> None:
         """Fail closed unless one exact locked model is served by pinned vLLM."""
 
         if "vllm" not in dict(lock.runtime_overlay_packages):
@@ -101,6 +109,20 @@ class VllmTranscriptionClient:
         expected_version = lock.runtime_reported_serving_version
         if expected_version is None:
             raise WorkerExecutionError("vLLM runtime lock omitted its reported version")
+        if self._admission_socket is not None:
+            inspected = inspect_supervised_provider(
+                self._admission_socket, self._endpoint
+            )
+            if (inspected["modelId"], inspected["servingVersion"]) != (
+                lock.model_id,
+                expected_version,
+            ):
+                raise WorkerExecutionError(
+                    "Supervised vLLM identity differs from the model lock"
+                )
+            if require_idle:
+                self._verify_supervised_idle(inspected)
+            return
         version = self._get_json("/version", authenticated=False)
         if version != {"version": expected_version}:
             raise WorkerExecutionError("vLLM runtime version differs from the lock")
@@ -116,6 +138,8 @@ class VllmTranscriptionClient:
             or data[0].get("object") != "model"
         ):
             raise WorkerExecutionError("vLLM served model differs from the lock")
+        if require_idle:
+            self.verify_startup_idle()
 
     def verify_startup_idle(self) -> None:
         """Prove no request from a previous Yap owner remains in vLLM."""
@@ -125,11 +149,23 @@ class VllmTranscriptionClient:
                 raise WorkerContainmentError(
                     "vLLM startup reconciliation found local active requests"
                 )
+        if self._admission_socket is not None:
+            self._verify_supervised_idle(
+                inspect_supervised_provider(self._admission_socket, self._endpoint)
+            )
+            return
         running, waiting = self._request_activity()
         if running != 0 or waiting != 0:
             raise WorkerContainmentError(
                 "vLLM still owns active requests from a previous runtime"
             )
+
+    def _verify_supervised_idle(self, inspected: dict) -> None:
+        with self._active_lock:
+            if self._active or not inspected["idle"]:
+                raise WorkerContainmentError(
+                    "Supervised vLLM still owns active requests"
+                )
 
     def transcribe(
         self,
@@ -150,6 +186,9 @@ class VllmTranscriptionClient:
         ):
             raise WorkerExecutionError("vLLM transcription audio is invalid")
 
+        lease = current_lease.get() if self._admission_socket is not None else None
+        if self._admission_socket is not None and lease is None:
+            raise ProviderServiceUnavailable("Recording admission is unavailable.")
         completed = threading.Event()
         active = _ActiveRequest(
             completed=completed,
@@ -166,11 +205,14 @@ class VllmTranscriptionClient:
         def execute() -> None:
             connection: _CancellableHttpConnection | None = None
             try:
-                connection = self._connection_factory(
-                    self._host,
-                    self._port,
-                    self._timeout_seconds,
-                )
+                if lease is None:
+                    connection = self._connection_factory(
+                        self._host, self._port, self._timeout_seconds
+                    )
+                else:
+                    connection = _AdmittedHttpConnection(
+                        self._host, self._port, self._timeout_seconds, lease
+                    )
                 with self._active_lock:
                     if self._active.get(job_id) is not active:
                         raise WorkerContainmentError(
@@ -193,6 +235,7 @@ class VllmTranscriptionClient:
                     shutdown=shutdown,
                     cancel_requested=active.cancel_requested,
                     dispatched=active.dispatched,
+                    lease=lease,
                 )
             except BaseException as error:
                 outcome["error"] = error
@@ -265,7 +308,7 @@ class VllmTranscriptionClient:
                 raise ProviderServiceUnavailable("vLLM is unavailable") from error
             if isinstance(
                 error,
-                (ProviderCapacityUnavailable, WorkerContainmentError),
+                (ProviderCapacityUnavailable, ProviderServiceUnavailable, WorkerContainmentError),
             ):
                 raise error
             raise WorkerExecutionError("vLLM transcription request failed") from error
@@ -399,6 +442,7 @@ class VllmTranscriptionClient:
         shutdown: threading.Event,
         cancel_requested: threading.Event,
         dispatched: threading.Event,
+        lease: CohereLease | None = None,
     ) -> str:
         if (
             self._shutdown.is_set()
@@ -436,12 +480,17 @@ class VllmTranscriptionClient:
             connection.send(view[offset : offset + _SEND_CHUNK_BYTES])
         connection.send(suffix)
         dispatched.set()
+        response = connection.getresponse()
+        if lease is not None and response.status in (429, 503):
+            lease.unconfirmed_dispatch.clear()  # The provider explicitly declined.
         status, payload = decode_bounded_json_response(
-            connection.getresponse(),
+            response,
             component="vLLM",
             maximum_bytes=_MAX_JSON_RESPONSE_BYTES,
             accepted_statuses=frozenset({200, 429}),
         )
+        if lease is not None:
+            lease.unconfirmed_dispatch.clear()  # Complete, bounded terminal response.
         if status == 429:
             raise ProviderCapacityUnavailable("vLLM admission is full")
         if not isinstance(payload, dict) or set(payload) != {"text", "usage"}:
@@ -484,6 +533,37 @@ class _LoopbackHttpConnection(http.client.HTTPConnection):
             except OSError:
                 pass
         self.close()
+
+
+class _AdmittedHttpConnection(_LoopbackHttpConnection):
+    def __init__(
+        self, host: str, port: int, timeout: float, lease: CohereLease
+    ) -> None:
+        super().__init__(host, port, timeout=timeout)
+        self._lease = lease
+        self.sock = lease.connect()
+        try:
+            peer = self.sock.getpeername()
+            if (str(ip_address(peer[0])), peer[1]) != (host, port):
+                raise ProviderServiceUnavailable(
+                    "The admitted recording endpoint differs from the verified service."
+                )
+            self.sock.settimeout(timeout)
+        except BaseException:
+            self.close()
+            raise
+
+    def send(self, data) -> None:
+        # A partial header/body may reach the provider even if send() raises.
+        self._lease.unconfirmed_dispatch.set()
+        super().send(data)
+
+    def connect(self) -> None:
+        # HTTPConnection otherwise silently opens a fresh TCP connection when
+        # its assigned socket is missing. Only the admitted descriptor may send.
+        raise ProviderServiceUnavailable(
+            "The supervised recording connection is closed."
+        )
 
 
 def _open_http_connection(
