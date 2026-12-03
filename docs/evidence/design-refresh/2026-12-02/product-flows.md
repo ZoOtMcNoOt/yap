@@ -104,6 +104,8 @@ After a detector file fails verification, Settings keeps the required local file
 
 In the disconnected Debian 13 client at 640 × 480, the native picker rejected a same-name, same-length file with different bytes. The complete message and focused retry button fit together. Escape returned to Import or Re-import. When native removal preserved a foreign file, the row reported the incomplete operation, showed the current “Not installed” state and focused Import. The original saved dictation and all four accompanying files retained their hashes across restarts. Successful import of the locked classifier and speech inference still require an authorized artifact. [Installed Settings capture](ambernet-file-recovery.png) · [Settings journeys](../../../../desktop/tests/e2e/auxiliary-model-import.spec.ts)
 
+The installed 640 × 480 client also retained keyboard focus on Import after choosing the wrong file under both the system dark and default appearances. The rendered error text measured 9.35:1 against its row in dark appearance and 5.77:1 in the default appearance. Both showed the entire digest and retry button together. [Installed dark Settings capture](ambernet-file-recovery-dark.png)
+
 The installed Debian recovery check also reads the Save dialog’s X11 parent when cancelling original-text export. On `0b888c39` the dialog had no parent. On `29bd1465` it belonged to the same process’s visible Yap workspace and the rest of the copy, restore and export journey completed. This checks native ownership without depending on a window manager. The XFCE trials above measured which window received the next keystroke. [Installed recovery journey](../../../../verification/test-desktop-package.py)
 
 ## Finishing dictation in another app
