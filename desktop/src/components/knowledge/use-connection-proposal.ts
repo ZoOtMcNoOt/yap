@@ -179,6 +179,7 @@ export function useConnectionProposal(
           if (receipt.response.kind !== "pending") throw { code: "invalidResponse" };
           const page = receipt.response.value;
           setSaved(page);
+          if (discardRecovery === "reload") setError("");
           setDiscardRecovery(undefined);
           if (selection.state === "pending" && !page.proposals.some((item) => item.proposalId === reference.trim())) {
             setSelection({ reference: "", state: "removed" });
@@ -231,9 +232,10 @@ export function useConnectionProposal(
           return;
         }
         if (action === "discard") {
-          const canRetry = code !== "denied" && code !== "notFound" && code !== "identityChanged";
-          setDiscardRecovery(canRetry ? "retry" : undefined);
-          if (!canRetry) setView(undefined);
+          const recovery = code === "identityChanged" ? "reload"
+            : code === "denied" || code === "notFound" ? undefined : "retry";
+          setDiscardRecovery(recovery);
+          if (recovery !== "retry") setView(undefined);
           setError(
             code === "notFound"
               ? "This proposal is unavailable for your account. Check its reference."
@@ -285,7 +287,7 @@ export function useConnectionProposal(
         }
       }
     },
-    [available, owned, reference, selection.state, view, lastSavedExport, discardUnconfirmed, snapshot.authorityRevision],
+    [available, owned, reference, selection.state, view, lastSavedExport, discardUnconfirmed, discardRecovery, snapshot.authorityRevision],
   );
   useEffect(() => {
     if (withdrawn) {
@@ -391,7 +393,7 @@ export function useConnectionProposal(
         ? disposition
         : undefined,
     discardUnconfirmed: owned && !withdrawn && discardUnconfirmed,
-    recheckDiscard: owned && discardRecovery === "reload",
+    recheckDiscard: owned && discardRecovery === "reload" && !error,
     confirming: available && owned && confirming,
     setConfirming,
     queuedHandoff: owned && !withdrawn ? queuedHandoff : undefined,
