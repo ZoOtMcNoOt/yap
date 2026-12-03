@@ -31,3 +31,26 @@ The AMD EPYC 9V74 guest exposed five logical CPUs with a four-CPU cgroup quota. 
 | After the local Chromium suite | 240 / 975 / 1326 / 2000 | 0.234 / 0.289 / 0.333 / 0.401 | 0.272 |
 
 Both batches returned identical transcripts for all 15 clips. Two runs cannot isolate the effect of competing load. This software trial covers the pinned Linux file-to-recognizer path. Physical microphones, Windows fresh capture, and representative field accuracy remain to be measured.
+
+## Second corpus: 16 Edinburgh VCTK readers
+
+The same pinned Linux recognizer made **3 edits across 108 reference words (2.78% WER)** on 16 short English studio readings from CSTR VCTK v0.92. Fourteen clips matched their normalized references. In p277_100 it omitted “was a” from “I was a spectator.” In p311_100 it substituted “was” for “is.” Each reader contributed one distinct prompt. The 51.583 seconds of speech came from a separate collection from the OHF-Voice clips above. Keep the two denominators separate. [Per-reader references, raw native output, counts and digests](vctk-native-holdout.csv)
+
+| Clip | Reference words | Edits | Clip | Reference words | Edits |
+| --- | ---: | ---: | --- | ---: | ---: |
+| p225_103 | 7 | 0 | p284_100 | 6 | 0 |
+| p232_100 | 3 | 0 | p294_100 | 8 | 0 |
+| p240_100 | 6 | 0 | p303_100 | 9 | 0 |
+| p248_100 | 4 | 0 | p311_100 | 6 | 1 |
+| p255_100 | 6 | 0 | p318_100 | 8 | 0 |
+| p263_100 | 11 | 0 | p335_100 | 6 | 0 |
+| p270_100 | 6 | 0 | p347_100 | 5 | 0 |
+| p277_100 | 11 | 2 | p376_100 | 6 | 0 |
+
+Junichi Yamagishi, Christophe Veaux and Kirsten MacDonald published VCTK through the University of Edinburgh under CC BY 4.0. Its documentation describes people reading selected text in a recording chamber. The mirrored README matched the publisher-listed MD5. The release documents the corpus license; this trial did not inspect individual consent forms. NVIDIA describes a blend of public and proprietary training data, so overlap with these recordings is unknown. The earlier LibriSpeech experiment already covered all 40 test-clean readers. The VCTK observations are a small read-speech regression sample, with no physical microphone or field accuracy claim. [Edinburgh dataset, license and checksums](https://datashare.ed.ac.uk/items/30e7453c-9ea8-48b4-8e18-f96d0dc62928/full) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [Prior LibriSpeech experiment](https://github.com/ZoOtMcNoOt/yap/pull/257) · [NVIDIA model card](https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b#training-datasets)
+
+1. Before inference, sort the 109 numeric `pNNN` IDs in the pinned mirror’s `VCTK-Corpus-0.92/speaker-info.txt`. Take indices `floor(i × 108 / 15)` for i from 0 to 15 inclusive. For each reader, take the lexicographically first paired text and mic1 FLAC with utterance suffix at least 100. Exclude empty references and recordings outside (0, 20] seconds without replacement. All 16 qualified at 1.71–5.36 seconds. [Pinned mirror](https://github.com/milletyann/VCTK-Corpus-0.92/tree/4af5c66fddca9cde5ec24e5359929e5a7e7c953f) · [Speaker metadata](https://github.com/milletyann/VCTK-Corpus-0.92/blob/4af5c66fddca9cde5ec24e5359929e5a7e7c953f/VCTK-Corpus-0.92/speaker-info.txt)
+2. Under `VCTK-Corpus-0.92`, use `txt/READER/ID.txt` and `wav48_silence_trimmed/READER/ID_mic1.flac`. Each source member matched the pinned Git blob and its SHA-256 in the manifest. The full 10.94 GB Edinburgh ZIP was not downloaded; TorchAudio publishes its expected SHA-256 as `f96258be9fdc2cbff6559541aae7ea4f59df3fcaf5cf963aae5ca647357e359c`. A reproducible USTAR of these 32 mirrored members plus the root README as `published-README.txt` and speaker-info.txt as `speakers.txt` hashed to `e6d0c52abd31b0093e1f00d4136b047ef66fbba4a9e565023451c66ef53e0367`. Use Python `tarfile.USTAR_FORMAT`, lexical path order, regular files only, mode 0644, zero owner IDs and mtime, empty owner/group names. [TorchAudio archive checksum](https://github.com/pytorch/audio/blob/efaadd2ab0a31d871c9bb6b05262e302d07d4fe8/src/torchaudio/datasets/vctk.py)
+3. Use the FFmpeg 7.1.5 command above to convert the publisher’s 48 kHz mic1 FLAC to 16 kHz mono PCM16, retaining the publisher’s endpoints. Verify the PCM frames and digests, the same four model hashes and the same Linux profiler binary. Run its ordinary `--verify-model` and one `--batch` in the manifest’s numeric reader order. The established scorer compares each raw native transcript to its published reference. [Model verifier](../../../verification/test-desktop-dictation.py) · [Native batch](../../../desktop/src-tauri/examples/nemotron_profile.rs) · [Scorer](../../../server/src/yap_server/transcript_metrics.py)
+
+The one two-thread CPU batch took 21.07 seconds end to end on the shared AMD EPYC 9V74 host. Per-clip decode including finalization took 517–1,506 ms, with median 935.5 ms and nearest-rank p90 1,132 ms. Aggregate RTF was 0.287. These figures describe this run with the default native model settings.
