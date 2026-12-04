@@ -92,19 +92,32 @@ export function assertExactPnpmStoreBindings(workflow, workflowPath) {
       1,
       `${workflowPath} ${jobName} must bind exactly one pnpm dependency store`,
     );
+    const directInstall = jobName === "frontend" || jobName === "windows";
+    const setupName = "Install locked Windows pnpm";
     const setups = steps
       .map((step, index) => ({ index, step }))
-      .filter(({ step }) => step.uses === reviewedActions.setupPnpm);
+      .filter(({ step }) => step.uses === reviewedActions.setupPnpm || step.name === setupName);
     assert.equal(
       setups.length,
       1,
       `${workflowPath} ${jobName} must have exactly one pnpm 12.25.1 setup`,
     );
-    assert.deepEqual(
-      setups[0].step.with,
-      { version: "12.25.1" },
-      `${workflowPath} ${jobName} pnpm 12.25.1 setup must match the reviewed inputs`,
-    );
+    if (directInstall) {
+      assert.deepEqual(setups[0].step, {
+        name: setupName,
+        "timeout-minutes": 4,
+        shell: "pwsh",
+        "working-directory": "${{ github.workspace }}",
+        run: "ruby verification/install-windows-pnpm.rb",
+      }, `${workflowPath} ${jobName} must use the locked Windows pnpm installer`);
+    } else {
+      assert.equal(setups[0].step.uses, reviewedActions.setupPnpm);
+      assert.deepEqual(
+        setups[0].step.with,
+        { version: "12.25.1" },
+        `${workflowPath} ${jobName} pnpm 12.25.1 setup must match the reviewed inputs`,
+      );
+    }
     assert.ok(
       setups[0].index < bindings[0].index,
       `${workflowPath} ${jobName} must set up pnpm 12.25.1 before binding its store`,
@@ -142,7 +155,7 @@ export function assertExactPnpmStoreBindings(workflow, workflowPath) {
         /\b(?:USERPROFILE|HOMEDRIVE|HOMEPATH|HOME)\b/i,
         `${workflowPath} ${jobName} step ${step.name ?? index} must not alter Windows cache-home resolution`,
       );
-      if (/\b(?:pnpm|pnpx)(?:\.cmd|\.exe)?\b/i.test(run)) {
+      if (index !== setups[0].index && /\b(?:pnpm|pnpx)(?:\.cmd|\.exe)?\b/i.test(run)) {
         assert.ok(
           restoreIndex < index,
           `${workflowPath} ${jobName} must restore pnpm before every pnpm consumer`,
