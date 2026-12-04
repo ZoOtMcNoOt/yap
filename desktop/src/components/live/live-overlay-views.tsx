@@ -305,7 +305,7 @@ function IslandInlineButton({ children, label, onClick }: ActionButtonProps) {
   return (
     <Button
       aria-label={label}
-      className="size-10 rounded-full bg-white/10 p-0 text-white transition-colors motion-reduce:transition-none hover:bg-white/20 focus-visible:ring-white/60"
+      className="size-10 rounded-full bg-white/10 p-0 text-white transition-colors motion-reduce:transition-none hover:bg-white/20 [--ring:rgb(255_255_255/60%)]"
       onClick={onClick}
       size="icon-tight"
       title={label}
@@ -586,7 +586,7 @@ function NeutralIconButton({ children, label, onClick }: ActionButtonProps) {
   return (
     <Button
       aria-label={label}
-      className="size-8 shrink-0 rounded-full bg-white/10 p-0 text-white hover:bg-white/20 focus-visible:ring-white/60"
+      className="size-8 shrink-0 rounded-full bg-white/10 p-0 text-white hover:bg-white/20 [--ring:rgb(255_255_255/60%)]"
       onClick={onClick}
       size="icon-tight"
       title={label}

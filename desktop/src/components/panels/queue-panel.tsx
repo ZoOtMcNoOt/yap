@@ -109,7 +109,7 @@ export function QueuePanel({
               <AlertDialogFooter>
                 <AlertDialogCancel>Cancel</AlertDialogCancel>
                 <AlertDialogAction
-                  className="bg-destructive text-destructive-foreground hover:bg-destructive/90 focus-visible:ring-ring"
+                  className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
                   disabled={queueStatus !== "ready"}
                   onClick={() => reviewed && onClear(reviewed)}
                 >
