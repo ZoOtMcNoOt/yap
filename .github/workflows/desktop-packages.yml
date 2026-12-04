@@ -43,6 +43,7 @@ jobs:
           scope=all
           if "${compare[@]}" --quiet "$BASE_SHA" "$HEAD_SHA" -- . \
             ':(exclude,literal)docs/CURRENT-STATUS.md' \
+            ':(exclude,literal)docs/roadmap/ROADMAP.md' \
             ':(exclude,literal)docs/plans/active/2026-10-02-yap-project-hill-climb.md' \
             ':(exclude,glob)docs/evidence/**/*.md' \
             ':(exclude,glob)docs/evidence/offline-dictation/*.csv'; then
