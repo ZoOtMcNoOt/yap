@@ -119,7 +119,7 @@ def exercise(executable, root, service):
         step("text", "Sign-in required")
         if service.token_requests:
             raise ValueError("The provider acquired a token before explicit sign-in")
-        step("press", "Sign in")
+        step("keyboardSignIn", "Sign in")
         step("text", "Signed in")
         if not service.token_requests:
             raise ValueError("Interactive sign-in did not acquire a fixture token")

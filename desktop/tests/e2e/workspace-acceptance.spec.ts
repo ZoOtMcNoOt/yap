@@ -368,13 +368,14 @@ test("account controls recover after an unavailable status read and reflect each
   await settings.getByLabel("Server URL").fill("");
   await expect(signIn).toBeDisabled();
   await settings.getByLabel("Server URL").fill("https://identity.example");
-  await signIn.click();
+  await signIn.focus();
+  await page.keyboard.press("Enter");
   expect((await calls(page)).find((entry) => entry.command === "sign_in_to_server")?.args).toMatchObject({
     settings: { baseUrl: "https://identity.example", authentication: { apiScope: "api://33333333-3333-3333-3333-333333333333/access_as_user" } },
   });
   await expect(settings.getByText("Signed in", { exact: true })).toBeVisible();
   await expect(settings.getByRole("alert")).toHaveCount(0);
-  await signOut.focus();
+  await expect(signOut).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(settings.getByText("The account is still signed in.", { exact: true })).toBeVisible();
   await expect(signOut).toBeFocused();

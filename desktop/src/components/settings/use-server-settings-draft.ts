@@ -157,7 +157,8 @@ export function useServerSettingsDraft(open: boolean): ServerSettingsDraftContro
       return null;
     } finally {
       if (read === identityRead.current) {
-        setPending(false);
+        // Sign in continues directly from a saved registration into its provider call.
+        if (refreshIdentity || !saved?.authentication) setPending(false);
         if (refreshIdentity || !saved) retryIdentity();
       }
     }
@@ -185,7 +186,6 @@ export function useServerSettingsDraft(open: boolean): ServerSettingsDraftContro
     const read = ++identityRead.current;
     const saved = await save(false);
     if (!saved?.authentication || read !== identityRead.current) return;
-    setPending(true);
     setError("");
     setNotice("Opening Microsoft sign-in.");
     try {

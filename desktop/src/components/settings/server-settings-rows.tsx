@@ -156,7 +156,10 @@ export function ServerSettingsRows({
                 server.pending || providerDisabled || (!server.identity && !server.identityError) || server.identity?.signedIn ||
                 !server.url.trim() || !server.tenantId.trim() || !server.clientId.trim() || !server.apiScope.trim()
               }
-              onClick={() => void server.signIn()}
+              onClick={(event) => {
+                retainAccountFocus(event.currentTarget);
+                void server.signIn();
+              }}
               ref={signInButton}
               type="button"
             >
