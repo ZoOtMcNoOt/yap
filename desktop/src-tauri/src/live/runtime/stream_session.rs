@@ -554,7 +554,7 @@ impl StreamWorker {
                     if let StreamLanguageTransition::Switched { finalized_text } = switched {
                         self.profile.language_switches += 1;
                         if let Some(text) = finalized_text {
-                            self.emit_segment_final(session, &text, &finalized_language);
+                            self.emit_final(session, &text, &finalized_language);
                         }
                         self.active_engine_start_sample = self.profile.audio_samples as u64;
                     }
@@ -580,7 +580,7 @@ impl StreamWorker {
         if let StreamLanguageTransition::Switched { finalized_text } = transition {
             self.profile.language_switches += 1;
             if let Some(text) = finalized_text {
-                self.emit_segment_final(session, &text, &finalized_language);
+                self.emit_final(session, &text, &finalized_language);
             }
             self.active_engine_start_sample = self.profile.audio_samples as u64;
         }
@@ -627,16 +627,6 @@ impl StreamWorker {
     }
 
     fn emit_final(&mut self, session: u64, text: &str, language_bcp47: &str) {
-        if !active_session_matches(self.active_session.load(Ordering::SeqCst), session) {
-            return;
-        }
-        self.record_finalized_segment(text, language_bcp47);
-        self.events.publish_final(text);
-        std::thread::sleep(Duration::from_millis(180));
-        self.events.return_to_listening();
-    }
-
-    fn emit_segment_final(&mut self, session: u64, text: &str, language_bcp47: &str) {
         if !active_session_matches(self.active_session.load(Ordering::SeqCst), session) {
             return;
         }
