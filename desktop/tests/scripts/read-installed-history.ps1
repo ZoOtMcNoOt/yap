@@ -24,6 +24,25 @@ public static class HistoryDesktop {
   [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr window, uint command);
   [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
   [DllImport("user32.dll", CharSet=CharSet.Unicode, ExactSpelling=true)] private static extern int GetWindowTextW(IntPtr window, System.Text.StringBuilder title, int capacity);
+  [DllImport("user32.dll")] private static extern bool IsChild(IntPtr parent, IntPtr child);
+  [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint threadId, ref GuiThreadInfo info);
+  [StructLayout(LayoutKind.Sequential)]
+  private struct GuiThreadInfo {
+    public uint size, flags;
+    public IntPtr active, focus, capture, menuOwner, moveSize, caret;
+    public int left, top, right, bottom;
+  }
+
+  public static IntPtr KeyboardRecipient(IntPtr workspace) {
+    // Thread zero asks for the foreground input queue, including WebView2's focused child.
+    var info = new GuiThreadInfo { size = (uint)Marshal.SizeOf(typeof(GuiThreadInfo)) };
+    if (!GetGUIThreadInfo(0, ref info) || info.active != workspace || !IsWindowEnabled(workspace) ||
+        info.menuOwner != IntPtr.Zero || info.moveSize != IntPtr.Zero ||
+        !IsChild(workspace, info.focus) || !IsWindowVisible(info.focus) || !IsWindowEnabled(info.focus))
+      return IntPtr.Zero;
+    return info.focus;
+  }
+
   public static string[] DescribePickerWindows(IntPtr owner, uint processId, string expectedTitle) {
     var matches = new List<string>();
     var title = new System.Text.StringBuilder(expectedTitle.Length + 2);
@@ -136,17 +155,27 @@ function Focus-HistoryControl($Control) {
   }
   $Control.SetFocus()
   $timer = [Diagnostics.Stopwatch]::StartNew()
-  # A single UIA snapshot can catch WebView2 transferring focus as a dialog opens.
-  $previouslyFocused = $false
+  # WebView2 can expose the focused element while Windows is still transferring keyboard input.
+  $previous = [IntPtr]::Zero
+  $nativeWaits = 0
   do {
     $focused = [Windows.Automation.AutomationElement]::FocusedElement
-    $ownsFocus = $focused -and $Control.Current.HasKeyboardFocus -and [Windows.Automation.Automation]::Compare($Control, $focused)
+    $ownsFocus = $focused -and $Control.Current.IsEnabled -and -not $Control.Current.IsOffscreen -and
+      $Control.Current.HasKeyboardFocus -and [Windows.Automation.Automation]::Compare($Control, $focused)
+    $recipient = [HistoryDesktop]::KeyboardRecipient([IntPtr]$WindowHandle)
     if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { break }
-    if ($previouslyFocused -and $ownsFocus) { return }
-    $previouslyFocused = $ownsFocus
+    if ($ownsFocus -and $recipient -ne [IntPtr]::Zero) {
+      if ($recipient -eq $previous) { return }
+      $previous = $recipient
+    } else {
+      if ($ownsFocus) {
+        if (++$nativeWaits -eq 1) { Write-Host "UI Automation acquired focus before the workspace had an enabled keyboard recipient." }
+      }
+      $previous = [IntPtr]::Zero
+    }
     Start-Sleep -Milliseconds 100
   } while ($timer.Elapsed.TotalSeconds -lt 5)
-  throw "The foreground workspace did not give '$($Control.Current.Name)' desktop keyboard focus."
+  throw "The foreground workspace did not give '$($Control.Current.Name)' desktop keyboard focus (UIA ready=$ownsFocus, native waits=$nativeWaits)."
 }
 function Press-FocusedEnter($Button) {
   Focus-HistoryControl $Button
@@ -347,8 +376,7 @@ function Test-ReaderCopy($Dialog, [string]$Recording, [string]$SourceText, [stri
   try { $activation = [ReaderCopyActivation]::new($copy) }
   catch { Write-Host "The Windows UI Automation Copy activation observer was unavailable." }
   try {
-    Focus-HistoryControl $copy
-    [Windows.Forms.SendKeys]::SendWait("{ENTER}")
+    Press-FocusedEnter $copy
 
     $timer = [Diagnostics.Stopwatch]::StartNew()
     $copied = $marker

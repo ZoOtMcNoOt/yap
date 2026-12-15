@@ -1,0 +1,54 @@
+# Offline preview after reinstall and restart
+
+**Software verified on 15 December 2026.** [PR #437](https://github.com/ZoOtMcNoOt/yap/pull/437) merged at [a4919d08](https://github.com/ZoOtMcNoOt/yap/commit/a4919d088d763262dbb9b4b8b6bf85e9b2bb91f8). The merged source tree matched the reviewed test tree `825b96c5a25f1c3c1dc069e61d4d46dda24353b8`.
+
+The pinned recognizer check explicitly ran the worker test on [Linux](https://github.com/ZoOtMcNoOt/yap/actions/runs/49617794525/job/152804992479), [Windows](https://github.com/ZoOtMcNoOt/yap/actions/runs/49617794210/job/152804562568) and [macOS](https://github.com/ZoOtMcNoOt/yap/actions/runs/49617794525/job/152804992516) at `7df4d2b0`. The two speech sessions in each of those native jobs had zero word errors. Each silence check returned an empty transcript.
+
+## Installed Debian client
+
+The standard debug build used locked dependencies without the WDIO feature. The initial bundle exceeded temporary disk space. Tauri bundled the same compiled executable on a larger volume. A disposable Debian 13 container installed the package using apt. After disconnecting the network, the harness checked for loopback only. A non-root user ran the installed client with a private Xvfb display, keyboard, clipboard, PulseAudio monitor and read-only model directory.
+
+- Package `Yap_0.1.0_amd64.deb` SHA-256 `aed97ea417535993ac71a990e056fe20c83763096db03dc04342aee4cfdd02ce`
+- Original, bundled and installed `/usr/bin/yap-desktop` SHA-256 `37ebfe81509e99a02e975b885cb848f0171551c141d99605d019d33900211e6d`
+
+Follow the [live shortcut and saved preview procedure](https://github.com/ZoOtMcNoOt/yap/blob/a4919d088d763262dbb9b4b8b6bf85e9b2bb91f8/docs/evidence/offline-dictation/reusing-live-recognizer.md) with the pinned Nemotron 3.5 ASR streaming 0.6B 1120 ms INT8 model. Start with a fresh en-US profile per row. Interrupt at 15%, retry, then dictate again.
+
+| Interruption | Live sessions | Retry to Copy | Loads in first process | Files verified after restart |
+| --- | ---: | ---: | ---: | ---: |
+| Live shortcut | 3 | 2.087 s | 1 | 18 |
+| Cancel | 2 | 2.304 s | 1 | 13 |
+
+The shortcut stopped the preview. Cancel returned focus to the same recording’s Actions menu. Both retries copied all 23 reference words. Each original set of three files remained byte-identical. All ten recording and recognition sink reports had zero drops.
+
+For each profile, run the [installed dictation receipt check](https://github.com/ZoOtMcNoOt/yap/blob/a4919d088d763262dbb9b4b8b6bf85e9b2bb91f8/verification/check-installed-dictation.py) on every new live session, and hash every file in the recordings directory. Relaunch offline with the same profile, open the original audio-only row, transcribe, copy and close it. Check receipts and all file hashes again.
+
+The five live sessions had 124,907, 125,049, 124,701, 124,974 and 124,140 frames. All had complete first revisions, complete language coverage and zero word errors on LibriSpeech 2086-149220-0033. Both restarted processes loaded the model once and copied the same 23 words. All receipts and all 31 file hashes matched.
+
+This exercise used a virtual microphone and a short English fixture. It leaves physical input, production installers, representative recordings, device performance and enterprise qualification open.
+
+## Windows startup and Copy
+
+The [first Windows job](https://github.com/ZoOtMcNoOt/yap/actions/runs/49621014303/job/152815986243) copied from the filtered reader and exported the exact WAV. A subsequent reader Copy retained the disposable marker. The sequence number did not change and UI Automation reported a focused button with no activation event. [Two](https://github.com/ZoOtMcNoOt/yap/actions/runs/49508950673/job/152418339795) [earlier jobs](https://github.com/ZoOtMcNoOt/yap/actions/runs/49513168151/job/152432907476) had the same timeout at different points in the flow. Save alone does not account for the observations.
+
+In the [second Windows job](https://github.com/ZoOtMcNoOt/yap/actions/runs/49621014303/job/152823319709), startup logged at 2,100 ms. At 32,856 ms the process remained alive with the main window hidden and no direct WebView2 child observed. These observations precede the preview flow and do not identify a cause. Investigate input delivery and WebView2 readiness separately. Preserve the keyboard action, exact clipboard comparison and existing startup limit during diagnosis.
+
+The [third Windows job](https://github.com/ZoOtMcNoOt/yap/actions/runs/49621014303/job/152831663861) passed with unchanged code and assertions. The three windows appeared at 3,689 ms, 730 ms and 754 ms. The observer recorded all five Copy activations, and the offline preview matched the reference with exact clipboard transfer. The aggregate [desktop package workflow](https://github.com/ZoOtMcNoOt/yap/actions/runs/49621014303) passed on attempt three. The earlier failures remain intermittent and unexplained.
+
+### Checking the Windows keyboard recipient
+
+In the [installed reader test](../../../desktop/tests/scripts/read-installed-history.ps1), UI Automation identifies the intended control. [GetGUIThreadInfo](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-getguithreadinfo) identifies the window receiving keyboard input in the foreground queue. The shared focus check now requires the same visible, enabled child of the active Yap workspace in both samples, 100 ms apart. A menu, a window move or a missing native recipient breaks the sequence. Copy still sends Enter once. The five-second focus limit, clipboard marker, source comparison and failure handling remain in place.
+
+On Linux with PowerShell 7.4.19, a simulation held both UI Automation focus observations on Copy while the native recipient was absent. The previous helper sent one Enter. The revised helper sent none. It also sent none for a disabled control, a different focused button or a foreign foreground window.
+
+To repeat the decision checks, substitute a sequence of handles for the native lookup and count calls to SendWait from Press-FocusedEnter. With A and B representing different eligible children, expect one Enter after the last sample of each sequence below.
+
+| Native observations | Samples before Enter |
+| --- | ---: |
+| A, A | 2 |
+| absent, absent, A, A | 4 |
+| A, B, B | 3 |
+| A, absent, A, A | 4 |
+
+A second simulation ran the embedded C# against a substitute native library. Only a visible, enabled child in the expected workspace passed. It rejected a failed query, a different active window, missing focus, focus on the outer frame, an unrelated window, menu ownership, moving the window, a disabled workspace, a disabled child and a hidden child.
+
+These simulations establish a gap in the test. They cannot explain which window received the historical keypresses. In hosted runs look for the message “UI Automation acquired focus before the workspace had an enabled keyboard recipient.” Compare it with activation, clipboard sequence and marker state. Keep the startup investigation separate.
