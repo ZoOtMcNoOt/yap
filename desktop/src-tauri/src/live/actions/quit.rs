@@ -199,16 +199,23 @@ impl QuitCoordinator {
 
 pub(crate) fn show_main_window(app: &tauri::AppHandle) -> bool {
     let Some(window) = app.get_webview_window(authorization::MAIN_WINDOW_LABEL) else {
+        #[cfg(target_os = "macos")]
+        crate::diagnostics::log("macOS workspace request: main window absent");
         return false;
     };
     #[cfg(target_os = "macos")]
     let app_shown = app.show().is_ok();
     let restored = window.unminimize().is_ok();
     let shown = window.show().is_ok();
-    let _ = window.set_focus();
+    let _focus_requested = window.set_focus().is_ok();
     #[cfg(target_os = "macos")]
-    if !app_shown {
-        return false;
+    {
+        crate::diagnostics::log(&format!(
+            "macOS workspace requests: app_show={app_shown} unminimize={restored} window_show={shown} focus={_focus_requested}"
+        ));
+        if !app_shown {
+            return false;
+        }
     }
     #[cfg(windows)]
     let shown = shown

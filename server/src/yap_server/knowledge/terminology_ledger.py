@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from datetime import UTC
 
 from psycopg import Connection
 from psycopg.types.json import Jsonb
@@ -266,7 +267,7 @@ def _record_from_row(row) -> TerminologyRecord:
         version=row[8],
         deleted=row[9],
         audit_revision=row[10],
-        changed_at=row[11].isoformat().replace("+00:00", "Z"),
+        changed_at=row[11].astimezone(UTC).isoformat().replace("+00:00", "Z"),
     )
 
 

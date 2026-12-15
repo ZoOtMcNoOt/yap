@@ -29,7 +29,10 @@ pub(crate) fn configured_hotkey_matches_shortcut(configured: &str, shortcut: &Sh
 }
 
 pub(crate) fn warm_on_intent(app: &tauri::AppHandle, live_runtime: &live::runtime::LiveRuntime) {
-    if let Err(error) = live_runtime.request_warm(app.clone()) {
+    if app.state::<super::QuitCoordinator>().exit_authorized() {
+        return;
+    }
+    if let Err(error) = live_runtime.request_warm() {
         crate::diagnostics::log(&format!("live warmup skipped: {error}"));
     }
 }
