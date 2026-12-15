@@ -26,7 +26,7 @@ Run the Rust and Python suites on the same revision for reconnect, cancellation 
 
 The integrated gate admits one run of its ordered checks on one frozen revision. Its validator rejects drift in the revision, definitions, results or order. Hosted CI, CodeQL and the disposable Windows installer supply the PR checks. [Preprocessing and language-routing gate](../runbooks/integrated-preprocessing-language-routing-gate.md)
 
-A PR that changes only allowlisted frontend or Markdown files normally skips Rust CodeQL. For an integrated-gate candidate, apply the existing `rust` label to the PR **before pushing the commit that will be qualified**. Its first workflow run then performs the Rust analysis even for a documentation-only reconciliation. Adding the label after a run starts takes effect on the next commit. Main, weekly and manually dispatched scans always cover Rust.
+CodeQL schedules all six language scans together on pull requests, pushes to main, weekly runs and manual runs. The integrated gate uses the resulting `Analyze (rust)` check from the same revision.
 
 Across 15 sampled pull requests on the standard runners, full Rust analysis finished last on 12. The 14 full scans took 10m28s to 19m38s. The measurements separate extraction, queries and GitHub’s acknowledgement. [Job timings and scope](../evidence/ci-performance/2026-12-02-pr-critical-path.md)
 
