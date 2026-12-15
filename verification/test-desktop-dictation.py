@@ -97,8 +97,17 @@ def check_sessions(output, inputs, samples, audio_ms, reference):
     for session, row in enumerate(rows, start=1):
         if row["samples"] != samples:
             raise ValueError(f"Session {session} did not consume all {samples} samples")
+        if session == 1:
+            if row["reset_us"] is not None or row["load_ms"] <= 0:
+                raise ValueError("Expected a fresh recognizer on the first session")
+            print(f"Recognizer load: {row['load_ms']} ms")
+        else:
+            if row["load_ms"] is not None or row["reset_us"] < 0:
+                raise ValueError(f"Expected stream reuse on session {session}")
+            print(f"Session {session} stream reset: {row['reset_us']} us")
+        first_text_ms = row["first_text_ms"]
         if session == 2:
-            if row["transcript"].strip():
+            if row["transcript"].strip() or first_text_ms is not None:
                 raise ValueError("The silent session produced text")
             print(f"Silent session: {samples} samples, empty transcript")
             continue
@@ -108,9 +117,11 @@ def check_sessions(output, inputs, samples, audio_ms, reference):
         decode_ms = row["decode_ms"]
         if not 0 < decode_ms < audio_ms:
             raise ValueError(f"Decoding took {decode_ms} ms for {audio_ms} ms of audio")
+        if first_text_ms is None or not 0 <= first_text_ms <= decode_ms:
+            raise ValueError(f"Missing or invalid first text timing on session {session}")
         print(
             f"Speech session {session}: {audio_ms} ms of audio, {decode_ms} ms to decode, "
-            f"RTF {decode_ms / audio_ms:.3f}, fixture WER {wer:.2%}"
+            f"first text at {first_text_ms} ms of decode, RTF {decode_ms / audio_ms:.3f}, fixture WER {wer:.2%}"
         )
 
 
