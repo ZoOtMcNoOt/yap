@@ -97,14 +97,14 @@ fn stream_finisher_waits_briefly_for_queue_space() {
         std::thread::sleep(Duration::from_millis(30));
         match samples_rx.recv().unwrap() {
             StreamMessage::PreparedFrames { session, .. } => assert_eq!(session, 42),
-            StreamMessage::Finish { .. } => panic!("expected queued samples first"),
+            _ => panic!("expected queued samples first"),
         }
         match samples_rx.recv().unwrap() {
             StreamMessage::Finish { session, done } => {
                 assert_eq!(session, 42);
                 done.send(StreamFinishStatus::Completed.into()).unwrap();
             }
-            StreamMessage::PreparedFrames { .. } => panic!("expected finish message"),
+            _ => panic!("expected finish message"),
         }
     });
     let finisher = StreamFinisher::new(samples_tx, 42);
@@ -124,7 +124,7 @@ fn stream_finisher_reports_completed_channel() {
             assert_eq!(session, 42);
             done.send(StreamFinishStatus::Completed.into()).unwrap();
         }
-        StreamMessage::PreparedFrames { .. } => panic!("expected finish message"),
+        _ => panic!("expected finish message"),
     });
     let finisher = StreamFinisher::new(samples_tx, 42);
 
@@ -148,7 +148,7 @@ fn stream_finisher_reports_acknowledgement_timeout_separately_from_queue_backup(
             release_finish_rx.recv().unwrap();
             drop(done);
         }
-        StreamMessage::PreparedFrames { .. } => panic!("expected a finish message"),
+        _ => panic!("expected a finish message"),
     });
     let finisher = StreamFinisher::new(samples_tx, 42);
 

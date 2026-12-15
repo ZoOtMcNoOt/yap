@@ -80,6 +80,7 @@ fn two_capture_sessions_use_fresh_asr_ports_and_finish_each_once_in_fifo_order()
                         delivered.push((session, frame.samples.to_vec()));
                     }
                 }
+                StreamMessage::Replay { .. } => panic!("unexpected saved replay"),
                 StreamMessage::Finish { session, done } => {
                     delivered_for_worker
                         .lock()

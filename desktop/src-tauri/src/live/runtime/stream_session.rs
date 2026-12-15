@@ -120,7 +120,7 @@ impl SessionStream {
         )
     }
 
-    fn start_with_event_sink(
+    pub(super) fn start_with_event_sink(
         inference: LiveInferenceBundle,
         session: u64,
         active_session: Arc<AtomicU64>,
@@ -144,16 +144,6 @@ impl SessionStream {
             worker: Some(worker),
             model_warmup,
         }
-    }
-
-    #[cfg(test)]
-    pub(super) fn start_with_event_sink_for_test(
-        inference: LiveInferenceBundle,
-        session: u64,
-        active_session: Arc<AtomicU64>,
-        events: Box<dyn LiveStreamEventSink>,
-    ) -> Self {
-        Self::start_with_event_sink(inference, session, active_session, events, None)
     }
 
     pub(super) fn retarget(&self, session: u64) {
@@ -390,6 +380,16 @@ impl StreamWorker {
                         return;
                     }
                 }
+            }
+            StreamMessage::Replay { run, done } => {
+                let result = if self.active_stream_session == 0
+                    && self.active_session.load(Ordering::Acquire) == 0
+                {
+                    run(&mut self.engine, self.language.primary_language_bcp47())
+                } else {
+                    Err("Stop dictation before transcribing a recording.".into())
+                };
+                let _ = done.send(result);
             }
             StreamMessage::Finish { session, done } => {
                 if self.active_stream_session == session {

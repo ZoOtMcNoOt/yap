@@ -10,7 +10,14 @@ use crate::stt::error::SttError;
 const SAMPLE_RATE: i32 = 16_000;
 const TAIL_SILENCE: Duration = Duration::from_millis(1500);
 
+pub(crate) type SavedReplay =
+    Box<dyn FnOnce(&mut LiveStreamEngine, &str) -> Result<String, String> + Send>;
+
 pub(crate) enum StreamMessage {
+    Replay {
+        run: SavedReplay,
+        done: mpsc::Sender<Result<String, String>>,
+    },
     PreparedFrames {
         session: u64,
         frames: Vec<PreparedFrame>,
@@ -36,6 +43,7 @@ impl StreamMessage {
     fn session(&self) -> u64 {
         match self {
             Self::PreparedFrames { session, .. } | Self::Finish { session, .. } => *session,
+            Self::Replay { .. } => panic!("saved audio has no live session"),
         }
     }
 
@@ -43,7 +51,7 @@ impl StreamMessage {
     fn prepared_frames(&self) -> &[PreparedFrame] {
         match self {
             Self::PreparedFrames { frames, .. } => frames,
-            Self::Finish { .. } => &[],
+            Self::Finish { .. } | Self::Replay { .. } => &[],
         }
     }
 
@@ -53,7 +61,7 @@ impl StreamMessage {
             Self::PreparedFrames { frames, .. } => {
                 frames.first().map(|frame| frame.metadata.start_ms)
             }
-            Self::Finish { .. } => None,
+            Self::Finish { .. } | Self::Replay { .. } => None,
         }
     }
 }

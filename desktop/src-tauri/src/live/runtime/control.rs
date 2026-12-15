@@ -1,5 +1,6 @@
 use std::{sync::atomic::Ordering, time::Duration};
 
+use super::super::stream::{LiveStreamEngine, StreamMessage};
 use super::{
     inference::LiveInferenceBundle, log_worker_shutdown_errors, LiveRuntime, ModelMutationLease,
     StartIntent,
@@ -134,15 +135,14 @@ impl LiveRuntime {
     pub(crate) fn with_replay_engine(
         &self,
         language: &str,
-        cancelled: impl Fn() -> bool,
-        decode: impl FnOnce(
-            &mut super::super::stream::LiveStreamEngine,
-            &dyn Fn() -> bool,
-        ) -> Result<String, String>,
+        cancelled: impl Fn() -> bool + Send + 'static,
+        decode: impl FnOnce(&mut LiveStreamEngine, &dyn Fn() -> bool) -> Result<String, String>
+            + Send
+            + 'static,
     ) -> Result<String, String> {
         let busy = "Stop dictation or wait for the local model to finish updating.";
         let _operation = self.transition.try_begin_replay().ok_or(busy)?;
-        {
+        let sender = {
             let mut inner = self.inner.lock().expect("live runtime poisoned");
             if inner.is_capturing()
                 || inner.recording_is_present()
@@ -150,31 +150,58 @@ impl LiveRuntime {
             {
                 return Err(busy.into());
             }
-            inner.retire_stream();
             inner.mark_used();
-        }
-        let interrupted = || cancelled() || self.transition.replay_interrupted();
+            inner.replay_sender()?
+        };
+        let transition = self.transition.clone();
+        let interrupted = move || cancelled() || transition.replay_interrupted();
         let stopped = "Transcription stopped. Your recording is unchanged.";
         if interrupted() {
             return Err(stopped.into());
         }
+        let language = language.to_owned();
+        let replay = move |engine: &mut LiveStreamEngine,
+                           primary: &str,
+                           interrupted: &dyn Fn() -> bool| {
+            if primary != language || engine.language_bcp47() != primary {
+                return Err("Primary language changed. Reopen the recording and try again.".into());
+            }
+            if interrupted() {
+                return Err(stopped.into());
+            }
+            engine.reset();
+            let result = decode(engine, interrupted);
+            engine.reset();
+            if interrupted() {
+                return Err(stopped.into());
+            }
+            result
+        };
+
+        if let Some(sender) = sender {
+            // The live worker owns the recognizer between dictations. Keep the
+            // replay gate until it has reset the engine, including on cancellation.
+            let (done, result) = std::sync::mpsc::channel();
+            sender
+                .try_send(StreamMessage::Replay {
+                    run: Box::new(move |engine, primary| replay(engine, primary, &interrupted)),
+                    done,
+                })
+                .map_err(|_| busy)?;
+            return result.recv().map_err(|_| stopped)?;
+        }
+
         self.request_model_warmup()?;
         let mut lease = self
             .model_warmup
-            .wait_cancellable(interrupted)?
+            .wait_cancellable(&interrupted)?
             .ok_or(stopped)?;
         let bundle = lease.value_mut();
-        if bundle.primary_language_bcp47 != language {
-            return Err("Primary language changed. Reopen the recording and try again.".into());
-        }
-        let engine = &mut bundle.engine;
-        engine.reset();
-        let result = decode(engine, &interrupted);
-        engine.reset();
-        if interrupted() {
-            return Err(stopped.into());
-        }
-        result
+        replay(
+            &mut bundle.engine,
+            &bundle.primary_language_bcp47,
+            &interrupted,
+        )
     }
 
     pub fn unload_if_idle(&self, threshold: Duration) {

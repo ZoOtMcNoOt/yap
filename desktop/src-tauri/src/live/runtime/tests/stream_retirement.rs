@@ -62,3 +62,38 @@ fn idle_cleanup_does_not_join_a_still_stalled_recognizer() {
     assert_eq!(inner.reap_retiring_stream_for_test(), Ok(()));
     assert!(!inner.has_retiring_stream_for_test());
 }
+
+#[test]
+fn idle_replay_uses_the_worker_and_releases_the_gate_on_error_or_disconnect() {
+    let runtime = LiveRuntime::new();
+    let (sender, receiver) = mpsc::sync_channel(1);
+    let worker = std::thread::spawn(move || {
+        for reply in [true, false] {
+            let StreamMessage::Replay { done, .. } =
+                receiver.recv_timeout(Duration::from_secs(5)).unwrap()
+            else {
+                panic!("expected a replay request")
+            };
+            if reply {
+                done.send(Err("recording changed".into())).unwrap();
+            }
+        }
+    });
+    runtime
+        .inner
+        .lock()
+        .unwrap()
+        .set_stream_for_test(SessionStream::from_channel_for_test(1, sender, worker));
+    let replay = |cancelled| {
+        runtime.with_replay_engine(
+            "en-US",
+            move || cancelled,
+            |_, _| panic!("no installed model"),
+        )
+    };
+    assert!(replay(true).unwrap_err().contains("stopped"));
+    assert_eq!(replay(false).unwrap_err(), "recording changed");
+    assert!(replay(false).unwrap_err().contains("stopped"));
+    assert!(!runtime.transition.replay_active());
+    runtime.shutdown();
+}
