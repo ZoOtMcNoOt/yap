@@ -4,7 +4,7 @@ use time::OffsetDateTime;
 
 use crate::audio::recording;
 
-use super::super::artifacts::committed_session_output_path;
+use super::super::artifacts::committed_session_output;
 use super::super::mutation_ownership::session_mutation_ownership;
 use super::evidence::physical_entry_exists;
 use super::intent::{
@@ -47,7 +47,7 @@ pub(in crate::live::recordings) fn delete_saved_live_session_in_dir(
         .find(|capture| capture.manifest.session_id == session_id)
         .ok_or_else(|| "Live recording is not a hash-valid committed Yap session.".to_string())?;
     let expected_output = admit_expected_artifact_identity(
-        &committed_session_output_path(dir, capture),
+        &committed_session_output(dir, capture).path,
         &expected_output_path,
     )?;
     let expected_commit = admit_expected_artifact_identity(

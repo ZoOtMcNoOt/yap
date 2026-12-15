@@ -36,8 +36,9 @@ pub(super) fn save_unavailable_capture_transcript_to_dir(
         .map_err(|error| format!("Failed to save live transcript: {error}"))?;
     let output_path = stable_existing_path_string(&transcript_path);
     let warning = combine_warning(
-        view.transcription_degraded
-            .then_some(TRANSCRIPT_DEGRADED_WARNING.to_string()),
+        view.completed_final_text()
+            .is_none()
+            .then(|| "Live transcript may be incomplete.".to_string()),
         AUDIO_SAVE_FAILED_WARNING,
     );
     Ok(Some(SavedLiveSession {
@@ -150,19 +151,21 @@ where
     )
     .map_err(|error| format!("Failed to save live transcript: {error}"))?;
 
+    let transcription_degraded = view.completed_final_text().is_none()
+        || capture
+            .committed
+            .as_ref()
+            .is_some_and(|capture| capture.has_capture_gaps);
     let warning = with_capture_warning(
         None,
-        view.transcription_degraded,
+        capture.committed.is_some() && transcription_degraded,
         capture.committed.as_ref(),
     );
     let created_at_ms = unix_millis_now()?;
     let output_path = stable_existing_path_string(&transcript_path);
     let status = if capture.status == recording::CaptureStatus::Partial
         || warning.is_some()
-        || view
-            .final_text
-            .as_deref()
-            .is_none_or(|text| text.trim().is_empty())
+        || transcription_degraded
     {
         ResultStatus::Partial
     } else {

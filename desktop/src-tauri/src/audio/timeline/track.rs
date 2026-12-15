@@ -31,6 +31,12 @@ impl Timeline {
         }
     }
 
+    pub(crate) fn has_gaps(&self, track_id: &TrackId) -> bool {
+        self.tracks
+            .get(track_id)
+            .is_some_and(|state| state.last_gap_generation.is_some())
+    }
+
     #[cfg(test)]
     pub(crate) fn retained_metadata_count(&self) -> usize {
         self.tracks.len()

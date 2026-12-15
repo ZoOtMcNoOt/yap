@@ -4,6 +4,7 @@ use std::path::Path;
 use time::OffsetDateTime;
 
 use crate::audio::recording;
+use crate::audio::results::ResultStatus;
 
 use super::deletion::{
     delete_committed_session_in_dir_with_publication_barrier_while_owned,
@@ -16,7 +17,7 @@ use super::recovery::{
 use super::retention::committed_meeting_is_expired;
 use super::transcripts::stable_existing_path_string;
 use super::{
-    committed_at_ms, committed_session_output_path, LiveHistorySourceCatalog, SavedLiveSession,
+    committed_at_ms, committed_session_output, LiveHistorySourceCatalog, SavedLiveSession,
     SavedLiveSessionCatalog,
 };
 
@@ -129,14 +130,14 @@ fn list_history_sources_from_dir_at_while_owned(
         .map(|committed| {
             let name = format!("live-{}", committed.manifest.session_id);
             let audio = dir.join(&committed.manifest.audio_file);
-            let output = committed_session_output_path(dir, &committed);
+            let output = committed_session_output(dir, &committed);
             let id = committed.manifest.session_id.as_str();
             let mut warning = pending
                 .session_warnings
                 .get(id)
                 .or_else(|| retention_warnings.get(id))
                 .cloned();
-            if output == audio
+            if output.path == audio
                 && dir.join(format!("{name}.txt"))
                     .symlink_metadata()
                     .is_ok_and(|metadata| metadata.is_file())
@@ -150,9 +151,13 @@ fn list_history_sources_from_dir_at_while_owned(
                 session_id: committed.manifest.session_id.to_string(),
                 name,
                 source_path: stable_existing_path_string(&audio),
-                output_path: stable_existing_path_string(&output),
+                output_path: stable_existing_path_string(&output.path),
                 created_at_ms: committed_at_ms(&committed.manifest.committed_at_utc),
-                warning: super::with_capture_warning(warning, false, Some(&committed)),
+                warning: super::with_capture_warning(
+                    warning,
+                    output.transcript_status == Some(ResultStatus::Partial),
+                    Some(&committed),
+                ),
                 capture_commit_path: Some(stable_existing_path_string(&dir.join(format!(
                     "live-{}.commit.json",
                     committed.manifest.session_id

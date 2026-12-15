@@ -81,6 +81,10 @@ impl SpeakerResultRevision {
 }
 
 impl TranscriptResultRevision {
+    pub(crate) fn status(&self) -> ResultStatus {
+        self.status
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         session_id: SessionId,

@@ -191,6 +191,33 @@ fn unfinished_recognition_preserves_actual_words_as_partial() {
     .unwrap();
     assert_eq!(revision["status"], "partial");
     assert!(completed_transcript_text(&view).is_none());
+    assert_eq!(saved.warning.as_deref(), Some(TRANSCRIPT_DEGRADED_WARNING));
+    let restored = list_session_files_from_dir(&dir).unwrap().pop().unwrap();
+    assert_eq!(restored.warning, saved.warning);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn timed_out_final_text_keeps_its_warning_after_catalog_reload() {
+    let dir = test_dir("timed-out-final-text");
+    let session = SessionId::new("s-timed-out-final-text").unwrap();
+    let mut recording = StreamingRecording::create(&dir, session).unwrap();
+    recording.append_pcm16(&[1, 0]).unwrap();
+    let capture = recording.finalize().unwrap();
+    let mut view = live_view(Some("Last known words."), None);
+    view.transcription_degraded = true;
+    let saved = save_finalized_capture_to_dir(&dir, &view, Some(capture), &[])
+        .unwrap()
+        .unwrap();
+
+    let restored = list_session_files_from_dir(&dir).unwrap().pop().unwrap();
+    assert!(restored.output_path.ends_with(".txt"));
+    assert_eq!(restored.output_path, saved.output_path);
+    assert_eq!(
+        restored.warning.as_deref(),
+        Some(TRANSCRIPT_DEGRADED_WARNING)
+    );
+    assert_eq!(restored.warning, saved.warning);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -225,7 +252,7 @@ fn header_only_live_capture_preserves_existing_text_without_fabricating_audio() 
 
     let saved = save_finalized_capture_to_dir(
         &dir,
-        &live_view(Some("keep this transcript"), None),
+        &live_view(None, Some("keep this transcript")),
         Some(capture),
         &[],
     )
@@ -235,11 +262,10 @@ fn header_only_live_capture_preserves_existing_text_without_fabricating_audio() 
     assert_eq!(saved.session_id, session.as_str());
     assert_eq!(saved.source_path, saved.output_path);
     assert!(saved.capture_commit_path.is_none());
-    assert!(saved
-        .warning
-        .as_deref()
-        .unwrap_or_default()
-        .contains("no PCM audio"));
+    let warning = saved.warning.unwrap();
+    assert!(warning.contains("no PCM audio"));
+    assert!(warning.contains("may be incomplete"));
+    assert!(!warning.contains("Audio was saved"));
     assert_eq!(
         std::fs::read_to_string(dir.join(format!("live-{session}.txt"))).unwrap(),
         "keep this transcript\n"
@@ -635,10 +661,12 @@ fn transcript_revisions_are_create_new_and_monotonic() {
         &manifest.capture_sidecar_sha256,
         &transcript_receipt,
         "first",
-        ResultStatus::Complete,
+        ResultStatus::Partial,
         &[],
     )
     .unwrap();
+    let first = list_session_files_from_dir(&dir).unwrap().pop().unwrap();
+    assert_eq!(first.warning.as_deref(), Some(TRANSCRIPT_DEGRADED_WARNING));
     let first_path = transcript_revision_path(&dir, &session, 1);
     let mut legacy: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&first_path).unwrap()).unwrap();
@@ -678,6 +706,7 @@ fn transcript_revisions_are_create_new_and_monotonic() {
     let sessions = list_session_files_from_dir(&dir).unwrap();
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].output_path, text_path.display().to_string());
+    assert_eq!(sessions[0].warning, None);
     std::fs::remove_dir_all(dir).ok();
 }
 
@@ -696,7 +725,7 @@ fn highest_corrupt_revision_does_not_fall_back_to_a_valid_lower_revision() {
         &manifest.capture_sidecar_sha256,
         &receipt,
         "first",
-        ResultStatus::Complete,
+        ResultStatus::Partial,
         &[],
     )
     .unwrap();
@@ -719,6 +748,9 @@ fn highest_corrupt_revision_does_not_fall_back_to_a_valid_lower_revision() {
     ));
     let saved = list_session_files_from_dir(&dir).unwrap().pop().unwrap();
     assert_eq!(saved.output_path, saved.source_path);
+    let warning = saved.warning.unwrap();
+    assert!(warning.contains("could not verify"));
+    assert!(!warning.contains(TRANSCRIPT_DEGRADED_WARNING));
     std::fs::remove_dir_all(dir).ok();
 }
 

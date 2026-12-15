@@ -13,10 +13,7 @@ pub(crate) fn transcript_text(view: &live::state::LiveSessionView) -> Option<Str
 }
 
 pub(crate) fn completed_transcript_text(view: &live::state::LiveSessionView) -> Option<String> {
-    view.final_text
-        .as_deref()
-        .map(clean_transcript_text)
-        .filter(|text| !text.is_empty())
+    view.completed_final_text().map(clean_transcript_text)
 }
 
 pub(crate) fn clean_transcript_text(text: &str) -> String {

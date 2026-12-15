@@ -120,10 +120,7 @@ impl From<&LiveSessionView> for LiveOverlayView {
             capture_mode: view.capture_mode,
             active_capture_mode: view.active_capture_mode,
             level: view.level,
-            has_final_text: view
-                .final_text
-                .as_deref()
-                .is_some_and(|text| !text.trim().is_empty()),
+            has_final_text: view.completed_final_text().is_some(),
             error: view.error.clone(),
             delivery: view.delivery.clone(),
         }
@@ -143,6 +140,12 @@ impl From<&LiveSessionView> for LiveLevelView {
 }
 
 impl LiveSessionView {
+    pub(crate) fn completed_final_text(&self) -> Option<&str> {
+        self.final_text
+            .as_deref()
+            .filter(|text| !self.transcription_degraded && !text.trim().is_empty())
+    }
+
     pub(crate) fn has_feedback(&self) -> bool {
         self.error.is_some() || self.delivery.is_some()
     }

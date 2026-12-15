@@ -132,7 +132,7 @@ pub(super) fn run_capture_worker(
                 ));
             }
         },
-        move |message| spawn_stream_crash_handler(app, runtime, session, message),
+        |message| spawn_stream_crash_handler(app.clone(), runtime.clone(), session, message),
     );
     if let Ok(mut coordinator) = coordinator.lock() {
         for outcome in coordinator.outcomes() {
@@ -147,6 +147,11 @@ pub(super) fn run_capture_worker(
             ));
         }
         coordinator.handoff_recording_completion();
+        // The last queued microphone loss may only reach the timeline at handoff.
+        if coordinator.has_capture_gaps() && runtime.is_session_current(session) {
+            app.state::<LiveSessionState>()
+                .mark_transcription_degraded();
+        }
     };
 }
 

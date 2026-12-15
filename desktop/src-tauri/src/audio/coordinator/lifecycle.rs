@@ -106,6 +106,10 @@ impl Coordinator {
         self.close_frame_sinks();
     }
 
+    pub(crate) fn has_capture_gaps(&self) -> bool {
+        self.timeline.has_gaps(&self.track_id)
+    }
+
     fn finish_pending_recording_losses(&mut self) {
         if self.capture_config.is_some() {
             if let Err(error) = self.apply_losses_through(u64::MAX) {

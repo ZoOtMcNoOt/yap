@@ -71,6 +71,7 @@ fn reserved_recording_session_is_canonical_for_worker_frames_gaps_and_commit() {
         )
         .unwrap();
     coordinator.lock().unwrap().handoff_recording_completion();
+    assert!(coordinator.lock().unwrap().has_capture_gaps());
     recording
         .append_language_evidence(
             LiveLanguageEvidence::try_new(
@@ -149,7 +150,10 @@ fn reserved_recording_session_is_canonical_for_worker_frames_gaps_and_commit() {
     );
     assert_eq!(
         reopened.sessions[0].warning.as_deref(),
-        Some("Some microphone audio is missing from this recording.")
+        Some(concat!(
+            "Live transcript may be incomplete. Audio was saved. ",
+            "Some microphone audio is missing from this recording."
+        ))
     );
 
     std::fs::remove_dir_all(directory).unwrap();

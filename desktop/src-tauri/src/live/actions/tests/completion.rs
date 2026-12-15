@@ -310,3 +310,38 @@ fn partial_transcript_does_not_synthesize_input() {
     assert_eq!(effects.injection, Ok(None));
     assert_eq!(effects.save, Ok(()));
 }
+
+#[test]
+fn degraded_final_words_stay_available_for_save_without_replacing_paste_last() {
+    use crate::live::state::LiveCaptureMode;
+    let state = LiveSessionState::new(LiveSettings::default());
+    state
+        .remember_completed_transcript("Previous complete result.")
+        .unwrap();
+    state
+        .try_begin_local_start(LiveCaptureMode::Toggle)
+        .unwrap();
+    state
+        .try_begin_listening_from_armed(Default::default())
+        .unwrap();
+    state.update_final("Earlier segment.");
+    state.try_begin_saving(true).unwrap();
+    let view = state.mark_transcription_degraded();
+
+    let effects = run_completion_effects_with(
+        &view,
+        |text| {
+            state.remember_completed_transcript(text).unwrap();
+        },
+        |_| -> Result<(), String> { panic!("incomplete words must not reach the clipboard") },
+        || Ok(crate::live::recordings::transcript_text(&view)),
+    );
+
+    assert_eq!(effects.injection, Ok(None));
+    assert_eq!(effects.save.unwrap().as_deref(), Some("Earlier segment."));
+    assert_eq!(
+        state.last_completed_transcript().unwrap().text.as_ref(),
+        "Previous complete result."
+    );
+    assert!(!LiveOverlayView::from(&state.finish_saving()).has_final_text);
+}
