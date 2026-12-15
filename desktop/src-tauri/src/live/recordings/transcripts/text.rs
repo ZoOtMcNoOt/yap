@@ -17,18 +17,18 @@ pub(crate) fn completed_transcript_text(view: &live::state::LiveSessionView) -> 
 }
 
 pub(crate) fn clean_transcript_text(text: &str) -> String {
-    let mut cleaned = text
-        .split_whitespace()
-        .map(fix_word_casing)
+    text.split_whitespace()
+        .map(clean_word)
         .collect::<Vec<_>>()
-        .join(" ");
-    while cleaned.contains("..") {
-        cleaned = cleaned.replace("..", ".");
-    }
-    cleaned
+        .join(" ")
 }
 
-pub(in crate::live::recordings) fn fix_word_casing(word: &str) -> String {
+fn clean_word(word: &str) -> String {
+    // Remove a doubled full stop after a word, preserving ellipses, ranges and paths.
+    let word = match word.strip_suffix("..") {
+        Some(stem) if stem.ends_with(char::is_alphabetic) => &word[..word.len() - 1],
+        _ => word,
+    };
     let mut chars = word.chars();
     let (Some(first), Some(second), Some(third)) = (chars.next(), chars.next(), chars.next())
     else {
