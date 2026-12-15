@@ -25,6 +25,8 @@ pub(crate) mod language_confirmation;
 mod language_label_corrections;
 mod lifecycle;
 mod native_import_dispatcher;
+mod original_word;
+pub(crate) use original_word::OriginalWordPosition;
 mod playback;
 mod state;
 

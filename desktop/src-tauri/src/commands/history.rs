@@ -192,7 +192,7 @@ pub(crate) async fn history_speaker_transcript(
 }
 
 #[tauri::command]
-pub(crate) async fn history_choose_speaker_playback(
+pub(crate) async fn history_choose_original_playback(
     window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     owner: tauri::State<'_, HistoryCatalogOwner>,
@@ -210,7 +210,7 @@ pub(crate) async fn history_choose_speaker_playback(
         return Ok(SpeakerPlaybackChoice::Retryable);
     };
     tauri::async_runtime::spawn_blocking(move || {
-        app.state::<RecordingJobs>().choose_speaker_playback(
+        app.state::<RecordingJobs>().choose_original_playback(
             crate::media_protocol::SpeakerPlaybackBinding {
                 session_id: identity.session_id,
                 output_path: identity.output_path,
@@ -230,6 +230,42 @@ pub(crate) async fn history_choose_speaker_playback(
     })
     .await
     .or(Ok(SpeakerPlaybackChoice::Retryable))
+}
+
+#[tauri::command]
+pub(crate) async fn history_original_word_position(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    owner: tauri::State<'_, HistoryCatalogOwner>,
+    identity: NativeHistoryIdentity,
+    playback_path: String,
+    source_result_sha256: String,
+    word_index: u32,
+) -> Result<Option<crate::jobs::commands::OriginalWordPosition>, JobCommandError> {
+    ensure_history_authorized(&window)?;
+    if !valid_native_identity(&identity)
+        || identity.origin != HistoryOrigin::Remote
+        || source_result_sha256.len() != 64
+        || playback_path.len() > 256
+    {
+        return Ok(None);
+    }
+    let Ok(permit) = owner.playback_proof_gate.clone().try_acquire_owned() else {
+        return Ok(None);
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let _permit = permit;
+        app.state::<RecordingJobs>().original_word_position(
+            &identity.session_id,
+            &identity.output_path,
+            &source_result_sha256,
+            &playback_path,
+            word_index,
+            &app.state::<crate::media_protocol::MediaOwner>(),
+        )
+    })
+    .await
+    .or(Ok(None))
 }
 
 #[tauri::command]

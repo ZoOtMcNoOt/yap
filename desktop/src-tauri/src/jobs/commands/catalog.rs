@@ -14,9 +14,9 @@ use crate::{
     },
 };
 
-struct SourceBoundPublishedResult {
-    bundle: remote::PublishedRemoteResultBundle,
-    request: CreateRecordingJobRequest,
+pub(super) struct SourceBoundPublishedResult {
+    pub(super) bundle: remote::PublishedRemoteResultBundle,
+    pub(super) request: CreateRecordingJobRequest,
     source_path: std::path::PathBuf,
 }
 
@@ -332,7 +332,7 @@ impl RecordingJobs {
         Ok(Some((published, speaker_result)))
     }
 
-    pub(crate) fn choose_speaker_playback(
+    pub(crate) fn choose_original_playback(
         &self,
         binding: crate::media_protocol::SpeakerPlaybackBinding,
         pick: impl FnOnce(&'static str) -> Result<Option<std::path::PathBuf>, ()>,
@@ -343,6 +343,13 @@ impl RecordingJobs {
             self.load_speaker_source(&binding.session_id, &binding.output_path)
                 .map_err(|_| ChosenWavError::Retryable)?
                 .map(|(published, _)| published)
+                .or_else(|| {
+                    self.original_word_source(
+                        &binding.session_id,
+                        &binding.output_path,
+                        &binding.result_sha256,
+                    )
+                })
                 .filter(|published| published.bundle.result_sha256 == binding.result_sha256)
                 .ok_or(ChosenWavError::Unavailable)?
                 .selectable_playback()
@@ -484,7 +491,7 @@ impl RecordingJobs {
         }))
     }
 
-    fn load_source_bound_published_result(
+    pub(super) fn load_source_bound_published_result(
         &self,
         record: &RecordingJobRecord,
     ) -> Result<SourceBoundPublishedResult, ()> {
