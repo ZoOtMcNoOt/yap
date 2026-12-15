@@ -1,0 +1,28 @@
+# Recover words from a saved dictation
+
+## What changed
+
+After [a shortcut released during model loading](stop-to-saved-transcript.md#first-shortcut-after-repair), Home kept 127,082 frames of mono 16 kHz PCM. The [original menu](incomplete-dictation.md#when-only-audio-survives) could open or export the audio. Recovering words took a separate profiler.
+
+Choose **Transcribe on this device…** from the saved recording’s menu. Check the recording name and the current primary language, then choose **Transcribe**. The confirmation adds a step over immediate transcription so the user can check both choices before starting inference. It follows the [recording and language comparisons](incomplete-dictation.md#when-only-audio-survives). Cancel has initial focus.
+
+Read the preview or choose **Copy transcript** before closing it. The preview is temporary. It does not update Paste Last, save an alternate transcript, change an accepted correction or replace any source file. The action is for saved live dictations with audio alone or a warning. Imported media, meetings and uncommitted partial files have separate workflows.
+
+## Repeat the check
+
+1. Use a disposable profile with the verified Nemotron 3.5 0.6B 1120 ms INT8 model, en-US and the three files from the preloaded audio-only run. Keep independent copies of the WAV, sidecar and commit manifest. Block external networking. Start the desktop app with Home showing one saved recording.
+2. Open that row’s menu, check the name and language, confirm and time to the first visible preview. Compare against the 23 reference words of LibriSpeech 2086-149220-0033 ignoring case, punctuation and repeated spaces. Close and repeat in the same process.
+3. On the disposable copy only, flip one byte near the end of the WAV after confirmation opens. Expect a verification error with no preview. Restore that byte and compare the complete directory to the originals.
+4. From `desktop`, run `pnpm test:e2e workspace-acceptance.spec.ts -g "offline saved dictation"`. From `desktop/src-tauri`, run `cargo test --locked --lib replay`. These checks use simulated UI responses and real temporary PCM files respectively.
+
+## Results and limits
+
+**Software verified on Linux, December 15, 2026.** With only loopback available, two fresh WebKitGTK development launches recovered all 23 [reference words](../../../server/model-pools.lock.json) in 17.634 and 27.495 seconds. A repeat in the second process took 13.181 seconds and matched the same words. Timings include WebDriver polling on a shared CPU. The sample comes from virtual input. Repeating one clip cannot establish a population error rate or a latency target.
+
+In the second launch the X11 clipboard was empty after recognition. Pressing Enter on **Copy transcript** put exactly the preview text on the clipboard, read independently through GTK. The changed WAV produced a verification error with no text after 22.458 seconds. The reader hashes during inference, so rejection of a changed last byte can take a full decode. Both launches finished with only the three original files, byte-identical after reversing the deliberate test edit.
+
+The locked Rust library run passed 1,496 tests with 12 ignored. It covered final partial chunks, cancellation, corruption and priority for live capture. All five selected browser checks passed, including the three new recovery cases.
+
+The [native reader](../../../desktop/src-tauri/src/commands/replay.rs) resolves a session in the app’s recording directory. It checks the selected manifest, the sidecar and the digest of the bytes actually used, including the final short chunk. A queued live request interrupts the replay between model operations. Cancel discards any late result. An in-progress inference call can still take time to return.
+
+The [640 × 480 Chromium checks](../../../desktop/tests/e2e/workspace-acceptance.spec.ts) passed for keyboard confirmation, explicit copy, focus return, cancellation with a late response and disabled recognition. The browser uses a simulated recognizer and clipboard permissions. Installed desktop checks, physical input under sustained load and clipboard checks on other platforms remain open.

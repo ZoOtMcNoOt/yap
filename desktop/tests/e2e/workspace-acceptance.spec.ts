@@ -498,6 +498,66 @@ test("a saved recording without text can be copied offline from the keyboard aft
   ]);
 });
 
+async function openReplay(page: Page, replay?: "pending" | "modelMissing") {
+  await installWorkspaceAcceptanceBridge(page, { maintenance: "audioOnly", serverState: "offline", replay });
+  await page.setViewportSize({ width: 640, height: 480 });
+  await page.goto("/");
+  const title = await maintenanceTitle(page, 10);
+  const actions = page.getByRole("button", { name: `Actions for ${title}`, exact: true });
+  await actions.focus();
+  await page.keyboard.press("Enter");
+  const menu = page.getByRole("menuitem", { name: "Transcribe on this device…" });
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("t");
+  await expect(menu).toBeFocused();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Transcribe on this device" });
+  await expect(dialog).toContainText(`${title} · en-US`);
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+  expect((await calls(page)).some(call => call.command === "transcribe_saved_dictation")).toBe(false);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  return actions;
+}
+
+test("offline saved dictation previews the selected recording and copies only on request", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const actions = await openReplay(page);
+  const preview = page.getByRole("textbox", { name: "Transcript preview" });
+  await expect(preview).toHaveValue("Words recovered from the selected recording.");
+  const request = (await calls(page)).filter(call => call.command === "transcribe_saved_dictation");
+  expect(request).toEqual([{ command: "transcribe_saved_dictation", args: {
+    sessionId: "saved-1", language: "en-US", expectedFingerprint: "source-1", requestId: expect.any(Number),
+  } }]);
+  await page.getByRole("button", { name: "Copy transcript", exact: true }).click();
+  await expect(page.getByText("Transcript copied", { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await preview.inputValue());
+  await page.keyboard.press("Escape");
+  await expect(actions).toBeFocused();
+  await expect(page.getByText("Saved audio", { exact: true })).toBeVisible();
+});
+
+test("offline saved dictation cancels only the active preview and ignores a late result", async ({ page }) => {
+  const actions = await openReplay(page, "pending");
+  await expect(page.getByText("Transcribing saved audio…")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(actions).toBeFocused();
+  await expect.poll(async () => (await calls(page)).filter(c => c.command === "cancel_saved_dictation").length).toBe(1);
+  const invoked = await calls(page);
+  const request = invoked.find(c => c.command === "transcribe_saved_dictation")!.args as { requestId: number };
+  expect(invoked.find(c => c.command === "cancel_saved_dictation")!.args).toEqual({ requestId: request.requestId });
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText("Saved audio", { exact: true })).toBeVisible();
+});
+
+test("offline saved dictation keeps the original accessible if the model is disabled", async ({ page }) => {
+  const actions = await openReplay(page, "modelMissing");
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText("Enable on-device dictation");
+  await expect(page.getByRole("button", { name: "Copy transcript", exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(actions).toBeFocused();
+});
+
 test("partial recovery failures retain the artifact and retry the native identity", async ({ page }) => {
   await installWorkspaceAcceptanceBridge(page, { maintenance: "transcript" });
   await page.goto("/");

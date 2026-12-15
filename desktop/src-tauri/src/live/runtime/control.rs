@@ -134,7 +134,56 @@ impl LiveRuntime {
         })
     }
 
+    pub(crate) fn with_replay_engine(
+        &self,
+        language: &str,
+        cancelled: impl Fn() -> bool,
+        decode: impl FnOnce(
+            &mut super::super::stream::LiveStreamEngine,
+            &dyn Fn() -> bool,
+        ) -> Result<String, String>,
+    ) -> Result<String, String> {
+        let busy = "Stop dictation or wait for the local model to finish updating.";
+        let _operation = self.transition.try_begin_replay().ok_or(busy)?;
+        {
+            let mut inner = self.inner.lock().expect("live runtime poisoned");
+            if inner.is_capturing()
+                || inner.recording_is_present()
+                || self.model_mutation_active.load(Ordering::Acquire)
+            {
+                return Err(busy.into());
+            }
+            inner.retire_stream();
+            inner.mark_used();
+        }
+        let interrupted = || cancelled() || self.transition.replay_interrupted();
+        let stopped = "Transcription stopped. Your recording is unchanged.";
+        if interrupted() {
+            return Err(stopped.into());
+        }
+        self.request_model_warmup()?;
+        let mut lease = self
+            .model_warmup
+            .wait_cancellable(interrupted)?
+            .ok_or(stopped)?;
+        let bundle = lease.value_mut();
+        if bundle.primary_language_bcp47 != language {
+            return Err("Primary language changed. Reopen the recording and try again.".into());
+        }
+        let engine = &mut bundle.engine;
+        engine.reset();
+        let result = decode(engine, &interrupted);
+        engine.reset();
+        if interrupted() {
+            return Err(stopped.into());
+        }
+        result
+    }
+
     pub fn unload_if_idle(&self, threshold: Duration) {
+        if self.transition.replay_active() {
+            return;
+        }
         self.run_stop_lifecycle(|| {
             let mut inner = self.inner.lock().expect("live runtime poisoned");
             if inner.is_idle_for(threshold) {
