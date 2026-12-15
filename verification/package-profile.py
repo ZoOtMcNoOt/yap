@@ -51,7 +51,8 @@ def check_local_dictation(action, profile):
 def check_profile_settings(action, profile):
     registration = json.loads((PREPARED / "server-settings.json").read_bytes())
     files = {
-        profile / "primary-language.json": {"schemaVersion": 1, "languageBcp47": "en-AU"},
+        # Persist a non-default locale the offline recognizer can load after repair.
+        profile / "primary-language.json": {"schemaVersion": 1, "languageBcp47": "en-GB"},
         profile / "server-settings.json": registration,
         profile / "organization-sign-out.json": True,
     }

@@ -106,20 +106,17 @@ impl LiveRuntime {
         Ok(lease)
     }
 
-    pub fn request_warm(&self, _app: tauri::AppHandle) -> Result<bool, String> {
-        if self.model_mutation_active.load(Ordering::Acquire) {
-            return Ok(false);
-        }
-        if self
-            .inner
-            .lock()
-            .expect("live runtime poisoned")
-            .has_running_stream()
-        {
+    pub(crate) fn request_warm(&self) -> Result<bool, String> {
+        let mut inner = self.inner.lock().expect("live runtime poisoned");
+        if self.model_mutation_active.load(Ordering::Acquire) || inner.has_running_stream() {
             return Ok(false);
         }
 
-        self.request_model_warmup()
+        // Setup can finish after the previous idle deadline. Start a fresh
+        // idle interval while excluding eviction and model mutation.
+        let started = self.request_model_warmup()?;
+        inner.mark_used();
+        Ok(started)
     }
 
     pub(super) fn request_model_warmup(&self) -> Result<bool, String> {
@@ -139,7 +136,6 @@ impl LiveRuntime {
             let mut inner = self.inner.lock().expect("live runtime poisoned");
             if inner.is_idle_for(threshold) {
                 inner.retire_stream();
-                drop(inner);
                 // Periodic lifecycle work must never wait for a native model
                 // loader or destructor. This cancels an active load or hands
                 // a ready bundle to the model-retirement worker.

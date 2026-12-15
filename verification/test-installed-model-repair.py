@@ -5,11 +5,12 @@ import hashlib
 import json
 import resource
 import signal
+import socket
 import subprocess
+import time
 from pathlib import Path
 
 import pyatspi
-
 from desktop_accessibility import has_text, saved_dictation_title, wait_for
 
 TOKEN_PREFIX_BYTES = 32 * 1024
@@ -74,8 +75,18 @@ def interrupt_token_repair(app, model, expected, prefix_digest):
     return stages[0]
 
 
-def check(phase, app):
-    offline = {entry.name for entry in Path("/sys/class/net").iterdir()} == {"lo"}
+def wait_for_recognizer(events, action):
+    deadline = time.monotonic() + 45
+    while time.monotonic() < deadline:
+        if b"live inference bundle loaded elapsed_ms=" in events.read():
+            print(f"{action} loaded the local recognizer before capture.", flush=True)
+            return
+        time.sleep(0.1)
+    raise RuntimeError(f"{action} did not warm the local recognizer")
+
+
+def check(phase, app, events):
+    offline = {name for _, name in socket.if_nameindex()} == {"lo"}
     if offline != (phase in ("damage", "relaunch")):
         raise RuntimeError(f"Unexpected network state for {phase}")
     profile = Path.home() / ".local/share/com.mcnatg1.yap"
@@ -110,9 +121,18 @@ def check(phase, app):
     if phase == "repair":
         if hashlib.sha256((model / "tokens.txt").read_bytes()).hexdigest() == expected["tokens.txt"]:
             raise RuntimeError("Online Repair must begin with damaged bytes")
+        events.seek(0, 2)
         press(button("Repair", model=True))
-    # Reinstall is offered only for Ready. Allow for native hash verification and the pinned transfer.
-    button("Reinstall", timeout=75, model=True)
+        button("Reinstall", timeout=75, model=True)
+        wait_for_recognizer(events, "Repair")
+    if phase == "relaunch":
+        wait_for_recognizer(events, "Offline launch")
+        press(button("Disable", model=True))
+        enable = button("Enable", model=True)
+        events.seek(0, 2)
+        press(enable)
+        button("Reinstall", model=True)
+        wait_for_recognizer(events, "Offline enable")
     wait_for("On-device dictation Ready", lambda node: has_text(node, "Ready") and in_model_row(node))
     button("Verify", model=True)
     if digests(model) != expected:
@@ -121,16 +141,21 @@ def check(phase, app):
 
 
 def run_installed(phase):
-    with subprocess.Popen(["/usr/bin/yap-desktop"]) as app:
-        try:
-            return check(phase, app)
-        finally:
-            if app.poll() is None:
-                app.terminate()
-                try:
-                    app.wait(timeout=8)
-                except subprocess.TimeoutExpired:
-                    app.kill()
+    # The package launch check has already created this profile. Ignore all
+    # earlier runs, including the process interrupted during token repair.
+    log = Path.home() / ".local/share/com.mcnatg1.yap/logs/yap.log"
+    with log.open("rb") as events:
+        events.seek(0, 2)
+        with subprocess.Popen(["/usr/bin/yap-desktop"]) as app:
+            try:
+                return check(phase, app, events)
+            finally:
+                if app.poll() is None:
+                    app.terminate()
+                    try:
+                        app.wait(timeout=8)
+                    except subprocess.TimeoutExpired:
+                        app.kill()
 
 
 def main():
