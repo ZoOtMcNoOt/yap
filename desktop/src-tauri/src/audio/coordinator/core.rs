@@ -36,7 +36,7 @@ pub struct Coordinator {
     #[cfg(test)]
     pub(super) revision_events: Vec<RevisionEvent>,
     #[cfg(test)]
-    pub(super) loss_pending_hook: Option<Arc<dyn Fn() + Send + Sync>>,
+    pub(super) pending_loss_wait: Option<Box<dyn FnMut(std::time::Duration) + Send + Sync>>,
 }
 
 impl Coordinator {
@@ -56,7 +56,7 @@ impl Coordinator {
             #[cfg(test)]
             revision_events: Vec::new(),
             #[cfg(test)]
-            loss_pending_hook: None,
+            pending_loss_wait: None,
         }
     }
 

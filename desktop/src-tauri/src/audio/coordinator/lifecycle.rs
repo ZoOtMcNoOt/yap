@@ -1,8 +1,5 @@
 use std::time::Duration;
 
-#[cfg(test)]
-use std::sync::Arc;
-
 use crate::audio::capture::CapturePacket;
 use crate::audio::frame::{PreparedFrame, TrackConfigurationRevision};
 use crate::audio::preprocess::LinearResampler;
@@ -188,11 +185,6 @@ impl Coordinator {
         &self.revision_events
     }
 
-    #[cfg(test)]
-    pub(super) fn set_loss_pending_hook_for_test(&mut self, hook: Arc<dyn Fn() + Send + Sync>) {
-        self.loss_pending_hook = Some(hook);
-    }
-
     fn frame_sink(&self, kind: SinkKind) -> Option<&BoundedSink<PreparedFrame>> {
         match kind {
             SinkKind::Recording => None,
@@ -209,11 +201,13 @@ impl Coordinator {
                     self.queue_loss(loss);
                 }
                 Ok(TryDrain::Pending) => {
+                    let delay = Duration::from_millis(1);
                     #[cfg(test)]
-                    if let Some(hook) = self.loss_pending_hook.take() {
-                        hook();
+                    if let Some(wait) = &mut self.pending_loss_wait {
+                        wait(delay);
+                        continue;
                     }
-                    std::thread::sleep(Duration::from_millis(1));
+                    std::thread::sleep(delay);
                 }
                 Ok(TryDrain::Empty) => return Ok(()),
                 Err(error) => return Err(format!("Capture loss timing failed: {error}")),
