@@ -291,6 +291,48 @@ fn cancelled_partial_capture_is_removed_from_recovery() {
 }
 
 #[test]
+fn live_text_preserves_ranges_paths_and_ellipses_after_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let session = SessionId::new("s-dictated-punctuation").unwrap();
+    let mut recording = StreamingRecording::create(dir.path(), session).unwrap();
+    recording.append_pcm16(&[1, 0]).unwrap();
+    let spoken = r"Wait...  Use 2..4 in ../notes or ..\notes. Then stop..";
+    let expected = r"Wait... Use 2..4 in ../notes or ..\notes. Then stop.";
+    let view = live_view(Some(spoken), None);
+    save_finalized_capture_to_dir(
+        dir.path(),
+        &view,
+        Some(recording.finalize().unwrap()),
+        &[finalized_segment(spoken)],
+    )
+    .unwrap();
+
+    let saved = list_session_files_from_dir(dir.path())
+        .unwrap()
+        .pop()
+        .unwrap();
+    let source = read_committed_live_transcript_correction_source_from_dir(
+        Path::new(&saved.output_path),
+        dir.path(),
+    )
+    .unwrap();
+    assert_eq!(source.text, expected);
+    assert_eq!(source.segments[0].text, expected);
+    assert_eq!(completed_transcript_text(&view).as_deref(), Some(expected));
+}
+
+#[test]
+fn only_double_periods_after_letters_at_word_end_are_shortened() {
+    let input = ".. ... .... 1..=5 2.. 3.14 one..two a...b Été.. 再见..";
+    let expected = ".. ... .... 1..=5 2.. 3.14 one..two a...b Été. 再见.";
+    assert_eq!(clean_transcript_text(input), expected);
+    assert_eq!(
+        transcript_text(&live_view(None, Some(input))).as_deref(),
+        Some(expected)
+    );
+}
+
+#[test]
 fn transcript_text_cleans_streaming_artifacts() {
     let mut view = live_view(Some("  THank   you.. "), None);
 
