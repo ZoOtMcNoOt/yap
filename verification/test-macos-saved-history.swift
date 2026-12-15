@@ -524,11 +524,15 @@ func previewSavedAudio(_ audio: URL) throws {
         return find(app, role: kAXTextFieldRole, label: "Search past transcripts") != nil
     }
     let title = try savedCaptureTitle(audio.deletingPathExtension().lastPathComponent, reference: audio, audioOnly: true)
-    try waitFor("recording actions") {
+    // WebKit exposes the menu trigger with different roles. AXPress can
+    // succeed without opening the menu, so use the focused keyboard path.
+    try waitFor("keyboard focus on recording actions") {
         guard let trigger = find(app, label: "Actions for \(title)", enabledOnly: true) else { return false }
-        try press(trigger, "Recording actions")
-        return true
+        if attribute(trigger, kAXFocusedAttribute) as? Bool == true { return true }
+        _ = AXUIElementSetAttributeValue(trigger, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+        return false
     }
+    try key(36) // Return opens the focused recording menu.
     try waitFor("local transcription action") {
         find(app, label: "Transcribe on this device…") != nil
     }
