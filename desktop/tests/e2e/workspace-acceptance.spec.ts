@@ -512,7 +512,7 @@ async function openReplay(page: Page, replay?: "pending" | "modelMissing") {
   await expect(menu).toBeFocused();
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Transcribe on this device" });
-  await expect(dialog).toContainText(`${title} · en-US`);
+  await expect(dialog).toHaveAccessibleDescription(`${title} · en-US`);
   await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
   expect((await calls(page)).some(call => call.command === "transcribe_saved_dictation")).toBe(false);
   await page.keyboard.press("Tab");
@@ -527,7 +527,8 @@ test("offline saved dictation previews the selected recording and copies only on
   await expect(preview).toHaveValue("Words recovered from the selected recording.");
   const request = (await calls(page)).filter(call => call.command === "transcribe_saved_dictation");
   expect(request).toEqual([{ command: "transcribe_saved_dictation", args: {
-    sessionId: "saved-1", language: "en-US", expectedFingerprint: "source-1", requestId: expect.any(Number),
+    sessionId: "saved-1", expected: { language: "en-US", fingerprint: "source-1" },
+    requestId: expect.any(Number), progress: expect.anything(),
   } }]);
   await page.getByRole("button", { name: "Copy transcript", exact: true }).click();
   await expect(page.getByText("Transcript copied", { exact: true })).toBeVisible();
@@ -539,10 +540,28 @@ test("offline saved dictation previews the selected recording and copies only on
 
 test("offline saved dictation cancels only the active preview and ignores a late result", async ({ page }) => {
   const actions = await openReplay(page, "pending");
+  const advance = (percent: number) => page.evaluate(value => {
+    (globalThis as unknown as { __workspaceAcceptance: { advanceReplay: (value: number) => void } })
+      .__workspaceAcceptance.advanceReplay(value);
+  }, percent);
+  const meter = page.getByRole("progressbar", { name: "Saved audio processed" });
+  await expect(page.getByText("Preparing on-device dictation…")).toBeVisible();
+  await expect(meter).toHaveCount(0);
+  await advance(0);
   await expect(page.getByText("Transcribing saved audio…")).toBeVisible();
+  await expect(meter).toHaveJSProperty("value", 0);
+  await advance(42);
+  await expect(meter).toHaveJSProperty("value", 42);
+  await expect(page.getByText("42%")).toBeVisible();
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Cancel" })).toBeEnabled();
+  await advance(100);
+  await expect(page.getByText("Finishing transcript…")).toBeVisible();
+  await expect(meter).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(actions).toBeFocused();
   await expect.poll(async () => (await calls(page)).filter(c => c.command === "cancel_saved_dictation").length).toBe(1);
+  await advance(65);
+  await expect(meter).toHaveCount(0);
   const invoked = await calls(page);
   const request = invoked.find(c => c.command === "transcribe_saved_dictation")!.args as { requestId: number };
   expect(invoked.find(c => c.command === "cancel_saved_dictation")!.args).toEqual({ requestId: request.requestId });
@@ -1009,4 +1028,21 @@ test("History skips microphone discovery and Settings can list inputs during a m
   await page.keyboard.press("Enter");
   await expect(picker).toHaveText("System default");
   expect(choices).toEqual(["usb", undefined]);
+});
+
+test("offline saved dictation menu accepts a click without a pointer or keyboard event", async ({ page }) => {
+  await installWorkspaceAcceptanceBridge(page, { maintenance: "audioOnly", serverState: "offline" });
+  await page.setViewportSize({ width: 640, height: 480 });
+  await page.goto("/");
+  const title = await maintenanceTitle(page, 10);
+  const actions = page.getByRole("button", { name: `Actions for ${title}`, exact: true });
+  await actions.evaluate(button => (button as HTMLElement).click());
+  const menu = page.getByRole("menuitem", { name: "Transcribe on this device…" });
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(actions).toBeFocused();
+  await actions.click();
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(actions).toBeFocused();
 });
