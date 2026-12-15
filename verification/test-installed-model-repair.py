@@ -167,12 +167,12 @@ def run_installed(phase):
             return check(phase, app, events)
 
 
-def activate(control, key="Return"):
+def activate(control):
     if not control.queryComponent().grabFocus():
         raise RuntimeError(f"Could not focus {control.name}")
     name = control.name
     wait_for(f"keyboard focus on {name}", lambda n: n.name == name and n.getState().contains(pyatspi.STATE_FOCUSED))
-    subprocess.run(["xdotool", "key", key], check=True, timeout=5)
+    subprocess.run(["xdotool", "key", "Return"], check=True, timeout=5)
 
 
 def copy_preview(app):
@@ -185,14 +185,26 @@ def copy_preview(app):
     subprocess.run(["xdotool", "key", "t", "Return"], check=True, timeout=5)
     wait_for("selected recording and language", lambda n: has_text(n, f"{title} · en-GB"))
     activate(button("Transcribe"))
-    # The preview replaces the disabled Transcribe button after inference.
-    # Send a real key only once WebKit reports focus on its replacement.
-    activate(button("Copy transcript", timeout=75), "space")
-    failure = "Could not copy. Select the text and copy it manually."
-    status = wait_for("preview copy result", lambda n: has_text(n, "Transcript copied") or has_text(n, failure))
-    if has_text(status, failure):
-        raise RuntimeError("WebKit rejected copying the preview")
-    text = subprocess.check_output(["xclip", "-selection", "clipboard", "-out"], timeout=5).decode()
+    copy = button("Copy transcript", timeout=75)
+    # Use the same AT-SPI action as the saved transcript check. Check the
+    # transfer independently of the live region WebKit exposes to AT-SPI.
+    marker = b"Before offline recovery"
+    subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=marker, check=True, timeout=5)
+
+    def clipboard():
+        return subprocess.check_output(["xclip", "-selection", "clipboard", "-out"], timeout=5)
+
+    if clipboard() != marker:
+        raise RuntimeError("Could not initialize the disposable clipboard")
+    press(copy)
+    deadline = time.monotonic() + 15
+    while (copied := clipboard()) == marker:
+        if time.monotonic() >= deadline:
+            raise RuntimeError("The preview Copy action left the clipboard unchanged")
+        time.sleep(0.1)
+    text = copied.decode()
+    print("Preview changed the X11 clipboard.", flush=True)
+    wait_for("preview confirmation", lambda n: n.name == "Transcript copied" or has_text(n, "Transcript copied"))
     press(button("Close"))
     return text
 
