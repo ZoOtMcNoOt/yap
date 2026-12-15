@@ -837,7 +837,7 @@ foreach ($number in 2, 1) {
     if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The correction review lost foreground before locating the revision selector." }
     $selector = Wait-Control "Accepted revision" ([Windows.Automation.ControlType]::ComboBox)
     if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The correction review lost foreground before focusing the revision selector." }
-    Focus-HistoryControl $selector
+    Focus-HistoryControl $selector -RequireDesktopFocus
     $disclosure = $selector.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
     $timer = [Diagnostics.Stopwatch]::StartNew()
     $step = "opening the revision list"
