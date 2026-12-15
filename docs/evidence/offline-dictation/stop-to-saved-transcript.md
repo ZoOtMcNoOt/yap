@@ -40,3 +40,30 @@ On a later installed Debian development build, the stream worker still slept aft
 The comparison used installed builds from `9973524f` and `78a9ecdb` (ELF SHA-256 `964e935a9456e103ec31c82dd18608de805716edf5329fc54670e848c67e7273` and `469f5dc4e5927f6101b42689d2c41591793ef5be6605efecbd2c800f8d925cb7`). Wait for both the first PCM frames and the local adapter before playing the reading. Across four baseline and three updated captures, the original, revision and clipboard matched the same 122 bytes. Every completed capture had zero sink drops, and the WAV and sidecar matched their commit hashes. In separate traced runs, key release to readable original and revision took 1,054 ms and 598 ms respectively. The updated process requested zero 180 ms sleeps. Untraced times overlapped (746–2,412 ms baseline, 882–1,084 ms updated). A third untraced candidate playback timed out on the shared host before completing the input. These trials establish the removed wait. Physical microphone and end-to-end timing distributions remain unmeasured.
 
 One separate baseline capture finished before its 9.704-second cold model load. It saved all 121,784 audio frames and a sidecar without producing a transcript revision. That capture never entered the final-text path.
+
+## First shortcut after Repair
+
+On December 15, 2026, two offline Linux trials used the background loading change in [PR #416](https://github.com/ZoOtMcNoOt/yap/pull/416). **Releasing the shortcut before the model finished loading saved audio alone in both trials.** The next shortcut in the same process attached the recognizer quickly, but only one of those recordings produced a complete revision. These observations came from a shared host under variable load. They cannot establish a release latency target.
+
+| Playback and model state at key release | Saved 16 kHz frames | Observed audio commit after release | First saved text after release | Separate replay of saved WAV |
+| --- | ---: | ---: | --- | --- |
+| Streamed, loading | 197,687 | 0.41 s | None | 4 word edits |
+| Streamed, warm | 137,592 | 8.63 s | 8.65 s, complete | 0 edits |
+| Preloaded, loading | 127,082 | 0.23 s | None | 0 edits |
+| Preloaded, warm | 131,105 | 20.10 s | 20.30 s, partial | 0 edits |
+
+All four WAVs and capture sidecars matched their commit hashes. No capture reported a gap, sequence overflow or degraded recording sink. For both warm recordings the saved bytes matched the first revision and all 23 reference words matched after normalization. The preloaded warm session timed out during finalization. It lacked complete language evidence, and the [installed dictation check](../../../verification/check-installed-dictation.py) rejected it. Its correct words do not qualify it as complete.
+
+The first trial streamed playback with a 60 ms buffer. Three waveform probes found inconsistent offsets, so that trial cannot isolate recognition errors from playback interruptions. For the repeat, PulseAudio cached the entire fixture before starting Yap. On the saved audio from both repeat sessions, the [waveform check](../../../verification/test-macos-live-dictation.py) found a constant offset across all three probes and whole-clip cosine similarity of 0.999234. Running the offline profiler on those files decoded them in 4.83 and 4.36 seconds. The first file demonstrates that speech can remain recoverable when live recognition never attaches. The replay used a separate process and did not publish text to the recording.
+
+### Repeat the comparison
+
+1. Use the Linux x86-64 WebDriver development build with the [verified local model](three-reader-native-holdout.md#runtime-and-limits), a disposable US English profile, Xvfb and a loopback-only network namespace. Set an ALSA PulseAudio default input to a private 16 kHz mono PCM16 null sink monitor. Use the WAV and reference from the [fixture lock](../../../server/model-pools.lock.json). For the repeat, use `pactl upload-sample` before launch and `pactl play-sample` during capture.
+2. With authentic model files and a stale verification marker, choose **Settings → System → Repair**. When Reinstall appears, close Settings and hold Ctrl+Shift+Space. Start playback after the first PCM writes. Release at the end of playback, allowing 220 ms after cached playback drains. Time from sending the release to observing the commit, then both the text and revision. Polling and scheduling delays are included.
+3. Wait for the new bundle load in `logs/yap.log`, then repeat in the same process. Loading took 41.51 and 23.91 seconds. On the second shortcuts the adapter attached 116 and 76 ms after the capture requests. Check the saved files, compare the waveform, then replay both WAVs with `nemotron_profile --batch`. Keep limitations on virtual capture, timing, automatic insertion and physical hardware explicit.
+
+### Independent hosted checks
+
+On the [stock Debian installer](https://github.com/ZoOtMcNoOt/yap/actions/runs/49515136401/job/152439829058) at `44d286fb`, an interruption after 32,768 verified token bytes preserved the previous artifacts. Repair then loaded the recognizer before capture, as did offline relaunch and Enable. The four model hashes matched, the saved text copied and the final profile check preserved recordings, corrections, speaker timing, the primary language and explicit sign-out.
+
+The separate file benchmark at `88b788c1` took [2.395 seconds on Linux](https://github.com/ZoOtMcNoOt/yap/actions/runs/49511835083/job/152428424334) and [6.791 seconds on Windows Server 2025](https://github.com/ZoOtMcNoOt/yap/actions/runs/49511835610/job/152428325564) to load the recognizer. Stream resets took 151–165 µs. The repeated readings matched all 23 words and silence produced no text. Hardware and host load differ. Neither file benchmark exercised the shortcut.
