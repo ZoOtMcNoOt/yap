@@ -31,7 +31,7 @@ The [640 × 480 Chromium checks](../../../desktop/tests/e2e/workspace-acceptance
 
 The stock [NSIS test](../../../desktop/tests/scripts/smoke-nsis.ps1) runs an extra launch after verifying the reinstalled library. Both package paths stage the pinned speech files before blocking outbound traffic for Yap and WebView2. The [preview launch](../../../desktop/tests/scripts/test-installed-saved-dictation.ps1) uses a separate profile with the licensed WAV, capture metadata and commit. The profile has no transcript.
 
-Windows UI Automation must find the matching recording and language, request transcription, and read all 23 reference words without a clipboard change. After **Copy transcript**, the clipboard must match the displayed preview including punctuation. After exit the three files must be byte-identical and no new recording file may appear.
+With outbound traffic blocked, Windows UI Automation opens **Settings → System → Repair**. The installed app must verify the staged model and report Ready. The verifier must then find the matching recording and language, request transcription, and read all 23 reference words without a clipboard change. After **Copy transcript**, the clipboard must match the displayed preview including punctuation. After exit the three files must be byte-identical and no new recording file may appear.
 
 Local verification covered PowerShell parsing, simulated WebView2 path checks, command arguments and reference comparison. The fixture verifier refused an occupied profile, a changed byte in each of the three files and an extra text file. The installed result requires a Windows runner. This path does not exercise a microphone, live endpointing or delivery to another application.
 

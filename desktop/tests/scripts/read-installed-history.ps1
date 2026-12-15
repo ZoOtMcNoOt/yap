@@ -721,6 +721,16 @@ function Test-HistoryFind([string]$Recording) {
 function Test-SavedDictation([string]$Stem, [string]$ReferenceText) {
   $button = [Windows.Automation.ControlType]::Button
   $null = Wait-Control "Search past transcripts" ([Windows.Automation.ControlType]::Edit)
+  # The model download stages bytes only. Let the installed app check all
+  # four digests and write its own verification markers under outbound denial.
+  Press-Button "Settings"
+  Press-Button "System"
+  $model = Wait-Control "On-device dictation" ([Windows.Automation.ControlType]::Group)
+  Press-Button "Repair" -Root $model
+  $null = Wait-Control "Reinstall" $button $model -TimeoutSeconds 60
+  $null = Wait-Control "Ready" ([Windows.Automation.ControlType]::Text) $model
+  Write-Host "Installed Settings verified the staged model offline."
+  Press-Button "Close settings"
   $title = Get-PackageCaptureTitle $Stem $ReferenceFile "Open"
   # Read the current trigger while the initial catalog settles. Opening the
   # menu transfers focus to its first item, so select Transcribe by keyboard.
@@ -747,7 +757,8 @@ function Test-SavedDictation([string]$Stem, [string]$ReferenceText) {
   $null = Wait-Control "$title $([char]0x00b7) en-US" ([Windows.Automation.ControlType]::Text)
   $before = [HistoryDesktop]::GetClipboardSequenceNumber()
   Press-Button "Transcribe"
-  $field = Wait-Control "Transcript preview" ([Windows.Automation.ControlType]::Edit) -TimeoutSeconds 75
+  $null = Wait-Control "Copy transcript" $button -TimeoutSeconds 75
+  $field = Wait-Control "Transcript preview" ([Windows.Automation.ControlType]::Edit)
   $preview = $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
   if ([HistoryDesktop]::GetClipboardSequenceNumber() -ne $before) {
     throw "The clipboard changed before explicit Copy."
