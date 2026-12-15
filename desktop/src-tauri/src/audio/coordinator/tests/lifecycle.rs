@@ -88,12 +88,16 @@ fn coordinator_loss_drain_has_a_fixed_pending_retry_bound() {
     };
     registration_started.wait();
     let (ports, _recording_rx, _) = ports(4, None);
-    let coordinator = Coordinator::new(session(), track(), ports);
+    let mut coordinator = Coordinator::new(session(), track(), ports);
+    // Count the requested waits directly. The watchdog below still catches a stuck drain.
+    let (wait_tx, wait_rx) = mpsc::sync_channel(64);
+    coordinator.pending_loss_wait = Some(Box::new(move |delay| {
+        wait_tx.try_send(delay).expect("more than 64 pending waits");
+    }));
     let (result_tx, result_rx) = std::sync::mpsc::channel();
     let worker = {
         let losses = Arc::clone(&losses);
         std::thread::spawn(move || {
-            let mut coordinator = coordinator;
             let result = coordinator.consume(&packet(480), &losses);
             result_tx.send(result).unwrap();
             coordinator
@@ -109,6 +113,10 @@ fn coordinator_loss_drain_has_a_fixed_pending_retry_bound() {
         .expect("coordinator loss drain must stop at its retry bound")
         .unwrap_err();
     assert_eq!(error, "Capture loss drain did not quiesce.");
+    assert_eq!(
+        wait_rx.try_iter().collect::<Vec<_>>(),
+        [Duration::from_millis(1); 64]
+    );
     assert_eq!(
         coordinator
             .outcome(SinkKind::Recording)
@@ -230,12 +238,13 @@ fn pending_loss_registration_blocks_rate_change_until_the_old_clock_applies_it()
     registration_started.wait();
 
     let rate_change_pending = Arc::new(Barrier::new(2));
-    coordinator.set_loss_pending_hook_for_test({
-        let rate_change_pending = Arc::clone(&rate_change_pending);
-        Arc::new(move || {
-            rate_change_pending.wait();
-        })
-    });
+    let mut first_wait = Some(Arc::clone(&rate_change_pending));
+    coordinator.pending_loss_wait = Some(Box::new(move |delay| {
+        if let Some(barrier) = first_wait.take() {
+            barrier.wait();
+        }
+        std::thread::sleep(delay);
+    }));
     std::thread::scope(|scope| {
         let consume = scope.spawn(|| {
             coordinator.consume(

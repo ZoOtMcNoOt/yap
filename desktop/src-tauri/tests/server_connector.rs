@@ -241,10 +241,10 @@ fn dropping_the_final_boundary_releases_the_connector_and_cancels_retry() {
 }
 
 #[test]
+#[ignore = "requires verification/test-server-connector.ps1"]
 fn development_loopback_python_health_projects_ready_without_server_capabilities() {
-    let Ok(url) = std::env::var("YAP_TEST_SERVER_URL") else {
-        return;
-    };
+    let url = std::env::var("YAP_TEST_SERVER_URL")
+        .unwrap_or_else(|_| panic!("missing development Python fixture endpoint"));
     let connector = ServerConnectorBoundary::new();
 
     configure(&connector, true, Some(url));
