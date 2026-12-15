@@ -796,12 +796,13 @@ function Test-SavedDictation([string]$Stem, [string]$ReferenceText) {
     throw "The offline preview differs from the reference words."
   }
   Test-ReaderCopy $workspace $title $preview "Copy transcript"
+  Test-HistoryExport "Export text$([char]0x2026)" "Export transcript preview" "dictation-preview.txt" ([Text.Encoding]::UTF8.GetBytes($preview))
   Press-Button "Close"
   Wait-FindState "the temporary preview to close" {
     (Find-Control "Open recording $title" $button) -and
       -not (Find-Control "Transcript preview" ([Windows.Automation.ControlType]::Edit))
   }
-  Write-Host "Offline Windows preview matched the reference words and explicit Copy transferred the exact text."
+  Write-Host "Offline Windows preview matched the reference words and Copy and Export transferred the exact text."
 }
 
 $recording = "live-s-package-dictation"

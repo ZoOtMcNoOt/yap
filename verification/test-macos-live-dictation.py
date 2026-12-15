@@ -150,13 +150,17 @@ def check_audio_only_preview(executable, env, offline, controls, profile, fixtur
     files[f"{stem}.wav"] = (REPO / fixture["path"]).read_bytes()
     for name, data in files.items():
         (recordings / name).write_bytes(data)
+    exports = profile.parent / "Preview exports"
+    exports.mkdir()
     with launch(executable, {**env, "YAP_APP_DATA_DIR": str(profile)}, offline) as app:
-        subprocess.run([controls, str(app.pid), "preview", recordings / f"{stem}.wav"], check=True, timeout=120)
+        subprocess.run([controls, str(app.pid), "preview", recordings / f"{stem}.wav", exports], check=True, timeout=120)
         copied = subprocess.check_output(["/usr/bin/pbpaste"], timeout=5).decode()
+        require((exports / "dictation-preview.txt").read_bytes() == copied.encode(),
+                "Export differs from the exact preview text")
         expected = dictation.tokenize_wer_words(fixture["goldenTranscript"])
         require(dictation.tokenize_wer_words(copied) == expected, "The offline preview changed reference words")
     require({p.name: p.read_bytes() for p in recordings.iterdir()} == files, "Preview changed the saved recording")
-    print(f"Offline Mac preview copied {len(expected)} reference words and preserved all three files.", flush=True)
+    print(f"Offline Mac preview copied and exported {len(expected)} reference words and preserved all three files.", flush=True)
 
 
 def run(bundle, models, switch, controls, profiler):

@@ -538,6 +538,39 @@ test("offline saved dictation previews the selected recording and copies only on
   await expect(page.getByText("Saved audio", { exact: true })).toBeVisible();
 });
 
+test("offline saved dictation exports only the open preview and preserves it across retries", async ({ page }) => {
+  const actions = await openReplay(page);
+  const dialog = page.getByRole("dialog", { name: "Transcript preview" });
+  const preview = dialog.getByRole("textbox");
+  const save = dialog.getByRole("button", { name: "Export text…" });
+  await expect(save).toBeInViewport({ ratio: 1 });
+  const invoked = await calls(page);
+  expect(invoked.some(c => c.command === "export_saved_dictation_preview")).toBe(false);
+  const { requestId } = invoked.find(c => c.command === "transcribe_saved_dictation")!.args as { requestId: number };
+  await dialog.getByRole("button", { name: "Close" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(save).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("status")).toHaveText("Export cancelled");
+  await expect(save).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("alert")).toContainText("already exists");
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("alert")).toContainText("could not be confirmed");
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("status")).toHaveText("Transcript exported");
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await expect(preview).toHaveValue("Words recovered from the selected recording.");
+  await expect(dialog.getByRole("button", { name: "Copy transcript" })).toBeEnabled();
+  await expect(save).toBeInViewport({ ratio: 1 });
+  const exports = (await calls(page)).filter(c => c.command === "export_saved_dictation_preview");
+  expect(exports.map(c => c.args)).toEqual(Array(4).fill({ requestId }));
+  await page.keyboard.press("Escape");
+  await expect(actions).toBeFocused();
+  await expect.poll(async () => (await calls(page)).find(c => c.command === "cancel_saved_dictation")?.args)
+    .toEqual({ requestId });
+});
+
 test("offline saved dictation cancels only the active preview and ignores a late result", async ({ page }) => {
   const actions = await openReplay(page, "pending");
   const advance = (percent: number) => page.evaluate(value => {

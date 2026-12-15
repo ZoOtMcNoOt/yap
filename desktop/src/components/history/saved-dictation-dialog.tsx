@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { exportTranscriptText, exportUnconfirmed } from "@/lib/transcript-export";
 
 type Source = { language: string; fingerprint: string };
 
@@ -17,7 +18,9 @@ export function SavedDictationDialog({ name, sessionId, onClose, trigger }: {
   const [progress, setProgress] = useState<"preparing" | number>();
   const running = progress !== undefined;
   const [text, setText] = useState<string>();
-  const [copied, setCopied] = useState(false);
+  const [notice, setNotice] = useState<string>();
+  const [exporting, setExporting] = useState(false);
+  const preview = useRef<number | null>(null);
   const active = useRef<number | null>(null);
 
   useEffect(() => {
@@ -28,7 +31,8 @@ export function SavedDictationDialog({ name, sessionId, onClose, trigger }: {
     );
     return () => {
       closed = true;
-      const requestId = active.current;
+      const requestId = active.current ?? preview.current;
+      preview.current = null;
       active.current = null;
       if (requestId !== null) void invoke("cancel_saved_dictation", { requestId }).catch(() => {});
     };
@@ -47,7 +51,10 @@ export function SavedDictationDialog({ name, sessionId, onClose, trigger }: {
       const result = await invoke<string>("transcribe_saved_dictation", {
         expected: source, requestId, sessionId, progress: channel,
       });
-      if (active.current === requestId) setText(result);
+      if (active.current === requestId) {
+        preview.current = requestId;
+        setText(result);
+      }
     } catch (reason) {
       if (active.current === requestId) setError(String(reason));
     } finally {
@@ -61,12 +68,28 @@ export function SavedDictationDialog({ name, sessionId, onClose, trigger }: {
   async function copy() {
     if (!text) return;
     setError(undefined);
-    setCopied(false);
+    setNotice(undefined);
     try {
       await navigator.clipboard.writeText(text);
-      setCopied(true);
+      setNotice("Transcript copied");
     } catch {
       setError("Could not copy. Select the text and copy it manually.");
+    }
+  }
+
+  async function exportText() {
+    const requestId = preview.current;
+    if (requestId === null || exporting) return;
+    setExporting(true);
+    setError(undefined);
+    setNotice(undefined);
+    try {
+      const destination = await exportTranscriptText({ requestId });
+      setNotice(destination ? "Transcript exported" : "Export cancelled");
+    } catch (reason) {
+      setError(typeof reason === "string" ? reason : exportUnconfirmed);
+    } finally {
+      setExporting(false);
     }
   }
 
@@ -74,10 +97,10 @@ export function SavedDictationDialog({ name, sessionId, onClose, trigger }: {
   const status = progress === "preparing" ? "Preparing on-device dictation…"
     : processing ? "Transcribing saved audio…"
     : progress === 100 ? "Finishing transcript…"
-    : copied ? "Transcript copied"
-    : !source && !error ? "Checking recording…" : null;
+    : exporting ? "Choose where to save the transcript…"
+    : !source && !error ? "Checking recording…" : notice;
   return (
-    <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
+    <Dialog open onOpenChange={open => { if (!open && !exporting) onClose(); }}>
       <DialogContent returnFocusTo={trigger} showCloseButton={false} className="max-h-[90dvh] overflow-y-auto p-4 sm:p-6">
         <DialogHeader>
           <DialogTitle>{text ? "Transcript preview" : "Transcribe on this device"}</DialogTitle>
@@ -86,7 +109,7 @@ export function SavedDictationDialog({ name, sessionId, onClose, trigger }: {
           </DialogDescription>
         </DialogHeader>
         <p className="text-sm text-muted-foreground">
-          {text ? "Copy the words you need before closing. This preview won’t be saved." :
+          {text ? "Copy or export the text before closing. Yap won’t keep this preview." :
             "Yap will use the saved audio on this device. Your recording and any existing transcript will stay unchanged."}
         </p>
         {text && <textarea aria-label="Transcript preview" readOnly value={text} className="h-36 w-full resize-y rounded-md border bg-background p-3 text-sm" />}
@@ -99,8 +122,11 @@ export function SavedDictationDialog({ name, sessionId, onClose, trigger }: {
           </>}
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>{text || (!source && error) ? "Close" : "Cancel"}</Button>
-          {text ? <Button onClick={copy}>Copy transcript</Button> : source && (
+          <Button variant="outline" disabled={exporting} onClick={onClose}>{text || (!source && error) ? "Close" : "Cancel"}</Button>
+          {text ? <>
+            <Button variant="outline" aria-disabled={exporting} onClick={exportText}>Export text…</Button>
+            <Button disabled={exporting} onClick={copy}>Copy transcript</Button>
+          </> : source && (
             <Button disabled={running} onClick={transcribe}>Transcribe</Button>
           )}
         </DialogFooter>

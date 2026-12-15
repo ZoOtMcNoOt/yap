@@ -5,7 +5,6 @@ import configparser
 import json
 import os
 import plistlib
-import re
 import signal
 import socket
 import subprocess
@@ -278,7 +277,7 @@ def verify_debian_microphone(audio_config: Path) -> None:
 def verify_debian_history(pid: int, reference: Path, destination: Path, revisions: Path,
                         backups: Path, profile: Path, recover_both: bool, audio_config: Path | None) -> None:
     import pyatspi
-    from desktop_accessibility import descendants, has_text, saved_dictation_title, wait_for
+    from desktop_accessibility import descendants, has_text, saved_dictation_title, verify_gtk_export, wait_for
 
     name = saved_dictation_title(profile)
     review = f"Review recording {name}"
@@ -428,56 +427,6 @@ def verify_debian_history(pid: int, reference: Path, destination: Path, revision
             verify_gtk_export("Export word timings", "Export saved word timings",
                               correction.with_name(f"transcript-corrected-r{number}-words.json"),
                               "Word timing export cancelled", f"Word timings for revision {number} exported")
-
-
-def verify_linux_dialog_parent(pid: int, title: str) -> None:
-    def visible_window(name: str) -> int:
-        result = subprocess.check_output(
-            ["xdotool", "search", "--all", "--onlyvisible", "--pid", str(pid), "--name", f"^{re.escape(name)}$"],
-            text=True, timeout=3,
-        )
-        window, = result.split()
-        return int(window)
-
-    workspace = visible_window("Yap")
-    dialog = visible_window(title)
-    parent = subprocess.check_output(
-        ["xprop", "-id", hex(dialog), "WM_TRANSIENT_FOR"], text=True, timeout=3,
-        env={**os.environ, "LC_ALL": "C"},
-    ).strip()
-    match = re.fullmatch(r"WM_TRANSIENT_FOR\(WINDOW\): window id # (0x[\da-fA-F]+)", parent)
-    if not match or int(match[1], 16) != workspace:
-        raise RuntimeError(f"{title} ({dialog:#x}) must be parented to Yap ({workspace:#x}), got {parent}")
-    print(f"Installed Debian Save dialog {dialog:#x} belongs to the visible Yap workspace {workspace:#x}.", flush=True)
-
-
-def verify_gtk_export(label: str, title: str, destination: Path, cancelled: str, saved: str,
-                      *, workspace_pid: int | None = None) -> None:
-    from desktop_accessibility import descendants, has_text, wait_for
-
-    def open_picker():
-        export = wait_for(label, lambda n: n.getRoleName() == "button" and n.name == label)
-        if not export.queryAction().doAction(0):
-            raise RuntimeError("Could not open the native export dialog from History")
-        return wait_for("native Save dialog", lambda n: n.getRoleName() == "file chooser"
-                        and n.name == f"{title} — choose a new file")
-
-    existing = set(destination.parent.iterdir())
-    for action in ("Cancel", "Save"):
-        picker = open_picker()
-        if action == "Cancel" and workspace_pid is not None:
-            verify_linux_dialog_parent(workspace_pid, picker.name)
-        name = next(n for n in descendants(picker) if has_text(n, destination.name))
-        if not name.queryEditableText().setTextContents(str(destination)):
-            raise RuntimeError("Could not enter the export filename")
-        button = next(n for n in descendants(picker) if n.getRoleName() == "button" and n.name == action)
-        if not button.queryAction().doAction(0):
-            raise RuntimeError(f"Could not choose {action} in the native dialog")
-        if action == "Cancel":
-            wait_for("cancelled export", lambda n: has_text(n, cancelled))
-            if set(destination.parent.iterdir()) != existing:
-                raise RuntimeError("Cancelling export created a file")
-    wait_for("saved export", lambda n: has_text(n, saved))
 
 
 def verify_linux_live_overlay(pid: int) -> None:

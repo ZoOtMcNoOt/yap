@@ -15,7 +15,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pyatspi
-from desktop_accessibility import has_text, saved_dictation_title, wait_for
+from desktop_accessibility import has_text, saved_dictation_title, verify_gtk_export, wait_for
 
 TOKEN_PREFIX_BYTES = 32 * 1024
 
@@ -175,7 +175,7 @@ def activate(control):
     subprocess.run(["xdotool", "key", "Return"], check=True, timeout=5)
 
 
-def copy_preview(app):
+def copy_and_export_preview(app):
     recording = wait_for("saved audio", lambda n: n.getRoleName() == "button" and n.name.startswith("Open recording "), timeout=45)
     title = recording.name.removeprefix("Open recording ")
     subprocess.run(["xdotool", "search", "--onlyvisible", "--pid", str(app.pid), "--name", "^Yap$", "windowfocus", "--sync"],
@@ -206,6 +206,12 @@ def copy_preview(app):
     # Chromium checks the visible live message. In installed WebKit, compare
     # every character, including punctuation, with the accessible preview.
     wait_for("exact clipboard text in the preview", lambda n: n.name == "Transcript preview" and has_text(n, text))
+    with tempfile.TemporaryDirectory() as directory:
+        destination = Path(directory) / "dictation-preview.txt"
+        verify_gtk_export("Export text…", "Export transcript preview", destination,
+                          "Export cancelled", "Transcript exported", workspace_pid=app.pid)
+        if destination.read_bytes() != copied:
+            raise RuntimeError("Export differs from the exact preview text")
     press(button("Close"))
     return text
 
@@ -234,7 +240,7 @@ def check_preview():
             (recordings / name).write_bytes(contents)
         env = dict(os.environ, YAP_APP_DATA_DIR=directory, YAP_MODELS_DIR=str(profile / "models"))
         with installed_app(env) as app:
-            text = copy_preview(app)
+            text = copy_and_export_preview(app)
         if {p.name: p.read_bytes() for p in recordings.iterdir()} != files:
             raise RuntimeError("Preview changed the saved recording")
 
@@ -243,7 +249,7 @@ def check_preview():
 
     if words(text) != words(speech["goldenTranscript"]):
         raise RuntimeError("Clipboard differs from the reference words")
-    print(f"Offline recovery copied {len(words(text))} reference words and preserved all three saved files.", flush=True)
+    print(f"Offline recovery copied and exported {len(words(text))} reference words and preserved all three saved files.", flush=True)
 
 
 def main():
