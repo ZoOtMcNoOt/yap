@@ -52,3 +52,11 @@ To repeat the decision checks, substitute a sequence of handles for the native l
 A second simulation ran the embedded C# against a substitute native library. Only a visible, enabled child in the expected workspace passed. It rejected a failed query, a different active window, missing focus, focus on the outer frame, an unrelated window, menu ownership, moving the window, a disabled workspace, a disabled child and a hidden child.
 
 These simulations establish a gap in the test. They cannot explain which window received the historical keypresses. In hosted runs look for the message “UI Automation acquired focus before the workspace had an enabled keyboard recipient.” Compare it with activation, clipboard sequence and marker state. Keep the startup investigation separate.
+
+### Opening the accepted revision list on Windows
+
+The [December 15 Windows installer run](https://github.com/ZoOtMcNoOt/yap/actions/runs/49647354916/job/152910351463) exported the text and timings for revision 2. After the driver sent Space, UI Automation still reported keyboard focus on **Accepted revision** with its list collapsed. Revision 2 remained visible and the test stopped before End. This observation does not establish where the key went.
+
+The [installed reader check](../../../desktop/tests/scripts/read-installed-history.ps1) now calls [Expand](https://learn.microsoft.com/dotnet/api/system.windows.automation.expandcollapsepattern.expand) on the focused selector when it is collapsed. It requires an expanded list before sending End, sends Enter only if the list remains open and requires a visible **Saved accepted revision 1** with the selector closed. The foreground checks and shared ten-second deadline remain. This checks UI Automation expansion and keyboard selection. It does not test Space as an opening shortcut.
+
+A PowerShell simulation on Linux ignored Space with the selector focused and reproduced the collapsed list. The updated driver requested one expansion, then sent End and Enter. An already-open list received no expansion. A list that closed on End received no Enter. Lost focus, foreign foreground and a refused expansion all blocked navigation. Keeping revision 2 visible failed confirmation. This simulation checks the driver’s decisions. The stock Windows installer exercises WebView2 and the real UI Automation provider.

@@ -949,8 +949,8 @@ foreach ($number in 2, 1) {
         if (-not $selector.Current.HasKeyboardFocus -or [HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) {
           throw "The correction review lost selector focus before opening the revision list."
         }
-        # Space opens the focused HTML select without an Alt chord.
-        [Windows.Forms.SendKeys]::SendWait(" ")
+        # Open this selector directly. A Space keystroke can leave it collapsed.
+        $disclosure.Expand()
       }
       Wait-FindState "the Accepted revision list to open" {
         $disclosure.Current.ExpandCollapseState -eq [Windows.Automation.ExpandCollapseState]::Expanded
