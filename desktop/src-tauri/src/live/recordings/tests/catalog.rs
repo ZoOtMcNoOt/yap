@@ -324,6 +324,23 @@ fn canonical_paths_accept_only_the_hash_valid_committed_audio_and_transcript() {
         canonical_committed_live_path_from_dir(&transcript, &dir, true).unwrap(),
         transcript.canonicalize().unwrap()
     );
+    assert!(canonical_committed_live_path_from_dir(&audio, &dir, true).is_err());
+
+    let receipt = dir.join(format!("live-{session}.commit.json"));
+    let renamed = dir.join(format!("live-{session}.COMMIT.json"));
+    let receipt_bytes = std::fs::read(&receipt).unwrap();
+    std::fs::remove_file(&receipt).unwrap();
+    std::fs::write(&renamed, &receipt_bytes).unwrap();
+    assert!(canonical_committed_live_path_from_dir(&audio, &dir, false).is_err());
+    assert!(canonical_committed_live_path_from_dir(&transcript, &dir, false).is_err());
+    std::fs::remove_file(renamed).unwrap();
+    std::fs::write(receipt, receipt_bytes).unwrap();
+
+    let mut changed_audio = std::fs::read(&audio).unwrap();
+    *changed_audio.last_mut().unwrap() ^= 1;
+    std::fs::write(&audio, changed_audio).unwrap();
+    assert!(canonical_committed_live_path_from_dir(&audio, &dir, false).is_err());
+    assert!(canonical_committed_live_path_from_dir(&transcript, &dir, true).is_err());
     std::fs::remove_dir_all(dir).ok();
 }
 
