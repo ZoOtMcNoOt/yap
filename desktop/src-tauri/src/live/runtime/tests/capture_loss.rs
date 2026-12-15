@@ -138,8 +138,14 @@ fn final_loss_drain_failure_degrades_recording() {
 fn capture_packet_loop_periodically_drains_sustained_losses_with_honest_positions() {
     let (mut callback, ports) = new_callback_boundary(2, 48_000, 2, 0, 1_000).unwrap();
     let (error_tx, error_rx) = mpsc::sync_channel::<cpal::StreamError>(1);
-    let (loss_tx, loss_rx) = mpsc::channel();
-    let (packet_started_tx, packet_started_rx) = mpsc::channel();
+    // A slow worker can accept the packet before it gets scheduled to report it.
+    // Observe the actual outcome instead of inferring a loss from a short wait.
+    enum CaptureEvent {
+        Packet,
+        Loss(LossSnapshot),
+    }
+    let (event_tx, event_rx) = mpsc::channel();
+    let packet_tx = event_tx.clone();
     let (release_packet_tx, release_packet_rx) = mpsc::channel();
     let worker = std::thread::spawn(move || {
         run_capture_packet_loop_with_timeout(
@@ -147,12 +153,12 @@ fn capture_packet_loop_periodically_drains_sustained_losses_with_honest_position
             error_rx,
             Duration::from_millis(1),
             move |_, _| {
-                packet_started_tx.send(()).unwrap();
+                packet_tx.send(CaptureEvent::Packet).unwrap();
                 release_packet_rx.recv().unwrap();
                 false
             },
             |_| false,
-            move |loss| loss_tx.send(loss).is_err(),
+            move |loss| event_tx.send(CaptureEvent::Loss(loss.unwrap())).is_err(),
         );
     });
 
@@ -161,16 +167,11 @@ fn capture_packet_loop_periodically_drains_sustained_losses_with_honest_position
         loop {
             callback.write_f32_for_test(&[0.0_f32, 0.0]);
             next_source_position += 1;
-            if packet_started_rx
-                .recv_timeout(Duration::from_millis(10))
-                .is_ok()
-            {
+            let CaptureEvent::Loss(snapshot) =
+                event_rx.recv_timeout(Duration::from_secs(1)).unwrap()
+            else {
                 break;
-            }
-            let snapshot = loss_rx
-                .recv_timeout(Duration::from_secs(1))
-                .unwrap()
-                .unwrap();
+            };
             assert_eq!(
                 snapshot.first_source_position_frames,
                 next_source_position - 1
@@ -184,10 +185,10 @@ fn capture_packet_loop_periodically_drains_sustained_losses_with_honest_position
             next_source_position += 1;
         }
         release_packet_tx.send(()).unwrap();
-        let snapshot = loss_rx
-            .recv_timeout(Duration::from_secs(1))
-            .unwrap()
-            .unwrap();
+        let CaptureEvent::Loss(snapshot) = event_rx.recv_timeout(Duration::from_secs(1)).unwrap()
+        else {
+            panic!("expected the loss report for the eight blocked packets");
+        };
         assert_eq!(snapshot.first_source_position_frames, first_lost_position);
         assert_eq!(snapshot.dropped_frames, 8);
         assert_eq!(

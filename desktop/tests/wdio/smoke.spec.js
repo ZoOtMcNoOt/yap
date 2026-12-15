@@ -1,11 +1,10 @@
-import { execFile } from "node:child_process";
+import { tracingChannel } from "node:diagnostics_channel";
+import { once } from "node:events";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
 import process from "node:process";
-import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 
 import {
   cleanupWdioSession,
@@ -13,7 +12,6 @@ import {
   startWdioSession,
 } from "@wdio/tauri-service";
 
-const execFileAsync = promisify(execFile);
 const specRoot = path.dirname(fileURLToPath(import.meta.url));
 const desktopRoot = path.resolve(specRoot, "..", "..");
 const repositoryRoot = path.resolve(desktopRoot, "..");
@@ -57,6 +55,10 @@ function recordingRecoverySessionCapabilities(
     embeddedPort: port,
     env: {
       WEBVIEW2_USER_DATA_FOLDER: webviewRoot,
+      ...(process.platform === "linux" ? {
+        XDG_DATA_HOME: path.join(webviewRoot, "data"),
+        XDG_CACHE_HOME: path.join(webviewRoot, "cache"),
+      } : {}),
       YAP_APP_DATA_DIR: appDataRoot,
       YAP_ALLOW_INSECURE_PRIVATE_SERVER: "1",
       YAP_LIVE_RECORDINGS_DIR: liveRoot,
@@ -141,61 +143,51 @@ async function invokeTauriCommandInSession(session, command, args = {}) {
   return result.value;
 }
 
-async function processIdListeningOn(port) {
-  const { stdout } = await execFileAsync("netstat.exe", ["-ano", "-p", "tcp"], {
-    timeout: 5_000,
-    windowsHide: true,
-  });
-  const listenerPattern = new RegExp(
-    `^\\s*TCP\\s+\\S+:${port}\\s+\\S+\\s+LISTENING\\s+(\\d+)\\s*$`,
-    "mi",
-  );
-  const processId = Number(stdout.match(listenerPattern)?.[1]);
-  return Number.isInteger(processId) && processId > 0 ? processId : undefined;
-}
-
-async function findProcessIdListeningOn(port) {
-  const processId = await processIdListeningOn(port);
-  if (processId) return processId;
-  throw new Error(`No native Yap process is listening on embedded WebDriver port ${port}.`);
-}
-
-function isProcessAlive(processId) {
+async function startRecordingRecoverySession(capabilities) {
+  // The embedded driver spawns the app in this worker. Retain its child handle
+  // so teardown can only terminate the process we launched for this fixture.
+  const { embeddedPort, env } = capabilities["wdio:tauriServiceOptions"];
+  const launches = [];
+  const spawnStart = tracingChannel("child_process.spawn").start;
+  function observe({ process: child, options }) {
+    if (
+      options.file === appBinaryPath &&
+      options.envPairs?.includes(`TAURI_WEBDRIVER_PORT=${embeddedPort}`) &&
+      options.envPairs?.includes(`YAP_APP_DATA_DIR=${env.YAP_APP_DATA_DIR}`)
+    ) {
+      launches.push(child);
+    }
+  }
+  spawnStart.subscribe(observe);
+  let session;
   try {
-    process.kill(processId, 0);
-    return true;
-  } catch (error) {
-    if (error?.code === "ESRCH") return false;
-    throw error;
+    session = await startWdioSession(capabilities);
+  } finally {
+    spawnStart.unsubscribe(observe);
   }
+  const [app] = launches;
+  if (launches.length !== 1 || !app.pid || app.exitCode !== null || app.signalCode !== null) {
+    await cleanupWdioSession(session);
+    throw new Error("Expected one running Yap child for the recording recovery session.");
+  }
+  return { session, app };
 }
 
-async function waitForProcessExit(processId, timeoutMs = 10_000) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (!isProcessAlive(processId)) return;
-    await delay(50);
-  }
-  throw new Error(`Native Yap process ${processId} remained alive after ${timeoutMs}ms.`);
-}
-
-async function terminateRecordingRecoverySession(session, processId) {
-  console.info(`[recording job restart recovery] stop process=${processId ?? "unknown"}`);
-  if (processId && isProcessAlive(processId)) {
-    process.kill(processId, "SIGTERM");
-    await waitForProcessExit(processId);
-  }
-  if (processId) {
-    console.info(`[recording job restart recovery] stopped process=${processId}`);
+async function terminateRecordingRecoverySession({ session, app }) {
+  try {
+    if (app.exitCode === null && app.signalCode === null) {
+      const exited = once(app, "exit", { signal: AbortSignal.timeout(10_000) });
+      app.kill("SIGTERM");
+      await exited;
+    }
+    console.info(`[recording job restart recovery] stopped process=${app.pid}`);
     session.sessionId = undefined;
     // The standalone service always attempts a remote mock reset during cleanup.
-    // This proof intentionally terminated the only remote session and installs no
-    // mocks, so keep that impossible post-termination command local and bounded.
+    // The terminated session installs no mocks and cannot answer that command.
     session.overwriteCommand("execute", async () => undefined);
+  } finally {
+    await cleanupWdioSession(session);
   }
-  console.info(`[recording job restart recovery] cleanup start process=${processId ?? "unknown"}`);
-  await cleanupWdioSession(session);
-  console.info(`[recording job restart recovery] cleanup complete process=${processId ?? "unknown"}`);
 }
 
 function writeOneSecondPcmWaveFile(filePath) {
@@ -217,7 +209,8 @@ function writeOneSecondPcmWaveFile(filePath) {
   writeFileSync(filePath, wave, { flag: "wx" });
 }
 
-function comparableWindowsPath(candidate) {
+function comparableSourcePath(candidate) {
+  if (process.platform !== "win32") return path.normalize(candidate);
   const withoutExtendedPrefix = candidate.startsWith("\\\\?\\")
     ? candidate.slice(4)
     : candidate;
@@ -376,10 +369,8 @@ describe("Yap desktop shell", () => {
 
     const firstPort = 4455;
     const secondPort = 4456;
-    let firstSession;
-    let secondSession;
-    let firstProcessId;
-    let secondProcessId;
+    let first;
+    let second;
     let capabilityServer;
     try {
       const capabilityFixture = await startRestartRecoveryCapabilityServer();
@@ -402,7 +393,7 @@ describe("Yap desktop shell", () => {
         }, null, 2)}\n`,
         { encoding: "utf8", flag: "wx" },
       );
-      firstSession = await startWdioSession(
+      first = await startRecordingRecoverySession(
         recordingRecoverySessionCapabilities(
           firstPort,
           appDataRoot,
@@ -412,9 +403,11 @@ describe("Yap desktop shell", () => {
           sourcePath,
         ),
       );
+      const firstSession = first.session;
+      const firstProcessId = first.app.pid;
       await firstSession.switchToWindow("main");
       expect(await firstSession.getWindowHandle()).toBe("main");
-      firstProcessId = await findProcessIdListeningOn(firstPort);
+      expect(await invokeTauriCommandInSession(firstSession, "wdio_process_id")).toBe(firstProcessId);
       const connection = await invokeTauriCommandInSession(
         firstSession,
         "refresh_server_connection",
@@ -463,10 +456,11 @@ describe("Yap desktop shell", () => {
         `[recording job restart recovery] firstProcess=${firstProcessId} job=${created[0].id} status=${created[0].status}`,
       );
 
-      await terminateRecordingRecoverySession(firstSession, firstProcessId);
-      firstSession = undefined;
+      const completed = first;
+      first = undefined;
+      await terminateRecordingRecoverySession(completed);
 
-      secondSession = await startWdioSession(
+      second = await startRecordingRecoverySession(
         recordingRecoverySessionCapabilities(
           secondPort,
           appDataRoot,
@@ -476,9 +470,11 @@ describe("Yap desktop shell", () => {
           sourcePath,
         ),
       );
+      const secondSession = second.session;
+      const secondProcessId = second.app.pid;
       await secondSession.switchToWindow("main");
       expect(await secondSession.getWindowHandle()).toBe("main");
-      secondProcessId = await findProcessIdListeningOn(secondPort);
+      expect(await invokeTauriCommandInSession(secondSession, "wdio_process_id")).toBe(secondProcessId);
       expect(secondProcessId).not.toBe(firstProcessId);
 
       const reopened = await invokeTauriCommandInSession(secondSession, "recording_jobs_snapshot");
@@ -489,7 +485,7 @@ describe("Yap desktop shell", () => {
       expect(restored.error).toBeUndefined();
       expect(restored.languageDecision).toEqual(created[0].languageDecision);
       if (restored.sourcePath !== undefined) {
-        expect(comparableWindowsPath(restored.sourcePath)).toBe(comparableWindowsPath(sourcePath));
+        expect(comparableSourcePath(restored.sourcePath)).toBe(comparableSourcePath(sourcePath));
       }
       expect(await secondSession.execute(() =>
         window.localStorage.getItem("yap.recordingQueue.v1"))).toBeNull();
@@ -497,11 +493,11 @@ describe("Yap desktop shell", () => {
         `[recording job restart recovery] secondProcess=${secondProcessId} recovered=${restored.id} status=${restored.status}`,
       );
     } finally {
-      if (secondSession) {
-        await terminateRecordingRecoverySession(secondSession, secondProcessId);
+      if (second) {
+        await terminateRecordingRecoverySession(second);
       }
-      if (firstSession) {
-        await terminateRecordingRecoverySession(firstSession, firstProcessId);
+      if (first) {
+        await terminateRecordingRecoverySession(first);
       }
       if (capabilityServer) {
         await stopRestartRecoveryCapabilityServer(capabilityServer);
