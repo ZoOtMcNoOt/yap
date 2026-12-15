@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -141,6 +141,7 @@ export function LanguageLabelCorrections({
   languageOptions: FixedBatchLanguageOption[];
 }) {
   const headingId = useId();
+  const notice = useRef<HTMLDivElement>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [review, setReview] = useState<LanguageLabelReview>();
@@ -171,6 +172,14 @@ export function LanguageLabelCorrections({
     };
   }, [entry.origin, entry.outputPath, entry.sessionId]);
 
+  useEffect(() => {
+    // When a stale form disappears, announce the recovery step without taking
+    // focus from someone who already moved to another control.
+    const alert = notice.current;
+    if (alert && !review && (document.activeElement === document.body
+      || document.activeElement === alert.closest('[role="dialog"]'))) alert.focus();
+  }, [error, review]);
+
   async function save(segmentIndex: number, replacement: string | null) {
     if (!review) return;
     setError("");
@@ -178,13 +187,19 @@ export function LanguageLabelCorrections({
     try {
       const updated = await saveLanguageLabelCorrection(
         entry,
-        review.revision,
+        review,
         segmentIndex,
         replacement,
       );
       setReview(updated);
     } catch (saveError) {
-      setError(errorMessage(saveError));
+      if (saveError && typeof saveError === "object" && "code" in saveError
+        && saveError.code === "LANGUAGE_LABEL_CORRECTION_CONFLICT") {
+        setReview(undefined);
+        setError("The recording or its labels changed. Close and reopen the recording to review the latest labels.");
+      } else {
+        setError(errorMessage(saveError));
+      }
     } finally {
       setSavingSegment(undefined);
     }
@@ -216,7 +231,7 @@ export function LanguageLabelCorrections({
         ) : null}
       </div>
       {error ? (
-        <Alert className="mt-3" role="alert" variant="destructive">
+        <Alert className="mt-3" ref={notice} role="alert" tabIndex={-1} variant="destructive">
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       ) : null}

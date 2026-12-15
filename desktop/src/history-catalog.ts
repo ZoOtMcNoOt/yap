@@ -126,13 +126,14 @@ export async function loadLanguageLabelReview(
 
 export async function saveLanguageLabelCorrection(
   entry: TranscriptHistoryEntry,
-  expectedRevision: number,
+  review: Pick<LanguageLabelReview, "revision" | "sourceResultSha256">,
   segmentIndex: number,
   replacementLanguageBcp47: string | null,
 ): Promise<LanguageLabelReview> {
   if (!isTauri()) throw new Error("Language-label correction is available only in the desktop app.");
   return invoke<LanguageLabelReview>("history_append_language_label_correction", {
-    expectedRevision,
+    expectedRevision: review.revision,
+    sourceResultSha256: review.sourceResultSha256,
     identity: remoteHistoryIdentity(entry),
     replacementLanguageBcp47,
     segmentIndex,

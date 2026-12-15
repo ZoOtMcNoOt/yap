@@ -341,9 +341,9 @@ pub(crate) fn history_language_label_review(
 #[tauri::command]
 pub(crate) fn history_append_language_label_correction(
     window: tauri::WebviewWindow,
-    app: tauri::AppHandle,
     jobs: tauri::State<'_, RecordingJobs>,
     identity: NativeHistoryIdentity,
+    source_result_sha256: String,
     expected_revision: u64,
     segment_index: u64,
     replacement_language_bcp47: Option<String>,
@@ -352,11 +352,12 @@ pub(crate) fn history_append_language_label_correction(
     let current = resolve_remote_history_identity(&jobs, &identity)?;
     let review = jobs.append_language_label_correction(
         &current.output_path,
+        &source_result_sha256,
         expected_revision,
         segment_index,
         replacement_language_bcp47,
     )?;
-    emit_jobs_changed(&app);
+    emit_jobs_changed(window.app_handle());
     Ok(review)
 }
 

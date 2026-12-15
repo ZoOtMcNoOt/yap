@@ -118,6 +118,7 @@ pub(crate) fn read_language_label_review(
 pub(crate) fn append_language_label_correction(
     transcript_path: &Path,
     spool_root: &Path,
+    source_result_sha256: &str,
     expected_revision: u64,
     segment_index: u64,
     replacement_language_bcp47: Option<String>,
@@ -132,6 +133,7 @@ pub(crate) fn append_language_label_correction(
     append_language_label_correction_at(
         transcript_path,
         spool_root,
+        source_result_sha256,
         expected_revision,
         segment_index,
         replacement_language_bcp47,
@@ -142,6 +144,7 @@ pub(crate) fn append_language_label_correction(
 fn append_language_label_correction_at(
     transcript_path: &Path,
     spool_root: &Path,
+    source_result_sha256: &str,
     expected_revision: u64,
     segment_index: u64,
     replacement_language_bcp47: Option<String>,
@@ -153,9 +156,11 @@ fn append_language_label_correction_at(
         ));
     }
     let loaded = load_correction_chain(transcript_path, spool_root)?;
-    if loaded.review.revision != expected_revision {
+    if loaded.review.source_result_sha256 != source_result_sha256
+        || loaded.review.revision != expected_revision
+    {
         return Err(LanguageLabelCorrectionError::Conflict(
-            "Language labels changed after this review was loaded. Refresh and try again.".into(),
+            "The recording or its labels changed. Close and reopen the recording to review the latest labels.".into(),
         ));
     }
     let segment = loaded
@@ -229,7 +234,9 @@ fn append_language_label_correction_at(
     write_correction_atomically(&correction_directory, &filename, &bytes)?;
 
     let persisted = load_correction_chain(transcript_path, spool_root)?;
-    if persisted.review.revision != revision {
+    if persisted.review.source_result_sha256 != source_result_sha256
+        || persisted.review.revision != revision
+    {
         return Err(LanguageLabelCorrectionError::Storage(
             "The saved language-label correction could not be verified.".into(),
         ));
@@ -709,6 +716,7 @@ mod tests {
         let corrected = append_language_label_correction_at(
             &transcript_path,
             &spool,
+            &initial.source_result_sha256,
             0,
             1,
             Some("fr-FR".into()),
@@ -726,6 +734,7 @@ mod tests {
         let reverted = append_language_label_correction_at(
             &transcript_path,
             &spool,
+            &corrected.source_result_sha256,
             1,
             1,
             None,
@@ -754,15 +763,69 @@ mod tests {
     }
 
     #[test]
+    fn language_label_correction_rejects_a_different_result_at_the_reviewed_path() {
+        let root = test_directory("changed-source");
+        let (spool, path) = publish_dynamic_result(&root);
+        let reviewed = read_language_label_review(&path, &spool).unwrap();
+
+        // Simulate a replacement with the same session, path and correction revision.
+        let result = path.parent().unwrap().join("result.json");
+        let replacement = fs::read_to_string(&result)
+            .unwrap()
+            .replace("bonjour", "ciao");
+        fs::write(&result, &replacement).unwrap();
+        fs::write(&path, "hello ciao\n").unwrap();
+        let current = read_language_label_review(&path, &spool).unwrap();
+        assert_eq!(current.revision, reviewed.revision);
+        assert_eq!(current.session_id, reviewed.session_id);
+        assert_ne!(current.source_result_sha256, reviewed.source_result_sha256);
+        assert_eq!(current.segments[1].text, "ciao");
+
+        let attempt = append_language_label_correction(
+            &path,
+            &spool,
+            &reviewed.source_result_sha256,
+            reviewed.revision,
+            1,
+            Some("fr-FR".into()),
+        );
+        assert!(matches!(
+            attempt,
+            Err(LanguageLabelCorrectionError::Conflict(_))
+        ));
+        assert!(!spool
+            .join("job-language-review/language-label-corrections")
+            .exists());
+        assert_eq!(fs::read_to_string(result).unwrap(), replacement);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "hello ciao\n");
+
+        let saved = append_language_label_correction(
+            &path,
+            &spool,
+            &current.source_result_sha256,
+            current.revision,
+            1,
+            Some("it-IT".into()),
+        )
+        .unwrap();
+        assert_eq!(saved.revision, 1);
+        assert_eq!(saved.source_result_sha256, current.source_result_sha256);
+        assert_eq!(read_language_label_review(&path, &spool).unwrap(), saved);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn language_label_correction_rejects_stale_noop_and_noncanonical_requests() {
         let root = test_directory("requests");
         let _ = fs::remove_dir_all(&root);
         let (spool, transcript_path) = publish_dynamic_result(&root);
+        let review = read_language_label_review(&transcript_path, &spool).unwrap();
 
         assert!(matches!(
             append_language_label_correction_at(
                 &transcript_path,
                 &spool,
+                &review.source_result_sha256,
                 0,
                 0,
                 Some("en-US".into()),
@@ -774,6 +837,7 @@ mod tests {
             append_language_label_correction_at(
                 &transcript_path,
                 &spool,
+                &review.source_result_sha256,
                 0,
                 0,
                 Some("EN-us".into()),
@@ -784,6 +848,7 @@ mod tests {
         append_language_label_correction_at(
             &transcript_path,
             &spool,
+            &review.source_result_sha256,
             0,
             1,
             Some("fr-FR".into()),
@@ -794,6 +859,7 @@ mod tests {
             append_language_label_correction_at(
                 &transcript_path,
                 &spool,
+                &review.source_result_sha256,
                 0,
                 0,
                 Some("de-DE".into()),
@@ -809,9 +875,11 @@ mod tests {
         let root = test_directory("tamper");
         let _ = fs::remove_dir_all(&root);
         let (spool, transcript_path) = publish_dynamic_result(&root);
+        let review = read_language_label_review(&transcript_path, &spool).unwrap();
         append_language_label_correction_at(
             &transcript_path,
             &spool,
+            &review.source_result_sha256,
             0,
             1,
             Some("fr-FR".into()),
