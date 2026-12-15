@@ -25,6 +25,17 @@ Two more runs exercised interruption with the reused worker.
 
 Both processes logged one model load each. The original three files remained byte-identical after retry.
 
+## Interrupting a longer preview
+
+Repeat the shortcut interruption check with each of the two [114.563-second composites](saved-audio-preview.md#longer-recordings-with-multiple-readers). The recordings join the same 30 readings from CSTR VCTK v0.92 by Junichi Yamagishi, Christophe Veaux and Kirsten MacDonald, University of Edinburgh, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Verify the PCM hashes against the [previous results](vctk-continuous.csv) before starting. Use the short LibriSpeech example for live input.
+
+| Saved audio | Shortcut during preview | Retry to Copy | Word edits on 215 words |
+| --- | ---: | ---: | ---: |
+| mic1 | 15% | 29.409 s | 14 |
+| mic2 | 15% | 30.389 s | 12 |
+
+Each retry matched the earlier normalized transcript, including its errors. The three live dictations in each process matched the short reference. Each process loaded the model once and preserved the saved files. The recordings contain artificial pauses between readers. Different CPU contention and UI measurement methods prevent a speed comparison with the earlier runs.
+
 ## Isolating the model load
 
 In four more processes, the native test timed only the saved replay call after a successful live session. Time to the first sample includes resetting the engine. The model was already loaded for the live session in every case.
@@ -48,4 +59,6 @@ cargo test --locked --lib saved_replay_reuses_idle_live_worker -- --ignored --no
 
 The test feeds 10 ms frames to the real worker and compares the final text with a direct replay of the same samples. It also rejects a different primary language, queues live capture after two seconds of replay audio and checks that no preview events or discarded words reach the live transcript. The following silent session must produce no words. The ordinary Rust suite covers early cancellation, worker errors and a dropped reply without a model.
 
-These runs cover a short English fixture after the initial load. They leave natural long recordings, physical microphone and shortcut behavior, assistive technology, installed clients and target-device latency open. The preview remains temporary and requires explicit confirmation. No change to the [recording checks](saved-audio-preview.md) or server routing was needed.
+The [pinned desktop check](../../../verification/test-desktop-dictation.py) also runs this test with the same model files as its speech and silence checks. It requires exactly one passing worker test. Run it offline from the repository root with `python3 verification/test-desktop-dictation.py --installed-models "$YAP_MODELS_DIR"`.
+
+These runs leave natural long recordings, physical microphone and shortcut behavior, assistive technology, installed clients and target-device latency open. The preview remains temporary and requires explicit confirmation. No change to the [recording checks](saved-audio-preview.md) or server routing was needed.

@@ -139,6 +139,9 @@ language tags, and fail-closed result structure remain exact.
 
 Hosted desktop CI runs the pinned recognizer on licensed speech and checks the
 transcript against its reference in `verification/test-desktop-dictation.py`.
+The same check runs the [idle worker regression](../evidence/offline-dictation/reusing-live-recognizer.md#isolating-the-model-load)
+with the staged model. It verifies that a saved preview yields to live capture
+and leaves no words behind in the next silent session.
 
 ---
 
