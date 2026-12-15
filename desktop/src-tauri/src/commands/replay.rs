@@ -140,8 +140,8 @@ pub(super) async fn transcribe_saved_dictation(
         if !crate::stt::settings::local_fallback_enabled() {
             return Err("Enable on-device dictation in Settings and try again.".into());
         }
-        let cancelled = || job.active.load(Ordering::Acquire) != job.id;
-        runtime.with_replay_engine(&expected.language, cancelled, |engine, interrupted| {
+        let cancelled = move || job.active.load(Ordering::Acquire) != job.id;
+        runtime.with_replay_engine(&expected.language, cancelled, move |engine, interrupted| {
             let identity = feed_recording(
                 &dir,
                 &manifest,

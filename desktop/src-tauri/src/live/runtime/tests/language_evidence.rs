@@ -91,7 +91,7 @@ fn stop_persists_worker_language_evidence_before_recording_finalization() {
             })
             .unwrap();
         }
-        StreamMessage::PreparedFrames { .. } => panic!("expected a finish message"),
+        _ => panic!("expected a finish message"),
     });
 
     {

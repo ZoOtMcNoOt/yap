@@ -19,7 +19,7 @@ fn asr_adapter_forwards_the_last_accepted_frame_before_it_joins() {
             assert_eq!(frames.len(), 1);
             assert_eq!(&*frames[0].samples, &[0.25]);
         }
-        StreamMessage::Finish { .. } => panic!("expected the accepted frame"),
+        _ => panic!("expected the accepted frame"),
     }
 }
 
@@ -41,7 +41,7 @@ fn pending_asr_adapter_keeps_bounded_pre_roll_until_the_model_is_ready() {
             assert_eq!(frames.len(), 1);
             assert_eq!(&*frames[0].samples, &[0.4]);
         }
-        StreamMessage::Finish { .. } => panic!("expected queued pre-roll"),
+        _ => panic!("expected queued pre-roll"),
     }
 }
 
@@ -65,6 +65,7 @@ fn batch_frame_count_stays_bounded_when_frames_have_no_samples() {
                     batch_sizes.push(frames.len());
                     sequences.extend(frames.into_iter().map(|frame| frame.metadata.sequence));
                 }
+                StreamMessage::Replay { .. } => panic!("unexpected saved replay"),
                 StreamMessage::Finish { session, done } => {
                     assert_eq!(session, 19);
                     done.send(StreamFinishStatus::Completed.into()).unwrap();
@@ -115,6 +116,7 @@ fn batch_sample_target_preserves_a_whole_overshooting_frame() {
                             .sum::<usize>(),
                     ));
                 }
+                StreamMessage::Replay { .. } => panic!("unexpected saved replay"),
                 StreamMessage::Finish { session, done } => {
                     assert_eq!(session, 21);
                     done.send(StreamFinishStatus::Completed.into()).unwrap();
@@ -167,6 +169,7 @@ fn finish_waits_for_the_final_forwarded_batch_to_leave_the_fifo() {
                         release_first_batch_rx.recv().unwrap();
                     }
                 }
+                Ok(StreamMessage::Replay { .. }) => panic!("unexpected saved replay"),
                 Ok(StreamMessage::Finish { session, done }) => {
                     assert_eq!(session, 23);
                     done.send(StreamFinishStatus::Completed.into()).unwrap();

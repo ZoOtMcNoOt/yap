@@ -1,9 +1,10 @@
-use std::sync::{atomic::AtomicU64, Arc};
+use std::sync::{atomic::AtomicU64, mpsc, Arc};
 use std::time::{Duration, Instant};
 
 use crate::audio::capture::CaptureAdapter;
 use crate::audio::recording::RecordingSinkHandle;
 
+use super::super::stream::StreamMessage;
 use super::asr_adapter::{
     AdapterDrainStatus, PendingAsrAdapter, SessionAsrAdapter, ASR_ADAPTER_DRAIN_TIMEOUT,
 };
@@ -99,6 +100,16 @@ impl LiveRuntimeResources {
 
     pub(super) fn has_running_stream(&self) -> bool {
         self.stream.as_ref().is_some_and(SessionStream::is_running)
+    }
+
+    pub(super) fn replay_sender(
+        &mut self,
+    ) -> Result<Option<mpsc::SyncSender<StreamMessage>>, String> {
+        self.reap_retiring_stream()?;
+        if !self.has_running_stream() {
+            self.retire_stream();
+        }
+        Ok(self.stream.as_ref().map(SessionStream::sender))
     }
 
     pub(super) fn reuse_stream(&mut self, session: u64) -> Result<bool, String> {

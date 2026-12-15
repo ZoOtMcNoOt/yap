@@ -125,6 +125,21 @@ def check_sessions(output, inputs, samples, audio_ms, reference):
         )
 
 
+def check_live_replay(env):
+    # The worker needs an explicit primary language in the disposable profile.
+    profile = Path(env["YAP_APP_DATA_DIR"]) / "primary-language.json"
+    profile.write_text(json.dumps({"schemaVersion": 1, "languageBcp47": "en-US"}), encoding="utf-8")
+    test = "live::runtime::tests::local_stream_duration_evidence::saved_replay_reuses_idle_live_worker"
+    result = subprocess.run(
+        ["cargo", "test", "--locked", "--lib", test, "--", "--exact", "--ignored", "--nocapture"],
+        cwd=ROOT / "desktop/src-tauri", env=env, check=True, stdout=subprocess.PIPE, encoding="utf-8",
+    )
+    print(result.stdout, end="")
+    # Cargo also exits successfully when the exact test name no longer exists.
+    if "test result: ok. 1 passed; 0 failed; 0 ignored;" not in result.stdout:
+        raise ValueError("Expected one passing saved replay worker test")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     model_source = parser.add_mutually_exclusive_group()
@@ -186,6 +201,7 @@ def main():
             sys.stderr.write(result.stdout)
             result.check_returncode()
         check_sessions(result.stdout, inputs, samples, audio_ms, fixture["goldenTranscript"])
+        check_live_replay(env)
 
 
 if __name__ == "__main__":

@@ -90,11 +90,12 @@ fn local_stream_duration_ladders_preserve_audio_and_finalize() {
     };
     let active_session = Arc::new(AtomicU64::new(1));
     let events = Arc::new(DurationEventCollector::default());
-    let mut stream = Some(SessionStream::start_with_event_sink_for_test(
+    let mut stream = Some(SessionStream::start_with_event_sink(
         inference,
         1,
         Arc::clone(&active_session),
         Box::new(Arc::clone(&events)),
+        None,
     ));
 
     let mut cases = Vec::with_capacity(suite.definition.cases.len());
@@ -448,4 +449,130 @@ fn failed_duration_case_does_not_join_a_wedged_stream_worker() {
         );
         thread::yield_now();
     }
+}
+
+#[test]
+#[ignore = "requires the pinned local Nemotron model and a disposable en-US primary language profile"]
+fn saved_replay_reuses_idle_live_worker() {
+    let runtime = LiveRuntime::new();
+    let started = Instant::now();
+    runtime.request_warm().unwrap();
+    let bundle = runtime
+        .model_warmup
+        .wait_cancellable(|| false)
+        .unwrap()
+        .unwrap()
+        .commit();
+    eprintln!("initial_load_elapsed_ms={}", started.elapsed().as_millis());
+    assert_eq!(bundle.primary_language_bcp47, "en-US");
+    let events = Arc::new(DurationEventCollector::default());
+    let stream = SessionStream::start_with_event_sink(
+        bundle,
+        1,
+        Arc::clone(&runtime.active_session),
+        Box::new(Arc::clone(&events)),
+        Some(Arc::clone(&runtime.model_warmup)),
+    );
+    let sender = stream.sender();
+    runtime.inner.lock().unwrap().set_stream_for_test(stream);
+    let samples = hound::WavReader::open(
+        repository_root().join("server/tests/fixtures/asr/2086-149220-0033.wav"),
+    )
+    .unwrap()
+    .into_samples::<i16>()
+    .map(|sample| f32::from(sample.unwrap()) / 32768.0)
+    .collect::<Vec<_>>();
+    let live = |session, audio: &[f32]| {
+        events.begin(session, Instant::now());
+        runtime.active_session.store(session, Ordering::SeqCst);
+        let mut inner = runtime.inner.lock().unwrap();
+        assert!(inner.reuse_stream(session).unwrap());
+        let finisher = inner.stream_finisher().unwrap();
+        drop(inner);
+        for (index, frame) in audio.chunks(PACED_FRAME_SAMPLES).enumerate() {
+            sender
+                .send(StreamMessage::from_prepared_frame(
+                    session,
+                    duration_frame(
+                        session,
+                        index as u64,
+                        (index * PACED_FRAME_SAMPLES) as u64,
+                        frame.to_vec(),
+                    ),
+                ))
+                .unwrap();
+        }
+        let wait = Duration::from_secs(90);
+        let report = finisher.finish_session_report_for_test(wait, wait);
+        runtime.active_session.store(0, Ordering::SeqCst);
+        assert_eq!(report.status, StreamFinishStatus::Completed);
+        report
+            .transcript_segments
+            .into_iter()
+            .map(|segment| segment.text)
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let first = live(1, &samples);
+    assert!(!first.is_empty());
+    let before = events.snapshot(1);
+    let partial = samples[..32_000].to_vec();
+    let started = Instant::now();
+    let replay = runtime
+        .with_replay_engine(
+            "en-US",
+            || false,
+            move |engine, _| {
+                eprintln!("engine_ready_us={}", started.elapsed().as_micros());
+                engine.accept_samples(&samples);
+                Ok(engine.finish().unwrap())
+            },
+        )
+        .unwrap();
+    eprintln!("preview_elapsed_ms={}", started.elapsed().as_millis());
+    assert!(
+        first == replay,
+        "saved replay differed from live recognition"
+    );
+
+    assert!(runtime
+        .with_replay_engine(
+            "fr-FR",
+            || false,
+            |_, _| panic!("must not decode a different language"),
+        )
+        .unwrap_err()
+        .contains("Primary language changed"));
+
+    let gate = runtime.transition.clone();
+    let (decoding, wait_for_decode) = mpsc::channel();
+    let (queued, wait_for_live) = mpsc::channel();
+    let start = thread::spawn(move || {
+        wait_for_decode
+            .recv_timeout(Duration::from_secs(30))
+            .unwrap();
+        let _start = gate.begin_start_with_wait_hook(|| queued.send(()).unwrap());
+    });
+    let interrupted = runtime.with_replay_engine(
+        "en-US",
+        || false,
+        move |engine, cancelled| {
+            engine.accept_samples(&partial);
+            decoding.send(()).unwrap();
+            wait_for_live.recv_timeout(Duration::from_secs(5)).unwrap();
+            assert!(cancelled());
+            Ok("discarded".into())
+        },
+    );
+    start.join().unwrap();
+    assert!(interrupted.unwrap_err().contains("stopped"));
+    let after = events.snapshot(1);
+    assert_eq!(
+        (before.partial_updates, before.final_updates),
+        (after.partial_updates, after.final_updates)
+    );
+    assert!(runtime.inner.lock().unwrap().has_running_stream());
+    assert!(live(2, &[0.0; 16000]).is_empty());
+    drop(sender);
+    runtime.shutdown();
 }

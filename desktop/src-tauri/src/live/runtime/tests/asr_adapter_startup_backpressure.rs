@@ -45,6 +45,7 @@ fn full_pre_roll_drains_faster_than_live_capture_rate() {
                     batches += 1;
                     std::thread::sleep(Duration::from_millis(2));
                 }
+                Ok(StreamMessage::Replay { .. }) => panic!("unexpected saved replay"),
                 Ok(StreamMessage::Finish { session, done }) => {
                     assert_eq!(session, 17);
                     done.send(StreamFinishStatus::Completed.into()).unwrap();
@@ -116,6 +117,7 @@ fn full_pre_roll_catches_up_after_adapter_spawn_while_capture_continues() {
                             .expect("continued capture did not release the stream consumer");
                     }
                 }
+                Ok(StreamMessage::Replay { .. }) => panic!("unexpected saved replay"),
                 Ok(StreamMessage::Finish { session, done }) => {
                     assert_eq!(session, 18);
                     done.send(StreamFinishStatus::Completed.into()).unwrap();
@@ -215,6 +217,7 @@ fn pre_roll_overflow_is_bounded_and_fail_visible() {
                     assert_eq!(session, 20);
                     delivered_frames += frames.len();
                 }
+                StreamMessage::Replay { .. } => panic!("unexpected saved replay"),
                 StreamMessage::Finish { session, done } => {
                     assert_eq!(session, 20);
                     done.send(StreamFinishStatus::Completed.into()).unwrap();
