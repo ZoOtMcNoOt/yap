@@ -208,6 +208,22 @@ class RecordingJobProcessingTests(unittest.TestCase):
                 open_service().get_result(created["jobId"])
             self.assertEqual(rejected.exception.code, "ASR_RESULT_INVALID")
 
+    @staticmethod
+    def _write_historical_result(root: Path, job_id: str, result: dict[str, object]) -> Path:
+        job_root = root / "jobs" / job_id
+        result_path = job_root / "result-revision.json"
+        state_path = job_root / "state.json"
+        state = json.loads(state_path.read_bytes())
+        publication = next(
+            stage
+            for stage in state["stageAttempts"]
+            if stage["stage"] == "result_publication"
+        )
+        publication["outputFingerprintSha256"] = canonical_json_sha256(result)
+        state_path.write_text(json.dumps(state))
+        result_path.write_text(json.dumps(result))
+        return result_path
+
     def test_french_job_cannot_publish_or_recover_english_word_times(self) -> None:
         available = available_alignment([AlignedWordEvidence(0, "Bonjour", 0, 10)])
         unavailable = unavailable_alignment(
@@ -287,21 +303,9 @@ class RecordingJobProcessingTests(unittest.TestCase):
                 key: value for key, value in available.items() if key != "alignedWords"
             }
             historical_result["alignedWords"] = available["alignedWords"]
-            job_root = root / "jobs" / historical_job
-            result_path = job_root / "result-revision.json"
-            state_path = job_root / "state.json"
-            state = json.loads(state_path.read_bytes())
-            publication = next(
-                stage
-                for stage in state["stageAttempts"]
-                if stage["stage"] == "result_publication"
-            )
-            publication["outputFingerprintSha256"] = canonical_json_sha256(
-                historical_result
-            )
-            state_path.write_text(json.dumps(state))
-            historical_bytes = json.dumps(historical_result).encode()
-            result_path.write_bytes(historical_bytes)
+            result_path = self._write_historical_result(root, historical_job, historical_result)
+            job_root = result_path.parent
+            historical_bytes = result_path.read_bytes()
             source_audio = (job_root / "input.wav").read_bytes()
 
             recovered = open_service(_ControlledProcessor())
@@ -847,40 +851,99 @@ class RecordingJobProcessingTests(unittest.TestCase):
                 ],
             )
 
+    def _committed_job(self, temporary: str) -> tuple[RecordingJobService, _ControlledProcessor, str, str]:
+        processor = _ControlledProcessor()
+        service = RecordingJobService(
+            Path(temporary),
+            processor=processor,
+            supported_languages=("en",),
+            now=lambda: "2026-07-14T21:14:00Z",
+        )
+        request = _create_request()
+        created = service.create(request)
+        chunk = bytes(320)
+        service.accept_chunk(
+            service.prepare_chunk_upload(
+                created["jobId"],
+                track_id="track-1",
+                sequence_start=0,
+                sequence_end=159,
+                idempotency_key="1/s-batch-create/track-1/0/159",
+                content_sha256=hashlib.sha256(chunk).hexdigest(),
+                audio_codec="pcm_s16le",
+                sample_rate_hz=16000,
+                channels=1,
+                content_length=len(chunk),
+            ),
+            chunk,
+        )
+        service.commit(
+            created["jobId"],
+            {"captureManifest": request["captureManifest"], "chunkCount": 1},
+        )
+        return service, processor, created["jobId"], request["captureManifest"]["sha256"]
+
+    def test_invalid_word_index_keeps_the_capture_for_a_valid_retry(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            service, processor, job_id, digest = self._committed_job(temporary)
+            word = AlignedWordEvidence(0, "Hello", 0, 10)
+            payload = {
+                "model": {
+                    "id": "CohereLabs/cohere-transcribe-03-2026",
+                    "revision": processor.jobs[0].route.model_revision,
+                },
+                "transcript": {"text": "Hello"},
+                "alignment": available_alignment([word]),
+            }
+            payload["alignment"]["alignedWords"][0]["wordIndex"] = False
+            processor.future.set_result(payload)
+            failed = service.get(job_id)
+            self.assertEqual(failed["status"], "failed")
+            self.assertEqual(failed["error"]["code"], "ASR_RESULT_INVALID")
+            self.assertTrue(failed["error"]["retryable"])
+            self.assertFalse((Path(temporary) / "jobs" / job_id / "result-revision.json").exists())
+
+            stages = service.get_stages(job_id)
+            processor.future = Future()
+            service.retry_stage(
+                job_id,
+                "asr",
+                {
+                    "stage": "asr",
+                    "attempt": 1,
+                    "projectionRevision": stages["projectionRevision"],
+                    "captureManifestSha256": digest,
+                },
+            )
+            self.assertEqual(processor.jobs[0].input_sha256, processor.jobs[1].input_sha256)
+            processor.future.set_result({**payload, "alignment": available_alignment([word])})
+            result = service.get_result(job_id)
+            self.assertEqual(result["alignedWords"], [word.to_result()])
+            self.assertIs(type(result["alignedWords"][0]["wordIndex"]), int)
+
+            # Older servers could persist a boolean index with a matching digest.
+            result["alignedWords"][0]["wordIndex"] = False
+            path = self._write_historical_result(Path(temporary), job_id, result)
+            audio = path.parent / "input.wav"
+            before = path.read_bytes(), audio.read_bytes()
+            recovered = RecordingJobService(
+                Path(temporary),
+                processor=_ControlledProcessor(),
+                supported_languages=("en",),
+                now=lambda: "2026-07-14T21:15:00Z",
+            )
+            with self.assertRaises(JobServiceError) as rejected:
+                recovered.get_result(job_id)
+            self.assertEqual(rejected.exception.code, "ASR_RESULT_INVALID")
+            self.assertFalse(rejected.exception.retryable)
+            self.assertEqual((path.read_bytes(), audio.read_bytes()), before)
+
     def test_invalid_worker_result_becomes_a_safe_retryable_failure(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
-            processor = _ControlledProcessor()
-            service = RecordingJobService(
-                Path(temporary),
-                processor=processor,
-                supported_languages=("en",),
-                now=lambda: "2026-07-14T21:14:00Z",
-            )
-            request = _create_request()
-            created = service.create(request)
-            chunk = bytes(320)
-            service.accept_chunk(
-                service.prepare_chunk_upload(
-                    created["jobId"],
-                    track_id="track-1",
-                    sequence_start=0,
-                    sequence_end=159,
-                    idempotency_key="1/s-batch-create/track-1/0/159",
-                    content_sha256=hashlib.sha256(chunk).hexdigest(),
-                    audio_codec="pcm_s16le",
-                    sample_rate_hz=16000,
-                    channels=1,
-                    content_length=len(chunk),
-                ),
-                chunk,
-            )
-            service.commit(
-                created["jobId"],
-                {"captureManifest": request["captureManifest"], "chunkCount": 1},
-            )
+            service, processor, job_id, _ = self._committed_job(temporary)
             processor.future.set_result({"transcript": {"text": "missing model"}})
 
-            failed = service.get(created["jobId"])
+            failed = service.get(job_id)
             self.assertEqual(failed["status"], "failed")
             self.assertEqual(failed["error"]["code"], "ASR_RESULT_INVALID")
             self.assertTrue(failed["error"]["retryable"])
