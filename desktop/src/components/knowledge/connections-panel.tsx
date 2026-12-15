@@ -2,146 +2,43 @@ import { ArrowRight } from "@phosphor-icons/react/ArrowRight";
 import { ArrowUUpLeft } from "@phosphor-icons/react/ArrowUUpLeft";
 import { Graph } from "@phosphor-icons/react/Graph";
 import { ListBullets } from "@phosphor-icons/react/ListBullets";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Spinner } from "@/components/ui/spinner";
-import type { KnowledgeNeighborhood } from "@/knowledge-connections";
-import type { ServerConnectionSnapshot } from "@/server";
-import { useKnowledgeConnections } from "./use-knowledge-connections";
+import { readable, TopicGraph } from "./topic-graph";
+import type { useKnowledgeConnections } from "./use-knowledge-connections";
 
 const authorityLabels = {
   asserted: "Source assertion",
   human_confirmed: "Confirmed by a person",
   derived: "Derived from source",
 };
-function readable(value: string) {
-  return value.replace(/[_-]/g, " ");
-}
-
-function TopicGraph({
-  graph,
-  select,
-  selected,
-}: {
-  graph: KnowledgeNeighborhood;
-  select: (id: string) => void;
-  selected: string | null;
-}) {
-  const root = graph.nodes.find((node) => node.conceptId === graph.conceptId)!;
-  const neighbors = graph.nodes.filter(
-    (node) => node.conceptId !== graph.conceptId,
-  );
-  const height = Math.max(224, neighbors.length * 72 + 24);
-  return (
-    <div
-      className="relative grid min-w-0 grid-cols-2 gap-8 rounded-xl border bg-background p-3"
-      style={{ minHeight: height }}
-      data-testid="knowledge-topic-graph"
-    >
-      <svg
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 h-full w-full"
-        viewBox={`0 0 100 ${height}`}
-        preserveAspectRatio="none"
-      >
-        {graph.relationships.map((edge) => {
-          const peer =
-            edge.sourceConceptId === root.conceptId
-              ? edge.targetConceptId
-              : edge.sourceConceptId;
-          const index = neighbors.findIndex((node) => node.conceptId === peer);
-          if (index < 0) return null;
-          const endY = 12 + ((height - 24) * (index + 0.5)) / neighbors.length;
-          return (
-            <g
-              key={edge.relationshipId}
-              className={
-                selected === edge.relationshipId ? "text-primary" : "text-input"
-              }
-            >
-              <path
-                d={`M 47 ${height / 2} C 51 ${height / 2}, 49 ${endY}, 53 ${endY}`}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                vectorEffect="non-scaling-stroke"
-              />
-              <path
-                fill="currentColor"
-                d={
-                  edge.sourceConceptId === root.conceptId
-                    ? `M 53 ${endY} L 51.6 ${endY - 3.5} L 51.6 ${endY + 3.5} Z`
-                    : `M 47 ${height / 2} L 48.4 ${height / 2 - 3.5} L 48.4 ${height / 2 + 3.5} Z`
-                }
-              />
-            </g>
-          );
-        })}
-      </svg>
-      <div className="z-10 flex min-w-0 items-center">
-        <div className="w-full min-w-0 rounded-lg border border-primary bg-card p-3 shadow-sm">
-          <Graph className="mb-2 size-5 text-primary" aria-hidden="true" />
-          <p className="line-clamp-3 break-words text-sm font-semibold">
-            {root.title}
-          </p>
-          <p className="mt-1 break-words text-xs text-muted-foreground">
-            {readable(root.type)} · Current topic
-          </p>
-        </div>
-      </div>
-      <div className="z-10 grid min-w-0 content-around gap-2">
-        {neighbors.map((node) => {
-          const edges = graph.relationships.filter(
-            (edge) =>
-              edge.sourceConceptId === node.conceptId ||
-              edge.targetConceptId === node.conceptId,
-          );
-          const chosen = edges.some((edge) => selected === edge.relationshipId);
-          return (
-            <button
-              type="button"
-              key={node.conceptId}
-              aria-label={`Inspect connections with ${node.title}`}
-              aria-pressed={chosen}
-              onClick={() => select(edges[0].relationshipId)}
-              className="h-16 min-w-0 overflow-hidden rounded-lg border bg-card px-3 py-2 text-left shadow-xs outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-primary aria-pressed:bg-accent"
-            >
-              <span className="line-clamp-2 break-words text-sm font-medium leading-4">
-                {node.title}
-              </span>
-              <span className="block text-xs leading-4 text-muted-foreground">
-                {edges.length}{" "}
-                {edges.length === 1 ? "connection" : "connections"}
-              </span>
-            </button>
-          );
-        })}
-        {!neighbors.length ? (
-          <p className="text-sm text-muted-foreground">
-            No neighboring topics in this view.
-          </p>
-        ) : null}
-      </div>
-    </div>
-  );
-}
 
 export function ConnectionsPanel({
-  active,
-  snapshot,
+  control,
+  onReturnToSearch,
   onReviewProposals,
 }: {
-  active: boolean;
-  snapshot: ServerConnectionSnapshot;
+  control: ReturnType<typeof useKnowledgeConnections>;
+  onReturnToSearch?: () => void;
   onReviewProposals?: () => void;
 }) {
-  const control = useKnowledgeConnections(active, snapshot);
   const [view, setView] = useState<"graph" | "list">("graph");
   const [copyNotice, setCopyNotice] = useState("");
   const detailsHeading = useRef<HTMLHeadingElement>(null);
   const graph = control.graph;
+  const topicHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (!graph) return;
+    // A fast response can arrive before the browser blurs the source
+    // button in the hidden search tab. Leave other visible controls alone.
+    const focused = document.activeElement;
+    if (focused === document.body || !focused?.getClientRects().length) {
+      topicHeading.current?.focus();
+    }
+  }, [graph]);
   const root = graph?.nodes.find((node) => node.conceptId === graph.conceptId);
   const selected = control.selected;
   const source = graph?.nodes.find(
@@ -163,11 +60,17 @@ export function ConnectionsPanel({
   const disabled =
     !control.available || control.pending || control.checkingAuthority;
   const resultsVisible = control.available && !control.checkingAuthority;
-  function select(id: string) {
+  const connections = useRef<HTMLDivElement>(null);
+  function select(id: string | null) {
     control.setSelectedEdge(id);
     setCopyNotice("");
+    if (id === null) return;
     // Move focus to the inspected source without requiring pointer scrolling.
-    requestAnimationFrame(() => detailsHeading.current?.focus());
+    requestAnimationFrame(() => {
+      const heading = detailsHeading.current;
+      heading?.closest("aside")?.scrollIntoView({ block: "nearest" });
+      heading?.focus();
+    });
   }
   async function copyCitation() {
     if (!selected || !source || !target) return;
@@ -183,16 +86,30 @@ export function ConnectionsPanel({
       );
     }
   }
+  const returnToSearch = onReturnToSearch ? (
+    <Button
+      variant="ghost"
+      size="sm"
+      className="w-fit"
+      onClick={onReturnToSearch}
+      type="button"
+    >
+      <ArrowUUpLeft /> Back to search results
+    </Button>
+  ) : null;
   return (
     <section className="grid min-w-0 gap-5" aria-label="Knowledge connections">
-      <div>
-        <h3 className="text-xl font-semibold tracking-tight">
-          Follow an idea.
-        </h3>
-        <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
-          See how reviewed topics connect, and the source behind every link.
-        </p>
-      </div>
+      {!graph ? returnToSearch : null}
+      {!graph && !onReturnToSearch ? (
+        <div>
+          <h3 className="text-xl font-semibold tracking-tight">
+            Follow an idea.
+          </h3>
+          <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
+            See how reviewed topics connect, and the source behind every link.
+          </p>
+        </div>
+      ) : null}
       {!control.available ? (
         <p
           role="status"
@@ -203,7 +120,9 @@ export function ConnectionsPanel({
         </p>
       ) : null}
       <form
-        className="flex min-w-0 flex-wrap items-end gap-2"
+        className={onReturnToSearch && !control.topics && !control.error
+          ? "hidden"
+          : "flex min-w-0 flex-wrap items-end gap-2"}
         onSubmit={(event) => {
           event.preventDefault();
           void control.browse();
@@ -346,20 +265,17 @@ export function ConnectionsPanel({
             aria-label="Exploration path"
             className="flex min-w-0 flex-wrap items-center gap-1 text-sm"
           >
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              disabled={disabled}
-              onClick={(event) => {
-              // The response can replace this control with a form submit before
-              // the click default runs. Admit exactly one native read.
-              event.preventDefault();
-              void control.browse(true);
-            }}
-            >
-              <ArrowUUpLeft /> Topics
-            </Button>
+            {returnToSearch ?? (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={disabled}
+                onClick={() => void control.browse(true)}
+              >
+                <ArrowUUpLeft /> Topics
+              </Button>
+            )}
             {control.trail.map((node, index) => (
               <span
                 key={`${node.conceptId}-${index}`}
@@ -383,7 +299,11 @@ export function ConnectionsPanel({
             ))}
           </nav>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h4 className="min-w-0 break-words text-lg font-semibold">
+            <h4
+              ref={topicHeading}
+              tabIndex={-1}
+              className="min-w-0 break-words rounded text-lg font-semibold outline-none focus-visible:control-focus"
+            >
               {root.title}
             </h4>
             <div
@@ -426,141 +346,153 @@ export function ConnectionsPanel({
             >
               This reviewed topic has no connections in your current view.
             </p>
-          ) : null}
-          <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(240px,0.8fr)]">
-            <div className="grid min-w-0 gap-2">
-              {view === "graph" ? (
-                <>
-                  <TopicGraph
-                    graph={graph}
-                    select={select}
-                    selected={selected?.relationshipId ?? null}
-                  />
-                  <p className="text-xs leading-5 text-muted-foreground">
-                    Arrows follow the source relationship. Select a topic to
-                    inspect its links; List shows every relationship.
-                  </p>
-                </>
-              ) : (
-                <ul
-                  aria-label="Reviewed connections"
-                  className="grid min-w-0 gap-2"
-                >
-                  {graph.relationships.map((edge) => {
-                    const from = graph.nodes.find(
-                      (node) => node.conceptId === edge.sourceConceptId,
-                    )!;
-                    const to = graph.nodes.find(
-                      (node) => node.conceptId === edge.targetConceptId,
-                    )!;
-                    return (
-                      <li className="min-w-0" key={edge.relationshipId}>
-                        <button
-                          type="button"
-                          aria-pressed={
-                            selected?.relationshipId === edge.relationshipId
-                          }
-                          className="w-full min-w-0 rounded-xl border bg-background p-4 text-left outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-primary aria-pressed:bg-accent"
-                          onClick={() => select(edge.relationshipId)}
-                        >
-                          <span className="block break-words text-sm font-semibold">
-                            {from.title} → {to.title}
-                          </span>
-                          <span className="mt-1 block break-words text-sm">
-                            {readable(edge.type)}
-                          </span>
-                          <span className="mt-2 block text-xs text-muted-foreground">
-                            {authorityLabels[edge.authority]}
-                          </span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-            <aside
-              className="grid min-w-0 gap-3 rounded-xl border bg-background p-4 lg:sticky lg:top-4"
-              aria-label="Connection source details"
-            >
-              <h5
-                ref={detailsHeading}
-                tabIndex={-1}
-                className="rounded text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                {selected ? "Why these topics connect" : "Inspect a connection"}
-              </h5>
-              {selected && source && target ? (
-                <>
-                  <p className="break-words text-sm leading-6">
-                    <strong>{source.title}</strong> {readable(selected.type)}{" "}
-                    <strong>{target.title}</strong>.
-                  </p>
-                  <Badge
-                    variant="secondary"
-                    className="w-fit whitespace-normal"
+          ) : (
+            <div className="grid min-w-0 items-start gap-4 min-[900px]:grid-cols-[minmax(0,1fr)_minmax(240px,0.76fr)]">
+              <div ref={connections} className="grid min-w-0 gap-2">
+                {view === "graph" ? (
+                  <>
+                    <TopicGraph
+                      graph={graph}
+                      select={select}
+                      selected={selected?.relationshipId ?? null}
+                    />
+                    <p className="text-xs leading-5 text-muted-foreground">
+                      Arrows show which way each link goes.
+                    </p>
+                  </>
+                ) : (
+                  <ul
+                    aria-label="Reviewed connections"
+                    className="grid min-w-0 gap-2"
                   >
-                    {authorityLabels[selected.authority]}
-                  </Badge>
-                  <p className="break-words text-sm text-muted-foreground">
-                    {selected.citation.charStart === null
-                      ? "Declared in reviewed source metadata."
-                      : `Linked in source text, characters ${selected.citation.charStart}–${selected.citation.charEnd}.`}
-                  </p>
-                  <p className="break-all text-sm font-medium">
-                    {selected.citation.sourcePath}
-                  </p>
-                  <details className="min-w-0 text-xs text-muted-foreground">
-                    <summary className="cursor-pointer rounded py-1 focus-visible:ring-2 focus-visible:ring-ring">
-                      Source revision and fingerprint
-                    </summary>
-                    <dl className="mt-2 grid gap-2">
-                      <dt>Revision</dt>
-                      <dd className="break-all">
-                        {selected.citation.sourceRevision}
-                      </dd>
-                      <dt>SHA-256</dt>
-                      <dd className="break-all">
-                        {selected.citation.contentSha256}
-                      </dd>
-                    </dl>
-                  </details>
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => void copyCitation()}
+                    {graph.relationships.map((edge) => {
+                      const from = graph.nodes.find(
+                        (node) => node.conceptId === edge.sourceConceptId,
+                      )!;
+                      const to = graph.nodes.find(
+                        (node) => node.conceptId === edge.targetConceptId,
+                      )!;
+                      return (
+                        <li className="min-w-0" key={edge.relationshipId}>
+                          <button
+                            type="button"
+                            aria-pressed={
+                              selected?.relationshipId === edge.relationshipId
+                            }
+                            className="w-full min-w-0 rounded-xl border bg-background p-4 text-left outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-primary aria-pressed:bg-accent"
+                            onClick={() => select(edge.relationshipId)}
+                          >
+                            <span className="block break-words text-sm font-semibold">
+                              {from.title} → {to.title}
+                            </span>
+                            <span className="mt-1 block break-words text-sm">
+                              {readable(edge.type)}
+                            </span>
+                            <span className="mt-2 block text-xs text-muted-foreground">
+                              {authorityLabels[edge.authority]}
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+              <aside
+                className="grid min-w-0 gap-3 rounded-xl border bg-background p-4 lg:sticky lg:top-4"
+                aria-label="Connection source details"
+              >
+                <h5
+                  ref={detailsHeading}
+                  tabIndex={-1}
+                  className="rounded text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {selected ? "Why these topics connect" : "Inspect a connection"}
+                </h5>
+                {selected && source && target ? (
+                  <>
+                    <p className="break-words text-sm leading-6">
+                      <strong>{source.title}</strong> {readable(selected.type)}{" "}
+                      <strong>{target.title}</strong>.
+                    </p>
+                    <Badge
+                      variant="secondary"
+                      className="w-fit whitespace-normal"
                     >
-                      Copy source citation
-                    </Button>
-                    {peer && peer.conceptId !== graph.conceptId ? (
+                      {authorityLabels[selected.authority]}
+                    </Badge>
+                    <p className="break-words text-sm text-muted-foreground">
+                      {selected.citation.charStart === null
+                        ? "Declared in reviewed source metadata."
+                        : `Linked in source text, characters ${selected.citation.charStart}–${selected.citation.charEnd}.`}
+                    </p>
+                    <p className="break-all text-sm font-medium">
+                      {selected.citation.sourcePath}
+                    </p>
+                    <details className="min-w-0 text-xs text-muted-foreground">
+                      <summary className="cursor-pointer rounded py-1 focus-visible:ring-2 focus-visible:ring-ring">
+                        Source revision and fingerprint
+                      </summary>
+                      <dl className="mt-2 grid gap-2">
+                        <dt>Revision</dt>
+                        <dd className="break-all">
+                          {selected.citation.sourceRevision}
+                        </dd>
+                        <dt>SHA-256</dt>
+                        <dd className="break-all">
+                          {selected.citation.contentSha256}
+                        </dd>
+                      </dl>
+                    </details>
+                    <div className="flex flex-wrap gap-2">
                       <Button
                         type="button"
                         size="sm"
-                        className="h-auto min-h-8 max-w-full whitespace-normal text-left"
-                        disabled={disabled}
-                        onClick={() => void control.explore(peer)}
+                        variant="outline"
+                        onClick={() => void copyCitation()}
                       >
-                        Explore {peer.title}
-                        <ArrowRight />
+                        Copy source citation
                       </Button>
+                      {peer && peer.conceptId !== graph.conceptId ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="h-auto min-h-8 max-w-full whitespace-normal text-left"
+                          disabled={disabled}
+                          onClick={() => void control.explore(peer)}
+                        >
+                          Explore {peer.title}
+                          <ArrowRight />
+                        </Button>
+                      ) : null}
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="w-fit"
+                      onClick={() =>
+                        connections.current
+                          ?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')
+                          ?.focus()
+                      }
+                    >
+                      <ArrowUUpLeft /> Back to connection
+                    </Button>
+                    {copyNotice ? (
+                      <p role="status" className="text-xs">
+                        {copyNotice}
+                      </p>
                     ) : null}
-                  </div>
-                  {copyNotice ? (
-                    <p role="status" className="text-xs">
-                      {copyNotice}
-                    </p>
-                  ) : null}
-                </>
-              ) : (
-                <p className="text-sm leading-6 text-muted-foreground">
-                  Choose a neighboring topic or a relationship in List to see
-                  its evidence and continue exploring.
-                </p>
-              )}
-            </aside>
-          </div>
+                  </>
+                ) : (
+                  <p className="text-sm leading-6 text-muted-foreground">
+                    Select a link to check its source or explore the next topic.
+                  </p>
+                )}
+              </aside>
+            </div>
+          )}
           <p className="text-xs leading-5 text-muted-foreground">
             Only reviewed relationships are shown here. Connection suggestions require
             human review before publication.

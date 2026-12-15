@@ -7,7 +7,7 @@ Connections reads the current reviewed Postgres knowledge generation without inv
 | Request | Result |
 | --- | --- |
 | `GET /v1/knowledge/concepts?search=…` | Up to 12 authorized topics, stable concept-ID order, literal case-insensitive title search. The required search may be empty, otherwise it has at most 128 trimmed characters. |
-| `GET /v1/knowledge/connections?conceptId=…&generationSha256=…` | The authorized topic and up to 16 incoming/outgoing canonical edges, at most 17 nodes. The generation must match the preceding topic view. |
+| `GET /v1/knowledge/connections?conceptId=…&generationSha256=…` | The authorized topic and up to 16 incoming/outgoing canonical edges, at most 17 nodes. The generation must match the preceding topic view or completed source search. |
 | `GET /v1/knowledge/connection-proposals` | Complete list of up to 64 owned pending relationship references and UTC creation times; no body, query selectors or source content. |
 | `GET /v1/knowledge/connection-proposal?proposalId=…` | One owned, proposed typed Curator connection with two exact source excerpts. The required reference is 64 lowercase hexadecimal characters. |
 | `DELETE /v1/knowledge/connection-proposal?proposalId=…` | Idempotently discard an owned relationship proposal. No body; return a bounded disposition without source text. |
@@ -32,6 +32,12 @@ its capability is available. Pending submission/cancellation keeps the form
 locked until its promise releases. See the [ownership evidence](../evidence/connection-owned-knowledge/2026-10-03-verification.md).
 
 The UI provides topic discovery, bounded graph/list views, keyboard source inspection, copied citations, neighbor exploration and an eight-topic back path. It retains the existing four Knowledge tasks and their drafts. Changed/denied views clear old results; temporary failures can retry. Native cancellation drops the HTTP request and prevents its result from returning to the UI. Reads are read-only; dropping a request cannot undo a server write already committed. SQL has a five-second per-statement timeout and one-second lock timeout. The desktop request has a 20-second deadline and one concurrent request; the service permits two concurrent requests.
+
+## From a search result to its connections
+
+**Explore connections** on a reviewed search result requests its concept ID at the exact generation returned by the completed search. The request uses the current native authority and sends neither the query nor the excerpt. This action appears only when Connections is available. The server rechecks access. The response supplies the topic title and starts the exploration path. A stale generation requires an explicit refresh. **Back to search results** returns focus to the initiating source with the current search draft intact. An account change removes the handoff.
+
+Graph shows up to four directed relationships per page. Each has its own source action even when endpoints repeat. The arrow points from source to target. List shows all returned relationships. Paging uses the same response and clears the previous source selection. Switching views keeps the selected relationship. **Back to connection** restores focus to it.
 
 ## Copying a source citation
 

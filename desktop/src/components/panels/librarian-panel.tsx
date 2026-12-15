@@ -1,4 +1,5 @@
 import { ConnectionProposalComposer } from "@/components/curator/connection-proposal-composer";
+import { useKnowledgeConnections } from "@/components/knowledge/use-knowledge-connections";
 import { ConnectionsPanel } from "@/components/knowledge/connections-panel";
 import { ConnectionProposalPanel } from "@/components/knowledge/connection-proposal-panel";
 import { RebuildPanel } from "@/components/knowledge/rebuild-panel";
@@ -56,9 +57,14 @@ export function LibrarianPanel({
   const [task, setTask] = useState("search");
   const detailedTask = task === "connections" || task === "rebuild";
   const [proposalHandoff, setProposalHandoff] = useState<ProposalHandoff>();
-  const connectionsAvailable =
-    serverSnapshot.state === "ready" &&
-    serverSnapshot.capabilities.knowledgeConnections;
+  const connections = useKnowledgeConnections(task === "connections", serverSnapshot);
+  const connectionsAvailable = connections.available;
+  const [sourceTrigger, setSourceTrigger] = useState<HTMLButtonElement>();
+  useEffect(() => {
+    if (task !== "connections" || !connectionsAvailable || !query.evidence) {
+      setSourceTrigger(undefined);
+    }
+  }, [task, connectionsAvailable, query.evidence]);
   useEffect(
     () => setProposalHandoff(undefined),
     [serverSnapshot.authorityRevision],
@@ -68,8 +74,7 @@ export function LibrarianPanel({
       ? serverSnapshot.state === "ready" &&
         serverSnapshot.capabilities.knowledgeRebuild
       : task === "connections"
-        ? serverSnapshot.state === "ready" &&
-          serverSnapshot.capabilities.knowledgeConnections
+        ? connectionsAvailable
         : task === "search"
           ? available
           : task === "ask"
@@ -154,8 +159,15 @@ export function LibrarianPanel({
             value="connections"
           >
             <ConnectionsPanel
-              active={task === "connections"}
-              snapshot={serverSnapshot}
+              control={connections}
+              onReturnToSearch={
+                sourceTrigger && query.evidence && connectionsAvailable
+                  ? () => {
+                      setTask("search");
+                      requestAnimationFrame(() => sourceTrigger.focus());
+                    }
+                  : undefined
+              }
               onReviewProposals={
                 coordinatorAvailable || connectionsAvailable
                   ? () => setTask("proposals")
@@ -318,6 +330,17 @@ export function LibrarianPanel({
             {query.evidence ? (
               <LibrarianEvidenceResults
                 onCreateLearningPrompt={setStudentSource}
+                connectionsPending={connections.pending}
+                onExploreSource={
+                  connections.openSource
+                    ? (item, trigger) => {
+                        if (!query.evidence) return;
+                        setSourceTrigger(trigger);
+                        setTask("connections");
+                        void connections.openSource?.(item.conceptId, query.evidence.generationSha256);
+                      }
+                    : undefined
+                }
                 pack={query.evidence}
                 studentAvailable={studentAvailable}
               />

@@ -356,6 +356,44 @@
     transition: background-color var(--motion-fast), color var(--motion-fast);
   }
 
+  .connection-map {
+    background-image: radial-gradient(color-mix(in srgb, var(--primary) 14%, transparent) 1px, transparent 1px);
+    background-size: 16px 16px;
+  }
+
+  .connection-branch button,
+  .connection-branch > svg {
+    transition: color var(--motion-fast), border-color var(--motion-fast),
+      background-color var(--motion-fast);
+  }
+
+  .connection-branch:is(:hover, :focus-within, [data-selected="true"]) > svg {
+    color: var(--primary);
+  }
+
+  .connection-branch[data-selected="true"] > svg path {
+    stroke-width: 2.5;
+    stroke-dasharray: 1;
+    animation: trace-connection var(--motion-settle) var(--motion-ease);
+  }
+
+  @keyframes trace-connection {
+    from { stroke-dashoffset: var(--link-start, 1); }
+    to { stroke-dashoffset: 0; }
+  }
+
+  .connection-branch path[data-outgoing="false"] {
+    --link-start: -1;
+  }
+
+  .connection-branch button svg {
+    transition: transform var(--motion-settle) var(--motion-ease);
+  }
+
+  .connection-branch button:is(:hover, :focus-visible) svg {
+    transform: scale(1.2);
+  }
+
   .live-waveform-bar {
     transform-origin: center;
   }
