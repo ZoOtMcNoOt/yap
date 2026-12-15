@@ -22,7 +22,7 @@ if [[ ! -x "$postgres_bin/postgres" ]]; then
     apt_options+=(-o "Acquire::https::Proxy=$HTTPS_PROXY")
   fi
   apt-get "${apt_options[@]}" --download-only -y --no-install-recommends install \
-    postgresql-17=17.11-0+deb13u1 postgresql-client-17=17.11-0+deb13u1 postgresql-17-pgvector=0.8.0-1
+    postgresql-17=17.12-0+deb13u1 postgresql-client-17=17.12-0+deb13u1 postgresql-17-pgvector=0.8.0-1
   python3 - "$postgres_root" <<'PY'
 from pathlib import Path
 import subprocess
