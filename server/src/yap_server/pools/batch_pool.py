@@ -1,7 +1,11 @@
 from __future__ import annotations
 
-from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
+from concurrent.futures import CancelledError, Future, ThreadPoolExecutor, wait
+from pathlib import Path
 import threading
+from typing import TYPE_CHECKING
+
+from yap_server.pools.cohere_admission import CohereLease, current_lease
 
 from yap_server.pools.batch_contract import (
     AsrRouteDecision,
@@ -12,6 +16,7 @@ from yap_server.pools.batch_contract import (
     DuplicatePoolJob,
     PoolBackpressure,
     PoolFenced,
+    ProviderServiceUnavailable,
     WorkerContainmentError,
     validate_asr_catalog_revision,
     validate_batch_job_id,
@@ -20,6 +25,10 @@ from yap_server.pools.executor_cleanup import (
     EXECUTOR_SHUTDOWN_TIMEOUT_SECONDS,
     shutdown_executor_or_raise,
 )
+
+
+if TYPE_CHECKING:
+    from yap_server.auth import PrincipalKey
 
 
 _EXECUTOR_SHUTDOWN_TIMEOUT_SECONDS = EXECUTOR_SHUTDOWN_TIMEOUT_SECONDS
@@ -39,23 +48,50 @@ class BatchPoolReservation:
         self._cancellation = cancellation
         self._lock = threading.Lock()
         self._consumed = False
+        self.lease: CohereLease | None = None
 
     def start(self, factory: BatchJobFactory) -> Future[dict[str, object]]:
         with self._lock:
             if self._consumed:
                 raise RuntimeError("batch reservation is already consumed")
             self._consumed = True
-            return self._pool._start_reserved(
-                self._job_id,
-                self._cancellation,
-                factory,
-            )
+            activated = False
+            try:
+                if self.lease is not None:
+                    # The service has committed this attempt and still holds the
+                    # ledger lock. Enqueue now, so thread scheduling cannot reorder
+                    # successive accepted jobs from the same owner.
+                    self.lease.admitted(activate=True)
+                    activated = True
+                return self._pool._start_reserved(
+                    self._job_id,
+                    self._cancellation,
+                    factory,
+                    self.lease,
+                )
+            except BaseException as error:
+                self._pool._abort_reserved(self._job_id, self._cancellation)
+                if self.lease is not None:
+                    try:
+                        if activated:
+                            self.lease.release()
+                    finally:
+                        self.lease.close()
+                if isinstance(error, ProviderServiceUnavailable):
+                    # The attempt is already durable. Make the outage observable
+                    # through its ordinary retryable stage completion.
+                    failed: Future[dict[str, object]] = Future()
+                    failed.set_exception(error)
+                    return failed
+                raise
 
     def abort(self) -> None:
         with self._lock:
             if self._consumed:
                 return
             self._consumed = True
+            if self.lease is not None:
+                self.lease.close()  # An unactivated reservation is returned on EOF.
             self._pool._abort_reserved(self._job_id, self._cancellation)
 
 
@@ -71,6 +107,7 @@ class BatchAsrPool:
         max_workers: int = 1,
         max_queued: int = 2,
         max_inflight_pcm_bytes: int = 2**63 - 1,
+        cohere_admission_socket: Path | None = None,
     ) -> None:
         if not callable(getattr(worker, "run", None)) or not callable(
             getattr(worker, "close", None)
@@ -98,6 +135,17 @@ class BatchAsrPool:
         self._futures: dict[str, Future[dict[str, object]]] = {}
         self._fenced_reason: str | None = None
         self._shutdown = False
+        self._admission_socket = cohere_admission_socket
+        # Every bounded waiter must reach the supervisor; queued requests from one
+        # owner must never occupy the actual provider's smaller executor.
+        self._admission_workers = (
+            ThreadPoolExecutor(
+                max_workers=max_workers + max_queued,
+                thread_name_prefix="yap-asr-admission",
+            )
+            if cohere_admission_socket is not None
+            else None
+        )
         self._executor = ThreadPoolExecutor(
             max_workers=max_workers,
             thread_name_prefix="yap-batch-asr",
@@ -161,11 +209,30 @@ class BatchAsrPool:
             self._cancellations[job_id] = cancellation
         return BatchPoolReservation(self, job_id, cancellation)
 
+    def reserve_owned(
+        self,
+        job_id: str,
+        owner: PrincipalKey,
+        route: AsrRouteDecision,
+        pcm_bytes: int,
+    ) -> BatchPoolReservation:
+        reservation = self.reserve(job_id, pcm_byte_length=pcm_bytes)
+        if self._admission_socket is not None and route.pool_id == "cohere-batch":
+            try:
+                reservation.lease = CohereLease.reserve(
+                    self._admission_socket, job_id, owner, pcm_bytes
+                )
+            except BaseException:
+                reservation.abort()
+                raise
+        return reservation
+
     def _start_reserved(
         self,
         job_id: str,
         cancellation: threading.Event,
         factory: BatchJobFactory,
+        lease: CohereLease | None,
     ) -> Future[dict[str, object]]:
         with self._lock:
             if self._shutdown:
@@ -178,12 +245,19 @@ class BatchAsrPool:
             ):
                 raise RuntimeError("batch reservation is no longer active")
             try:
-                future = self._executor.submit(
-                    self._run_reserved,
-                    job_id,
-                    factory,
-                    cancellation,
-                )
+                if lease is None:
+                    future = self._executor.submit(
+                        self._run_reserved, job_id, factory, cancellation
+                    )
+                else:
+                    assert self._admission_workers is not None
+                    future = self._admission_workers.submit(
+                        self._run_supervised,
+                        job_id,
+                        factory,
+                        cancellation,
+                        lease,
+                    )
             except BaseException:
                 self._outstanding.discard(job_id)
                 self._cancellations.pop(job_id, None)
@@ -192,6 +266,20 @@ class BatchAsrPool:
                 self._slots.release()
                 raise
             self._futures[job_id] = future
+        if lease is not None:
+
+            def retire(completed):
+                try:
+                    if completed.cancelled():
+                        # The executor never started this already-activated ticket.
+                        # No provider could have received a request.
+                        lease.release()
+                except ProviderServiceUnavailable:
+                    pass  # A lost generation keeps its grant fenced on disconnect.
+                finally:
+                    lease.close()
+
+            future.add_done_callback(retire)
         future.add_done_callback(lambda _future: self._release(job_id))
         return future
 
@@ -226,6 +314,58 @@ class BatchAsrPool:
             pcm_byte_length = self._pcm_byte_lengths.pop(job_id)
             self._available_pcm_bytes += pcm_byte_length
             self._slots.release()
+
+    def _run_supervised(
+        self,
+        job_id: str,
+        factory: BatchJobFactory,
+        cancellation: threading.Event,
+        lease: CohereLease,
+    ) -> dict[str, object]:
+        def run_admitted() -> dict[str, object]:
+            token = current_lease.set(lease)
+            try:
+                return self._run_reserved(job_id, factory, cancellation)
+            finally:
+                current_lease.reset(token)
+
+        contained = True
+        try:
+            while not lease.admitted():
+                if cancellation.wait(0.1):
+                    raise CancelledError()
+            if cancellation.is_set():
+                raise CancelledError()
+            worker = self._executor.submit(run_admitted)
+            try:
+                while not wait((worker,), timeout=0.25).done:
+                    lease.admitted()
+                result = worker.result()
+                lease.admitted()
+                return result
+            except ProviderServiceUnavailable:
+                cancellation.set()
+                # Keep the local pool slot until the existing worker's cancellation
+                # and containment checks finish. A late result cannot be published.
+                try:
+                    worker.result()
+                except WorkerContainmentError:
+                    raise
+                except Exception:
+                    pass
+                raise
+        except WorkerContainmentError:
+            contained = False
+            raise
+        finally:
+            if contained:
+                if lease.unconfirmed_dispatch.is_set():
+                    # Closing a client socket is no evidence that a running
+                    # inference stopped. Rust holds this one grant until retirement.
+                    raise WorkerContainmentError(
+                        "The provider did not confirm recording cleanup."
+                    )
+                lease.release()
 
     def _run_reserved(
         self,
@@ -294,6 +434,12 @@ class BatchAsrPool:
         finally:
             if containment_error is None:
                 try:
+                    if self._admission_workers is not None:
+                        shutdown_executor_or_raise(
+                            self._admission_workers,
+                            timeout_seconds=_EXECUTOR_SHUTDOWN_TIMEOUT_SECONDS,
+                            component="supervised recording admission",
+                        )
                     shutdown_executor_or_raise(
                         self._executor,
                         timeout_seconds=_EXECUTOR_SHUTDOWN_TIMEOUT_SECONDS,
@@ -310,6 +456,8 @@ class BatchAsrPool:
                 # The process boundary must fail-stop immediately once an owned
                 # worker reports unverified containment. Waiting here cannot
                 # improve that result and can only strand the caller.
+                if self._admission_workers is not None:
+                    self._admission_workers.shutdown(wait=False, cancel_futures=True)
                 self._executor.shutdown(wait=False, cancel_futures=True)
         if containment_error is not None:
             raise containment_error

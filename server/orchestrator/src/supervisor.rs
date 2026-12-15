@@ -1,7 +1,8 @@
 use std::future::Future;
 use std::time::Duration;
 
-use tokio::process::{Child, Command};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::time::{sleep, timeout, Instant, MissedTickBehavior};
 
 use crate::config::{CommandSpec, SupervisedServiceConfig};
@@ -30,11 +31,15 @@ enum RestartOutcome {
 }
 
 struct ProviderChild {
+    #[cfg(target_os = "linux")]
+    proxy_peer: Option<std::sync::Arc<crate::recording_admission::ProxyPeer>>,
     process: Child,
     #[cfg(unix)]
     process_group_id: u32,
     #[cfg(unix)]
     process_group_contained: bool,
+    #[cfg(unix)]
+    stop_launcher_first: bool,
 }
 
 #[cfg(unix)]
@@ -58,6 +63,17 @@ pub async fn run_supervised_service<F>(
 where
     F: Future<Output = ()> + Send,
 {
+    crate::cohere_batch::validate_environment(config.service())?;
+    #[cfg(not(target_os = "linux"))]
+    if config.service() == crate::ProviderService::CohereBatch
+        && std::env::var_os("YAP_COHERE_BATCH_ADMISSION_SOCKET").is_some()
+    {
+        return Err(OrchestratorError::new(
+            "supervised recording admission requires Linux process-owned sockets",
+        ));
+    }
+    #[cfg(target_os = "linux")]
+    let recording_socket = crate::recording_admission::bind(config.service())?;
     let lifecycle_started_at = Instant::now();
     let mut tracker = LifecycleTracker::new(
         config.service(),
@@ -70,7 +86,10 @@ where
     loop {
         tracker.record_start()?;
         write_private_snapshot(config.state_path(), tracker.snapshot())?;
-        let child = spawn_provider_child(config.command());
+        let child = spawn_provider_child(
+            config.command(),
+            config.service() == crate::ProviderService::CohereBatch,
+        );
         let mut child = match child {
             Ok(child) => child,
             Err(_error) => {
@@ -93,7 +112,8 @@ where
             }
         };
 
-        match wait_for_readiness(&config, &mut child, &mut shutdown).await? {
+        let mut batch = child.process.stdin.take().zip(child.process.stdout.take());
+        match wait_for_readiness(&config, &mut batch, &mut child, &mut shutdown).await? {
             RuntimeObservation::Shutdown => {
                 return stop_child(&config, &mut tracker, &mut child).await;
             }
@@ -123,11 +143,58 @@ where
             let _ = terminate_and_reap(&mut child).await;
             return Err(error);
         }
-        match monitor_ready_service(&config, &mut child, &mut shutdown).await? {
+        // No lease or provider-ready observation crosses a generation boundary.
+        let observed = {
+            #[cfg(target_os = "linux")]
+            let proxy_peer = child.proxy_peer.clone();
+            let (inspection, mut requests) = tokio::sync::mpsc::channel(1);
+            let monitor = monitor_ready_service(
+                &config,
+                &mut batch,
+                &mut child,
+                &mut shutdown,
+                &mut requests,
+            );
+            #[cfg(target_os = "linux")]
+            {
+                let (stop, stopping) = tokio::sync::oneshot::channel();
+                let leases = crate::recording_admission::serve_generation(
+                    recording_socket.as_ref(),
+                    tracker.snapshot().process_generation,
+                    config.endpoint().socket_addr(),
+                    proxy_peer,
+                    config.expected_model(),
+                    inspection,
+                    stopping,
+                );
+                tokio::pin!(leases);
+                tokio::select! {
+                    result = monitor => {
+                        let _=stop.send(());
+                        leases.await.and(result)
+                    }
+                    result = &mut leases => result.map(|()| RuntimeObservation::Lost),
+                }
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                drop(inspection);
+                monitor.await
+            }
+        };
+        let observation = match observed {
+            Ok(observation) => observation,
+            Err(error) => {
+                terminate_and_reap(&mut child).await?;
+                return Err(error);
+            }
+        };
+        match observation {
             RuntimeObservation::Shutdown => {
                 return stop_child(&config, &mut tracker, &mut child).await;
             }
             RuntimeObservation::Lost => {
+                terminate_and_reap(&mut child).await?;
                 match restart_after_failure(
                     &config,
                     &mut tracker,
@@ -154,13 +221,24 @@ where
     }
 }
 
-fn spawn_provider_child(command_spec: &CommandSpec) -> Result<ProviderChild, OrchestratorError> {
+fn spawn_provider_child(
+    command_spec: &CommandSpec,
+    wait_for_listener: bool,
+) -> Result<ProviderChild, OrchestratorError> {
     command_spec.validate_for_spawn()?;
     let mut command = Command::new(command_spec.program());
     command
         .args(command_spec.arguments())
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::inherit())
+        .stdin(if wait_for_listener {
+            std::process::Stdio::piped()
+        } else {
+            std::process::Stdio::null()
+        })
+        .stdout(if wait_for_listener {
+            std::process::Stdio::piped()
+        } else {
+            std::process::Stdio::inherit()
+        })
         .stderr(std::process::Stdio::inherit())
         .kill_on_drop(true);
     configure_child_process_group(&mut command);
@@ -173,9 +251,12 @@ fn spawn_provider_child(command_spec: &CommandSpec) -> Result<ProviderChild, Orc
             OrchestratorError::new("provider launcher identity is unavailable after start")
         })?;
         Ok(ProviderChild {
+            #[cfg(target_os = "linux")]
+            proxy_peer: None,
             process,
             process_group_id,
             process_group_contained: false,
+            stop_launcher_first: wait_for_listener,
         })
     }
     #[cfg(not(unix))]
@@ -193,14 +274,45 @@ fn configure_child_process_group(command: &mut Command) {
 #[cfg(not(unix))]
 fn configure_child_process_group(_command: &mut Command) {}
 
+// One request has one answer on pipes private to this generation. On timeout
+// or framing loss, retire the generation instead of accepting a late answer.
+async fn check_generation(
+    config: &SupervisedServiceConfig,
+    batch: &mut Option<(ChildStdin, ChildStdout)>,
+) -> Result<bool, ()> {
+    if !probe_exact_service(config).await {
+        return Ok(false);
+    }
+    let Some((requests, responses)) = batch else {
+        return Ok(true);
+    };
+    timeout(Duration::from_secs(3), async {
+        requests.write_u8(b'?').await.map_err(|_| ())?;
+        match responses.read_u8().await {
+            Ok(b'1') => Ok(true),
+            Ok(b'0') => Ok(false),
+            _ => Err(()),
+        }
+    })
+    .await
+    .map_err(|_| ())?
+}
+
 async fn wait_for_readiness<F>(
     config: &SupervisedServiceConfig,
+    batch: &mut Option<(ChildStdin, ChildStdout)>,
     child: &mut ProviderChild,
     shutdown: &mut std::pin::Pin<&mut F>,
 ) -> Result<RuntimeObservation, OrchestratorError>
 where
     F: Future<Output = ()> + Send,
 {
+    #[cfg(target_os = "linux")]
+    let launcher = child
+        .process
+        .id()
+        .ok_or_else(|| OrchestratorError::new("provider launcher identity missing"))?;
+    let mut listening = batch.is_none();
     let deadline = sleep(STARTUP_TIMEOUT);
     tokio::pin!(deadline);
     let mut interval = tokio::time::interval(STARTUP_POLL_INTERVAL);
@@ -217,8 +329,27 @@ where
                 terminate_and_reap(child).await?;
                 return Ok(RuntimeObservation::Lost);
             }
-            _ = interval.tick() => {
-                if probe_exact_service(config).await {
+            signal = async {
+                let responses=&mut batch.as_mut().expect("batch listener pipe").1;
+                #[cfg(target_os="linux")]
+                if std::env::var_os("YAP_COHERE_BATCH_ADMISSION_SOCKET").is_some(){
+                    let peer=crate::recording_admission::ProxyPeer::read(responses,launcher).await?;
+                    child.proxy_peer=Some(std::sync::Arc::new(peer));
+                }
+                responses.read_u8().await
+            }, if !listening => {
+                if !matches!(signal, Ok(b'R')) {
+                    terminate_and_reap(child).await?;
+                    return Ok(RuntimeObservation::Lost);
+                }
+                listening = true;
+            }
+            _ = interval.tick(), if listening => {
+                let Ok(healthy) = check_generation(config, batch).await else {
+                    terminate_and_reap(child).await?;
+                    return Ok(RuntimeObservation::Lost);
+                };
+                if healthy {
                     return Ok(RuntimeObservation::Ready);
                 }
             }
@@ -228,8 +359,10 @@ where
 
 async fn monitor_ready_service<F>(
     config: &SupervisedServiceConfig,
+    batch: &mut Option<(ChildStdin, ChildStdout)>,
     child: &mut ProviderChild,
     shutdown: &mut std::pin::Pin<&mut F>,
+    inspections: &mut tokio::sync::mpsc::Receiver<tokio::sync::oneshot::Sender<Option<bool>>>,
 ) -> Result<RuntimeObservation, OrchestratorError>
 where
     F: Future<Output = ()> + Send,
@@ -241,19 +374,36 @@ where
     loop {
         tokio::select! {
             _ = &mut *shutdown => return Ok(RuntimeObservation::Shutdown),
+            Some(reply) = inspections.recv() => {
+                // Serialize the fresh inspection with the periodic checks on the
+                // same private checker pipe. A lost frame retires the generation.
+                let Some((writer,reader))=batch.as_mut() else {return Ok(RuntimeObservation::Lost)};
+                let inspected=timeout(Duration::from_secs(3), async {
+                    writer.write_u8(b'I').await?;
+                    reader.read_u8().await
+                }).await;
+                let result=match inspected {
+                    Ok(Ok(b'i'))=>Some(true),
+                    Ok(Ok(b'b'))=>Some(false),
+                    Ok(Ok(b'0'))=>None,
+                    _=>return Ok(RuntimeObservation::Lost),
+                };
+                let _=reply.send(result);
+            }
             status = child.process.wait() => {
                 status.map_err(|_| OrchestratorError::new("provider launcher could not be reaped"))?;
-                terminate_and_reap(child).await?;
                 return Ok(RuntimeObservation::Lost);
             }
             _ = interval.tick() => {
-                if probe_exact_service(config).await {
+                let Ok(healthy) = check_generation(config, batch).await else {
+                        return Ok(RuntimeObservation::Lost);
+                };
+                if healthy {
                     failures = 0;
                 } else {
                     failures = failures.saturating_add(1);
                     if failures >= MAXIMUM_CONSECUTIVE_HEALTH_FAILURES {
-                        terminate_and_reap(child).await?;
-                        return Ok(RuntimeObservation::Lost);
+                                return Ok(RuntimeObservation::Lost);
                     }
                 }
             }
@@ -374,7 +524,13 @@ async fn terminate_process_group_and_reap(
         child.process_group_contained = true;
         return Ok(());
     }
-    signal_process_group(process_group_id, libc::SIGTERM)?;
+    // The stock batch launcher owns Docker teardown and its observer clients.
+    // Leave them available during its grace period, then contain the entire group.
+    signal_provider(
+        process_group_id,
+        libc::SIGTERM,
+        child_reaped || !child.stop_launcher_first,
+    )?;
     let graceful_deadline = Instant::now() + GRACEFUL_STOP_TIMEOUT;
     loop {
         if !child_reaped {
@@ -400,7 +556,7 @@ async fn terminate_process_group_and_reap(
         }
         sleep(Duration::from_millis(50)).await;
     }
-    signal_process_group(process_group_id, libc::SIGKILL)?;
+    signal_provider(process_group_id, libc::SIGKILL, true)?;
     if !child_reaped {
         timeout(FORCED_STOP_TIMEOUT, child.process.wait())
             .await
@@ -421,10 +577,19 @@ async fn terminate_process_group_and_reap(
 }
 
 #[cfg(unix)]
-fn signal_process_group(process_id: u32, signal: i32) -> Result<(), OrchestratorError> {
+fn signal_provider(
+    process_id: u32,
+    signal: i32,
+    whole_group: bool,
+) -> Result<(), OrchestratorError> {
     let process_group = i32::try_from(process_id)
         .map_err(|_| OrchestratorError::new("provider launcher identity is invalid"))?;
-    let result = unsafe { libc::kill(-process_group, signal) };
+    let target = if whole_group {
+        -process_group
+    } else {
+        process_group
+    };
+    let result = unsafe { libc::kill(target, signal) };
     if result == 0 {
         return Ok(());
     }

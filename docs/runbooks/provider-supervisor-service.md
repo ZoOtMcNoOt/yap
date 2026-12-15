@@ -218,3 +218,104 @@ services to separate owned nodes rather than introduce fallback or swapping.
 Apache-2.0, Unicode-3.0, Unlicense, and LLVM-exception alternatives as declared
 by the locked packages). Any distributed server artifact must add its exact
 SBOM and required notice texts before the later release/deployment gate.
+
+## Supervise the private Cohere batch recognizer
+
+The named `cohere-batch` foreground route uses the reviewed
+[`cohere-vllm-serving.lock.json`](../../server/cohere-vllm-serving.lock.json)
+as its service profile. Its exact bytes must match the copy compiled into the
+supervisor. Use the same checked release for the binary, the stock launcher,
+its adjacent helpers and `server/src`. Stage the model and checked ARM64 image
+using the [server-node setup procedure](yap-server-node-setup.md). Supply its
+non-root owner, private API key, checked internal network, owner token and
+proxy identity path in the launcher environment. Keep the private state
+directory mode 0700. The route uses numeric IPv4 loopback and honors the
+existing `YAP_COHERE_VLLM_PORT` setting (default 18000).
+
+```bash
+"$supervisor" --service cohere-batch \
+  --candidate-lock "$release_root/server/cohere-vllm-serving.lock.json" \
+  --state-path "$private_state_dir/cohere-batch.json" \
+  --launcher "$release_root/infra/yap-server-node/cohere-vllm-server.sh" --
+```
+
+Every child generation verifies the serving-lock digest and staged artifact
+sizes and hashes before it inspects Docker. Rust checks the host proxy’s public
+`/health`. The launcher starts one read-only checker inside its verified
+container by immutable ID. The checker validates the locked `/version` and
+authenticates `/v1/models` against that container’s own loopback. It returns a
+one-byte status on the generation’s private pipe. The host HTTP requests and
+lifecycle snapshot carry no bearer. Both digest fields in the snapshot
+identify the serving lock.
+
+Send TERM to the supervisor to stop. Rust first signals the batch launcher so
+it can retire its container, private proxy and readiness client. The existing
+bounded process-group fallback handles a launcher that fails to exit. The
+recording server still owns authenticated jobs, uploaded audio and result publication.
+
+To enable owner-fair recording admission, set `YAP_COHERE_BATCH_ADMISSION_SOCKET`
+to the same absolute Unix socket path for this supervisor and the recording
+server. Give their common service account a private directory with mode
+`0700`. Rust creates the socket with mode `0600`. Set the recording server’s
+`YAP_COHERE_VLLM_ENDPOINT` to the same numeric loopback address and port
+as the supervised listener. On startup the server requests a fresh private
+receipt. The generation’s checker reads the pinned version, authenticated model
+list and idle metrics inside its own container. The server checks the endpoint,
+version and model against its own configuration and requires an idle provider
+before it reconciles saved jobs. The server reserves each job using its saved tenant,
+subject and PCM byte count, including on explicit retry and restart. It submits
+the recording only after Rust admits that job and supplies its connected
+provider socket. Only that socket carries the transcription request.
+
+The Linux service account must be able to inspect its own forwarding process
+in `/proc` and obtain its accepted socket with `pidfd_getfd`. Local kernel and
+service sandbox policies govern this access. If the supervisor cannot verify
+the connection, it withholds the socket before the client sends credentials
+or audio. Run the two-owner rehearsal below under the intended service policy
+before enabling this route on a deployment node.
+
+Cancelling queued work returns its reservation. If a transcription request
+has begun and the provider disconnects without a terminal response, its slot
+and bytes stay reserved in that generation. The owner can see the failed
+cleanup receipt and other admitted jobs can finish. Retire the provider using
+its supervised lifecycle, then reopen the recording server after its startup
+idle check succeeds to reconcile the stored cancellation intent.
+
+The Linux CLI fixture used the approved serving lock and the production
+checker on separate local sockets. A missing or changed lock prevented the
+first launcher from starting. A wrong version or model kept it in Starting.
+The documented manual entry made zero Docker calls with missing or changed
+model bytes and started one provider with nine verified synthetic files.
+[CLI fixture](../../server/orchestrator/tests/fixtures/cohere_lifecycle.py) ·
+[Launcher preflight](../../server/tests/infra/test_cohere_vllm_server.py) ·
+[Manual entry](yap-server-node-setup.md)
+
+Four isolated stock-launcher rehearsals pinned a small synthetic model in a test
+build and used a disposable Docker CLI and HTTP provider. After the listener
+exited, the second generation reached Ready in 2.23–3.07 seconds. After the
+provider reported a different model, the third generation reached Ready in
+6.43–7.03 seconds. Each TERM retired the fixture container, listener and
+recovery files. On the integrated tree `e4969d3e`, 56 orchestrator tests and
+80 Python model, operator and owner-retry checks passed. Deployment qualification
+still requires the approved weights, ARM64 GPU image and a real batch request
+under the intended workload.
+
+
+The named CLI fixture can replay two owners submitting recordings through the
+job service, the Rust queue and the generation-owned provider connection. Run
+the following from the repository root on Linux with the locked server Python
+environment active and a kernel that permits the supervisor to inspect its
+forwarder’s connected socket. The fixture hosts its own deterministic loopback
+provider. It needs neither model weights nor a GPU.
+
+```bash
+PYTHONPATH=server/src:server python server/orchestrator/tests/fixtures/cohere_lifecycle.py \
+  --recording-owners server/orchestrator/target/release/yap-provider-supervisor \
+  server/cohere-vllm-serving.lock.json
+```
+
+Eight recordings from Alice hold the provider slots. Alice queues two more,
+Bob queues one, and Alice cancels her last recording. The first completed POST
+must admit Bob’s recording before Alice’s remaining request. The test verifies
+Bob’s published transcript, the absence of a POST for the cancelled recording
+and the supervisor’s existing restart and shutdown checks.

@@ -58,6 +58,7 @@ def _parser() -> argparse.ArgumentParser:
         description="Acquire or verify immutable batch-ASR model artifacts"
     )
     parser.add_argument("--lock", required=True)
+    parser.add_argument("--expected-lock-sha256")
     parser.add_argument("--model-dir", required=True)
     parser.add_argument("--verify-only", action="store_true")
     return parser
@@ -65,7 +66,9 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     arguments = _parser().parse_args(argv)
-    lock = load_model_pool_lock(Path(arguments.lock))
+    lock = load_model_pool_lock(
+        Path(arguments.lock), expected_sha256=arguments.expected_lock_sha256
+    )
     model_dir = Path(arguments.model_dir)
     if arguments.verify_only:
         verify_model_artifacts(lock, model_dir)
