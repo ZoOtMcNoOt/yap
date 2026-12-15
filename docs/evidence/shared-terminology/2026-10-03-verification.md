@@ -61,3 +61,13 @@ A disposable service at `f5c9bfbb` wrote terms through the normal authenticated 
 | Subsequent writes | Replaying the first creation returned its original v1 receipt. A stale v1 edit returned 409. The manager's current v2 edit produced v3 and the other team's record retained its original contents. |
 
 The rehearsal used private Unix sockets and a loopback fixture issuer with signed RS256 tokens, the real OIDC verifier, repository-backed admission and the stock terminology service factory. Production recovery-point and recovery-time objectives, enterprise identity, backup storage, encryption, retention and reconciliation of changes after a backup require deployment-specific qualification. [Restore procedure](../../runbooks/cloud-development.md#rehearse-a-terminology-restore) · [Term ledger](../../../server/src/yap_server/knowledge/terminology_ledger.py) · [Identity admission](../../../server/src/yap_server/auth/request_authorization.py)
+
+### Receipts after a time zone change
+
+On December 15, 2026, replaying the same creation returned a different `changedAt` string when PostgreSQL used local time. A separate connection at UTC+05:45 reproduced the difference. Yap now renders timestamps read from the terminology ledger in UTC. The [retry test](../../../server/tests/knowledge/test_terminology_service.py) compares both the replay receipt and a fresh read to the original creation. Existing records and frozen snapshot payloads remain unchanged.
+
+On Linux, the [development setup](../../runbooks/cloud-development.md#rehearse-a-terminology-restore) installed PostgreSQL 17.12 and pgvector 0.8.0. A second invocation reused that database. We restored a separate synthetic ledger from America/Chicago into a new Asia/Kathmandu cluster with a single transaction. Four version rows, one snapshot and its job binding matched. The original job kept its vocabulary, while a new job saw the edited term and excluded the deleted term. Another user and a different tenant could not read the original job. A subsequent edit produced version 3 without changing the original binding.
+
+All 165 database checks across 27 governed knowledge modules passed without skips. The separate 28-test terminology run and Ruff also passed.
+
+This second rehearsal used personal terms and private local sockets. It covers database recovery and timestamp consistency. Restoring the organization's identity service, policy, keys and network remains a deployment exercise.

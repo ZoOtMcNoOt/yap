@@ -99,7 +99,7 @@ PYTHONPATH=src .venv/bin/python ../verification/run-governed-knowledge-postgres-
 PYTHONPATH=src .venv/bin/python -m unittest tests.knowledge.test_terminology_policy tests.knowledge.test_terminology_service tests.api.test_terminology_api tests.knowledge.test_terminology_runtime -v
 ```
 
-The script installs Debian Postgres 17.11 and pgvector 0.8.0 in a separate user-owned
+The script installs Debian Postgres 17.12 and pgvector 0.8.0 in a separate user-owned
 prefix, starts a loopback-only cluster with private data/credentials, and enables
 the vector extension. Repeated setup retains the database. Its test DSN stays in
 ignored `.tools/postgres/env`; do not commit or print it. The same complete runner

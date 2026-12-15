@@ -70,6 +70,16 @@ class PersonalTerminologyTests(unittest.TestCase):
     def test_creation_retry_is_owner_scoped_and_preserves_the_original_receipt(self):
         body = _body()
         created = self.service.create(body, principal=self.alice)
+
+        @contextmanager
+        def restored_connection():
+            with self.connect() as connection:
+                connection.execute("SET TIME ZONE 'Asia/Kathmandu'")
+                yield connection
+
+        restored = TerminologyService(connection_factory=restored_connection)
+        self.assertEqual(restored.create(body, principal=self.alice), created)
+        self.assertEqual(restored.get(created["recordId"], principal=self.alice), created)
         self.assertEqual(self.service.create(body, principal=self.alice), created)
         self.assertNotEqual(
             self.service.create(body, principal=self.bob)["recordId"],
