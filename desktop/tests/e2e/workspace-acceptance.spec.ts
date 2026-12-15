@@ -450,8 +450,56 @@ async function maintenanceTitle(page: Page, hour: 10 | 11) {
   }, hour);
 }
 
+test("saved audio copies use the catalog recording while transcript and recovery actions stay distinct", async ({ page }) => {
+  await installWorkspaceAcceptanceBridge(page, { maintenance: "transcript" });
+  await page.goto("/");
+  const savedTitle = await maintenanceTitle(page, 10);
+  const partialTitle = await maintenanceTitle(page, 11);
+  await page.getByRole("button", { name: `Review recording ${savedTitle}` }).click();
+  const reader = page.getByRole("dialog", { name: savedTitle, exact: true });
+  await reader.getByRole("button", { name: "Save WAV copy…" }).click();
+  await expect(page.getByText("WAV copy saved", { exact: true })).toBeVisible();
+  await expect(reader.getByRole("button", { name: `Export original transcript for ${savedTitle}` })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: `Actions for ${savedTitle}` }).click();
+  await page.getByRole("menuitem", { name: "Save WAV copy…" }).click();
+  expect((await calls(page)).filter(call => call.command === "export_saved_recording")).toEqual([
+    { command: "export_saved_recording", args: { sessionId: "saved-1" } },
+    { command: "export_saved_recording", args: { sessionId: "saved-1" } },
+  ]);
+  await page.getByRole("button", { name: `Actions for ${partialTitle}` }).click();
+  await expect(page.getByRole("menuitem", { name: "Recover", exact: true })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Save WAV copy…" })).toHaveCount(0);
+});
+
+test("a saved recording without text can be copied offline from the keyboard after reload", async ({ page }) => {
+  await installWorkspaceAcceptanceBridge(page, { maintenance: "audioOnly", serverState: "offline" });
+  await page.setViewportSize({ width: 740, height: 540 });
+  await page.goto("/");
+  const title = await maintenanceTitle(page, 10);
+  const open = page.getByRole("button", { name: `Open recording ${title}`, exact: true });
+  await expect(open).toBeVisible();
+  await page.reload();
+  await expect(open).toBeVisible();
+  await open.focus();
+  await page.keyboard.press("Tab");
+  const actions = page.getByRole("button", { name: `Actions for ${title}`, exact: true });
+  await expect(actions).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menuitem", { name: "Open recording", exact: true })).toBeFocused();
+  await expect(page.getByRole("menuitem", { name: /Copy transcript|Preview|Recover/ })).toHaveCount(0);
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("menuitem", { name: "Save WAV copy…" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("WAV copy saved", { exact: true })).toBeVisible();
+  await expect(actions).toBeFocused();
+  expect((await calls(page)).filter(call => call.command === "export_saved_recording")).toEqual([
+    { command: "export_saved_recording", args: { sessionId: "saved-1" } },
+  ]);
+});
+
 test("partial recovery failures retain the artifact and retry the native identity", async ({ page }) => {
-  await installWorkspaceAcceptanceBridge(page, { maintenance: true });
+  await installWorkspaceAcceptanceBridge(page, { maintenance: "transcript" });
   await page.goto("/");
   const partialTitle = await maintenanceTitle(page, 11);
   const search = page.getByRole("textbox", { name: "Search past transcripts" });
@@ -488,7 +536,7 @@ test("partial recovery failures retain the artifact and retry the native identit
 
 for (const name of ["live-partial-1", "live-saved-1"]) {
   test(`deleting ${name} requires confirmation and retains the row after native refusal`, async ({ page }) => {
-    await installWorkspaceAcceptanceBridge(page, { maintenance: true });
+    await installWorkspaceAcceptanceBridge(page, { maintenance: "transcript" });
     await page.goto("/");
     const title = await maintenanceTitle(page, name === "live-partial-1" ? 11 : 10);
     async function askDelete() {
@@ -515,7 +563,7 @@ for (const name of ["live-partial-1", "live-saved-1"]) {
 }
 
 test("failed native hiding retains the row until an acknowledged retry", async ({ page }) => {
-  await installWorkspaceAcceptanceBridge(page, { maintenance: true });
+  await installWorkspaceAcceptanceBridge(page, { maintenance: "transcript" });
   await page.addInitScript(() => {
     const imported = { name: "Old interview", sourcePath: "interview.wav", outputPath: "interview.txt", createdAt: "2026-07-11T12:01:00.000Z" };
     localStorage.setItem("yap.transcriptHistory.v1", JSON.stringify([imported]));

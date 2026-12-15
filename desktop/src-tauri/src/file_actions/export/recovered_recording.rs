@@ -71,24 +71,36 @@ pub(crate) fn export_recovered_wav(
     let source = recording::open_regular_artifact(directory, &reviewed.audio_file)
         .map_err(|_| SOURCE_CHANGED.to_string())?;
     crate::atomic_text::write_new_with(&destination, |staging| {
-        copy_verified_audio(source, staging, &reviewed)
+        copy_verified_audio(
+            source,
+            staging,
+            reviewed.audio_bytes,
+            &reviewed.audio_sha256,
+            SOURCE_CHANGED,
+        )
     })
-    .map_err(|error| match error.kind() {
+    .map_err(wav_export_error)?;
+    Ok(Some(destination.path().to_string_lossy().into_owned()))
+}
+
+pub(super) fn wav_export_error(error: io::Error) -> String {
+    match error.kind() {
         io::ErrorKind::AlreadyExists => {
             "That file already exists. Choose a new filename.".to_string()
         }
         io::ErrorKind::InvalidData => error.to_string(),
         _ => super::EXPORT_UNCONFIRMED.to_string(),
-    })?;
-    Ok(Some(destination.path().to_string_lossy().into_owned()))
+    }
 }
 
-fn copy_verified_audio(
+pub(super) fn copy_verified_audio(
     source: impl Read,
     staging: &mut impl Write,
-    commit: &recording::PartialRecoveryCommit,
+    expected_bytes: u64,
+    expected_digest: &str,
+    source_changed: &str,
 ) -> io::Result<()> {
-    let mut input = source.take(commit.audio_bytes.saturating_add(1));
+    let mut input = source.take(expected_bytes.saturating_add(1));
     let mut hash = Sha256::new();
     let mut copied = 0;
     let mut buffer = [0; 64 * 1024];
@@ -106,8 +118,11 @@ fn copy_verified_audio(
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();
-    if copied != commit.audio_bytes || digest != commit.audio_sha256 {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, SOURCE_CHANGED));
+    if copied != expected_bytes || digest != expected_digest {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            source_changed.to_owned(),
+        ));
     }
     Ok(())
 }

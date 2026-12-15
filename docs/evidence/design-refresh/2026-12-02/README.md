@@ -7,6 +7,8 @@ and copying governed source references.
 
 When a recording server stays offline, the import card opens its saved address for inspection and returns focus to the queue. [First-run recovery at 360 and 640 px](offline-recording-server.md)
 
+When live transcription falls behind, the reader keeps Play and Seek beside the partial text. **Save WAV copy…** lets the user keep the complete local audio from the reader or its Home menu. [Installed listening and saving](saved-recording-copy.md)
+
 A search result now shows where the words occurred in a recording. Opening the result takes the reader to the matching passage in the original transcript. Previous and next controls cycle through occurrences, and closing the reader returns focus to the result. A recording with speaker turns can switch between those turns and the active match. [Recording row](../../../../desktop/src/components/panels/history-entry-preview.tsx) · [Passage reader](../../../../desktop/src/components/transcript-reading.tsx) · [Recording journey](../../../../desktop/tests/e2e/recording-journey.spec.ts)
 
 An accepted dictation edit can open its original recording with Play focused. [Descript and Grain references, keyboard comparison and installed Debian screenshots](../../accepted-correction-selection/2026-12-02-original-audio-context.md#listen-to-a-saved-local-dictation)

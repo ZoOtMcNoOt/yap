@@ -114,6 +114,7 @@ pub(crate) fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
         crate::file_actions::export::accepted_revision_json::export_accepted_revision_json,
         crate::file_actions::export::accepted_correction::export_accepted_transcript_correction,
         crate::file_actions::export::recovered_recording::export_recovered_recording,
+        crate::file_actions::export::saved_recording::export_saved_recording,
         crate::transcript_correction::start_transcript_correction,
         crate::terminology::terminology,
         crate::knowledge_connections::knowledge_connections,

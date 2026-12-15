@@ -578,3 +578,68 @@ fn recovered_wav_export_preserves_existing_files_and_refuses_changes_in_the_pick
     assert!(!stale_output.exists());
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn copy_of_a_committed_wav_is_exact_and_never_overwrites_or_exports_changed_audio() {
+    use crate::file_actions::export::saved_recording::export_saved_wav;
+
+    let root = test_dir("export-committed-wav");
+    let dir = root.join("recordings");
+    let app_data = root.join("profile");
+    std::fs::create_dir_all(&app_data).unwrap();
+    let session = SessionId::new("s-committed-export").unwrap();
+    let mut recording = StreamingRecording::create(&dir, session.clone()).unwrap();
+    recording.append_pcm16(&[4, 0, 5, 0]).unwrap();
+    assert!(export_saved_wav(&dir, &session, &app_data, || panic!(
+        "uncommitted WAV offered"
+    ))
+    .is_err());
+    let capture = recording.finalize().unwrap().committed.unwrap();
+    let path = dir.join(&capture.manifest.audio_file);
+    let original = std::fs::read(&path).unwrap();
+    let save = |dest: &Path| export_saved_wav(&dir, &session, &app_data, || Ok(Some(dest.into())));
+    assert_eq!(
+        export_saved_wav(&dir, &session, &app_data, || Ok(None)).unwrap(),
+        None
+    );
+    let output = root.join("copy.wav");
+    save(&output.with_extension("")).unwrap();
+    assert_eq!(std::fs::read(&output).unwrap(), original);
+    std::fs::write(&output, b"keep me").unwrap();
+    assert!(save(&output).unwrap_err().contains("already exists"));
+    assert_eq!(std::fs::read(&output).unwrap(), b"keep me");
+    assert!(save(&dir.join("duplicate.wav")).is_err());
+    assert!(save(&app_data.join("duplicate.wav")).is_err());
+
+    let changed = root.join("changed.wav");
+    let result = export_saved_wav(&dir, &session, &app_data, || {
+        let mut altered = original.clone();
+        *altered.last_mut().unwrap() ^= 1;
+        std::fs::write(&path, altered).unwrap();
+        Ok(Some(changed.clone()))
+    });
+    assert!(result.unwrap_err().contains("could not be verified"));
+    assert!(!changed.exists());
+    assert!(save(&changed).is_err());
+    assert!(!changed.exists());
+    std::fs::write(&path, &original).unwrap();
+    let sidecar = dir.join(&capture.manifest.capture_sidecar_file);
+    let original_sidecar = std::fs::read(&sidecar).unwrap();
+    assert!(export_saved_wav(&dir, &session, &app_data, || {
+        std::fs::write(&sidecar, b"{}").unwrap();
+        Ok(Some(changed.clone()))
+    })
+    .is_err());
+    assert!(!changed.exists());
+    std::fs::remove_file(&sidecar).unwrap();
+    std::fs::create_dir(&sidecar).unwrap();
+    assert!(export_saved_wav(&dir, &session, &app_data, || panic!(
+        "invalid capture offered"
+    ))
+    .is_err());
+    std::fs::remove_dir(&sidecar).unwrap();
+    std::fs::write(sidecar, original_sidecar).unwrap();
+    save(&changed).unwrap();
+    assert_eq!(std::fs::read(&changed).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
