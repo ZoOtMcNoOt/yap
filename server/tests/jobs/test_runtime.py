@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import replace
 from http.client import HTTPConnection
@@ -728,12 +729,31 @@ class BatchRuntimeTests(unittest.TestCase):
 
 
 class ServerMainTests(unittest.TestCase):
+    def _assert_fail_stop(self, script: str, private_detail: str) -> None:
+        # Bound imports separately. The two-second deadline starts before
+        # creating the blocked worker and covers cleanup through process exit.
+        with subprocess.Popen(
+            [sys.executable, "-c", script],
+            cwd=SERVER_ROOT,
+            env={**os.environ, "PYTHONPATH": str(SERVER_ROOT / "src")},
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        ) as child, ThreadPoolExecutor(max_workers=1) as reader:
+            try:
+                ready = reader.submit(child.stdout.readline).result(timeout=15)
+                self.assertEqual(ready, "ready\n")
+                _, errors = child.communicate(timeout=2)
+            finally:
+                if child.poll() is None:
+                    child.kill()
+        self.assertEqual(child.returncode, 70)
+        self.assertIn("fail-stopping the service process", errors)
+        self.assertNotIn(private_detail, errors)
+
     def test_normal_pool_shutdown_fail_stops_before_executor_atexit_join(
         self,
     ) -> None:
-        server_root = Path(__file__).resolve().parents[2]
-        environment = os.environ.copy()
-        environment["PYTHONPATH"] = str(server_root / "src")
         script = textwrap.dedent(
             """
             import threading
@@ -747,6 +767,8 @@ class ServerMainTests(unittest.TestCase):
                 TEST_ASR_CATALOG_REVISION,
                 test_asr_route,
             )
+
+            print("ready", flush=True)
 
 
             class Worker:
@@ -804,26 +826,11 @@ class ServerMainTests(unittest.TestCase):
             """
         )
 
-        completed = subprocess.run(
-            [sys.executable, "-c", script],
-            cwd=server_root,
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=2,
-            check=False,
-        )
-
-        self.assertEqual(completed.returncode, 70)
-        self.assertIn("fail-stopping the service process", completed.stderr)
-        self.assertNotIn("synthetic preparation", completed.stderr)
+        self._assert_fail_stop(script, "synthetic preparation")
 
     def test_cleanup_containment_failure_hard_exits_before_executor_atexit_join(
         self,
     ) -> None:
-        server_root = Path(__file__).resolve().parents[2]
-        environment = os.environ.copy()
-        environment["PYTHONPATH"] = str(server_root / "src")
         script = textwrap.dedent(
             """
             import threading
@@ -833,6 +840,8 @@ class ServerMainTests(unittest.TestCase):
             import yap_server.__main__ as server_main
             from yap_server.config import ServerSettings
             from yap_server.pools.batch_contract import WorkerContainmentError
+
+            print("ready", flush=True)
 
 
             class Runtime:
@@ -875,19 +884,7 @@ class ServerMainTests(unittest.TestCase):
             """
         )
 
-        completed = subprocess.run(
-            [sys.executable, "-c", script],
-            cwd=server_root,
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=2,
-            check=False,
-        )
-
-        self.assertEqual(completed.returncode, 70)
-        self.assertIn("fail-stopping the service process", completed.stderr)
-        self.assertNotIn("sensitive worker detail", completed.stderr)
+        self._assert_fail_stop(script, "sensitive worker detail")
 
     def test_verified_runtime_capabilities_are_served_with_the_job_service(
         self,
@@ -983,9 +980,6 @@ class ServerMainTests(unittest.TestCase):
     def test_build_time_containment_failure_hard_exits_before_executor_atexit_join(
         self,
     ) -> None:
-        server_root = Path(__file__).resolve().parents[2]
-        environment = os.environ.copy()
-        environment["PYTHONPATH"] = str(server_root / "src")
         script = textwrap.dedent(
             """
             import threading
@@ -995,6 +989,8 @@ class ServerMainTests(unittest.TestCase):
             import yap_server.__main__ as server_main
             from yap_server.config import ServerSettings
             from yap_server.pools.batch_contract import WorkerContainmentError
+
+            print("ready", flush=True)
 
 
             def fail_during_build(**_options):
@@ -1025,19 +1021,7 @@ class ServerMainTests(unittest.TestCase):
             """
         )
 
-        completed = subprocess.run(
-            [sys.executable, "-c", script],
-            cwd=server_root,
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=2,
-            check=False,
-        )
-
-        self.assertEqual(completed.returncode, 70)
-        self.assertIn("fail-stopping the service process", completed.stderr)
-        self.assertNotIn("private container detail", completed.stderr)
+        self._assert_fail_stop(script, "private container detail")
 
     def test_serving_storage_failure_does_not_expose_private_paths(self) -> None:
         private_path = "/srv/yap/private/patient-audio.wav"
