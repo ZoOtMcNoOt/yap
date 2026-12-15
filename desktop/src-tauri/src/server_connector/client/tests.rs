@@ -288,13 +288,16 @@ fn protected_probe_requires_actual_principal_admission_and_sends_the_bearer() {
 }
 
 #[test]
-fn python_authenticated_server_accepts_signed_bearer_when_provided() {
-    let (Ok(base_url), Ok(token)) = (
-        std::env::var("YAP_TEST_AUTH_SERVER_URL"),
-        std::env::var("YAP_TEST_AUTH_SERVER_TOKEN"),
-    ) else {
-        return;
-    };
+#[ignore = "requires verification/test-authenticated-server-connector.ps1"]
+fn python_authenticated_server_accepts_signed_bearer_over_http() {
+    let base_url = std::env::var("YAP_TEST_AUTH_SERVER_URL")
+        .unwrap_or_else(|_| panic!("missing authenticated Python fixture endpoint"));
+    let token = std::env::var("YAP_TEST_AUTH_SERVER_TOKEN")
+        .unwrap_or_else(|_| panic!("missing authenticated Python fixture token"));
+    assert!(
+        !token.is_empty(),
+        "empty authenticated Python fixture token"
+    );
     let authenticated = AuthenticatedRequestDispatcher::fixed(bounded_client().unwrap(), &token);
     let result =
         tauri::async_runtime::block_on(verify_protected_access(&authenticated, &base_url, false));

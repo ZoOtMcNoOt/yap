@@ -554,13 +554,16 @@ fn outbound_queue_overflow_is_immediate_typed_backpressure() {
 }
 
 #[test]
-fn python_authenticated_server_accepts_signed_bearer_over_live_websocket_when_provided() {
-    let (Ok(origin), Ok(token)) = (
-        std::env::var("YAP_TEST_AUTH_SERVER_LIVE_ORIGIN"),
-        std::env::var("YAP_TEST_AUTH_SERVER_TOKEN"),
-    ) else {
-        return;
-    };
+#[ignore = "requires verification/test-authenticated-server-connector.ps1"]
+fn python_authenticated_server_accepts_signed_bearer_over_live_websocket() {
+    let origin = std::env::var("YAP_TEST_AUTH_SERVER_LIVE_ORIGIN")
+        .unwrap_or_else(|_| panic!("missing authenticated Python fixture endpoint"));
+    let token = std::env::var("YAP_TEST_AUTH_SERVER_TOKEN")
+        .unwrap_or_else(|_| panic!("missing authenticated Python fixture token"));
+    assert!(
+        !token.is_empty(),
+        "empty authenticated Python fixture token"
+    );
     let authenticated =
         AuthenticatedRequestDispatcher::fixed(reqwest::Client::new(), token.as_str());
     let connection =

@@ -118,12 +118,19 @@ try {
     # rustup resolves by cwd and ignores --manifest-path.
     Push-Location -LiteralPath (Join-Path $Repository 'desktop\src-tauri')
     try {
-        & cargo test `
+        $Results = & cargo test `
             --locked `
             'python_authenticated_server_accepts_signed_bearer' `
-            --lib
+            --lib -- --ignored --format pretty --color never
         if ($LASTEXITCODE -ne 0) {
             throw "The authenticated server connector failed with exit code $LASTEXITCODE."
+        }
+        # Cargo exits successfully even if the filter selects no tests.
+        if (
+            $Results -cnotcontains 'test server_connector::client::tests::python_authenticated_server_accepts_signed_bearer_over_http ... ok' -or
+            $Results -cnotcontains 'test server_connector::authorization::live_websocket::tests::python_authenticated_server_accepts_signed_bearer_over_live_websocket ... ok'
+        ) {
+            throw 'The authenticated connector requires both the HTTP and live WebSocket tests to pass.'
         }
     }
     finally {

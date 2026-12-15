@@ -119,11 +119,14 @@ try {
         # rustup resolves by cwd and ignores --manifest-path.
         Push-Location -LiteralPath (Join-Path $Repository 'desktop\src-tauri')
         try {
-            & cargo test `
+            $Results = & cargo test `
                 --locked `
-                --test server_connector
+                --test server_connector -- --include-ignored --format pretty --color never
             if ($LASTEXITCODE -ne 0) {
                 throw "The server-connector integration failed with exit code $LASTEXITCODE."
+            }
+            if ($Results -cnotcontains 'test development_loopback_python_health_projects_ready_without_server_capabilities ... ok') {
+                throw 'The connector integration requires a passing Python health check.'
             }
         }
         finally {
