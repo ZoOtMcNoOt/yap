@@ -65,13 +65,18 @@ func verifyReopen(bundle: URL, profile: URL) throws {
         }
     }
     let pid = app.processIdentifier
+    func workspaceIsActive() -> Bool {
+        !app.isTerminated && app.isFinishedLaunching && app.isActive && !app.isHidden &&
+            NSWorkspace.shared.frontmostApplication?.processIdentifier == pid && hasWorkspaceWindow(pid)
+    }
     do {
         try waitFor("Installed workspace never appeared") {
             guard let contents = try? String(contentsOf: log, encoding: .utf8) else { return false }
             return contents.contains(" app start") && hasWorkspaceWindow(pid)
         }
-        try openBundle(arguments)
-        try waitFor("LaunchServices did not activate the installed workspace") { app.isActive }
+        // The initial open requests activation. A second open here can deliver
+        // a pending reopen event after Hide and bring the workspace straight back.
+        try waitFor("LaunchServices did not activate the installed workspace", workspaceIsActive)
         if !app.hide() {
             // Send the standard Hide shortcut only to the disposable app.
             guard CGPreflightPostEventAccess(),
@@ -84,7 +89,10 @@ func verifyReopen(bundle: URL, profile: URL) throws {
             down.postToPid(pid)
             up.postToPid(pid)
         }
-        try waitFor("The installed workspace did not disappear") { app.isHidden && !hasWorkspaceWindow(pid) }
+        try waitFor("The installed workspace did not disappear") {
+            guard let front = NSWorkspace.shared.frontmostApplication else { return false }
+            return front.processIdentifier != pid && !app.isActive && app.isHidden && !hasWorkspaceWindow(pid)
+        }
     } catch {
         let started = (try? String(contentsOf: log, encoding: .utf8).contains(" app start")) ?? false
         throw ProbeFailure("\(error.localizedDescription); profileStarted=\(started) active=\(app.isActive) hidden=\(app.isHidden) visible=\(hasWorkspaceWindow(pid)) policy=\(app.activationPolicy.rawValue)")
@@ -92,9 +100,7 @@ func verifyReopen(bundle: URL, profile: URL) throws {
     let offset = try Data(contentsOf: log).count
     try openBundle(arguments)
     do {
-        try waitFor("Reopen did not restore the original workspace") {
-            !app.isTerminated && app.isActive && !app.isHidden && hasWorkspaceWindow(pid)
-        }
+        try waitFor("Reopen did not restore the original workspace", workspaceIsActive)
     } catch {
         throw ProbeFailure("\(error.localizedDescription); active=\(app.isActive) hidden=\(app.isHidden) visible=\(hasWorkspaceWindow(pid)) terminated=\(app.isTerminated)")
     }
