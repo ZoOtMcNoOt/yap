@@ -19,6 +19,7 @@ from pathlib import Path
 from recording_fixture_evidence import REPO, digest, read_fixture_pcm, read_json, require
 
 CHECKS = Path(__file__).resolve().parent
+WAIT_SECONDS = 90
 
 
 def load_script(name):
@@ -28,8 +29,9 @@ def load_script(name):
     return module
 
 
-def wait_for(label, observe, app, log, timeout=90):
-    deadline = time.monotonic() + timeout
+def wait_for(label, observe, app, log, *, deadline=None):
+    if deadline is None:
+        deadline = time.monotonic() + WAIT_SECONDS
     while app.poll() is None and time.monotonic() < deadline:
         value = observe()
         if value:
@@ -37,6 +39,22 @@ def wait_for(label, observe, app, log, timeout=90):
         time.sleep(0.05)
     tail = log.read_text(errors="replace")[-2500:] if log.exists() else "(no application log)"
     raise RuntimeError(f"Waiting for {label} failed (app status {app.poll()}).\n{tail}")
+
+
+def committed_capture(part, app, log, *, deadline=None):
+    # Keep the identity observed during capture even if another session publishes first.
+    audio = part.with_suffix("")
+    commit = audio.with_suffix(".commit.json")
+    sidecar = audio.with_suffix(".capture.json")
+    wait_for("recording commit for the active capture", commit.is_file, app, log, deadline=deadline)
+    manifest = read_json(commit)
+    require(manifest["status"] == "complete" and audio.stem == "live-" + manifest["sessionId"],
+            "The recording was incomplete or belonged to a different session")
+    require(manifest["audioFile"] == audio.name and audio.stat().st_size == manifest["audioBytes"]
+            and digest(audio) == manifest["audioSha256"], "The saved WAV name, size or hash changed")
+    require(manifest["captureSidecarFile"] == sidecar.name and digest(sidecar) == manifest["captureSidecarSha256"],
+            "The capture sidecar name or hash changed")
+    return commit, audio, sidecar, read_fixture_pcm(audio)
 
 
 @contextmanager
@@ -90,7 +108,8 @@ def compare_loopback(source_pcm, saved_pcm):
                         "waveformSimilarity": round(score, 4)} if score > 0 else None)
 
     result = {"sourceSamples": len(source), "savedSamples": len(saved),
-            "savedFullScaleSamples": sum(x in (-32768, 32767) for x in saved), "anchors": anchors}
+              "savedNonzeroSamples": sum(x != 0 for x in saved),
+              "savedFullScaleSamples": sum(x in (-32768, 32767) for x in saved), "anchors": anchors}
     if all(a and a["waveformSimilarity"] >= 0.99 for a in anchors):
         lag = anchors[0]["lagSamples"]
         if all(a["lagSamples"] == lag for a in anchors) and 0 <= lag <= len(saved) - len(source):
@@ -170,20 +189,15 @@ def run(bundle, models, switch, controls, profiler):
             perform(app, "settings")
             verify_loopback()
             perform(app, "start")
-            wait_for("cold microphone samples", lambda: any(p.stat().st_size > 44 for p in recordings.glob("*.wav.part")),
-                     app, log)
+            cold_capture = wait_for("cold microphone samples", lambda: next(
+                (p for p in recordings.glob("*.wav.part") if p.stat().st_size > 44), None
+            ), app, log)
             require("live ASR adapter spawned" not in log.read_text(), "The cold session was already ready before Stop")
             perform(app, "stop")
-            cold = wait_for("cold-stop commit", lambda: next(recordings.glob("*.commit.json"), None), app, log)
-            manifest = read_json(cold)
-            cold_audio = recordings / manifest["audioFile"]
-            require(manifest["status"] == "complete" and read_fixture_pcm(cold_audio)
-                    and digest(cold_audio) == manifest["audioSha256"], "Cold stop lost the saved audio")
+            cold, cold_audio, cold_sidecar, _ = committed_capture(cold_capture, app, log)
             require("live inference bundle loaded" not in log.read_text()
                     and "live ASR adapter spawned" not in log.read_text(),
                     "Recognition became ready before the cold recording committed")
-            cold_sidecar = cold.parent / manifest["captureSidecarFile"]
-            require(digest(cold_sidecar) == manifest["captureSidecarSha256"], "Cold-stop capture sidecar changed")
             cold_hashes = {p: digest(p) for p in (cold, cold_audio, cold_sidecar)}
             cold_stem = cold.name.removesuffix(".commit.json")
             require(not list(recordings.glob(f"{cold_stem}.transcript.*")) and not (recordings / f"{cold_stem}.txt").exists(),
@@ -208,18 +222,19 @@ def run(bundle, models, switch, controls, profiler):
             wait_for("one second of recorded input after fixture playback",
                      lambda: capture.stat().st_size >= end_of_speech + pcm_bytes_per_second, app, log)
             perform(app, "stop")
-            warm = wait_for("new transcript revision", lambda: next(recordings.glob("*.transcript.r1.json"), None), app, log)
-            stem = warm.name.removesuffix(".transcript.r1.json")
+            # Check the saved signal even when recognition never publishes text.
+            deadline = time.monotonic() + WAIT_SECONDS
+            commit, saved, sidecar, saved_pcm = committed_capture(capture, app, log, deadline=deadline)
+            stem = saved.stem
             require(stem != cold_stem, "The warm recording reused the cold session")
-            commit = recordings / f"{stem}.commit.json"
-            saved = recordings / f"{stem}.wav"
-            saved_pcm = read_fixture_pcm(saved)
             comparison = compare_loopback(source_pcm, saved_pcm)
             print("Licensed loopback samples " + json.dumps(comparison), flush=True)
             for line in log.read_bytes()[prior_log:].decode(errors="replace").splitlines():
                 if "capture worker timing: " in line:
                     print(line, flush=True)
-            report_input_gaps(read_json(recordings / f"{stem}.capture.json"), before_playback, after_playback)
+            report_input_gaps(read_json(sidecar), before_playback, after_playback)
+            warm = saved.with_suffix(".transcript.r1.json")
+            wait_for("first transcript revision for the committed audio", warm.is_file, app, log, deadline=deadline)
             inputs = [saved]
             if "lagSamples" in comparison:
                 leading = comparison["lagSamples"] * 2
