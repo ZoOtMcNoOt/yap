@@ -26,22 +26,27 @@ FILES = (
 )
 
 
-def check_local_dictation(action, profile):
+def check_local_dictation(action, profile, *, audio_only=False):
     fixture = PREPARED / "local-dictation"
     stem = "live-s-package-dictation"
     recording = profile / "live-recordings"
-    files = {
-        f"{stem}.{suffix}": fixture / f"{stem}.{suffix}"
-        for suffix in ("capture.json", "commit.json", "transcript.r1.json", "txt")
-    }
-    files[f"{stem}.wav"] = ROOT / "server/tests/fixtures/asr/2086-149220-0033.wav"
+    suffixes = ("capture.json", "commit.json")
+    if not audio_only:
+        suffixes += ("transcript.r1.json", "txt")
+    files = {f"{stem}.{suffix}": fixture / f"{stem}.{suffix}" for suffix in suffixes}
+    speech = json.loads((ROOT / "server/model-pools.lock.json").read_bytes())["fixture"]
+    audio = ROOT / speech["path"]
+    if hashlib.sha256(audio.read_bytes()).hexdigest() != speech["sha256"]:
+        raise ValueError("The recording differs from the locked speech fixture")
+    files[f"{stem}.wav"] = audio
     if action == "seed":
         recording.mkdir(mode=0o700, exist_ok=True)
         for name, source in files.items():
             destination = recording / name
             shutil.copyfile(source, destination)
             destination.chmod(0o600)
-    if {path.name for path in recording.glob(f"{stem}.*")} != set(files):
+    saved = recording.iterdir() if audio_only else recording.glob(f"{stem}.*")
+    if {path.name for path in saved} != set(files):
         raise ValueError("Package lifecycle changed the set of saved dictation files")
     for name, source in files.items():
         if (recording / name).read_bytes() != source.read_bytes():
@@ -219,7 +224,8 @@ def check(action, profile):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("seed", "verify", "prepare-recovery", "preserve-damage"))
+    parser.add_argument("action", choices=("seed", "verify", "prepare-recovery", "preserve-damage",
+                                           "seed-preview", "verify-preview"))
     parser.add_argument("profile", type=Path)
     parser.add_argument("--backups", type=Path, help="Check both History backups before removing both fixture revisions")
     parser.add_argument("--shown-path", type=Path, help="Path shown in History after it checks the exact revision backup")
@@ -227,7 +233,14 @@ if __name__ == "__main__":
     profile = args.profile.resolve(strict=True)
     damaged = profile / "remote-jobs" / JOB / FILES[2]
     marker = b"{"
-    if args.action == "preserve-damage":
+    if args.action in ("seed-preview", "verify-preview"):
+        if args.action == "seed-preview":
+            if any(profile.iterdir()):
+                raise ValueError("Preview requires an empty disposable profile")
+            (profile / "primary-language.json").write_text(json.dumps({"schemaVersion": 1, "languageBcp47": "en-US"}))
+        check_local_dictation(args.action.removesuffix("-preview"), profile, audio_only=True)
+        print("Verified the audio-only recording and both sidecars.")
+    elif args.action == "preserve-damage":
         if not args.shown_path or not args.backups or not args.backups.is_dir():
             parser.error("preserve-damage requires the displayed path and private backup directory")
         if args.shown_path.resolve(strict=True) != damaged.resolve(strict=True) or damaged.read_bytes() != marker:

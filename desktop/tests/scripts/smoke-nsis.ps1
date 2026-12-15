@@ -4,6 +4,7 @@
 param(
   [string]$BundleDirectory = "",
   [switch]$CheckOfflineHistory,
+  [switch]$CheckSavedDictation,
   [string]$ExpectedInstallerSha256 = "",
   [switch]$CheckConnectionReview,
   [ValidateRange(1, 900)]
@@ -14,6 +15,10 @@ param(
 
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
+
+if ($CheckSavedDictation -and -not $CheckOfflineHistory) {
+  throw "Saved dictation requires offline History verification."
+}
 
 if (-not $IsWindows) {
   throw "The NSIS lifecycle smoke requires Windows."
@@ -159,6 +164,30 @@ function Get-LogMessageCount([string]$Path, [string]$Message) {
   return @(Select-String -LiteralPath $Path -Pattern $pattern).Count
 }
 
+function Get-InstalledBrowserPaths($AppProcess) {
+  $browserTimer = [Diagnostics.Stopwatch]::StartNew()
+  do {
+    $children = @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | Where-Object ParentProcessId -eq $appProcess.Id)
+    $browserPaths = @($children | ForEach-Object ExecutablePath | Where-Object { $_ } | Sort-Object -Unique)
+    if ($browserPaths.Count) { break }
+    Start-Sleep -Milliseconds 150
+  } while ($browserTimer.Elapsed.TotalSeconds -lt $LaunchTimeoutSeconds)
+  if ($browserPaths.Count -eq 0) { throw "The installed app did not own an identifiable WebView2 browser." }
+  return $browserPaths
+}
+
+function Test-InstalledReader($Window, [string[]]$BrowserPaths, [string]$Recover, [string]$DataRoot) {
+  foreach ($browserPath in $browserPaths) {
+    if ($browserPath -notin $firstInstall.browserExecutables) { throw "The reinstalled app used a different WebView2 executable." }
+  }
+  $reader = Join-Path $PSScriptRoot "read-installed-history.ps1"
+  $reference = Join-Path $desktopRoot "../verification/fixtures/package-profile/local-dictation/live-s-package-dictation.txt"
+  Invoke-BoundedProcess -FilePath "$env:SystemRoot/System32/WindowsPowerShell/v1.0/powershell.exe" -ArgumentList @(
+    "-NoProfile", "-NonInteractive", "-STA", "-File", "`"$reader`"", "-WindowHandle", $window.ToInt64(), "-ReferenceFile", "`"$reference`"",
+    "-Recover", $Recover, "-ProfileDirectory", "`"$DataRoot`"", "-BackupDirectory", "`"$backupDirectory`""
+  ) -Label "Read the reinstalled transcript through Windows UI Automation"
+}
+
 function Test-InstalledWorkspace {
   param([string]$Recover)
   $registeredVersion = Get-ItemPropertyValue -LiteralPath $uninstallRegistryPath -Name DisplayVersion
@@ -199,26 +228,11 @@ function Test-InstalledWorkspace {
     $startupVerified = $true
     Write-Host "Stock startup PID $($appProcess.Id): observed app start at ${startLogMs} ms and its visible Yap window at ${visibleMs} ms from Start-Process."
     if ($CheckOfflineHistory) {
-      $browserTimer = [Diagnostics.Stopwatch]::StartNew()
-      do {
-        $children = @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | Where-Object ParentProcessId -eq $appProcess.Id)
-        $browserPaths = @($children | ForEach-Object ExecutablePath | Where-Object { $_ } | Sort-Object -Unique)
-        if ($browserPaths.Count) { break }
-        Start-Sleep -Milliseconds 150
-      } while ($browserTimer.Elapsed.TotalSeconds -lt $LaunchTimeoutSeconds)
-      if ($browserPaths.Count -eq 0) { throw "The installed app did not own an identifiable WebView2 browser." }
+      $browserPaths = @(Get-InstalledBrowserPaths $appProcess)
       $evidence.browserExecutables = $browserPaths
     }
     if ($Recover) {
-      foreach ($browserPath in $browserPaths) {
-        if ($browserPath -notin $firstInstall.browserExecutables) { throw "The reinstalled app used a different WebView2 executable." }
-      }
-      $reader = Join-Path $PSScriptRoot "read-installed-history.ps1"
-      $reference = Join-Path $desktopRoot "../verification/fixtures/package-profile/local-dictation/live-s-package-dictation.txt"
-      Invoke-BoundedProcess -FilePath "$env:SystemRoot/System32/WindowsPowerShell/v1.0/powershell.exe" -ArgumentList @(
-        "-NoProfile", "-NonInteractive", "-STA", "-File", "`"$reader`"", "-WindowHandle", $window.ToInt64(), "-ReferenceFile", "`"$reference`"",
-        "-Recover", $Recover, "-ProfileDirectory", "`"$appDataRoot`"", "-BackupDirectory", "`"$backupDirectory`""
-      ) -Label "Read the reinstalled transcript through Windows UI Automation"
+      Test-InstalledReader $window $browserPaths $Recover $appDataRoot
     }
     [InstalledWorkspace]::Minimize($window, $LaunchTimeoutSeconds)
     Invoke-BoundedProcess -FilePath $appExecutable -TimeoutSeconds $LaunchTimeoutSeconds -Label "Second launch with minimized workspace"
@@ -261,8 +275,8 @@ function Test-InstalledWorkspace {
 }
 
 $profileCheck = Join-Path $desktopRoot "../verification/package-profile.py"
-function Test-PackageProfile([string]$Action, [string]$Backups) {
-  $arguments = @($Action, $appDataRoot)
+function Test-PackageProfile([string]$Action, [string]$Backups, [string]$Profile = $appDataRoot) {
+  $arguments = @($Action, $Profile)
   if ($Backups) { $arguments += @("--backups", $Backups) }
   & $python $profileCheck @arguments | Out-Host
   if ($LASTEXITCODE -ne 0) { throw "Installed profile check failed during $Action." }
@@ -304,12 +318,28 @@ Invoke-BoundedProcess -FilePath $installer.FullName -ArgumentList @("/S") -Label
 $reinstalled = if ($CheckOfflineHistory) {
   $backupDirectory = [IO.Directory]::CreateTempSubdirectory("Yap-revision-").FullName
   try {
+    if ($CheckSavedDictation) {
+      # Stage the pinned model before the offline check. Only the isolated preview uses it.
+      $previewModel = Join-Path $backupDirectory "recognizer"
+      $previewProfile = [IO.Directory]::CreateDirectory((Join-Path $backupDirectory "preview")).FullName
+      & $python (Join-Path $desktopRoot "../verification/test-desktop-dictation.py") --prepare-installed-model $previewModel | Out-Host
+      if ($LASTEXITCODE -ne 0) { throw "Could not stage the pinned local recognizer." }
+      Test-PackageProfile seed-preview -Profile $previewProfile
+    }
     & (Join-Path $PSScriptRoot "test-installed-history-offline.ps1") -AppExecutable $appExecutable `
       -BrowserExecutables $firstInstall.browserExecutables -CheckWorkspace {
         Test-PackageProfile prepare-recovery
         $null = Test-InstalledWorkspace -Recover earlier
         Test-PackageProfile prepare-recovery $backupDirectory
         Test-InstalledWorkspace -Recover both
+        if ($CheckSavedDictation) {
+          & (Join-Path $PSScriptRoot "test-installed-saved-dictation.ps1") -AppExecutable $appExecutable `
+            -DataRoot $previewProfile -Models (Join-Path $previewModel "models") -CheckPreview {
+              param($App, $Window)
+              Test-InstalledReader $Window @(Get-InstalledBrowserPaths $App) preview $previewProfile
+            }
+          Test-PackageProfile verify-preview -Profile $previewProfile
+        }
       }
   } finally {
     [IO.Directory]::Delete($backupDirectory, $true)
@@ -338,6 +368,7 @@ $result = [ordered]@{
   reinstallPreservedRecordingAndTwoRevisions = $true
   reinstallPreservedLocalDictation = $true
   offlineHistoryDisplayedCompleteDictation = [bool]$CheckOfflineHistory
+  offlineSavedDictationPreview = [bool]$CheckSavedDictation
   reinstallPreservedOrganizationRegistrationAndSignOut = $true
   stockSilentUninstallPreservedAppData = $true
   stockSilentUninstallPreservedProductRegistry = $true
