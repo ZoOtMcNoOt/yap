@@ -305,6 +305,7 @@ test("revoked shared visibility keeps a cancellable draft and requires an explic
     page.getByRole("textbox", { name: "Preferred spelling", exact: true }),
   ).toHaveValue("Revoked draft");
   await page.getByRole("button", { name: "Cancel edit", exact: true }).click();
+  await expect(selector).toBeFocused();
   await selector.selectOption("personal");
   await expect(
     page.getByText("No personal terms yet", { exact: true }),
@@ -348,7 +349,7 @@ test("personal terms can be created, edited and explicitly deleted without corre
   ).toBeVisible();
   await expect(
     page.getByText(
-      "Terms can be saved now; transcript correction is not enabled on this server yet.",
+      "Transcript correction is not enabled on this server.",
     ),
   ).toBeVisible();
   await add(page);
@@ -485,11 +486,50 @@ test("paged terminology remains bounded and keyboard controls fit a narrow windo
   expect((bounds?.x ?? 0) + (bounds?.width ?? 0)).toBeLessThanOrEqual(720);
 });
 
+test("editing a personal term by keyboard returns to the same saved row", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 480 });
+  await installPersonalizationBridge(page, { count: 12 });
+  await open(page);
+  const row = page.getByRole("button", { name: "Edit Term 10", exact: true });
+  await row.focus();
+  await page.keyboard.press("Enter");
+  const spelling = page.getByRole("textbox", { name: "Preferred spelling", exact: true });
+  await expect(spelling).toBeFocused();
+  await page.getByRole("button", { name: "Cancel edit" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(row).toBeFocused();
+  await page.keyboard.press("Enter");
+  await spelling.fill("Revised spelling");
+  await page.getByRole("button", { name: "Save changes" }).focus();
+  await page.keyboard.press("Enter");
+  const saved = page.getByRole("button", { name: "Edit Revised spelling", exact: true });
+  await expect(saved).toBeFocused();
+  await expect(saved).toBeInViewport();
+});
+
+test("an edit that finishes after the user leaves the form preserves their keyboard destination", async ({ page }) => {
+  await installPersonalizationBridge(page, { count: 1 });
+  await open(page);
+  await page.getByRole("button", { name: "Edit Term 1", exact: true }).click();
+  await page.getByRole("textbox", { name: "Preferred spelling", exact: true }).fill("Revised spelling");
+  await mode(page, "pending");
+  const save = page.getByRole("button", { name: "Save changes" });
+  await save.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "Saving…" })).toBeDisabled();
+  const section = page.getByRole("button", { name: "Personalization", exact: true });
+  await section.focus();
+  await page.evaluate(() => (globalThis as unknown as { __personalization: { finish(): void } }).__personalization.finish());
+  await expect(page.getByRole("button", { name: "Edit Revised spelling" })).toBeEnabled();
+  await expect(section).toBeFocused();
+});
+
 test("unconfigured and signed-out servers never load or mutate personal terms", async ({
   page,
 }) => {
   await installPersonalizationBridge(page, { capability: false });
   await open(page);
+  await expect(page.getByText("Transcript correction is not enabled on this server.")).toHaveCount(0);
   await expect(
     page.getByText("Terminology is not enabled on this server.", {
       exact: false,

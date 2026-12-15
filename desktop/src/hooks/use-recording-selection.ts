@@ -37,7 +37,7 @@ export function useRecordingSelection({
   const [selectedHistoryOutput, setSelectedHistoryOutput] = useState<string>();
   const [historyReview, setHistoryReview] = useState<
     { key: string; authorityRevision: string } & (
-      { workspace: "home"; searchQuery?: string } | { workspace: "correct"; opener: HTMLButtonElement }
+      { workspace: "home"; searchQuery?: string } | { workspace: "correct"; opener: HTMLButtonElement; focus?: "playback" }
     )
   >();
 
@@ -65,7 +65,7 @@ export function useRecordingSelection({
     !reviewEntry || historyReview.key !== historyCatalogEntryKey(reviewEntry) || historyReview.authorityRevision !== authorityRevision
   );
   const historyReviewOpen = Boolean(historyReview && reviewEntry && !sourceChanged && historyReview.workspace === reviewWorkspace);
-  const { historyPlaybackAdmissions } = useRegisteredPlayback(queue, history, historyReviewOpen ? reviewEntry : undefined);
+  const { historyPlaybackAdmissions, playbackUnavailable } = useRegisteredPlayback(queue, history, historyReviewOpen ? reviewEntry : undefined);
   const reviewItem = reviewEntry
     ? withHistoryPlaybackAdmission(historyJob(reviewEntry), reviewEntry, historyPlaybackAdmissions)
     : undefined;
@@ -121,9 +121,9 @@ export function useRecordingSelection({
     setHistoryReview({ workspace: "home", key: historyCatalogEntryKey(entry), authorityRevision, searchQuery });
   }, [authorityRevision]);
 
-  function readOriginalFromCorrection(opener: HTMLButtonElement) {
+  function readOriginalFromCorrection(opener: HTMLButtonElement, focus?: "playback") {
     if (displayedHistoryEntry) {
-      setHistoryReview({ workspace: "correct", opener, key: historyCatalogEntryKey(displayedHistoryEntry), authorityRevision });
+      setHistoryReview({ workspace: "correct", opener, focus, key: historyCatalogEntryKey(displayedHistoryEntry), authorityRevision });
     }
   }
 
@@ -135,6 +135,9 @@ export function useRecordingSelection({
     historyReviewOpen,
     reviewSearchQuery: historyReview?.workspace === "home" ? historyReview.searchQuery : undefined,
     readOriginalFromCorrection,
+    originalPlaybackRequest: historyReviewOpen && historyReview?.workspace === "correct" && historyReview.focus === "playback"
+      ? playbackUnavailable ? "unavailable" as const : "requested" as const
+      : undefined,
     originalReaderOpener: historyReview?.workspace === "correct" ? historyReview.opener : undefined,
     reviewItem,
     reviewEntry,

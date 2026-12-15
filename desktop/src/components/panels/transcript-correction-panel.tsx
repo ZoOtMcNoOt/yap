@@ -39,6 +39,7 @@ export function TranscriptCorrectionPanel({
   onOpenHelp,
   onOpenHistory,
   onReadOriginal,
+  onListenToOriginal,
   onOpenSettings,
   originalText,
 }: {
@@ -50,6 +51,7 @@ export function TranscriptCorrectionPanel({
   item?: RecordingJobView;
   onOpenHelp?: () => void;
   onOpenHistory?: () => void;
+  onListenToOriginal?: (opener: HTMLButtonElement) => void;
   onReadOriginal?: (opener: HTMLButtonElement) => void;
   onOpenSettings?: () => void;
   originalText?: string;
@@ -372,6 +374,7 @@ export function TranscriptCorrectionPanel({
                 path={item.outputPath}
                 revision={saved.revision}
                 acceptedRevisionSha256={saved.acceptedRevisionSha256}
+                onListenToOriginal={onListenToOriginal}
                 onRefresh={exportError ? undefined : saved.reload}
                 exportBusy={exportBusy}
                 onExport={(button) => {
