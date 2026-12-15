@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { exportTranscriptText, exportUnconfirmed } from "@/lib/transcript-export";
 import type { RecordingJobView } from "@/lib/recording-job";
 import { exportSpeakerTranscript, type SpeakerTranscriptExportIdentity, type TimedExportFormat } from "@/speaker-transcript-export";
 import {
@@ -24,9 +25,6 @@ export type AcceptedCorrectionExportFailure = {
   message: string;
   isCurrentRead?: () => boolean;
 };
-
-const exportUnconfirmed =
-  "Export could not be confirmed. Check the selected destination before trying again; the file may already have been saved.";
 
 export type TranscriptReviewFailure = { message: string; refresh?: () => void };
 
@@ -94,19 +92,11 @@ export function useTranscriptFileActions() {
     await runExport(async () => {
       setExportFailure(undefined);
       try {
-        const result = await invoke<
-          { status: "cancelled" } | { status: "saved"; path: string }
-        >("export_transcript", { path });
-        if (
-          result?.status === "saved" &&
-          typeof result.path === "string" &&
-          result.path.trim()
-        ) {
-          toast.success("Transcript exported", { description: result.path });
-        } else if (result?.status === "cancelled") {
-          toast.info("Export cancelled");
+        const destination = await exportTranscriptText({ path });
+        if (destination) {
+          toast.success("Transcript exported", { description: destination });
         } else {
-          throw exportUnconfirmed;
+          toast.info("Export cancelled");
         }
       } catch (error) {
         setExportFailure({

@@ -4,7 +4,7 @@ use std::{
     path::Path,
     sync::{
         atomic::{AtomicU32, Ordering},
-        Arc,
+        Arc, Mutex,
     },
 };
 
@@ -16,16 +16,28 @@ use crate::{
         session::{SessionId, SessionMode, SessionOrigin},
     },
     authorization,
+    file_actions::export::{export_text, TranscriptExport},
     language_preferences::live_routing::live_language_configuration_for_warmup,
     live::{recordings, runtime::LiveRuntime, stream},
-    media_protocol::{inspect_media_source, verify_opened_media_source},
+    media_protocol::{inspect_media_source, verify_opened_media_source, MediaSourceFingerprint},
 };
 
 const CHANGED: &str = "The saved recording could not be verified. Refresh Home and try again.";
 const STOPPED: &str = "Transcription stopped. Your recording is unchanged.";
 
-#[derive(Default)]
-pub(super) struct ReplayOwner(Arc<AtomicU32>);
+#[derive(Clone)]
+struct Preview {
+    id: u32,
+    manifest: CaptureCommitManifest,
+    identity: MediaSourceFingerprint,
+    text: String,
+}
+
+#[derive(Clone, Default)]
+pub(super) struct ReplayOwner {
+    active: Arc<AtomicU32>,
+    preview: Arc<Mutex<Option<Preview>>>,
+}
 
 struct Replay {
     active: Arc<AtomicU32>,
@@ -34,18 +46,63 @@ struct Replay {
 
 impl ReplayOwner {
     fn start(&self, id: u32) -> Result<Replay, String> {
+        // Serialize starting, cancelling and publishing. The decoder can still
+        // poll the atomic request ID without taking this lock for every chunk.
+        let mut preview = self.preview.lock().map_err(|_| STOPPED)?;
         if id == 0
             || self
-                .0
+                .active
                 .compare_exchange(0, id, Ordering::AcqRel, Ordering::Acquire)
                 .is_err()
         {
             return Err("Another saved recording is being transcribed.".into());
         }
+        *preview = None;
         Ok(Replay {
-            active: self.0.clone(),
+            active: self.active.clone(),
             id,
         })
+    }
+
+    fn cancel(&self, id: u32) {
+        let mut preview = self
+            .preview
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let _ = self
+            .active
+            .compare_exchange(id, 0, Ordering::AcqRel, Ordering::Acquire);
+        if preview.as_ref().is_some_and(|item| item.id == id) {
+            *preview = None;
+        }
+    }
+
+    fn publish(&self, item: Preview) -> Result<String, String> {
+        let mut preview = self.preview.lock().map_err(|_| STOPPED)?;
+        if self.active.load(Ordering::Acquire) != item.id {
+            return Err(STOPPED.into());
+        }
+        let text = item.text.clone();
+        *preview = Some(item);
+        Ok(text)
+    }
+
+    fn preview_text(&self, dir: &Path, id: u32) -> Result<String, String> {
+        let preview = self
+            .preview
+            .lock()
+            .map_err(|_| STOPPED)?
+            .as_ref()
+            .filter(|item| item.id == id)
+            .cloned()
+            .ok_or("This preview is no longer available. Transcribe the recording again.")?;
+        if source(dir, &preview.manifest.session_id)? != preview.manifest
+            || inspect_media_source(&dir.join(&preview.manifest.audio_file)).as_ref()
+                != Ok(&preview.identity)
+        {
+            return Err(CHANGED.into());
+        }
+        Ok(preview.text)
     }
 }
 
@@ -111,10 +168,24 @@ pub(super) fn cancel_saved_dictation(
     request_id: u32,
 ) -> Result<(), String> {
     authorization::ensure_main(&window)?;
-    let _ = owner
-        .0
-        .compare_exchange(request_id, 0, Ordering::AcqRel, Ordering::Acquire);
+    owner.cancel(request_id);
     Ok(())
+}
+
+#[tauri::command]
+pub(super) async fn export_saved_dictation_preview(
+    window: tauri::WebviewWindow,
+    owner: tauri::State<'_, ReplayOwner>,
+    request_id: u32,
+) -> Result<TranscriptExport, String> {
+    let owner = owner.inner().clone();
+    export_text(
+        window,
+        "dictation-preview.txt",
+        "Export transcript preview — choose a new file",
+        move || owner.preview_text(&recordings::recordings_dir(), request_id),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -129,6 +200,7 @@ pub(super) async fn transcribe_saved_dictation(
 ) -> Result<String, String> {
     authorization::ensure_main(&window)?;
     let session = SessionId::new(session_id)?;
+    let owner = owner.inner().clone();
     let job = owner.start(request_id)?;
     let runtime = live_runtime.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -140,28 +212,48 @@ pub(super) async fn transcribe_saved_dictation(
         if !crate::stt::settings::local_fallback_enabled() {
             return Err("Enable on-device dictation in Settings and try again.".into());
         }
-        let cancelled = move || job.active.load(Ordering::Acquire) != job.id;
-        runtime.with_replay_engine(&expected.language, cancelled, move |engine, interrupted| {
-            let identity = feed_recording(
-                &dir,
-                &manifest,
-                interrupted,
-                |samples| {
-                    engine.accept_samples(samples);
-                },
-                |percent| {
-                    let _ = progress.send(percent);
-                },
-            )?;
-            let text = engine
-                .finish()
-                .ok_or("No words were recognized in this recording.")?;
-            if source(&dir, &session)? != manifest
-                || inspect_media_source(&dir.join(&manifest.audio_file)).as_ref() != Ok(&identity)
-            {
-                return Err(CHANGED.into());
-            }
-            Ok(recordings::clean_transcript_text(&text))
+        let active = job.active.clone();
+        let cancelled = move || active.load(Ordering::Acquire) != request_id;
+        let identity =
+            inspect_media_source(&dir.join(&manifest.audio_file)).map_err(|_| CHANGED)?;
+        let original = manifest.clone();
+        let expected_identity = identity.clone();
+        let text = runtime.with_replay_engine(
+            &expected.language,
+            cancelled,
+            move |engine, interrupted| {
+                let identity = feed_recording(
+                    &dir,
+                    &manifest,
+                    interrupted,
+                    |samples| {
+                        engine.accept_samples(samples);
+                    },
+                    |percent| {
+                        let _ = progress.send(percent);
+                    },
+                )?;
+                let text = engine
+                    .finish()
+                    .ok_or("No words were recognized in this recording.")?;
+                if identity != expected_identity
+                    || source(&dir, &session)? != manifest
+                    || inspect_media_source(&dir.join(&manifest.audio_file)).as_ref()
+                        != Ok(&identity)
+                {
+                    return Err(CHANGED.into());
+                }
+                Ok(recordings::clean_transcript_text(&text))
+            },
+        )?;
+        if text.is_empty() {
+            return Err("No words were recognized in this recording.".into());
+        }
+        owner.publish(Preview {
+            id: job.id,
+            manifest: original,
+            identity,
+            text,
         })
     })
     .await
@@ -174,7 +266,7 @@ fn feed_recording(
     interrupted: &dyn Fn() -> bool,
     mut accept: impl FnMut(&[f32]),
     mut report: impl FnMut(u8),
-) -> Result<crate::media_protocol::MediaSourceFingerprint, String> {
+) -> Result<MediaSourceFingerprint, String> {
     let path = dir.join(&manifest.audio_file);
     let identity = inspect_media_source(&path).map_err(|_| CHANGED)?;
     let mut file =
@@ -336,18 +428,67 @@ mod tests {
         assert_eq!(progress, [0, 99]);
     }
 
+    fn preview(dir: &Path, manifest: CaptureCommitManifest, id: u32) -> Preview {
+        Preview {
+            id,
+            identity: inspect_media_source(&dir.join(&manifest.audio_file)).unwrap(),
+            manifest,
+            text: "Café déjà vu.".into(),
+        }
+    }
+
+    #[test]
+    fn only_the_open_verified_preview_can_be_exported() {
+        let (dir, manifest) = recording(1);
+        let owner = ReplayOwner::default();
+        let job = owner.start(1).unwrap();
+        assert!(owner.preview_text(dir.path(), 1).is_err());
+        owner
+            .publish(preview(dir.path(), manifest.clone(), 1))
+            .unwrap();
+        drop(job);
+        assert!(owner.preview_text(dir.path(), 2).is_err());
+        owner.cancel(2);
+        assert_eq!(owner.preview_text(dir.path(), 1).unwrap(), "Café déjà vu.");
+        fs::write(dir.path().join(&manifest.audio_file), b"changed").unwrap();
+        assert_eq!(owner.preview_text(dir.path(), 1).unwrap_err(), CHANGED);
+        owner.cancel(1);
+        assert!(owner.preview_text(dir.path(), 1).is_err());
+    }
+
+    #[test]
+    fn closing_or_replacing_a_preview_revokes_export_and_rejects_late_results() {
+        let (dir, manifest) = recording(1);
+        let owner = ReplayOwner::default();
+        let first = owner.start(1).unwrap();
+        owner.cancel(1);
+        let second = owner.start(2).unwrap();
+        assert!(owner
+            .publish(preview(dir.path(), manifest.clone(), 1))
+            .is_err());
+        drop(first);
+        owner
+            .publish(preview(dir.path(), manifest.clone(), 2))
+            .unwrap();
+        drop(second);
+        owner.cancel(2);
+        assert!(owner.preview_text(dir.path(), 2).is_err());
+        let third = owner.start(3).unwrap();
+        owner.publish(preview(dir.path(), manifest, 3)).unwrap();
+        drop(third);
+        let _fourth = owner.start(4).unwrap();
+        assert!(owner.preview_text(dir.path(), 3).is_err());
+    }
+
     #[test]
     fn cancelled_owner_cannot_clear_a_later_request() {
         let owner = ReplayOwner::default();
         let first = owner.start(1).unwrap();
         assert!(owner.start(2).is_err());
-        owner
-            .0
-            .compare_exchange(1, 0, Ordering::AcqRel, Ordering::Acquire)
-            .unwrap();
+        owner.cancel(1);
         let second = owner.start(2).unwrap();
         drop(first);
-        assert_eq!(owner.0.load(Ordering::Acquire), 2);
+        assert_eq!(owner.active.load(Ordering::Acquire), 2);
         drop(second);
         assert!(owner.start(3).is_ok());
     }

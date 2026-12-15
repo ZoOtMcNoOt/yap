@@ -45,6 +45,7 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
     const repairGate = options.holdRepair ? new Promise<void>(resolve => { releaseRepair = resolve; }) : null;
     let finishCancelledRepair: (() => void) | undefined;
     let progress: { onmessage: (percent: number) => void } | undefined;
+    let previewExports = 0;
     let releaseReplay: (() => void) | undefined;
     let installs = 0;
     let releaseHistory: (() => void) | undefined;
@@ -199,6 +200,13 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
         return "Words recovered from the selected recording.";
       }
       if (command === "cancel_saved_dictation") { releaseReplay?.(); return; }
+      if (command === "export_saved_dictation_preview") {
+        previewExports++;
+        if (previewExports === 1) return { status: "cancelled" };
+        if (previewExports === 2) throw "That file already exists. Choose a new filename.";
+        if (previewExports === 3) return { status: "saved", path: "" };
+        return { status: "saved", path: "/home/user/preview.txt" };
+      }
       if (command === "export_saved_recording") return "recording-copy.wav";
       if (command === "export_recovered_recording") return "recovered-export.wav";
       if (command === "recover_live_session") {

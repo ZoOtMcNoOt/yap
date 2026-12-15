@@ -254,7 +254,8 @@ func goToPath(_ path: String, saveOperation: String? = nil) throws -> AXUIElemen
         guard let role = attribute(field, kAXRoleAttribute) as? String,
               [kAXTextFieldRole, kAXComboBoxRole].contains(role),
               let value = attribute(field, kAXValueAttribute) as? String,
-              !value.hasPrefix("transcript"), !value.hasPrefix("correction-"), !value.hasPrefix("live-s-") else { return false }
+              !value.hasPrefix("transcript"), !value.hasPrefix("dictation-preview"),
+              !value.hasPrefix("correction-"), !value.hasPrefix("live-s-") else { return false }
         pathField = field
         if value == path { return true }
         guard AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, path as CFString) == .success else {
@@ -510,7 +511,7 @@ func exerciseSavedWavCopy(_ source: URL, directory: URL, transcript: String) thr
     print("Cancelled and saved the full \(original.count)-byte WAV through the installed Mac reader.")
 }
 
-func previewSavedAudio(_ audio: URL) throws {
+func previewSavedAudio(_ audio: URL, exportDirectory: URL) throws {
     try waitFor("Home in the offline profile") {
         if let skip = find(app, role: kAXButtonRole, label: "Skip for now") {
             try press(skip, "Skip for now")
@@ -553,6 +554,7 @@ func previewSavedAudio(_ audio: URL) throws {
         throw HistoryFailure("Expected a readable preview and an unchanged pasteboard before Copy")
     }
     try verifyCopiedTranscript(title, reference: preview) { _ in try clickButton("Copy transcript") }
+    try exerciseExport("Export text…", directory: exportDirectory, cancelled: "Export cancelled", saved: "Transcript exported")
     try key(53) // Escape
     try waitFor("closing the temporary preview") {
         find(app, role: kAXTextAreaRole, label: "Transcript preview") == nil
@@ -568,8 +570,9 @@ case ["start"]:
 case ["stop"]:
     try clickButton("Stop", atLaunch: true)
 default:
-    if CommandLine.arguments[2] == "preview", CommandLine.arguments.count == 4 {
-        try previewSavedAudio(URL(fileURLWithPath: CommandLine.arguments[3]))
+    if CommandLine.arguments[2] == "preview", CommandLine.arguments.count == 5 {
+        try previewSavedAudio(URL(fileURLWithPath: CommandLine.arguments[3]),
+                              exportDirectory: URL(fileURLWithPath: CommandLine.arguments[4], isDirectory: true))
         break
     }
     let exporting = CommandLine.arguments[2] == "review-and-export"

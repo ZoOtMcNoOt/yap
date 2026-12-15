@@ -36,6 +36,21 @@ pub(crate) async fn export_transcript(
     window: tauri::WebviewWindow,
     path: String,
 ) -> Result<TranscriptExport, String> {
+    export_text(
+        window,
+        "transcript-export.txt",
+        "Export original transcript — choose a new file",
+        move || super::transcripts::read_text_file_at(path.clone()),
+    )
+    .await
+}
+
+pub(crate) async fn export_text(
+    window: tauri::WebviewWindow,
+    filename: &'static str,
+    title: &'static str,
+    read: impl Fn() -> Result<String, String> + Send + 'static,
+) -> Result<TranscriptExport, String> {
     super::ensure_main_window(&window)?;
     let permit = export_permit()?;
 
@@ -44,14 +59,12 @@ pub(crate) async fn export_transcript(
     // continues and publishes a file after the user has started retrying.
     tauri::async_runtime::spawn_blocking(move || {
         let _permit = permit;
-        let original = super::transcripts::read_text_file_at(path.clone())?;
+        let original = read()?;
         validate_text(&original)?;
         let selected = choose_local_file(
             &window,
-            Action::Save {
-                filename: "transcript-export.txt",
-            },
-            "Export original transcript — choose a new file",
+            Action::Save { filename },
+            title,
             "UTF-8 transcript text",
             "txt",
         )
@@ -59,9 +72,7 @@ pub(crate) async fn export_transcript(
         let Some(selected) = selected else {
             return Ok(TranscriptExport::Cancelled);
         };
-        export_selected_transcript(&original, &selected, &crate::paths::app_data_dir(), || {
-            super::transcripts::read_text_file_at(path)
-        })
+        export_selected_transcript(&original, &selected, &crate::paths::app_data_dir(), read)
     })
     .await
     .map_err(|_| EXPORT_UNCONFIRMED.to_string())?
@@ -141,9 +152,7 @@ fn export_checked_content(
 
 fn validate_text(text: &str) -> Result<(), String> {
     if text.len() as u64 > super::transcripts::MAX_TRANSCRIPT_READ_BYTES {
-        return Err(
-            "This transcript exceeds the export size limit. Open the saved file instead.".into(),
-        );
+        return Err("This transcript exceeds the export size limit. Copy the text instead.".into());
     }
     Ok(())
 }
