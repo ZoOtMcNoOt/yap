@@ -14,6 +14,7 @@ impl RecordingJobs {
     pub(crate) fn append_language_label_correction(
         &self,
         transcript_path: &str,
+        source_result_sha256: &str,
         expected_revision: u64,
         segment_index: u64,
         replacement_language_bcp47: Option<String>,
@@ -27,6 +28,7 @@ impl RecordingJobs {
         remote::append_language_label_correction(
             Path::new(transcript_path),
             self.remote_jobs_directory(),
+            source_result_sha256,
             expected_revision,
             segment_index,
             replacement_language_bcp47,
@@ -147,6 +149,7 @@ mod tests {
         let transcript_path =
             remote::publish_remote_result(job_id, &spool, &dynamic_result(), None).unwrap();
         let transcript_path = transcript_path.display().to_string();
+        let review = jobs.language_label_review(&transcript_path).unwrap();
         let barrier = Arc::new(Barrier::new(3));
         let attempts = [(0, "de-DE"), (1, "fr-FR")]
             .into_iter()
@@ -154,10 +157,12 @@ mod tests {
                 let jobs = Arc::clone(&jobs);
                 let barrier = Arc::clone(&barrier);
                 let transcript_path = transcript_path.clone();
+                let source = review.source_result_sha256.clone();
                 std::thread::spawn(move || {
                     barrier.wait();
                     jobs.append_language_label_correction(
                         &transcript_path,
+                        &source,
                         0,
                         segment_index,
                         Some(language.into()),

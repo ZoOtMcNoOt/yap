@@ -30,10 +30,11 @@ describe("language-label corrections", () => {
   });
 
   it("binds review and correction commands to the native remote-history identity", async () => {
-    invoke.mockResolvedValue({ revision: 0 });
+    const sourceResultSha256 = "a".repeat(64);
+    invoke.mockResolvedValue({ revision: 4, sourceResultSha256 });
 
-    await loadLanguageLabelReview(entry);
-    await saveLanguageLabelCorrection(entry, 4, 7, "fr-FR");
+    const review = await loadLanguageLabelReview(entry);
+    await saveLanguageLabelCorrection(entry, review, 7, "fr-FR");
 
     expect(invoke).toHaveBeenNthCalledWith(1, "history_language_label_review", {
       identity: {
@@ -44,6 +45,7 @@ describe("language-label corrections", () => {
     });
     expect(invoke).toHaveBeenNthCalledWith(2, "history_append_language_label_correction", {
       expectedRevision: 4,
+      sourceResultSha256,
       identity: {
         origin: "remote",
         outputPath: entry.outputPath,
