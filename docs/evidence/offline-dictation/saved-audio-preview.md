@@ -16,7 +16,36 @@ During two Linux runs the user waited 17.6 and 27.5 seconds under the same “Tr
 
 In the [first Mac trial](https://github.com/ZoOtMcNoOt/yap/actions/runs/49538364769/job/152520757427), accessibility activation reported success twice without exposing the transcription action. In Chromium, a click delivered without pointer-down or key-down reproduced the closed menu. History now handles this form of activation. Check it with VoiceOver on an installed Mac before claiming screen reader support.
 
-The Linux native tests checked a two-frame input, a final partial chunk and a recording spanning 125 full chunks. Changed or cancelled input never reached the finishing signal. Six focused Chromium checks passed at 640 × 480, including Escape during finalization, a late progress update, a disabled model and explicit Copy. The browser tests simulated the channel. For an end-to-end check, open a saved recording, observe the percentage advance, then verify the final words and the original three files as below.
+The Linux native tests checked a two-frame input, a final partial chunk and a recording spanning 125 full chunks. Changed or cancelled input never reached the finishing signal. Six focused Chromium checks passed at 640 × 480, including Escape during finalization, a late progress update, a disabled model and explicit Copy. The browser tests simulated the channel. On the [combined version at d0423f99](https://github.com/ZoOtMcNoOt/yap/commit/d0423f99), all 12 selected Chromium checks for setup, retry, cancellation, copying and recovery passed together. The frontend build passed. For the native check below, the app used the pinned on-device recognizer.
+
+### Cancelling and retrying in WebKitGTK
+
+On December 15, a [Linux development build at 9ae810cc](https://github.com/ZoOtMcNoOt/yap/pull/427) ran in an isolated network namespace. A temporary WebDriver check opened the 127,082-frame audio-only recording from the [shortcut during model loading](stop-to-saved-transcript.md#first-shortcut-after-repair). A click without a pointer-down event opened Actions. The confirmation identified the selected recording and en-US.
+
+1. Choose **Transcribe**. After preparation, the progress bar showed 14%, 28%, 42%, 56%, 70% and 84%, then the status changed to **Finishing transcript…**. The preview matched all 23 words.
+2. In a fresh launch, cancel as soon as the first positive value appears. At 14%, the dialog closed without showing text. Focus returned to the original recording’s Actions button. The WAV, capture metadata and commit remained byte-identical.
+3. Immediately reopen the same action and transcribe. The percentage advanced from zero through the same six values. The preview matched all 23 words again. After Close, the folder still contained exactly the three unchanged files.
+
+The first preview took 44.393 seconds from activation to WebDriver detection. The retry in the second process took 15.011 seconds. Shared CPU load and model state differed. These two observations cannot establish a speedup.
+
+In a separate run a second process queried Linux AT-SPI while WebDriver used Home. **Saved audio processed** exposed a progress bar with range 0–100 and samples of 28, 42 and 56. The dialog, heading and entry each had the name **Transcript preview**. The entry exposed all 121 characters, matching the reference including punctuation. The accessibility check did not run a screen reader. Rendering can combine updates, so individual percentages are observations from these runs.
+
+### Longer recordings with multiple readers
+
+The same Linux build also processed two 114.563-second audio-only fixtures. On each run Cancel returned focus to the original recording’s Actions button. The retry showed progress, finished with a readable preview and left the WAV, capture metadata and commit byte-identical. The folder contained only those three files both after Cancel and after Close.
+
+| Channel | Cancel at | Distinct percentages on retry | Retry to preview | Separate clip edits | Continuous edits | Edits between outputs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| mic1 | 15% | 100 | 209.379 s | 14 | 14 | 6 |
+| mic2 | 15% | 100 | 246.420 s | 12 | 12 | 8 |
+
+The two error counts on each row compare each approach with the same 215 reference words. The last column compares the normalized transcripts directly. On mic1, continuous decoding recovered “Obviously, someone” but changed “now” to “no”. Both continuous runs missed the final six-word reference from p341_101. Both standalone clips for that reading also returned no words. The unchanged error totals hide differences elsewhere. Both retries took longer than the audio duration on this host. [Transcripts, PCM digests and progress samples](vctk-continuous.csv)
+
+To reproduce, follow the [paired microphone procedure](vctk-paired.md#reproduction) for CSTR VCTK v0.92 by Junichi Yamagishi, Christophe Veaux and Kirsten MacDonald, University of Edinburgh, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). For each microphone, join its 30 verified PCM buffers in manifest order with 4,800 zero frames between readings. Each result has 1,833,013 mono 16 kHz frames. Use a disposable audio-only profile with the matching WAV and sidecar hashes. No source recordings were edited.
+
+In Home, cancel on the first visible progress value at or above 15%. Retry without restarting. Record distinct progress values with a DOM observer and time from **Transcribe** to WebDriver finding the preview. Score with [Yap’s word error metric](../../../server/src/yap_server/transcript_metrics.py) after joining the references with spaces. Compare with the [separate transcripts](vctk-paired.csv) joined in the same order.
+
+These synthetic joins change pauses and decoder context together. The separate clips ran in the native profiler, and the continuous inputs ran through Home with an already loaded model after cancellation. The timings include WebDriver polling and contention on a shared CPU. They do not establish live capture speed, natural conversation accuracy or a target-device latency bound.
 
 ## Repeat the check
 
@@ -43,7 +72,7 @@ The stock [NSIS test](../../../desktop/tests/scripts/smoke-nsis.ps1) runs an ext
 
 With outbound traffic blocked, Windows UI Automation opens **Settings → System → Repair**. The installed app must verify the staged model and report Ready. The verifier must then find the matching recording and language, request transcription, and read all 23 reference words without a clipboard change. After **Copy transcript**, the clipboard must match the displayed preview including punctuation. After exit the three files must be byte-identical and no new recording file may appear.
 
-Local verification covered PowerShell parsing, simulated WebView2 path checks, command arguments and reference comparison. The fixture verifier refused an occupied profile, a changed byte in each of the three files and an extra text file. The installed result requires a Windows runner. This path does not exercise a microphone, live endpointing or delivery to another application.
+Local verification covered PowerShell parsing, simulated WebView2 path checks, command arguments and reference comparison. The fixture verifier refused an occupied profile, a changed byte in each of the three files and an extra text file. The [installed Windows x64 run at 76db291a](https://github.com/ZoOtMcNoOt/yap/actions/runs/49548448362/job/152562938994) passed after reinstall. Settings verified the staged model offline, the preview matched all 23 reference words and explicit Copy transferred the exact text. The check also confirmed that only the three original, unchanged files remained. This path does not exercise a microphone, live endpointing or delivery to another application.
 
 ## Debian package check
 
@@ -55,4 +84,6 @@ The [installed Debian run at 15520154](https://github.com/ZoOtMcNoOt/yap/actions
 
 The [Mac installer check](../../../verification/test-macos-live-dictation.py) uses a new temporary profile with only the same three fixture files and an en-US preference. The [Accessibility driver](../../../verification/test-macos-saved-history.swift) selects the recording by its local clock, opens the on-device command, checks the recording and language and verifies that recognition left the pasteboard alone. After explicit Copy, the pasteboard must match the displayed preview byte for byte. Closing and exiting must preserve the exact set and contents of the recording files. This checks recovery independently of the prior live capture. The live run still has to meet its own accuracy requirement.
 
-The Linux harness check substituted the driver and pasteboard. It accepted the reference words and rejected a changed transcript, an extra file and modified audio. A hosted Mac run is required to establish the behavior of the installed client.
+The Linux harness check substituted the driver and pasteboard. It accepted the reference words and rejected a changed transcript, an extra file and modified audio.
+
+The [installed Apple silicon run at a4fa2453](https://github.com/ZoOtMcNoOt/yap/actions/runs/49546889467/job/152550517533) passed three times. Each offline preview matched all 23 reference words, left the pasteboard unchanged until Copy and preserved all three files. The separate live captures retained 167,595, 164,523 and 165,547 continuous frames at 16 kHz. Live recognition and replay of each captured WAV matched the reference. The preview used the fixed package fixture each time.
