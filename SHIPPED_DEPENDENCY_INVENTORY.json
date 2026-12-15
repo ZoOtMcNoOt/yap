@@ -5052,7 +5052,7 @@
       },
       {
         "name": "serde_json",
-        "version": "1.0.154",
+        "version": "1.0.157",
         "licenseExpression": "MIT OR Apache-2.0",
         "licenseTerms": [
           "Apache-2.0",
