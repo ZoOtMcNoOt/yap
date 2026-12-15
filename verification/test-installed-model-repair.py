@@ -167,10 +167,12 @@ def run_installed(phase):
             return check(phase, app, events)
 
 
-def activate(control):
+def activate(control, key="Return"):
     if not control.queryComponent().grabFocus():
         raise RuntimeError(f"Could not focus {control.name}")
-    subprocess.run(["xdotool", "key", "Return"], check=True, timeout=5)
+    name = control.name
+    wait_for(f"keyboard focus on {name}", lambda n: n.name == name and n.getState().contains(pyatspi.STATE_FOCUSED))
+    subprocess.run(["xdotool", "key", key], check=True, timeout=5)
 
 
 def copy_preview(app):
@@ -183,8 +185,13 @@ def copy_preview(app):
     subprocess.run(["xdotool", "key", "t", "Return"], check=True, timeout=5)
     wait_for("selected recording and language", lambda n: has_text(n, f"{title} · en-GB"))
     activate(button("Transcribe"))
-    activate(button("Copy transcript", timeout=75))
-    wait_for("copy confirmation", lambda node: has_text(node, "Transcript copied"))
+    # The preview replaces the disabled Transcribe button after inference.
+    # Send a real key only once WebKit reports focus on its replacement.
+    activate(button("Copy transcript", timeout=75), "space")
+    failure = "Could not copy. Select the text and copy it manually."
+    status = wait_for("preview copy result", lambda n: has_text(n, "Transcript copied") or has_text(n, failure))
+    if has_text(status, failure):
+        raise RuntimeError("WebKit rejected copying the preview")
     text = subprocess.check_output(["xclip", "-selection", "clipboard", "-out"], timeout=5).decode()
     press(button("Close"))
     return text
