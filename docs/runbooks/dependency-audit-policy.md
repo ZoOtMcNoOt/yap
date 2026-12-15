@@ -88,6 +88,10 @@ feed lists no fixed version for PYSEC-2026-3972. Keep this runtime out of
 production promotion pending compatible upstream pins, an image audit and a
 new ARM64/CUDA qualification.
 
+The [December 15 candidate check](../evidence/server-dependencies/2026-12-15-nemo-overlay.md)
+identifies a newer source revision and four compatible overlay changes for
+the ARM64 build trial. The committed runtime remains subject to the findings above.
+
 ## November 26 desktop Rust audit
 
 At RustSec revision `c9f6c91a44dbad9d71742329e9df061279f9c4be`, public
