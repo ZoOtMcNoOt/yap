@@ -166,11 +166,17 @@ pub(in crate::live::recordings) fn has_valid_transcript_revision(
     validated_transcript_receipt(dir, session_id, capture_sidecar_sha256).is_some()
 }
 
+pub(in crate::live::recordings) struct ValidatedTranscriptReceipt {
+    pub(in crate::live::recordings) revision: u64,
+    pub(in crate::live::recordings) text_sha256: String,
+    pub(in crate::live::recordings) status: ResultStatus,
+}
+
 pub(in crate::live::recordings) fn validated_transcript_receipt(
     dir: &std::path::Path,
     session_id: &crate::audio::session::SessionId,
     capture_sidecar_sha256: &str,
-) -> Option<(u64, String)> {
+) -> Option<ValidatedTranscriptReceipt> {
     // Case-insensitive filesystems can open a differently named receipt. Require the
     // canonical directory entry just as the recording catalog does.
     let commit_name = format!("live-{session_id}.commit.json");
@@ -192,11 +198,12 @@ pub(in crate::live::recordings) fn validated_transcript_receipt(
     let (_, current_text_sha256) =
         recording::read_and_hash_regular_artifact(dir, &text_name).ok()?;
     let mut previous_hash = None;
+    let mut latest_status = None;
     for revision in 1..=highest_revision {
         let revision_name = format!("live-{session_id}.transcript.r{revision}.json");
         let (revision_text, revision_hash) =
             recording::read_and_hash_regular_artifact(dir, &revision_name).ok()?;
-        serde_json::from_str::<TranscriptResultRevision>(&revision_text).ok()?;
+        let result = serde_json::from_str::<TranscriptResultRevision>(&revision_text).ok()?;
         let value = serde_json::from_str::<serde_json::Value>(&revision_text).ok()?;
         let object = value.as_object()?;
         let previous_matches = match previous_hash.as_deref() {
@@ -227,8 +234,13 @@ pub(in crate::live::recordings) fn validated_transcript_receipt(
             return None;
         }
         previous_hash = Some(revision_hash);
+        latest_status = Some(result.status());
     }
-    Some((highest_revision, current_text_sha256))
+    Some(ValidatedTranscriptReceipt {
+        revision: highest_revision,
+        text_sha256: current_text_sha256,
+        status: latest_status?,
+    })
 }
 
 pub(in crate::live::recordings) fn transcript_result_value(

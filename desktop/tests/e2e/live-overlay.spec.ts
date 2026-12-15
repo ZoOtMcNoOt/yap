@@ -118,6 +118,21 @@ test("dictation transitions update one persistent screen-reader announcement", a
   expect(await alert.evaluate((node, previous) => node === previous, initialRegion)).toBe(true);
 });
 
+test("a saved partial transcript offers retry without announcing completion", async ({ page }) => {
+  await openOverlayPreview(page, "&status=saving");
+  await expect(page.getByRole("status")).toHaveText("Transcribing.");
+  const error = "Partial transcript saved in Home.";
+  await setLiveView(page, { status: "idle", hasFinalText: false, error });
+  await expect(page.getByRole("alert")).toHaveText(`Dictation failed. ${error}`);
+  await expect(page.getByText(error, { exact: true })).toBeVisible();
+  await expect(page.getByText("Dictation finished.")).toHaveCount(0);
+  const retry = page.getByRole("button", { name: "Retry dictation" });
+  await page.keyboard.press("Tab");
+  await expect(retry).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("status")).toHaveText("Listening.");
+});
+
 test("saved dictation opens Home by keyboard and clipboard delivery needs no retry", async ({ page }) => {
   await openOverlayPreview(page, "&status=listening&activeCaptureMode=toggle");
   await page.setViewportSize({ width: 480, height: 140 });

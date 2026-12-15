@@ -101,7 +101,7 @@ pub(super) fn finalize_live_runtime_with_mode(
             "live stream stop completed with {finish_status:?}"
         ));
     }
-    let before_stop = if finish_status.should_report() {
+    let before_stop = if finish_status.should_report() || completion_error.is_some() {
         live.mark_transcription_degraded()
     } else {
         live.snapshot()
@@ -138,8 +138,12 @@ pub(super) fn finalize_live_runtime_with_mode(
     apply_injection_result(live, effects.injection, home_notice_id);
     if let Some(message) = completion_error {
         live.update(|view| {
-            view.transcription_degraded = true;
             view.error = Some(append_error(view.error.take(), message));
+        });
+    } else if home_path.is_some() && before_stop.completed_final_text().is_none() {
+        live.update(|view| {
+            view.error
+                .get_or_insert_with(|| "Partial transcript saved in Home.".into());
         });
     }
     match effects.save {

@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use sha2::Digest;
 
 use crate::audio::recording;
+use crate::audio::results::ResultStatus;
 use crate::live::transcript_segments::{
     validate_source_bound_transcript_segments, SourceBoundTranscriptSegment,
 };
@@ -20,20 +21,32 @@ pub(crate) struct CommittedLiveTranscriptCorrectionSource {
     pub(crate) segments: Vec<SourceBoundTranscriptSegment>,
 }
 
-pub(super) fn committed_session_output_path(
+pub(super) struct CommittedSessionOutput {
+    pub(super) path: PathBuf,
+    pub(super) transcript_status: Option<ResultStatus>,
+}
+
+pub(super) fn committed_session_output(
     dir: &Path,
     committed: &recording::CommittedCapture,
-) -> PathBuf {
+) -> CommittedSessionOutput {
     let transcript = dir.join(format!("live-{}.txt", committed.manifest.session_id));
-    if has_valid_transcript_revision(
+    if let Some(receipt) = validated_transcript_receipt(
         dir,
         &committed.manifest.session_id,
         &committed.manifest.capture_sidecar_sha256,
-    ) && recording::is_regular_artifact(&transcript)
+    )
+    .filter(|_| recording::is_regular_artifact(&transcript))
     {
-        transcript
+        CommittedSessionOutput {
+            path: transcript,
+            transcript_status: Some(receipt.status),
+        }
     } else {
-        dir.join(&committed.manifest.audio_file)
+        CommittedSessionOutput {
+            path: dir.join(&committed.manifest.audio_file),
+            transcript_status: None,
+        }
     }
 }
 
@@ -142,14 +155,14 @@ pub(crate) fn open_committed_live_transcript_from_dir(
     let mut file = recording::open_regular_artifact(&owned_dir, name)?;
     let capture = recording::read_committed_capture(&owned_dir, &session_id)
         .map_err(|_| invalid.to_string())?;
-    let (revision, expected_sha256) = validated_transcript_receipt(
+    let receipt = validated_transcript_receipt(
         &owned_dir,
         &session_id,
         &capture.manifest.capture_sidecar_sha256,
     )
     .ok_or(invalid)?;
-    if recording::sha256_open_regular_file(&mut file)? != expected_sha256
-        || highest_transcript_revision(&owned_dir, &session_id) != Some(revision)
+    if recording::sha256_open_regular_file(&mut file)? != receipt.text_sha256
+        || highest_transcript_revision(&owned_dir, &session_id) != Some(receipt.revision)
     {
         return Err("Yap transcript changed after validation.".into());
     }
