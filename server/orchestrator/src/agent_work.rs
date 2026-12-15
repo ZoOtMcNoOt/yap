@@ -67,10 +67,11 @@ pub enum ExecutionRoute {
 }
 
 impl ExecutionRoute {
-    pub(crate) fn from_provider(service: ProviderService) -> Self {
+    pub(crate) fn from_provider(service: ProviderService) -> Option<Self> {
         match service {
-            ProviderService::RapidAutomation => Self::RapidAutomation,
-            ProviderService::ComplexOrchestration => Self::ComplexOrchestration,
+            ProviderService::RapidAutomation => Some(Self::RapidAutomation),
+            ProviderService::ComplexOrchestration => Some(Self::ComplexOrchestration),
+            ProviderService::CohereBatch => None,
         }
     }
 }

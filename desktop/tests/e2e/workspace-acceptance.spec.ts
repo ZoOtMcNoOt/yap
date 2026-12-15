@@ -368,13 +368,14 @@ test("account controls recover after an unavailable status read and reflect each
   await settings.getByLabel("Server URL").fill("");
   await expect(signIn).toBeDisabled();
   await settings.getByLabel("Server URL").fill("https://identity.example");
-  await signIn.click();
+  await signIn.focus();
+  await page.keyboard.press("Enter");
   expect((await calls(page)).find((entry) => entry.command === "sign_in_to_server")?.args).toMatchObject({
     settings: { baseUrl: "https://identity.example", authentication: { apiScope: "api://33333333-3333-3333-3333-333333333333/access_as_user" } },
   });
   await expect(settings.getByText("Signed in", { exact: true })).toBeVisible();
   await expect(settings.getByRole("alert")).toHaveCount(0);
-  await signOut.focus();
+  await expect(signOut).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(settings.getByText("The account is still signed in.", { exact: true })).toBeVisible();
   await expect(signOut).toBeFocused();
@@ -475,7 +476,12 @@ test("partial recovery failures retain the artifact and retry the native identit
   await installWorkspaceAcceptanceBridge(page, { maintenance: true });
   await page.goto("/");
   const partialTitle = await maintenanceTitle(page, 11);
-  await page.getByRole("button", { name: `Actions for ${partialTitle}` }).click();
+  const search = page.getByRole("textbox", { name: "Search past transcripts" });
+  const actionsMenu = page.getByRole("button", { name: `Actions for ${partialTitle}` });
+  await search.fill("Recording");
+  await search.press("ArrowDown");
+  await expect(actionsMenu).toBeFocused();
+  await actionsMenu.press("ArrowDown");
   await page.getByRole("menuitem", { name: "Recover", exact: true }).click();
   await expect(page.getByText("Error: Recovery interrupted. Try again.", { exact: true })).toBeVisible();
   await page.evaluate(makeHistoryCacheReadOnly);
@@ -483,7 +489,12 @@ test("partial recovery failures retain the artifact and retry the native identit
   await page.getByRole("menuitem", { name: "Recover", exact: true }).click();
   await expect(page.getByText("Partial recording recovered", { exact: true })).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await page.getByRole("button", { name: `Open recovered recording ${partialTitle}` }).click();
+  const recoveredRecording = page.getByRole("button", { name: `Open recovered recording ${partialTitle}` });
+  await search.press("ArrowDown");
+  await expect(recoveredRecording).toBeFocused();
+  await recoveredRecording.press("ArrowDown");
+  await expect(page.getByRole("button", { name: `Review recording ${await maintenanceTitle(page, 10)}` })).toBeFocused();
+  await recoveredRecording.click();
   await page.getByRole("button", { name: `Actions for ${partialTitle}` }).click();
   await expect(page.getByRole("menuitem")).toHaveText(["Open recovered recording", "Export recovered WAV…", "Hide", "Delete"]);
   await page.getByRole("menuitem", { name: "Export recovered WAV…" }).click();
@@ -882,7 +893,7 @@ test("History skips microphone discovery and Settings can list inputs during a m
   await expect(picker).toHaveText("Saved desk mic");
   expect(choices).toEqual([]);
   await picker.click();
-  await expect(page.getByText(/Couldn’t list microphones.*Audio service unavailable/)).toBeVisible();
+  await expect(page.getByText("Couldn’t list microphones. Check your system audio input, then reopen this list.")).toBeVisible();
   await page.keyboard.press("Escape");
   await picker.click();
   await expect(page.getByRole("option", { name: "USB microphone" })).toBeVisible();

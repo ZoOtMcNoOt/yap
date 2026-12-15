@@ -44,10 +44,12 @@ import type { TranscriptHistoryEntry } from "@/history-model";
 export const HistoryActionMenu = memo(function HistoryActionMenu({
   actions,
   entry,
+  isPrimaryAction,
   name,
 }: {
   actions: HistoryEntryActions;
   entry: TranscriptHistoryEntry;
+  isPrimaryAction: boolean;
   name: string;
 }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -70,6 +72,7 @@ export const HistoryActionMenu = memo(function HistoryActionMenu({
           <Button
             aria-label={`Actions for ${name}`}
             data-history-actions
+            data-history-result={isPrimaryAction ? "" : undefined}
             ref={menuTrigger}
             onClick={(event) => event.stopPropagation()}
             size="icon-xs"

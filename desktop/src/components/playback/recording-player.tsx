@@ -25,6 +25,7 @@ type RecordingPlayerProps = {
   onOpen: (path: string) => void;
   onSaveAudio?: () => void;
   onReveal: (path: string) => void;
+  onPlayReady?: (button: HTMLButtonElement | null) => void;
   onReadyAudio?: (element: HTMLAudioElement | null) => void;
   onManualSeek?: () => void;
   pickedPlaybackPath?: string;
@@ -58,7 +59,7 @@ export function RecordingPlayer({
 }
 
 function RecordingTransport({
-  item, onOpen, onSaveAudio, onReveal, onReadyAudio, onManualSeek, onInteract, onFocusChange, recordingPath,
+  item, onOpen, onSaveAudio, onReveal, onReadyAudio, onPlayReady, onManualSeek, onInteract, onFocusChange, recordingPath,
   pickedPlaybackPath, focusPlayButton, onPickedUnavailable, variant = "panel",
 }: RecordingPlayerProps & { onInteract: () => void; onFocusChange: (focused: boolean) => void; recordingPath?: string }) {
   const displayedSecondRef = useRef(0);
@@ -88,6 +89,12 @@ function RecordingTransport({
     onReadyAudio(audio);
     return () => onReadyAudio(null);
   }, [canSeek, durationSeconds, onReadyAudio]);
+
+  useLayoutEffect(() => {
+    if (!canSeek || !onPlayReady) return;
+    onPlayReady(playButton.current);
+    return () => onPlayReady(null);
+  }, [canSeek, onPlayReady]);
 
   useLayoutEffect(() => {
     if (focusPlayButton) playButton.current?.focus({ preventScroll: true });

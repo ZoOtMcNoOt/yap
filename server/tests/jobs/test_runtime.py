@@ -503,13 +503,13 @@ class BatchRuntimeTests(unittest.TestCase):
             endpoint=endpoint,
             api_key="private-test-key",
             timeout_seconds=1800,
+            admission_socket=None,
         )
         worker_type.assert_called_once_with(
             lock=lock,
             client=client_type.return_value,
         )
-        worker_type.return_value.verify_ready.assert_called_once_with()
-        worker_type.return_value.verify_startup_idle.assert_called_once_with()
+        client_type.return_value.verify_ready.assert_called_once_with(lock, require_idle=True)
         self.assertTrue(plan.startup_cleanup_verified)
         self.assertIs(plan.worker, worker_type.return_value)
         self.assertEqual(plan.max_workers, 8)
