@@ -81,11 +81,7 @@ pub(crate) enum StreamLanguageTransition {
 }
 
 impl LiveStreamEngine {
-    pub fn new() -> Result<Self, SttError> {
-        Self::new_for_language("en-US")
-    }
-
-    pub(crate) fn new_for_language(language_bcp47: &str) -> Result<Self, SttError> {
+    pub fn new_for_language(language_bcp47: &str) -> Result<Self, SttError> {
         Self::new_for_language_with_threads(language_bcp47, crate::stt::nemotron::INFERENCE_THREADS)
     }
 

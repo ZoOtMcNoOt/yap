@@ -26,6 +26,16 @@ To check replacement, use a disposable copy of the same fixture. Open **Export t
 
 This local run covered a development binary and one licensed clip. The installer checks below exercise each native dialog. Natural speech, physical devices and assistive technology still need target qualification.
 
+### Installed Save dialogs
+
+At [21c88ea4](https://github.com/ZoOtMcNoOt/yap/pull/440), each development installer recovered the 23 reference words in an isolated offline profile. Each native Save dialog was cancelled once, then used to create `dictation-preview.txt`. The saved bytes matched the displayed preview, including punctuation. The three source files were unchanged.
+
+| Installed client | Evidence |
+| --- | --- |
+| Windows x64 | [The reinstalled NSIS client](https://github.com/ZoOtMcNoOt/yap/actions/runs/49644542864/job/152900332487) copied and exported the same text. |
+| Apple silicon | [All three runs](https://github.com/ZoOtMcNoOt/yap/actions/runs/49644542864/job/152900332633) passed after separate live dictation and replay checks. |
+| Debian x64 | [The repaired model](https://github.com/ZoOtMcNoOt/yap/actions/runs/49644542864/job/152900332510) recovered the preview, and the Save dialog belonged to the visible Yap window. |
+
 ## Progress and keyboard access
 
 During two Linux runs the user waited 17.6 and 27.5 seconds under the same “Transcribing saved audio…” message. Home now distinguishes preparation, processing the recording and finishing the transcript. Cancel and Escape stay available throughout. The percentage measures how much PCM the local recognizer has accepted. It cannot predict how long model loading or the final decode will take.
