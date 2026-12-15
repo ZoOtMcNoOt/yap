@@ -754,6 +754,23 @@ test("opening a failed queue row brings its recovery message into view", async (
   await expect(page.getByRole("button", { name: "Retry transcription" })).toBeFocused();
 });
 
+test("opening a failed recording does not reclaim focus after the user moves on", async ({ page }) => {
+  await installRecordingJourneyBridge(page, "failed");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Transcribe", exact: true }).click();
+  const choose = page.getByRole("button", { name: "Choose files", exact: true });
+  const select = page.getByRole("button", { name: "Select restored.mp3" });
+  await select.focus();
+  // Move again before the browser paints the selection.
+  await select.evaluate(async (row, destination) => {
+    row.click();
+    destination.focus();
+    await new Promise(requestAnimationFrame);
+  }, await choose.elementHandle());
+  await expect(page.getByRole("button", { name: "Retry transcription" })).toBeVisible();
+  await expect(choose).toBeFocused();
+});
+
 test("a keyboard retry returns to the queue and the published notice opens that recording", async ({ page }) => {
   await installRecordingJourneyBridge(page, "failed", "retry-this.wav");
   await page.goto("/");
