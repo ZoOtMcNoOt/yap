@@ -154,6 +154,8 @@ pub(crate) fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
         #[cfg(feature = "wdio")]
         crate::tray::wdio_dispatch_tray_action,
         #[cfg(feature = "wdio")]
+        build_identity::wdio_process_id,
+        #[cfg(feature = "wdio")]
         build_identity::wdio_build_git_sha
     ])
 }

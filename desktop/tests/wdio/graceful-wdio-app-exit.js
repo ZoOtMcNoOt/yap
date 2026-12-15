@@ -1,28 +1,11 @@
-import { execFile } from "node:child_process";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
-import { promisify } from "node:util";
-
-const execFileAsync = promisify(execFile);
 
 async function findWdioAppProcessId(browserInstance) {
-  const webdriverPort = Number(browserInstance.options.port ?? 4445);
-  if (!Number.isInteger(webdriverPort)) {
-    throw new Error(
-      `Cannot identify the WDIO app from WebDriver port ${browserInstance.options.port}.`,
-    );
-  }
-  const { stdout } = await execFileAsync("netstat.exe", ["-ano", "-p", "tcp"], {
-    timeout: 5_000,
-    windowsHide: true,
-  });
-  const listenerPattern = new RegExp(
-    `^\\s*TCP\\s+\\S+:${webdriverPort}\\s+\\S+\\s+LISTENING\\s+(\\d+)\\s*$`,
-    "mi",
-  );
-  const processId = Number(stdout.match(listenerPattern)?.[1]);
-  if (!Number.isInteger(processId) || processId <= 0) {
-    throw new Error(`No WDIO app is listening on port ${webdriverPort}.`);
+  const processId = await browserInstance.tauri.execute(({ core }) =>
+    core.invoke("wdio_process_id"));
+  if (!Number.isSafeInteger(processId) || processId <= 0 || !isProcessAlive(processId)) {
+    throw new Error("The connected WDIO app did not report a live process.");
   }
   return processId;
 }

@@ -407,6 +407,7 @@ describe("Yap desktop shell", () => {
       const firstProcessId = first.app.pid;
       await firstSession.switchToWindow("main");
       expect(await firstSession.getWindowHandle()).toBe("main");
+      expect(await invokeTauriCommandInSession(firstSession, "wdio_process_id")).toBe(firstProcessId);
       const connection = await invokeTauriCommandInSession(
         firstSession,
         "refresh_server_connection",
@@ -473,6 +474,7 @@ describe("Yap desktop shell", () => {
       const secondProcessId = second.app.pid;
       await secondSession.switchToWindow("main");
       expect(await secondSession.getWindowHandle()).toBe("main");
+      expect(await invokeTauriCommandInSession(secondSession, "wdio_process_id")).toBe(secondProcessId);
       expect(secondProcessId).not.toBe(firstProcessId);
 
       const reopened = await invokeTauriCommandInSession(secondSession, "recording_jobs_snapshot");
