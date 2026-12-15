@@ -118,6 +118,28 @@ def report_input_gaps(sidecar, before_playback, after_playback):
     }), flush=True)
 
 
+def check_audio_only_preview(executable, env, offline, controls, profile, fixture, dictation):
+    # Keep the cold stop, the live transcript and the installer's other profiles untouched.
+    profile.mkdir(mode=0o700)
+    (profile / "primary-language.json").write_text(json.dumps({"schemaVersion": 1, "languageBcp47": "en-US"}))
+    recordings = profile / "live-recordings"
+    recordings.mkdir(mode=0o700)
+    source = CHECKS / "fixtures/package-profile/local-dictation"
+    stem = "live-s-package-dictation"
+    files = {f"{stem}.{suffix}": (source / f"{stem}.{suffix}").read_bytes()
+             for suffix in ("commit.json", "capture.json")}
+    files[f"{stem}.wav"] = (REPO / fixture["path"]).read_bytes()
+    for name, data in files.items():
+        (recordings / name).write_bytes(data)
+    with launch(executable, {**env, "YAP_APP_DATA_DIR": str(profile)}, offline) as app:
+        subprocess.run([controls, str(app.pid), "preview", recordings / f"{stem}.wav"], check=True, timeout=120)
+        copied = subprocess.check_output(["/usr/bin/pbpaste"], timeout=5).decode()
+        expected = dictation.tokenize_wer_words(fixture["goldenTranscript"])
+        require(dictation.tokenize_wer_words(copied) == expected, "The offline preview changed reference words")
+    require({p.name: p.read_bytes() for p in recordings.iterdir()} == files, "Preview changed the saved recording")
+    print(f"Offline Mac preview copied {len(expected)} reference words and preserved all three files.", flush=True)
+
+
 def run(bundle, models, switch, controls, profiler):
     require(os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted" and os.uname().sysname == "Darwin",
             "Requires the disposable Mac audio runner")
@@ -242,6 +264,7 @@ def run(bundle, models, switch, controls, profiler):
         print(f"Verified {before['frames']} continuous 16 kHz frames. Offline restart preserved both recordings "
               "and the warm transcript. " + json.dumps(before, sort_keys=True), flush=True)
         dictation.require_exact_words(live_wer)
+        check_audio_only_preview(executable, env, offline, controls, Path(work) / "preview", fixture, dictation)
 
 
 if __name__ == "__main__":
