@@ -723,7 +723,7 @@
       },
       {
         "name": "@tauri-apps/api",
-        "version": "2.13.0",
+        "version": "2.12.5",
         "noticeDisposition": "exact-installed-notice-files",
         "noticeDocuments": [
           {
