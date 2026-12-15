@@ -702,6 +702,8 @@ fn partial_server_result_is_published_before_the_ledger_becomes_partial() {
         "GET /v1/jobs/{server_job_id}/speaker-result HTTP/1.1"
     )));
     drop(requests);
+    drop(ledger);
+    let ledger = JobLedger::open(&database).unwrap();
     let jobs = crate::jobs::commands::RecordingJobs::from_ledger(ledger, &root);
     let catalog = jobs.published_remote_transcript_catalog().unwrap();
     assert_eq!(catalog.sessions.len(), 1);
@@ -711,6 +713,20 @@ fn partial_server_result_is_published_before_the_ledger_becomes_partial() {
             "Speaker attribution may be incomplete because the server reached a model capacity boundary."
         )
     );
+    let session = &catalog.sessions[0];
+    let detail = jobs
+        .speaker_transcript_detail(&session.session_id, &session.output_path)
+        .unwrap()
+        .unwrap();
+    let history = serde_json::to_value(detail).unwrap();
+    let turns = history["turns"].as_array().unwrap();
+    assert_eq!(turns.len(), speaker_texts.len());
+    for (turn, text) in turns.iter().zip(speaker_texts) {
+        assert_eq!(turn["text"], text);
+        assert_eq!(turn["startMs"], 0);
+        assert_eq!(turn["endMs"], 10);
+        assert_eq!(turn["overlapGroupId"], "overlap-000001");
+    }
     drop(jobs);
     fs::remove_dir_all(root).unwrap();
 }
