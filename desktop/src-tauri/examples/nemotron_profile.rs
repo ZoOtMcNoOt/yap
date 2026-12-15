@@ -188,6 +188,10 @@ struct WavAudio {
 
 fn read_wav(path: &Path) -> Result<WavAudio, String> {
     let bytes = std::fs::read(path).map_err(|err| err.to_string())?;
+    decode_wav(&bytes)
+}
+
+fn decode_wav(bytes: &[u8]) -> Result<WavAudio, String> {
     if bytes.get(0..4) != Some(b"RIFF") || bytes.get(8..12) != Some(b"WAVE") {
         return Err("expected RIFF/WAVE file".into());
     }
@@ -213,12 +217,18 @@ fn read_wav(path: &Path) -> Result<WavAudio, String> {
 
     let fmt = fmt.ok_or_else(|| "missing fmt chunk".to_string())?;
     let data = data.ok_or_else(|| "missing data chunk".to_string())?;
+    if data.is_empty() || !data.len().is_multiple_of(usize::from(fmt.block_align)) {
+        return Err("expected complete WAV audio frames".into());
+    }
     let interleaved = decode_samples(data, fmt.audio_format, fmt.bits_per_sample)?;
     let mono = downmix_to_mono(&interleaved, fmt.channels as usize);
     let samples = if fmt.sample_rate == 16_000 {
         mono
     } else {
-        LinearResampler::new(fmt.sample_rate, 16_000).push(&mono)
+        let mut resampler = LinearResampler::new(fmt.sample_rate, 16_000);
+        let mut output = resampler.push(&mono);
+        output.extend(resampler.finish());
+        output
     };
 
     Ok(WavAudio {
@@ -232,6 +242,7 @@ struct WavFmt {
     audio_format: u16,
     channels: u16,
     sample_rate: u32,
+    block_align: u16,
     bits_per_sample: u16,
 }
 
@@ -239,12 +250,22 @@ fn parse_fmt(bytes: &[u8]) -> Result<WavFmt, String> {
     if bytes.len() < 16 {
         return Err("fmt chunk too short".into());
     }
-    Ok(WavFmt {
+    let fmt = WavFmt {
         audio_format: u16::from_le_bytes(bytes[0..2].try_into().unwrap()),
         channels: u16::from_le_bytes(bytes[2..4].try_into().unwrap()),
         sample_rate: u32::from_le_bytes(bytes[4..8].try_into().unwrap()),
+        block_align: u16::from_le_bytes(bytes[12..14].try_into().unwrap()),
         bits_per_sample: u16::from_le_bytes(bytes[14..16].try_into().unwrap()),
-    })
+    };
+    let byte_rate = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
+    if fmt.sample_rate == 0
+        || fmt.block_align == 0
+        || fmt.channels.checked_mul(fmt.bits_per_sample / 8) != Some(fmt.block_align)
+        || fmt.sample_rate.checked_mul(u32::from(fmt.block_align)) != Some(byte_rate)
+    {
+        return Err("invalid WAV frame layout or sample rate".into());
+    }
+    Ok(fmt)
 }
 
 fn decode_samples(
@@ -252,12 +273,14 @@ fn decode_samples(
     audio_format: u16,
     bits_per_sample: u16,
 ) -> Result<Vec<f32>, String> {
+    // Match saved-dictation replay. Signed PCM uses the magnitude of the
+    // negative endpoint so the minimum code is exactly -1.0.
     match (audio_format, bits_per_sample) {
         (1, 16) => Ok(data
             .as_chunks::<2>()
             .0
             .iter()
-            .map(|chunk| i16::from_le_bytes(*chunk) as f32 / i16::MAX as f32)
+            .map(|chunk| f32::from(i16::from_le_bytes(*chunk)) / 32_768.0)
             .collect()),
         (1, 24) => Ok(data
             .as_chunks::<3>()
@@ -267,23 +290,127 @@ fn decode_samples(
                 let value = ((chunk[0] as i32) << 8)
                     | ((chunk[1] as i32) << 16)
                     | ((chunk[2] as i32) << 24);
-                (value >> 8) as f32 / 8_388_607.0
+                (value >> 8) as f32 / 8_388_608.0
             })
             .collect()),
         (1, 32) => Ok(data
             .as_chunks::<4>()
             .0
             .iter()
-            .map(|chunk| i32::from_le_bytes(*chunk) as f32 / i32::MAX as f32)
+            .map(|chunk| i32::from_le_bytes(*chunk) as f32 / 2_147_483_648.0)
             .collect()),
-        (3, 32) => Ok(data
+        (3, 32) => data
             .as_chunks::<4>()
             .0
             .iter()
-            .map(|chunk| f32::from_le_bytes(*chunk).clamp(-1.0, 1.0))
-            .collect()),
+            .map(|chunk| {
+                let sample = f32::from_le_bytes(*chunk);
+                if !sample.is_finite() {
+                    return Err("non-finite WAV sample".into());
+                }
+                Ok(sample.clamp(-1.0, 1.0))
+            })
+            .collect(),
         _ => Err(format!(
             "unsupported wav format={audio_format} bits={bits_per_sample}"
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wav(format: u16, bits: u16, channels: u16, sample_rate: u32, data: &[u8]) -> Vec<u8> {
+        let align = channels * (bits / 8);
+        let padding = data.len() % 2;
+        let mut bytes = Vec::from(*b"RIFF");
+        bytes.extend((36 + data.len() as u32 + padding as u32).to_le_bytes());
+        bytes.extend(b"WAVEfmt ");
+        bytes.extend(16u32.to_le_bytes());
+        bytes.extend(format.to_le_bytes());
+        bytes.extend(channels.to_le_bytes());
+        bytes.extend(sample_rate.to_le_bytes());
+        bytes.extend((sample_rate * u32::from(align)).to_le_bytes());
+        bytes.extend(align.to_le_bytes());
+        bytes.extend(bits.to_le_bytes());
+        bytes.extend(b"data");
+        bytes.extend((data.len() as u32).to_le_bytes());
+        bytes.extend(data);
+        if padding != 0 {
+            bytes.push(0);
+        }
+        bytes
+    }
+
+    #[test]
+    fn pcm16_matches_saved_recording_replay_for_all_codes() {
+        let pcm: Vec<_> = (i16::MIN..=i16::MAX).flat_map(i16::to_le_bytes).collect();
+        let audio = decode_wav(&wav(1, 16, 1, 16_000, &pcm)).unwrap();
+        assert_eq!(audio.samples.len(), 65_536);
+        for (sample, value) in audio.samples.iter().zip(i16::MIN..=i16::MAX) {
+            assert_eq!(*sample, f32::from(value) / 32_768.0);
+        }
+    }
+
+    #[test]
+    fn preserves_integer_ranges_and_downmixes_complete_frames() {
+        let pcm24 = [0, 0, 128, 255, 255, 127];
+        let audio = decode_wav(&wav(1, 24, 1, 16_000, &pcm24)).unwrap();
+        assert_eq!(audio.samples, [-1.0, 8_388_607.0 / 8_388_608.0]);
+        let pcm32 = [i32::MIN, 0, 0, i32::MAX]
+            .into_iter()
+            .flat_map(i32::to_le_bytes)
+            .collect::<Vec<_>>();
+        let stereo = decode_wav(&wav(1, 32, 2, 16_000, &pcm32)).unwrap();
+        assert_eq!(stereo.samples, [-0.5, 0.5]);
+    }
+
+    #[test]
+    fn rejects_incomplete_frames_missing_audio_and_invalid_format() {
+        for input in [
+            wav(1, 16, 1, 16_000, &[0, 0, 1]),
+            wav(1, 24, 1, 16_000, &[0, 0, 0, 1]),
+            wav(1, 32, 1, 16_000, &[0, 0, 0, 0, 1]),
+            wav(1, 16, 2, 16_000, &[0; 6]),
+            wav(1, 16, 1, 16_000, &[]),
+            wav(1, 16, 0, 16_000, &[0; 2]),
+            wav(1, 16, 1, 0, &[0; 2]),
+            wav(1, 0, 1, 16_000, &[0; 2]),
+        ] {
+            assert!(decode_wav(&input).is_err());
+        }
+    }
+
+    #[test]
+    fn preserves_the_final_resampling_interval() {
+        let audio = decode_wav(&wav(1, 16, 1, 8_000, &[0, 0, 0, 64])).unwrap();
+        assert_eq!(audio.samples, [0.0, 0.25, 0.5, 0.5]);
+        let downsampled = decode_wav(&wav(1, 16, 1, 44_100, &[0; 6])).unwrap();
+        assert_eq!(downsampled.samples.len(), 2);
+    }
+
+    #[test]
+    fn requires_the_declared_frame_width_and_byte_rate() {
+        for index in [28, 32] {
+            let mut input = wav(1, 16, 1, 16_000, &[0; 2]);
+            input[index] ^= 1;
+            assert!(decode_wav(&input).is_err());
+        }
+    }
+
+    #[test]
+    fn rejects_non_finite_float_samples_and_clamps_finite_audio() {
+        for invalid in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert!(decode_wav(&wav(3, 32, 1, 16_000, &invalid.to_le_bytes())).is_err());
+        }
+        let valid = [1.5f32, -2.0, 0.25]
+            .into_iter()
+            .flat_map(f32::to_le_bytes)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            decode_wav(&wav(3, 32, 1, 16_000, &valid)).unwrap().samples,
+            [1.0, -1.0, 0.25]
+        );
     }
 }

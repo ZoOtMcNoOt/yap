@@ -20,6 +20,10 @@ name = "yap-desktop"
 path = "src/main.rs"
 test = false
 
+[[example]]
+name = "nemotron_profile"
+test = true
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
