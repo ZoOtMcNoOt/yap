@@ -370,7 +370,7 @@ jobs:
         env: *inline-first-run
         if: steps.review-scope.outputs.required == 'false'
         working-directory: desktop
-        run: ./tests/scripts/smoke-nsis.ps1 -BundleDirectory ./src-tauri/target/debug/bundle/nsis -CheckOfflineHistory
+        run: ./tests/scripts/smoke-nsis.ps1 -BundleDirectory ./src-tauri/target/debug/bundle/nsis -CheckOfflineHistory -CheckSavedDictation
 
   # Each builder publishes an installer or completes the stock install in place.
   # The named stock checks need another macOS or Windows runner only for a shared installer.
@@ -467,7 +467,7 @@ jobs:
           YAP_CHECK_FIRST_RUN: ${{ needs.windows.outputs.first-run }}
         if: env.SHARED == 'true'
         working-directory: desktop
-        run: ./tests/scripts/smoke-nsis.ps1 -BundleDirectory "$env:RUNNER_TEMP/connection-review" -ExpectedInstallerSha256 $env:INSTALLER_SHA256 -CheckOfflineHistory
+        run: ./tests/scripts/smoke-nsis.ps1 -BundleDirectory "$env:RUNNER_TEMP/connection-review" -ExpectedInstallerSha256 $env:INSTALLER_SHA256 -CheckOfflineHistory -CheckSavedDictation
 
   review-macos:
     name: review (macos-15, dmg, macos-aarch64, python3)

@@ -1,6 +1,6 @@
 #requires -Version 5.1
 param([Parameter(Mandatory)][long]$WindowHandle, [Parameter(Mandatory)][string]$ReferenceFile,
-      [Parameter(Mandatory)][string]$BackupDirectory, [Parameter(Mandatory)][string]$ProfileDirectory, [Parameter(Mandatory)][ValidateSet("earlier", "both")][string]$Recover)
+      [Parameter(Mandatory)][string]$BackupDirectory, [Parameter(Mandatory)][string]$ProfileDirectory, [Parameter(Mandatory)][ValidateSet("earlier", "both", "preview")][string]$Recover)
 
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName UIAutomationClient
@@ -91,9 +91,9 @@ function Show-HistoryControl($Control) {
   }
   return -not $Control.Current.IsOffscreen
 }
-function Wait-Control([string]$Label, [Windows.Automation.ControlType]$Type, $Root = $workspace) {
+function Wait-Control([string]$Label, [Windows.Automation.ControlType]$Type, $Root = $workspace, [int]$TimeoutSeconds = 30) {
   $deadline = [Diagnostics.Stopwatch]::StartNew()
-  while ($deadline.Elapsed.TotalSeconds -lt 30) {
+  while ($deadline.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
     $skip = Find-Control "Skip for now" ([Windows.Automation.ControlType]::Button)
     if ($skip -and $skip.Current.IsEnabled -and -not $skip.Current.IsOffscreen) {
       $skip.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
@@ -334,8 +334,8 @@ function Wait-FindState([string]$Description, [scriptblock]$Observe, [switch]$Pa
   throw "The installed reader did not reach $Description."
 }
 
-function Test-ReaderCopy($Dialog, [string]$Recording, [string]$SourceText) {
-  $copy = Wait-Control "Copy transcript for $Recording" ([Windows.Automation.ControlType]::Button) $Dialog
+function Test-ReaderCopy($Dialog, [string]$Recording, [string]$SourceText, [string]$Label = "Copy transcript for $Recording") {
+  $copy = Wait-Control $Label ([Windows.Automation.ControlType]::Button) $Dialog
   $expected = $SourceText.Replace("`r`n", "`n")
   $marker = "Before copying " + [Guid]::NewGuid()
   $prepare = [Diagnostics.Stopwatch]::StartNew()
@@ -427,7 +427,9 @@ function Test-ReaderFindFocus($Dialog, [hashtable]$Observation) {
   $localFocus = $find -and $find.Current.HasKeyboardFocus
   $desktopFocus = $find -and $focused -and [Windows.Automation.Automation]::Compare($find, $focused)
   if ($null -ne $Observation) {
-    $Observation.state = "usable=$usable, localFocus=$localFocus, desktopFocus=$desktopFocus"
+    $recipient = if ($focused) { $focused.Current.ControlType.ProgrammaticName } else { "none" }
+    $onClose = $focused -and $focused.Current.Name -eq "Close"
+    $Observation.state = "usable=$usable, localFocus=$localFocus, desktopFocus=$desktopFocus, recipient=$recipient, onClose=$onClose"
   }
   $usable -and $localFocus -and $desktopFocus
 }
@@ -583,7 +585,7 @@ function Test-CorrectionReaderReturn([string]$Reference) {
   Write-Host "Revision 1 reopened its original at the second Find occurrence. Copy matched the saved source and Escape restored focus to Read original transcript."
 }
 
-function Get-PackageCaptureTitle([string]$Stem, [string]$Reference) {
+function Get-PackageCaptureTitle([string]$Stem, [string]$Reference, [string]$Verb = "Review") {
   $commit = Get-Content -LiteralPath ([IO.Path]::ChangeExtension($Reference, "commit.json")) -Raw | ConvertFrom-Json
   if ($commit.audioFile -cne "$Stem.wav" -or "live-$($commit.sessionId)" -cne $Stem) {
     throw "The saved capture reference does not own the package recording."
@@ -598,7 +600,7 @@ function Get-PackageCaptureTitle([string]$Stem, [string]$Reference) {
   }
   Wait-FindState "the saved capture at $clock in the installed recording library" -PassThru {
     foreach ($title in ($titles | Select-Object -Unique)) {
-      $row = Find-Control "Review recording $title" ([Windows.Automation.ControlType]::Button)
+      $row = Find-Control "$Verb recording $title" ([Windows.Automation.ControlType]::Button)
       if ($row -and $row.Current.IsEnabled -and -not $row.Current.IsOffscreen) { return $title }
     }
   }
@@ -716,8 +718,40 @@ function Test-HistoryFind([string]$Recording) {
   Write-Host "Two Down keys focused distinct filtered recordings. Enter opened the second, Copy matched the saved source, Ctrl+F found three matches for 'it', and Escape restored the selected result."
 }
 
+function Test-SavedDictation([string]$Stem, [string]$ReferenceText) {
+  $button = [Windows.Automation.ControlType]::Button
+  $null = Wait-Control "Search past transcripts" ([Windows.Automation.ControlType]::Edit)
+  $title = Get-PackageCaptureTitle $Stem $ReferenceFile "Open"
+  Press-FocusedEnter (Wait-Control "Actions for $title" $button)
+  $item = Wait-Control "Transcribe on this device$([char]0x2026)" ([Windows.Automation.ControlType]::MenuItem)
+  Press-FocusedEnter $item
+  $null = Wait-Control "$title $([char]0x00b7) en-US" ([Windows.Automation.ControlType]::Text)
+  $before = [HistoryDesktop]::GetClipboardSequenceNumber()
+  Press-Button "Transcribe"
+  $field = Wait-Control "Transcript preview" ([Windows.Automation.ControlType]::Edit) -TimeoutSeconds 75
+  $preview = $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
+  if ([HistoryDesktop]::GetClipboardSequenceNumber() -ne $before) {
+    throw "The clipboard changed before explicit Copy."
+  }
+  $words = { param($Value) ([regex]::Matches($Value.ToLowerInvariant(), "[a-z']+").Value -join " ") }
+  if (-not $preview -or (& $words $preview) -cne (& $words $ReferenceText)) {
+    throw "The offline preview differs from the reference words."
+  }
+  Test-ReaderCopy $workspace $title $preview "Copy transcript"
+  Press-Button "Close"
+  Wait-FindState "the temporary preview to close" {
+    (Find-Control "Open recording $title" $button) -and
+      -not (Find-Control "Transcript preview" ([Windows.Automation.ControlType]::Edit))
+  }
+  Write-Host "Offline Windows preview matched the reference words and explicit Copy transferred the exact text."
+}
+
 $recording = "live-s-package-dictation"
 $reference = [IO.File]::ReadAllText($ReferenceFile)
+if ($Recover -eq "preview") {
+  Test-SavedDictation $recording $reference
+  return
+}
 $search = Wait-Control "Search past transcripts" ([Windows.Automation.ControlType]::Edit)
 $search.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue([string][char]0x03A9)
 $null = Wait-Control "No recordings match that search." ([Windows.Automation.ControlType]::Text)

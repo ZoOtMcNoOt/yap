@@ -27,6 +27,14 @@ The [native reader](../../../desktop/src-tauri/src/commands/replay.rs) resolves 
 
 The [640 × 480 Chromium checks](../../../desktop/tests/e2e/workspace-acceptance.spec.ts) passed for keyboard confirmation, explicit copy, focus return, cancellation with a late response and disabled recognition. The browser uses a simulated recognizer and clipboard permissions. Installed desktop checks, physical input under sustained load and clipboard checks on other platforms remain open.
 
+## Windows package check
+
+The stock [NSIS test](../../../desktop/tests/scripts/smoke-nsis.ps1) runs an extra launch after verifying the reinstalled library. Both package paths stage the pinned speech files before blocking outbound traffic for Yap and WebView2. The [preview launch](../../../desktop/tests/scripts/test-installed-saved-dictation.ps1) uses a separate profile with the licensed WAV, capture metadata and commit. The profile has no transcript.
+
+Windows UI Automation must find the matching recording and language, request transcription, and read all 23 reference words without a clipboard change. After **Copy transcript**, the clipboard must match the displayed preview including punctuation. After exit the three files must be byte-identical and no new recording file may appear.
+
+Local verification covered PowerShell parsing, simulated WebView2 path checks, command arguments and reference comparison. The fixture verifier refused an occupied profile, a changed byte in each of the three files and an extra text file. The installed result requires a Windows runner. This path does not exercise a microphone, live endpointing or delivery to another application.
+
 ## Debian package check
 
 After the repair and offline relaunch steps, the [installer check](../../../verification/test-installed-model-repair.py) starts a separate catalog with the saved en-GB preference, repaired model and just the recording, commit and sidecar from the [package fixture](../../../verification/fixtures/package-profile/local-dictation). It selects the recording through accessibility controls, checks its title and language, copies the preview with the keyboard and reads X11 independently. The reference comes from the licensed recording’s lock file. The directory must contain the same three files and bytes after exit.
