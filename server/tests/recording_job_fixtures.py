@@ -72,6 +72,7 @@ class ControlledJobProcessor(ReservableProcessor):
 def service_recording_job_request(
     *,
     session_id: str = "s-batch-create",
+    chunk_sha256: str = hashlib.sha256(bytes(320)).hexdigest(),
     retention_expires_at_utc: str | None = "2026-08-13T21:00:00Z",
 ) -> dict[str, object]:
     return _recording_job_request(
@@ -84,7 +85,7 @@ def service_recording_job_request(
         country_code_hint="US",
         privacy_policy_version="development-only",
         retention_expires_at_utc=retention_expires_at_utc,
-        chunk_sha256=hashlib.sha256(bytes(320)).hexdigest(),
+        chunk_sha256=chunk_sha256,
     )
 
 
