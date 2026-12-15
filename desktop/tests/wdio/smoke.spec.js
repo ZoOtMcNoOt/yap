@@ -287,7 +287,9 @@ describe("Yap desktop shell", () => {
     expect(await $("button=Search knowledge").isEnabled()).toBe(false);
 
     const bodyText = await $("body").getText();
-    expect(bodyText).toContain("Ask or find reviewed knowledge");
+    const tasks = await $('[role="tablist"][aria-label="Knowledge tasks"]');
+    expect(await tasks.isDisplayed()).toBe(true);
+    expect(await tasks.$('[aria-label="Search sources"]').getAttribute("aria-selected")).toBe("true");
     expect(bodyText).toContain(
       "Cited answers need your connected organization server with Analyst enabled.",
     );

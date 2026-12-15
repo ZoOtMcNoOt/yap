@@ -41,7 +41,7 @@ export function librarianStatusLine({
     case "failed":
       return "The organization knowledge query could not complete.";
     default:
-      return "Search reviewed organization knowledge without exposing hidden results.";
+      return "";
   }
 }
 

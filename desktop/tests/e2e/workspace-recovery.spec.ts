@@ -99,6 +99,8 @@ test("Knowledge task tabs retain drafts and support keyboard navigation when ser
   await expect(page.getByRole("button", { name: "Ask Analyst", exact: true })).toBeDisabled();
   await page.getByRole("tab", { name: "Ask a question", exact: true }).focus();
   await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("tab", { name: "Connections", exact: true })).toBeFocused();
+  await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("tab", { name: "Review proposals", exact: true })).toBeFocused();
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("tab", { name: "Review conflicts", exact: true })).toBeFocused();

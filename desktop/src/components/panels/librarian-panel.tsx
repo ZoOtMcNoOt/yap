@@ -5,7 +5,11 @@ import { ConnectionProposalPanel } from "@/components/knowledge/connection-propo
 import { RebuildPanel } from "@/components/knowledge/rebuild-panel";
 import type { ProposalHandoff } from "@/components/knowledge/use-connection-proposal";
 import type { ServerConnectionSnapshot } from "@/server";
-import { Books } from "@phosphor-icons/react/Books";
+import { ArrowsClockwise } from "@phosphor-icons/react/ArrowsClockwise";
+import { ChatCircleText } from "@phosphor-icons/react/ChatCircleText";
+import { ClipboardText } from "@phosphor-icons/react/ClipboardText";
+import { Graph } from "@phosphor-icons/react/Graph";
+import { Scales } from "@phosphor-icons/react/Scales";
 import { MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { Repeat } from "@phosphor-icons/react/Repeat";
 import { Tabs } from "radix-ui";
@@ -20,16 +24,9 @@ import { LibrarianEvidenceResults } from "@/components/librarian/librarian-evide
 import { useLibrarianQuery } from "@/components/librarian/use-librarian-query";
 import { StudentQuestionComposer } from "@/components/student/student-question-composer";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { RequestCancelButton } from "@/components/ui/request-cancel-button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import type { LibrarianEvidenceItem } from "@/librarian";
 
@@ -59,7 +56,6 @@ export function LibrarianPanel({
     authorityRevision: serverSnapshot.authorityRevision,
   });
   const [task, setTask] = useState("search");
-  const detailedTask = task === "connections" || task === "rebuild";
   const [proposalHandoff, setProposalHandoff] = useState<ProposalHandoff>();
   const connections = useKnowledgeConnections(task === "connections", serverSnapshot);
   const connectionsAvailable = connections.available;
@@ -127,47 +123,29 @@ export function LibrarianPanel({
 
   return (
     <Card className="surface-workspace-inset min-w-0 bg-card gap-0 py-0">
-      {!detailedTask ? (
-        <CardHeader className="p-4 sm:p-5">
-          <Badge
-            className="w-fit"
-            variant={available ? "default" : "secondary"}
-          >
-            <Books data-icon="inline-start" />
-            Organization knowledge
-          </Badge>
-          <CardTitle className="mt-3 text-2xl">
-            Ask or find reviewed knowledge
-          </CardTitle>
-          <CardDescription className="max-w-3xl leading-6">
-            Search sources, ask with citations, or review changes.
-          </CardDescription>
-        </CardHeader>
-      ) : null}
-      <CardContent
-        className={`px-4 pb-4 sm:px-5 sm:pb-5 ${detailedTask ? "pt-4 sm:pt-5" : ""}`}
-      >
+      <CardContent className="@container p-4 sm:p-5">
         <Tabs.Root className="grid gap-5" onValueChange={setTask} value={task}>
           <Tabs.List
             aria-label="Knowledge tasks"
-            className="flex w-full min-w-0 max-w-full gap-1 overflow-x-auto rounded-xl border border-border bg-muted p-1"
+            className="grid min-w-0 grid-cols-2 gap-1 rounded-xl border border-border bg-muted p-1 @xs:grid-cols-3 @md:flex @md:flex-wrap"
           >
-            {(
-              [
-                ["search", "Search sources"],
-                ["ask", "Ask a question"],
-                ["proposals", "Review proposals"],
-                ["conflicts", "Review conflicts"],
-                ["connections", "Connections"],
-                ["rebuild", "Rebuild"],
-              ] as const
-            ).map(([value, label]) => (
+            {([
+              ["search", "Search sources", "Search", MagnifyingGlass],
+              ["ask", "Ask a question", "Ask", ChatCircleText],
+              ["connections", "Connections", "Connections", Graph],
+              ["proposals", "Review proposals", "Proposals", ClipboardText],
+              ["conflicts", "Review conflicts", "Conflicts", Scales],
+              ["rebuild", "Rebuild", "Rebuild", ArrowsClockwise],
+            ] as const).map(([value, label, shortLabel, Icon]) => (
               <Tabs.Trigger
-                className="knowledge-task shrink-0 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=active]:bg-card data-[state=active]:text-primary data-[state=active]:shadow-sm"
+                aria-label={label}
+                className="knowledge-task flex min-h-9 min-w-0 grow items-center justify-center gap-1.5 rounded-lg px-1 text-sm font-medium text-muted-foreground outline-none hover:bg-card/60 focus-visible:ring-2 focus-visible:ring-ring data-[state=active]:bg-card data-[state=active]:text-primary data-[state=active]:shadow-sm"
                 key={value}
                 value={value}
               >
-                {label}
+                <Icon aria-hidden className="hidden size-4 shrink-0 @xl:block" />
+                <span className="@4xl:hidden">{shortLabel}</span>
+                <span className="hidden @4xl:inline">{label}</span>
               </Tabs.Trigger>
             ))}
           </Tabs.List>
@@ -265,16 +243,6 @@ export function LibrarianPanel({
               </Alert>
             ) : null}
 
-            <div className="border-t border-border/60 pt-5">
-              <h3 className="text-base font-semibold">
-                Search reviewed sources
-              </h3>
-              <p className="mt-1 text-sm leading-6 text-muted-foreground">
-                Results contain source text and citations to information you can
-                access.
-              </p>
-            </div>
-
             <form
               className="grid gap-3"
               onSubmit={(event) => {
@@ -283,7 +251,7 @@ export function LibrarianPanel({
               }}
             >
               <label
-                className="text-sm font-medium"
+                className="text-base font-semibold"
                 htmlFor="librarian-search-text"
               >
                 What reviewed information are you looking for?
@@ -291,22 +259,21 @@ export function LibrarianPanel({
               <textarea
                 aria-describedby="librarian-search-help"
                 autoComplete="off"
-                className="min-h-[112px] w-full resize-y rounded-lg border border-input bg-[var(--surface-transcript)] px-4 py-3 text-base text-foreground outline-none placeholder:text-muted-foreground focus-visible:control-focus disabled:cursor-not-allowed disabled:opacity-60"
+                className="min-h-20 w-full resize-y rounded-lg border border-input bg-[var(--surface-transcript)] px-4 py-3 text-base text-foreground outline-none placeholder:text-muted-foreground focus-visible:control-focus disabled:cursor-not-allowed disabled:opacity-60"
                 disabled={query.active}
                 id="librarian-search-text"
                 maxLength={1_024}
                 onChange={(event) => query.setSearchText(event.target.value)}
-                placeholder="Example: What did the reviewed launch record say about approval?"
+                placeholder="Who approved the launch?"
                 value={query.searchText}
               />
-              <p
-                className="text-xs leading-5 text-muted-foreground"
-                id="librarian-search-help"
-              >
-                Up to three current, permission-safe excerpts are returned for
-                each query.
-              </p>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p
+                  className="flex-1 basis-56 text-xs leading-5 text-muted-foreground"
+                  id="librarian-search-help"
+                >
+                  Search returns up to three cited passages you have permission to read.
+                </p>
                 {query.active ? (
                   <RequestCancelButton
                     onCancel={query.cancel}

@@ -317,3 +317,23 @@ The unmodified executable and resources extracted from the Debian debug package 
 4. Activate a different generation and open the original citation again. The server returned HTTP 409 and the client asked the reader to refresh topics.
 
 [Browser scenarios](../../../../desktop/tests/e2e/connection-source.spec.ts) · [Native validation](../../../../desktop/src-tauri/src/server_connector/analyst/tests.rs) · [PostgreSQL audit](../../../../server/tests/agents/test_analyst_postgres.py) · [Graph fixture](../../../../server/tests/knowledge/knowledge_connections_fixtures.py). Repeat with installed builds, approved inference, organization identities and independent review before production qualification.
+
+## Fit all Knowledge tasks in the window
+
+The [answer citation trial](#explore-an-answer-citation) exposed a cut-off Rebuild tab in the default Linux window. The original browser check measured only the outside of the tab list. At 640 × 480, the six labels required 716 CSS pixels inside a 496-pixel scroll area. The search field began below the window.
+
+The [adapt and distill references](impeccable-and-glisse.md#impeccable-command-routes) informed two changes. Use the panel’s own width to choose the labels, icons and number of rows. Remove the repeated introduction above the search form. The first three tasks follow the reader's path from Search through Ask to Connections. Shorter visual labels retain the full accessible names. The task list stays in place when the reader opens the graph.
+
+On December 15, 2026, Chromium with the same connected fixture gave these measurements before and after the change. Each count includes only complete labels visible without scrolling. Field positions are CSS pixels from the top of the window.
+
+| Window | Visible tasks before | Visible tasks after | Top of search field before | Top after |
+| --- | ---: | ---: | ---: | ---: |
+| 360 × 640 | 1 | 6 | 750 | 487 |
+| 640 × 480 | 3 | 6 | 536 | 321 |
+| 720 × 520 | 4 | 6 | 536 | 321 |
+| 960 × 700 | 5 | 6 | 541 | 326 |
+| 1440 × 900 | 6 | 6 | 500 | 285 |
+
+The [browser checks](../../../../desktop/tests/e2e/design-refresh.spec.ts) now test every tab, arrows, End and Home. At each tested desktop size from 640 × 480 up, the full input and submit button fit on initial entry with Search enabled. [Offline recovery](../../../../desktop/tests/e2e/workspace-recovery.spec.ts) separately checks retained drafts and the route to server settings.
+
+The Debian debug package with SHA-256 `30ad3b7d31f8877e9c2b7d641e451a540eed266d7628edb6b462720bebb4cd95` ran from its extracted files in two fresh profiles on a private display. With the window explicitly sized to 640 × 480 and 960 × 700, AT-SPI reported all six names and button bounds inside the window. Right Arrow visited each task, Home returned to Search, and Right Arrow reached Ask. Both windows completed the cited answer and reciprocal link journey above. The default window also refused the changed generation. These runs used WebKitGTK, PostgreSQL and the same synthetic account and model setup. Repeat on installed target devices with assistive technology and deployment accounts.

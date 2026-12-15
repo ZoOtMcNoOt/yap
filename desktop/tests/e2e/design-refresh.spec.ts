@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { installConnectionsBridge } from "./connections-bridge";
 import { installQueuedServerBridge } from "./app-server-bridge";
 import { installWorkspaceAcceptanceBridge } from "./workspace-acceptance-bridge";
 
@@ -104,7 +105,9 @@ test("compact Settings keeps keyboard focus visible at both scroll boundaries", 
 
 for (const viewport of [
   { width: 360, height: 640 },
+  { width: 640, height: 480 },
   { width: 720, height: 520 },
+  { width: 960, height: 700 },
   { width: 1440, height: 900 },
 ]) {
   test(`refreshed knowledge navigation fits ${viewport.width}×${viewport.height} and remains keyboard operable`, async ({
@@ -112,11 +115,23 @@ for (const viewport of [
   }) => {
     await page.setViewportSize(viewport);
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await installWorkspaceAcceptanceBridge(page);
+    await installConnectionsBridge(page, { search: true, ask: true });
     await page.goto("/");
     await page.getByRole("button", { name: "Knowledge", exact: true }).click();
     const tasks = page.getByRole("tablist", { name: "Knowledge tasks" });
     await expect(tasks).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const tabs = tasks.getByRole("tab");
+    await expect(tabs).toHaveCount(6);
+    expect(await tasks.evaluate((list) => list.scrollWidth - list.clientWidth)).toBeLessThanOrEqual(1);
+    for (const tab of await tabs.all()) {
+      await expect(tab).toBeInViewport({ ratio: 1 });
+      expect(await tab.evaluate((item) => item.scrollWidth - item.clientWidth)).toBeLessThanOrEqual(1);
+    }
+    if (viewport.width >= 640) {
+      await expect(page.locator("#librarian-search-text")).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole("button", { name: "Search knowledge" })).toBeInViewport({ ratio: 1 });
+    }
     const bounds = await tasks.boundingBox();
     expect(bounds!.x).toBeGreaterThanOrEqual(0);
     expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(viewport.width);
@@ -127,6 +142,14 @@ for (const viewport of [
     await expect(
       page.getByRole("tab", { name: "Ask a question", exact: true }),
     ).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    const connections = page.getByRole("tab", { name: "Connections", exact: true });
+    await expect(connections).toBeFocused();
+    await expect(connections).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("End");
+    await expect(page.getByRole("tab", { name: "Rebuild", exact: true })).toBeFocused();
+    await page.keyboard.press("Home");
+    await expect(page.getByRole("tab", { name: "Search sources", exact: true })).toBeFocused();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(viewport.width);
