@@ -162,16 +162,6 @@ def validate_result_revision(
     if result.get("status") == "partial" and "speakerResultSha256" not in result:
         raise ValueError("partial result omitted its speaker companion identity")
 
-    alignment = mapping(result.get("alignment"), "result alignment")
-    validate_alignment_payload(
-        {
-            **alignment,
-            "alignedWords": result.get("alignedWords"),
-        },
-        transcript=transcript,
-        maximum_end_ms=maximum_end_ms,
-    )
-
     language = mapping(result.get("language"), "result language")
     exact_keys(language, {"languageBcp47", "confidence"}, "result language")
     language_bcp47 = language_tag(language.get("languageBcp47"), "result languageBcp47")
@@ -220,6 +210,17 @@ def validate_result_revision(
             "fixed-language result cannot contain dynamic language evidence"
         )
 
+    # Recovery isolates unsupported word timings. Check the rest of the
+    # revision first so a malformed result cannot bypass those checks.
+    alignment = mapping(result.get("alignment"), "result alignment")
+    validate_alignment_payload(
+        {
+            **alignment,
+            "alignedWords": result.get("alignedWords"),
+        },
+        transcript=transcript,
+        maximum_end_ms=maximum_end_ms,
+    )
     if alignment["status"] == "available":
         validate_word_timing_authority(
             language_bcp47=language_bcp47,

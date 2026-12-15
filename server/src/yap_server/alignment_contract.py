@@ -81,6 +81,7 @@ def available_alignment(
     for index, word in enumerate(words):
         if (
             not isinstance(word, AlignedWordEvidence)
+            or type(word.word_index) is not int
             or word.word_index != index
             or not isinstance(word.text, str)
             or not word.text
@@ -179,6 +180,7 @@ def validate_alignment_payload(
     ):
         raise ValueError("available alignment metadata is invalid")
 
+    unsupported_index = False
     rendered: list[str] = []
     previous_end = 0
     for index, raw_word in enumerate(aligned_words):
@@ -214,10 +216,16 @@ def validate_alignment_payload(
             or raw_word.get("confidence") is not None
         ):
             raise ValueError("aligned word content is invalid")
+        # Older releases accepted False, True or float values equal to the
+        # expected integer. Finish validating the record before isolating it.
+        if type(raw_word["wordIndex"]) is not int:
+            unsupported_index = True
         rendered.append(word)
         previous_end = end_ms
     if " ".join(rendered) != checked_transcript:
         raise ValueError("aligned words do not preserve the raw transcript")
+    if unsupported_index:
+        raise UnsupportedWordTiming("aligned word content requires integer indices")
 
 
 def _utf8_size(value: str) -> int:
