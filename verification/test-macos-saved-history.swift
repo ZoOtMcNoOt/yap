@@ -163,7 +163,7 @@ func focusReaderFind() throws {
     }
 }
 
-func savedCaptureTitle(_ stem: String, reference: URL) throws -> String {
+func savedCaptureTitle(_ stem: String, reference: URL, audioOnly: Bool = false) throws -> String {
     struct Commit: Decodable { let audioFile, sessionId, committedAtUtc: String }
     let manifest = reference.deletingPathExtension().appendingPathExtension("commit.json")
     let commit = try JSONDecoder().decode(Commit.self, from: Data(contentsOf: manifest))
@@ -181,12 +181,13 @@ func savedCaptureTitle(_ stem: String, reference: URL) throws -> String {
         .replacingOccurrences(of: "^0(?=[0-9])", with: "", options: .regularExpression)
         .components(separatedBy: .whitespaces).filter { !$0.isEmpty }
     let spaces = clock.count == 1 ? [" "] : [" ", "\u{202F}", "\u{00A0}"]
+    let action = audioOnly ? "Open recording" : "Review recording"
     let candidates = spaces.map { "\(clock.joined(separator: $0)) · Recording" }
     // ICU and Foundation can use different spaces before the day period.
     var title: String?
     try waitFor("the saved capture at \(clock.joined(separator: " ")) in the installed recording library") {
         for candidate in candidates {
-            if find(app, role: kAXButtonRole, label: "Review recording \(candidate)", enabledOnly: true) != nil {
+            if find(app, role: kAXButtonRole, label: "\(action) \(candidate)", enabledOnly: true) != nil {
                 title = candidate
                 return true
             }
@@ -509,6 +510,55 @@ func exerciseSavedWavCopy(_ source: URL, directory: URL, transcript: String) thr
     print("Cancelled and saved the full \(original.count)-byte WAV through the installed Mac reader.")
 }
 
+func previewSavedAudio(_ audio: URL) throws {
+    try waitFor("Home in the offline profile") {
+        if let skip = find(app, role: kAXButtonRole, label: "Skip for now") {
+            try press(skip, "Skip for now")
+            return false
+        }
+        guard let workspace = NSRunningApplication(processIdentifier: pid) else { return false }
+        if !workspace.isActive {
+            _ = workspace.activate(options: [])
+            return false
+        }
+        return find(app, role: kAXTextFieldRole, label: "Search past transcripts") != nil
+    }
+    let title = try savedCaptureTitle(audio.deletingPathExtension().lastPathComponent, reference: audio, audioOnly: true)
+    // WebKit exposes the menu trigger with different roles. AXPress can
+    // succeed without opening the menu, so use the focused keyboard path.
+    try waitFor("keyboard focus on recording actions") {
+        guard let trigger = find(app, label: "Actions for \(title)", enabledOnly: true) else { return false }
+        if attribute(trigger, kAXFocusedAttribute) as? Bool == true { return true }
+        _ = AXUIElementSetAttributeValue(trigger, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+        return false
+    }
+    try key(36) // Return opens the focused recording menu.
+    try waitFor("local transcription action") {
+        find(app, label: "Transcribe on this device…") != nil
+    }
+    try key(17) // T selects Transcribe in the action menu.
+    try key(36) // Return
+    try waitFor("the selected recording and recognition language") {
+        find(app, label: "\(title) · en-US") != nil
+    }
+    let pasteboard = NSPasteboard.general
+    let before = pasteboard.changeCount
+    try clickButton("Transcribe")
+    try waitFor("the complete offline preview") {
+        find(app, role: kAXButtonRole, label: "Copy transcript", enabledOnly: true) != nil
+    }
+    guard pasteboard.changeCount == before,
+          let field = find(app, role: kAXTextAreaRole, label: "Transcript preview"),
+          let preview = attribute(field, kAXValueAttribute) as? String, !preview.isEmpty else {
+        throw HistoryFailure("Expected a readable preview and an unchanged pasteboard before Copy")
+    }
+    try verifyCopiedTranscript(title, reference: preview) { _ in try clickButton("Copy transcript") }
+    try key(53) // Escape
+    try waitFor("closing the temporary preview") {
+        find(app, role: kAXTextAreaRole, label: "Transcript preview") == nil
+    }
+}
+
 switch Array(CommandLine.arguments.dropFirst(2)) {
 case ["settings"]:
     try clickButton("Settings", atLaunch: true)
@@ -518,6 +568,10 @@ case ["start"]:
 case ["stop"]:
     try clickButton("Stop", atLaunch: true)
 default:
+    if CommandLine.arguments[2] == "preview", CommandLine.arguments.count == 4 {
+        try previewSavedAudio(URL(fileURLWithPath: CommandLine.arguments[3]))
+        break
+    }
     let exporting = CommandLine.arguments[2] == "review-and-export"
     guard (exporting && CommandLine.arguments.count == 11) ||
         (CommandLine.arguments[2] == "review" && CommandLine.arguments.count == 5) else {
