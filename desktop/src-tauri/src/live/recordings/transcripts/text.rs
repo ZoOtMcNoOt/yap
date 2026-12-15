@@ -35,7 +35,17 @@ fn clean_word(word: &str) -> String {
         return word.to_string();
     };
 
-    if first.is_uppercase() && second.is_uppercase() && third.is_lowercase() {
+    // Only repair plain words with at least two lowercase letters after
+    // the capitals ("THank"). Keep short labels ("IPv six") and identifiers.
+    let tail = chars
+        .as_str()
+        .trim_end_matches(['.', ',', '!', '?', ':', ';']);
+    if first.is_uppercase()
+        && second.is_uppercase()
+        && third.is_lowercase()
+        && !tail.is_empty()
+        && tail.chars().all(char::is_lowercase)
+    {
         let mut fixed = String::new();
         fixed.push(first);
         fixed.extend(second.to_lowercase());

@@ -56,3 +56,24 @@ For the follow-up, each fresh process received the locked speech WAV, equal-leng
 | 6 | Corrected | 18,688 | 6,307 | 10,214 | Miss |
 
 Only one process passed both timing checks. Both conversions missed the threshold on the shared host. These runs do not establish a timing regression or a speedup. Keep the existing speed requirement and repeat with controlled CPU availability.
+
+## US and British English on the same recordings
+
+**Keep the user’s chosen language.** With en-GB the recognizer retained “was a” on one short mic1 recording where en-US omitted both words. The two settings returned the same normalized words on the other 59 short inputs. On mic2, a comma after “Thereafter” was the only difference between the short transcripts. These small differences do not support automatically switching languages.
+
+| Audio | en-US edits and word error rate | en-GB edits and word error rate |
+| --- | ---: | ---: |
+| mic1, 30 separate clips | 15 (6.98%) | 13 (6.05%) |
+| mic2, 30 separate clips | 11 (5.12%) | 11 (5.12%) |
+| mic1, continuous | 14 (6.51%) | 13 (6.05%) |
+| mic2, continuous | 12 (5.58%) | 10 (4.65%) |
+
+Each row has the same 215 reference words. Each microphone recorded the same 30 readings. The continuous inputs join those clips with 300 ms of silence. The four rows represent repeated measurements on the same sample. All 62 en-US transcripts matched the [previous native outputs](profiler-input-and-threads.csv) byte for byte.
+
+### Reproduce the comparison
+
+1. Follow the [paired microphone procedure](vctk-paired.md#reproduction) for CSTR VCTK 0.92 by Junichi Yamagishi, Christophe Veaux and Kirsten MacDonald, University of Edinburgh, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Check the 60 mono PCM16 inputs at 16 kHz against the [paired hashes](vctk-paired.csv) and both joins against the [continuous hashes](vctk-continuous.csv).
+2. Use [the verified offline model](three-reader-native-holdout.md#runtime-and-limits) and the [language-aware profiler](dictated-punctuation.md#match-the-language-in-home). Start a fresh offline process for each batch. Pass the 30 filenames in [measurement order](vctk-locale.csv) followed by the matching continuous WAV. Run mic1 with en-GB then en-US, then mic2 with en-US then en-GB. For example, use `nemotron_profile --language en-GB --batch` followed by the ordered paths.
+3. Verify the returned language, session order and frame counts. Hash each raw transcript as UTF-8. Use the [project scorer](../../../server/src/yap_server/transcript_metrics.py) to count edits against each reference, ignoring case and punctuation. Sum edits before dividing by the total reference words. The differing short inputs were `p277_100_mic1.wav` and `p306_101_mic2.wav`.
+
+The December 15, 2026 Linux run used the debug profiler from [7228831e](https://github.com/ZoOtMcNoOt/yap/commit/7228831e179f1b8f53ff3d3e9ad304f69b4f2523), SHA-256 `59cbd499724d2cb5ae7b66e8d9b2fcf9a48d6b24b4d630add2bce362d31c8881`, with the two-thread Nemotron 3.5 streaming INT8 recognizer. The [CSV](vctk-locale.csv) includes single-run decode times on a shared host. It cannot establish a latency advantage or qualify physical microphones or regional accents.

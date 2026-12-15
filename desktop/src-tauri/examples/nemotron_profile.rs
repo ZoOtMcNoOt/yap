@@ -15,17 +15,13 @@ fn main() {
         }
         return;
     }
-    let batch = args.first().is_some_and(|value| value == "--batch");
-    let paths = if batch && args.len() > 1 {
-        &args[1..]
-    } else if !batch && (1..=2).contains(&args.len()) {
-        &args[..1]
-    } else {
-        eprintln!("usage: nemotron_profile <clip.wav> [reference.txt] | --batch <clip.wav>... | --verify-model");
+    let Some((language, inputs)) = profile_inputs(&args) else {
+        eprintln!("usage: nemotron_profile [--language BCP47] (<clip.wav> [reference.txt] | --batch <clip.wav>...) | --verify-model");
         std::process::exit(2);
     };
-
-    let reference = args.get(1).filter(|_| !batch).map(|path| {
+    let batch = inputs[0] == "--batch";
+    let paths = if batch { &inputs[1..] } else { &inputs[..1] };
+    let reference = inputs.get(1).filter(|_| !batch).map(|path| {
         let text = std::fs::read_to_string(path).unwrap_or_else(|err| {
             eprintln!("failed to read reference: {err}");
             std::process::exit(1);
@@ -43,7 +39,7 @@ fn main() {
             eprintln!("failed to read {path}: {err}");
             std::process::exit(1);
         });
-        let (engine, load_ms) = model.get_or_insert_with(load_recognizer);
+        let (engine, load_ms) = model.get_or_insert_with(|| load_recognizer(language));
         let reset_us = (index > 0).then(|| {
             let started = Instant::now();
             engine.reset();
@@ -55,6 +51,7 @@ fn main() {
                 "{}",
                 serde_json::json!({
                     "input": path,
+                    "language_bcp47": language,
                     "samples": wav.samples.len(),
                     "load_ms": (index == 0).then_some(*load_ms),
                     "reset_us": reset_us,
@@ -67,14 +64,34 @@ fn main() {
                 })
             );
         } else {
+            println!("language_bcp47={language}");
             print_profile(path, &wav, *load_ms, result, reference.as_deref());
         }
     }
 }
 
-fn load_recognizer() -> (LiveStreamEngine, u128) {
+fn profile_inputs(args: &[String]) -> Option<(&str, &[String])> {
+    let (language, inputs) = match args {
+        [flag, language, rest @ ..] if flag == "--language" => (language.as_str(), rest),
+        _ => ("en-US", args),
+    };
+    if language.is_empty() || language.starts_with("--") {
+        return None;
+    }
+    let paths = match inputs {
+        [flag, paths @ ..] if flag == "--batch" && !paths.is_empty() => paths,
+        [_] | [_, _] => inputs,
+        _ => return None,
+    };
+    if paths.iter().any(|path| path.starts_with("--")) {
+        return None;
+    }
+    Some((language, inputs))
+}
+
+fn load_recognizer(language: &str) -> (LiveStreamEngine, u128) {
     let started = Instant::now();
-    let engine = LiveStreamEngine::new().unwrap_or_else(|err| {
+    let engine = LiveStreamEngine::new_for_language(language).unwrap_or_else(|err| {
         eprintln!("failed to load Nemotron: {}", err.user_message());
         std::process::exit(1);
     });
@@ -320,6 +337,26 @@ fn decode_samples(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn profile_language_applies_to_single_and_batch_inputs() {
+        let clip = ["clip.wav".to_string(), "reference.txt".to_string()];
+        assert_eq!(profile_inputs(&clip), Some(("en-US", clip.as_slice())));
+        let batch = ["--language", "en-GB", "--batch", "a.wav", "b.wav"].map(String::from);
+        assert_eq!(profile_inputs(&batch), Some(("en-GB", &batch[2..])));
+        let single = ["--language", "fr-FR", "clip.wav"].map(String::from);
+        assert_eq!(profile_inputs(&single), Some(("fr-FR", &single[2..])));
+        for invalid in [
+            &batch[..1],
+            &batch[..2],
+            &batch[..3],
+            &batch[2..3],
+            &["--language", "--batch", "a.wav"].map(String::from),
+            &["--language", "en-GB", "--verify-model"].map(String::from),
+        ] {
+            assert!(profile_inputs(invalid).is_none());
+        }
+    }
 
     fn wav(format: u16, bits: u16, channels: u16, sample_rate: u32, data: &[u8]) -> Vec<u8> {
         let align = channels * (bits / 8);

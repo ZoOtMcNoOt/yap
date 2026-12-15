@@ -291,13 +291,13 @@ fn cancelled_partial_capture_is_removed_from_recovery() {
 }
 
 #[test]
-fn live_text_preserves_ranges_paths_and_ellipses_after_restart() {
+fn live_text_preserves_identifiers_ranges_paths_and_ellipses_after_restart() {
     let dir = tempfile::tempdir().unwrap();
     let session = SessionId::new("s-dictated-punctuation").unwrap();
     let mut recording = StreamingRecording::create(dir.path(), session).unwrap();
     recording.append_pcm16(&[1, 0]).unwrap();
-    let spoken = r"Wait...  Use 2..4 in ../notes or ..\notes. Then stop..";
-    let expected = r"Wait... Use 2..4 in ../notes or ..\notes. Then stop.";
+    let spoken = r"Wait...  Use 2..4 in ../notes or ..\notes. Check IPv6 and OAuth2. Then stop..";
+    let expected = r"Wait... Use 2..4 in ../notes or ..\notes. Check IPv6 and OAuth2. Then stop.";
     let view = live_view(Some(spoken), None);
     save_finalized_capture_to_dir(
         dir.path(),
@@ -330,6 +330,23 @@ fn only_double_periods_after_letters_at_word_end_are_shortened() {
         transcript_text(&live_view(None, Some(input))).as_deref(),
         Some(expected)
     );
+}
+
+#[test]
+fn streaming_cleanup_keeps_case_inside_identifiers() {
+    let input = "THank you..  HEllo! IPv6, OAuth2. DDoS? IDs_by_team IDs-only IDs/notes IDs.txt";
+    let expected = "Thank you. Hello! IPv6, OAuth2. DDoS? IDs_by_team IDs-only IDs/notes IDs.txt";
+    assert_eq!(clean_transcript_text(input), expected);
+    assert_eq!(
+        transcript_text(&live_view(None, Some(input))).as_deref(),
+        Some(expected)
+    );
+}
+
+#[test]
+fn short_tokens_keep_the_recognizers_case() {
+    let input = "The server uses IPv four and IPv six. Check IDs, MHz and GHz.";
+    assert_eq!(clean_transcript_text(input), input);
 }
 
 #[test]

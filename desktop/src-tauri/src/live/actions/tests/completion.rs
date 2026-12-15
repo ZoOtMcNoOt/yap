@@ -18,7 +18,7 @@ fn paste_retry_requires_the_same_readable_saved_transcript() {
     let dir = std::env::temp_dir().join(format!("yap-paste-recovery-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let text = "Saved words... See ../notes.";
+    let text = "Saved words... See ../notes. Check IPv6 and OAuth2.";
     let path = dir.join("live-s-retry.txt");
     let mut capture = StreamingRecording::create(&dir, SessionId::new("s-retry").unwrap()).unwrap();
     capture.append_pcm16(&[1, 0]).unwrap();
@@ -183,7 +183,7 @@ fn a_clipboard_retry_preserves_a_separate_save_failure() {
 #[test]
 fn completed_transcript_is_sent_to_the_injection_port() {
     let mut view = LiveSessionView::from_settings(&LiveSettings::default());
-    view.final_text = Some("  Wait... Use 2..4. Thank you..  ".into());
+    view.final_text = Some("  Wait... Use 2..4. Check IPv6 and OAuth2. Thank you..  ".into());
     let injected = RefCell::new(Vec::new());
 
     let effects = run_completion_effects_with(
@@ -200,7 +200,7 @@ fn completed_transcript_is_sent_to_the_injection_port() {
     assert_eq!(effects.save, Ok(()));
     assert_eq!(
         injected.into_inner(),
-        vec!["Wait... Use 2..4. Thank you.".to_string()]
+        vec!["Wait... Use 2..4. Check IPv6 and OAuth2. Thank you.".to_string()]
     );
 }
 
