@@ -57,7 +57,7 @@ impl Drop for Replay {
     }
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ReplaySource {
     language: String,
@@ -124,8 +124,8 @@ pub(super) async fn transcribe_saved_dictation(
     live_runtime: tauri::State<'_, LiveRuntime>,
     session_id: String,
     request_id: u32,
-    language: String,
-    expected_fingerprint: String,
+    expected: ReplaySource,
+    progress: tauri::ipc::Channel<u8>,
 ) -> Result<String, String> {
     authorization::ensure_main(&window)?;
     let session = SessionId::new(session_id)?;
@@ -134,17 +134,25 @@ pub(super) async fn transcribe_saved_dictation(
     tauri::async_runtime::spawn_blocking(move || {
         let dir = recordings::recordings_dir();
         let manifest = source(&dir, &session)?;
-        if fingerprint(&manifest)? != expected_fingerprint {
+        if fingerprint(&manifest)? != expected.fingerprint {
             return Err(CHANGED.into());
         }
         if !crate::stt::settings::local_fallback_enabled() {
             return Err("Enable on-device dictation in Settings and try again.".into());
         }
         let cancelled = || job.active.load(Ordering::Acquire) != job.id;
-        runtime.with_replay_engine(&language, cancelled, |engine, interrupted| {
-            let identity = feed_recording(&dir, &manifest, interrupted, |samples| {
-                engine.accept_samples(samples);
-            })?;
+        runtime.with_replay_engine(&expected.language, cancelled, |engine, interrupted| {
+            let identity = feed_recording(
+                &dir,
+                &manifest,
+                interrupted,
+                |samples| {
+                    engine.accept_samples(samples);
+                },
+                |percent| {
+                    let _ = progress.send(percent);
+                },
+            )?;
             let text = engine
                 .finish()
                 .ok_or("No words were recognized in this recording.")?;
@@ -165,6 +173,7 @@ fn feed_recording(
     manifest: &CaptureCommitManifest,
     interrupted: &dyn Fn() -> bool,
     mut accept: impl FnMut(&[f32]),
+    mut report: impl FnMut(u8),
 ) -> Result<crate::media_protocol::MediaSourceFingerprint, String> {
     let path = dir.join(&manifest.audio_file);
     let identity = inspect_media_source(&path).map_err(|_| CHANGED)?;
@@ -188,6 +197,11 @@ fn feed_recording(
     digest.update(header);
     let mut samples = Vec::with_capacity(stream::chunk_samples());
     let mut bytes = vec![0u8; stream::chunk_samples() * 2];
+    // Zero marks a ready recognizer. Only verified input reaches the finishing
+    // stage, and the channel carries no samples or tentative transcript.
+    let total = remaining;
+    let mut last = 0;
+    report(last);
     while remaining > 0 {
         if interrupted() {
             return Err(STOPPED.into());
@@ -206,6 +220,11 @@ fn feed_recording(
         );
         accept(&samples);
         remaining -= size as u64;
+        let percent = ((total - remaining) * 100 / total) as u8;
+        if remaining > 0 && percent > last {
+            report(percent);
+            last = percent;
+        }
     }
     if interrupted() {
         return Err(STOPPED.into());
@@ -216,6 +235,7 @@ fn feed_recording(
     {
         return Err(CHANGED.into());
     }
+    report(100);
     Ok(identity)
 }
 
@@ -225,11 +245,11 @@ mod tests {
     use crate::audio::recording::StreamingRecording;
     use std::{cell::Cell, fs};
 
-    fn recording() -> (tempfile::TempDir, CaptureCommitManifest) {
+    fn recording(whole_chunks: usize) -> (tempfile::TempDir, CaptureCommitManifest) {
         let dir = tempfile::tempdir().unwrap();
         let session = SessionId::new("s-replay-test").unwrap();
         let mut recording = StreamingRecording::create(dir.path(), session.clone()).unwrap();
-        let mut samples = vec![0; stream::chunk_samples() * 2];
+        let mut samples = vec![0; whole_chunks * stream::chunk_samples() * 2];
         samples.extend_from_slice(&i16::MIN.to_le_bytes());
         samples.extend_from_slice(&16384i16.to_le_bytes());
         recording.append_pcm16(&samples).unwrap();
@@ -240,12 +260,18 @@ mod tests {
 
     #[test]
     fn replay_keeps_the_tail_and_leaves_saved_files_unchanged() {
-        let (dir, manifest) = recording();
+        let (dir, manifest) = recording(1);
         let mut chunks = vec![];
-        feed_recording(dir.path(), &manifest, &|| false, |chunk| {
-            chunks.push(chunk.to_vec())
-        })
+        let mut progress = vec![];
+        feed_recording(
+            dir.path(),
+            &manifest,
+            &|| false,
+            |chunk| chunks.push(chunk.to_vec()),
+            |percent| progress.push(percent),
+        )
         .unwrap();
+        assert_eq!(progress, [0, 99, 100]);
         assert_eq!(
             chunks,
             vec![vec![0.; stream::chunk_samples()], vec![-1., 0.5]]
@@ -256,22 +282,58 @@ mod tests {
     }
 
     #[test]
+    fn replay_progress_is_bounded_for_short_and_long_recordings() {
+        for chunks in [0, 125] {
+            let (dir, manifest) = recording(chunks);
+            let mut progress = Vec::new();
+            feed_recording(
+                dir.path(),
+                &manifest,
+                &|| false,
+                |_| {},
+                |percent| progress.push(percent),
+            )
+            .unwrap();
+            if chunks == 0 {
+                assert_eq!(progress, [0, 100]);
+            } else {
+                assert_eq!(progress, (0..=100).collect::<Vec<_>>());
+            }
+        }
+    }
+
+    #[test]
     fn replay_stops_between_chunks_and_rejects_edited_audio() {
-        let (dir, manifest) = recording();
+        let (dir, manifest) = recording(1);
         let calls = Cell::new(0);
-        let result = feed_recording(dir.path(), &manifest, &|| calls.get() > 0, |_| {
-            calls.set(calls.get() + 1)
-        });
+        let mut progress = vec![];
+        let result = feed_recording(
+            dir.path(),
+            &manifest,
+            &|| calls.get() > 0,
+            |_| calls.set(calls.get() + 1),
+            |percent| progress.push(percent),
+        );
         assert_eq!(result.unwrap_err(), STOPPED);
+        assert_eq!(progress, [0, 99]);
+        progress.clear();
         assert_eq!(calls.get(), 1);
         let wav = dir.path().join(&manifest.audio_file);
         let mut bytes = fs::read(&wav).unwrap();
         *bytes.last_mut().unwrap() ^= 1;
         fs::write(wav, bytes).unwrap();
         assert_eq!(
-            feed_recording(dir.path(), &manifest, &|| false, |_| {}).unwrap_err(),
+            feed_recording(
+                dir.path(),
+                &manifest,
+                &|| false,
+                |_| {},
+                |percent| progress.push(percent)
+            )
+            .unwrap_err(),
             CHANGED
         );
+        assert_eq!(progress, [0, 99]);
     }
 
     #[test]

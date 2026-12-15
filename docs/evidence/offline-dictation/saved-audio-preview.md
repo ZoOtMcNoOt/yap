@@ -8,6 +8,16 @@ Choose **Transcribe on this device…** from the saved recording’s menu. Check
 
 Read the preview or choose **Copy transcript** before closing it. The preview is temporary. It does not update Paste Last, save an alternate transcript, change an accepted correction or replace any source file. The action is for saved live dictations with audio alone or a warning. Imported media, meetings and uncommitted partial files have separate workflows.
 
+## Progress and keyboard access
+
+During two Linux runs the user waited 17.6 and 27.5 seconds under the same “Transcribing saved audio…” message. Home now distinguishes preparation, processing the recording and finishing the transcript. Cancel and Escape stay available throughout. The percentage measures how much PCM the local recognizer has accepted. It cannot predict how long model loading or the final decode will take.
+
+[VEED](https://mobbin.com/screens/b939067f-f2ee-4d55-a80a-3e92b52c18d4?utm_source=chatgpt&utm_medium=ai-assistant&utm_source_platform=mcp) keeps Cancel visible during transcript processing. [Synthesia](https://mobbin.com/screens/c87e9578-a8d1-4f44-b08d-4f2839f1df3e?utm_source=chatgpt&utm_medium=ai-assistant&utm_source_platform=mcp) shows a progress bar with a time estimate. Yap keeps the recording and language visible beside the measured percentage. The [request channel](../../../desktop/src-tauri/src/commands/replay.rs) sends at most 101 numbers and never sends unverified text. Finishing begins after all input bytes match the recording digest. Only a successful, still-active request can show a preview.
+
+In the [first Mac trial](https://github.com/ZoOtMcNoOt/yap/actions/runs/49538364769/job/152520757427), accessibility activation reported success twice without exposing the transcription action. In Chromium, a click delivered without pointer-down or key-down reproduced the closed menu. History now handles this form of activation. Check it with VoiceOver on an installed Mac before claiming screen reader support.
+
+The Linux native tests checked a two-frame input, a final partial chunk and a recording spanning 125 full chunks. Changed or cancelled input never reached the finishing signal. Six focused Chromium checks passed at 640 × 480, including Escape during finalization, a late progress update, a disabled model and explicit Copy. The browser tests simulated the channel. For an end-to-end check, open a saved recording, observe the percentage advance, then verify the final words and the original three files as below.
+
 ## Repeat the check
 
 1. Use a disposable profile with the verified Nemotron 3.5 0.6B 1120 ms INT8 model, en-US and the three files from the preloaded audio-only run. Keep independent copies of the WAV, sidecar and commit manifest. Block external networking. Start the desktop app with Home showing one saved recording.

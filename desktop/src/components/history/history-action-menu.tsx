@@ -78,7 +78,12 @@ export const HistoryActionMenu = memo(function HistoryActionMenu({
             data-history-actions
             data-history-result={isPrimaryAction ? "" : undefined}
             ref={menuTrigger}
-            onClick={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              // Radix handles pointer-down and keyboard activation. Assistive
+              // technology can send only a click, with no preceding pointer.
+              if (event.detail === 0) setMenuOpen(open => !open);
+            }}
             size="icon-xs"
             type="button"
             variant="ghost"

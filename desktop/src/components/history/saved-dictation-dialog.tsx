@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,8 @@ export function SavedDictationDialog({ name, sessionId, onClose, trigger }: {
 }) {
   const [source, setSource] = useState<Source>();
   const [error, setError] = useState<string>();
-  const [running, setRunning] = useState(false);
+  const [progress, setProgress] = useState<"preparing" | number>();
+  const running = progress !== undefined;
   const [text, setText] = useState<string>();
   const [copied, setCopied] = useState(false);
   const active = useRef<number | null>(null);
@@ -37,11 +38,14 @@ export function SavedDictationDialog({ name, sessionId, onClose, trigger }: {
     if (!source || active.current !== null) return;
     const requestId = crypto.getRandomValues(new Uint32Array(1))[0] || 1;
     active.current = requestId;
-    setRunning(true);
+    setProgress("preparing");
     setError(undefined);
     try {
+      const channel = new Channel<number>(percent => {
+        if (active.current === requestId) setProgress(percent);
+      });
       const result = await invoke<string>("transcribe_saved_dictation", {
-        expectedFingerprint: source.fingerprint, language: source.language, requestId, sessionId,
+        expected: source, requestId, sessionId, progress: channel,
       });
       if (active.current === requestId) setText(result);
     } catch (reason) {
@@ -49,7 +53,7 @@ export function SavedDictationDialog({ name, sessionId, onClose, trigger }: {
     } finally {
       if (active.current === requestId) {
         active.current = null;
-        setRunning(false);
+        setProgress(undefined);
       }
     }
   }
@@ -66,6 +70,12 @@ export function SavedDictationDialog({ name, sessionId, onClose, trigger }: {
     }
   }
 
+  const processing = typeof progress === "number" && progress < 100;
+  const status = progress === "preparing" ? "Preparing on-device dictation…"
+    : processing ? "Transcribing saved audio…"
+    : progress === 100 ? "Finishing transcript…"
+    : copied ? "Transcript copied"
+    : !source && !error ? "Checking recording…" : null;
   return (
     <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
       <DialogContent returnFocusTo={trigger} showCloseButton={false} className="max-h-[90dvh] overflow-y-auto p-4 sm:p-6">
@@ -81,8 +91,12 @@ export function SavedDictationDialog({ name, sessionId, onClose, trigger }: {
         </p>
         {text && <textarea aria-label="Transcript preview" readOnly value={text} className="h-36 w-full resize-y rounded-md border bg-background p-3 text-sm" />}
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        <div role="status" className="empty:hidden text-sm">
-          {running ? "Transcribing saved audio…" : copied ? "Transcript copied" : !source && !error ? "Checking recording…" : null}
+        <div className={status ? "grid grid-cols-[1fr_auto] gap-2 text-sm" : "sr-only"}>
+          <span role="status">{status}</span>
+          {processing && <>
+            <span className="tabular-nums" aria-hidden>{progress}%</span>
+            <progress aria-label="Saved audio processed" className="col-span-2 h-1.5 w-full appearance-none overflow-hidden rounded-full bg-border accent-primary [&::-webkit-progress-bar]:bg-border [&::-webkit-progress-value]:bg-primary" max={100} value={progress} />
+          </>}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{text || (!source && error) ? "Close" : "Cancel"}</Button>

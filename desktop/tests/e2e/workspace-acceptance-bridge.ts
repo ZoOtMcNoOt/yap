@@ -44,6 +44,7 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
     let releaseRepair: (() => void) | undefined;
     const repairGate = options.holdRepair ? new Promise<void>(resolve => { releaseRepair = resolve; }) : null;
     let finishCancelledRepair: (() => void) | undefined;
+    let progress: { onmessage: (percent: number) => void } | undefined;
     let releaseReplay: (() => void) | undefined;
     let installs = 0;
     let releaseHistory: (() => void) | undefined;
@@ -71,6 +72,7 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
     ];
     Object.assign(globalThis, { __workspaceAcceptance: {
       calls,
+      advanceReplay: (percent: number) => progress?.onmessage(percent),
       holdHistoryRefresh: () => new Promise<void>((started) => {
         historyRead = started;
         historyGate = new Promise<void>((resolve) => { releaseHistory = resolve; });
@@ -191,6 +193,7 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
       }
       if (command === "prepare_saved_dictation") return { language: "en-US", fingerprint: "source-1" };
       if (command === "transcribe_saved_dictation") {
+        progress = (args as { progress: NonNullable<typeof progress> }).progress;
         if (options.replay === "modelMissing") throw "Enable on-device dictation in Settings and try again.";
         if (options.replay === "pending") await new Promise<void>(resolve => { releaseReplay = resolve; });
         return "Words recovered from the selected recording.";
