@@ -722,9 +722,28 @@ function Test-SavedDictation([string]$Stem, [string]$ReferenceText) {
   $button = [Windows.Automation.ControlType]::Button
   $null = Wait-Control "Search past transcripts" ([Windows.Automation.ControlType]::Edit)
   $title = Get-PackageCaptureTitle $Stem $ReferenceFile "Open"
-  Press-FocusedEnter (Wait-Control "Actions for $title" $button)
-  $item = Wait-Control "Transcribe on this device$([char]0x2026)" ([Windows.Automation.ControlType]::MenuItem)
-  Press-FocusedEnter $item
+  # Read the current trigger while the initial catalog settles. Opening the
+  # menu transfers focus to its first item, so select Transcribe by keyboard.
+  Wait-FindState "focus on the saved recording actions" {
+    $trigger = Find-Control "Actions for $title" $button
+    if (-not (Show-HistoryControl $trigger)) { return $false }
+    if (-not $trigger.Current.HasKeyboardFocus) { $trigger.SetFocus(); return $false }
+    [Windows.Automation.Automation]::Compare($trigger, [Windows.Automation.AutomationElement]::FocusedElement)
+  }
+  [Windows.Forms.SendKeys]::SendWait("{ENTER}")
+  $menuItem = [Windows.Automation.ControlType]::MenuItem
+  $action = "Transcribe on this device$([char]0x2026)"
+  Wait-FindState "the recording menu with Open recording focused" {
+    $first = Find-Control "Open recording" $menuItem
+    $first -and $first.Current.HasKeyboardFocus -and (Find-Control $action $menuItem)
+  }
+  [Windows.Forms.SendKeys]::SendWait("t")
+  Wait-FindState "keyboard selection of Transcribe on this device" {
+    $item = Find-Control $action $menuItem
+    $item -and $item.Current.HasKeyboardFocus -and
+      [Windows.Automation.Automation]::Compare($item, [Windows.Automation.AutomationElement]::FocusedElement)
+  }
+  [Windows.Forms.SendKeys]::SendWait("{ENTER}")
   $null = Wait-Control "$title $([char]0x00b7) en-US" ([Windows.Automation.ControlType]::Text)
   $before = [HistoryDesktop]::GetClipboardSequenceNumber()
   Press-Button "Transcribe"
