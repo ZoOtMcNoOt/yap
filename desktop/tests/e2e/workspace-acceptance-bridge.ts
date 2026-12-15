@@ -7,9 +7,10 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
   historyBlocked?: boolean;
   maintenance?: boolean;
   settingsFailOnce?: boolean;
-  identityProblem?: "unavailable" | "delayed" | "noProvider";
+  identityProblem?: "unavailable" | "delayed" | "noProvider" | "savedWithoutProvider" | "changedAccount" | "savedUnavailableProvider";
   retainFirstSignOut?: boolean;
-  modelLifecycle?: boolean;
+  modelLifecycle?: "missing" | "damaged" | "installed";
+  holdRepair?: boolean;
 } = {}) {
   await installRecordingJourneyBridge(page, "complete");
   await page.addInitScript((options) => {
@@ -29,8 +30,19 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
     let releaseIdentity: (() => void) | undefined;
     let retainFirstSignOut = options.retainFirstSignOut;
     let identityProblem = options.identityProblem;
+    let savedSignInGeneration: number | null = 7;
     const identityGate = new Promise<void>((resolve) => { releaseIdentity = resolve; });
-    let modelStatus = options.modelLifecycle ? "missing" : "ready";
+    let modelStatus = options.modelLifecycle === "damaged" ? "corrupted" : options.modelLifecycle === "missing" ? "missing" : "ready";
+    const modelView = () => ({
+      id: "nemotron-3.5-asr-streaming-0.6b-1120ms-int8", label: "Nemotron", modelsDir: "C:\\Yap\\models",
+      status: modelStatus, progressPercent: modelStatus === "downloading" ? 20 : null,
+    });
+    const nativeEvents = (globalThis as unknown as { __recordingJourney: { emitNativeEvent(name: string, value: unknown): void } }).__recordingJourney;
+    let releaseModelRead: (() => void) | undefined;
+    let holdModelRead = false;
+    let releaseRepair: (() => void) | undefined;
+    const repairGate = options.holdRepair ? new Promise<void>(resolve => { releaseRepair = resolve; }) : null;
+    let finishCancelledRepair: (() => void) | undefined;
     let installs = 0;
     let releaseHistory: (() => void) | undefined;
     let historyRead: (() => void) | undefined;
@@ -61,13 +73,22 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
         (globalThis as unknown as { __recordingJourney: { emitNativeEvent: (event: string, payload: unknown) => void } }).__recordingJourney.emitNativeEvent("recording-jobs-changed", null);
       }),
       releaseHistory: () => releaseHistory?.(),
+      releaseRepair: () => releaseRepair?.(),
+      holdNextModelRead: () => { holdModelRead = true; },
+      modelReadPending: () => Boolean(releaseModelRead),
+      releaseModelRead: () => releaseModelRead?.(),
+      damageModel: () => {
+        modelStatus = "corrupted";
+        nativeEvents.emitNativeEvent("fallback-model-status", modelView());
+      },
       setHistoryFails: (fails: boolean) => { historyFails = fails; },
+      delayIdentity: () => { identityProblem = "delayed"; },
       restoreIdentity: () => { identityProblem = undefined; releaseIdentity?.(); },
       allowSettingsLoad: () => { settingsLoadFails = false; },
       failModelInstall: () => {
         modelStatus = "error";
         const view = { id: "nemotron-3.5-asr-streaming-0.6b-1120ms-int8", label: "Nemotron", modelsDir: "C:\\Yap\\models", status: modelStatus, message: "Download interrupted. Retry or cancel." };
-        (globalThis as unknown as { __recordingJourney: { emitNativeEvent: (event: string, payload: unknown) => void } }).__recordingJourney.emitNativeEvent("fallback-model-status", view);
+        nativeEvents.emitNativeEvent("fallback-model-status", view);
       },
     } });
     host.__TAURI_INTERNALS__.invoke = async (command, args) => {
@@ -77,9 +98,30 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
         return { ...setup, engineReady: modelStatus === "ready", engineStatus: modelStatus === "ready" ? "Ready" : "Setup", modelInstalled: modelStatus === "ready" };
       }
       if (options.modelLifecycle && ["fallback_model_status", "fallback_model_install", "fallback_model_cancel_install"].includes(command)) {
-        if (command === "fallback_model_install") modelStatus = ++installs === 3 ? "ready" : "downloading";
-        if (command === "fallback_model_cancel_install") modelStatus = "missing";
-        return { id: "nemotron-3.5-asr-streaming-0.6b-1120ms-int8", label: "Nemotron", modelsDir: "C:\\Yap\\models", status: modelStatus, progressPercent: modelStatus === "downloading" ? 20 : null };
+        if (command === "fallback_model_status" && holdModelRead) {
+          holdModelRead = false;
+          const snapshot = modelView();
+          await new Promise<void>(resolve => { releaseModelRead = resolve; });
+          return snapshot;
+        }
+        if (command === "fallback_model_install") {
+          installs++;
+          if (options.modelLifecycle === "installed" || (options.modelLifecycle === "damaged" && installs === 1)) {
+            if (repairGate) await repairGate;
+            throw { code: "MODEL_MISSING", message: "Could not save to /private/model-cache." };
+          }
+          modelStatus = installs === 3 ? "ready" : "downloading";
+          if (options.modelLifecycle === "damaged" && modelStatus === "downloading") {
+            nativeEvents.emitNativeEvent("fallback-model-status", modelView());
+            await new Promise<void>(resolve => { finishCancelledRepair = resolve; });
+            throw { code: "MODEL_INSTALL_CANCELLED", message: "Local fallback install was cancelled." };
+          }
+        }
+        if (command === "fallback_model_cancel_install") {
+          modelStatus = options.modelLifecycle === "damaged" ? "corrupted" : "missing";
+          finishCancelledRepair?.();
+        }
+        return modelView();
       }
       if (command === "history_catalog") {
         const snapshot = structuredClone(sessions);
@@ -99,6 +141,21 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
         return { ...snapshot, state: options.serverState ?? "ready", capabilities: {
           ...snapshot.capabilities, batchJobs: false, jobStatus: false,
         } };
+      }
+      if (identityProblem === "savedWithoutProvider" || identityProblem === "changedAccount" || identityProblem === "savedUnavailableProvider") {
+        if (command === "server_settings") return {
+          schemaVersion: 2, enabled: true, baseUrl: "https://work.example", authentication: {
+            tenantId: "11111111-1111-1111-1111-111111111111", clientId: "22222222-2222-2222-2222-222222222222",
+            apiScope: "api://33333333-3333-3333-3333-333333333333/access_as_user",
+          },
+        };
+        if (command === "sign_out_of_server") savedSignInGeneration = null;
+        if (command === "server_identity_status" || command === "sign_out_of_server") {
+          return { configured: true, providerEnabled: identityProblem !== "savedWithoutProvider", signedIn: false,
+            providerStatusError: identityProblem === "savedUnavailableProvider" && savedSignInGeneration !== null
+              ? "Approved native sign-in provider is unavailable." : undefined,
+            accountChanged: identityProblem === "changedAccount" && savedSignInGeneration !== null, savedSignInGeneration };
+        }
       }
       if (options.identityProblem && (command === "sign_in_to_server" || command === "sign_out_of_server")) {
         const signedIn = command === "sign_in_to_server" || Boolean(retainFirstSignOut);

@@ -95,6 +95,7 @@ pub(crate) fn save_finalized_capture_to_dir_for_test(
         final_text: Some(text.to_string()),
         transcription_degraded: false,
         error: None,
+        delivery: None,
     };
     let segment = crate::live::transcript_segments::FinalizedTranscriptSegment {
         text: text.to_owned(),
@@ -149,9 +150,9 @@ where
     )
     .map_err(|error| format!("Failed to save live transcript: {error}"))?;
 
-    let warning = with_capture_gap_warning(
-        view.transcription_degraded
-            .then_some(TRANSCRIPT_DEGRADED_WARNING.to_string()),
+    let warning = with_capture_warning(
+        None,
+        view.transcription_degraded,
         capture.committed.as_ref(),
     );
     let created_at_ms = unix_millis_now()?;
@@ -219,12 +220,16 @@ where
             recovery_state,
         }));
     };
-    let audio_path = dir.join(&committed.manifest.audio_file);
+    let audio_path = stable_existing_path_string(&dir.join(&committed.manifest.audio_file));
     Ok(Some(SavedLiveSession {
         session_id: capture.session_id.to_string(),
         name,
-        source_path: stable_existing_path_string(&audio_path),
-        output_path,
+        source_path: audio_path.clone(),
+        output_path: if revision_warning.is_some() {
+            audio_path
+        } else {
+            output_path
+        },
         created_at_ms,
         warning: revision_warning.map_or(warning.clone(), |error| {
             combine_warning(
@@ -270,7 +275,7 @@ fn saved_audio_without_transcript(
         source_path: path.clone(),
         output_path: path,
         created_at_ms: unix_millis_now()?,
-        warning: with_capture_gap_warning(Some(warning.into()), capture.committed.as_ref()),
+        warning: with_capture_warning(Some(warning.into()), false, capture.committed.as_ref()),
         capture_commit_path: commit,
         recovery_state,
     })

@@ -165,7 +165,7 @@ describe("Yap live overlay window", () => {
       timeoutMsg: "Enter did not preserve native Start dictating activation",
     });
 
-    await focusOverlayAction("Open scratch", nativeInput.appProcessId);
+    await focusOverlayAction("Open recording library", nativeInput.appProcessId);
     await browser.tauri.switchWindow("live-overlay");
     await browser.tauri.execute(() => {
       const root = document.querySelector('[data-overlay-surface="expanded"]');
@@ -182,7 +182,7 @@ describe("Yap live overlay window", () => {
         ?.getAttribute("data-overlay-surface"),
     }));
     expect(focusedAfterPointerExit).toEqual({
-      ariaLabel: "Open scratch",
+      ariaLabel: "Open recording library",
       surface: "expanded",
     });
     await pressNativeOverlayKey(nativeVirtualKey.space, nativeInput.appProcessId);
@@ -190,7 +190,7 @@ describe("Yap live overlay window", () => {
       core.invoke("plugin:window|is_focused", { label: "main" })), {
       interval: 25,
       timeout: 5_000,
-      timeoutMsg: "Space did not activate Open scratch from the externally focused overlay",
+      timeoutMsg: "Space did not activate Open recording library from the externally focused overlay",
     });
     await browser.tauri.switchWindow("live-overlay");
     await browser.waitUntil(async () => browser.tauri.execute(() =>

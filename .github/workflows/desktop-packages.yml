@@ -5,6 +5,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      model_repair:
+        description: Qualify online Repair in the installed Debian app
+        type: boolean
+        default: false
 
 concurrency:
   group: desktop-packages-${{ github.event.pull_request.number || github.run_id }}
@@ -14,92 +19,171 @@ permissions:
   contents: read
 
 jobs:
-  package:
-    name: ${{ matrix.check_name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: ubuntu-24.04
-            sherpa_platform: linux-x86_64
-            check_name: package (ubuntu-24.04, linux-x86_64)
-          - runner: macos-15
-            sherpa_platform: macos-aarch64
-            check_name: package (macos-15, macos-aarch64)
-          - runner: windows-2025
-            sherpa_platform: windows-x86_64
-            check_name: windows-package
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
-    env:
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_INCREMENTAL: "0"
+  package-inputs:
+    name: Check desktop package inputs
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    outputs:
+      linux: ${{ steps.compare.outputs.linux }}
+      macos: ${{ steps.compare.outputs.macos }}
+      windows: ${{ steps.compare.outputs.windows }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: compare
+        name: Compare package inputs on the PR head and base
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # The default checkout brings in both parents of the proposed merge.
+          compare=(git diff --no-ext-diff --no-renames --no-color --ignore-submodules=none)
+          scope=all
+          if "${compare[@]}" --quiet "$BASE_SHA" "$HEAD_SHA" -- . \
+            ':(exclude,literal)docs/CURRENT-STATUS.md' \
+            ':(exclude,literal)docs/roadmap/ROADMAP.md' \
+            ':(exclude,literal)docs/plans/active/2026-10-02-yap-project-hill-climb.md' \
+            ':(exclude,glob)docs/evidence/**/*.md' \
+            ':(exclude,glob)docs/evidence/offline-dictation/*.csv'; then
+            scope=none
+          elif change=$("${compare[@]}" --name-status "$BASE_SHA" "$HEAD_SHA" --); then
+            # Match a single, modified installed verifier. Multiple records, renames,
+            # additions, removals and shared helpers use the full package workflow.
+            case "$change" in
+              $'M\tverification/test-installed-model-repair.py') scope=linux ;;
+              $'M\tverification/test-macos-saved-history.swift'|\
+              $'M\tverification/test-macos-reopen.swift'|\
+              $'M\tverification/macos-review-controls.swift') scope=macos ;;
+              $'M\tdesktop/tests/scripts/read-installed-history.ps1'|\
+              $'M\tverification/windows-review-controls.ps1'|\
+              $'M\tverification/windows-first-run-controls.ps1'|\
+              $'M\tverification/windows-installed-brand.ps1') scope=windows ;;
+            esac
+          fi
+          echo "Desktop package scope for this PR is $scope."
+          for platform in linux macos windows; do
+            if [[ $scope == all || $scope == "$platform" ]]; then
+              echo "$platform=true"
+            else
+              echo "$platform=false"
+            fi
+          done >> "$GITHUB_OUTPUT"
+
+  linux:
+    needs: package-inputs
+    if: ${{ !cancelled() && (needs.package-inputs.result != 'success' || needs.package-inputs.outputs.linux != 'false') }}
+    name: ${{ matrix.check_name }}
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        include:
+          - suite: linux-package
+            sherpa_platform: linux-x86_64
+            check_name: package (ubuntu-24.04, linux-x86_64)
+    timeout-minutes: 60
+    env: &build-env
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+    steps: &smoke-steps
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+          # The stock package builders compare the exact PR or main push revisions.
+          fetch-depth: ${{ github.event_name != 'workflow_dispatch' && (github.job == 'linux' || github.job == 'mac-stock' || github.job == 'windows') && '0' || '1' }}
+          filter: ${{ github.event_name != 'workflow_dispatch' && (github.job == 'linux' || github.job == 'mac-stock' || github.job == 'windows') && 'blob:none' || '' }}
+      - &review-scope
+        name: Select installed package checks
+        if: github.job == 'linux' || github.job == 'mac-stock' || github.job == 'windows'
+        id: review-scope
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          MODEL_REPAIR_REQUESTED: ${{ inputs.model_repair || false }}
+          BEFORE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: bash verification/installed-package-scope.sh
+      - if: matrix.suite != 'native-tests'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           version: 12.25.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - if: matrix.suite != 'native-tests'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
           package-manager-cache: false
-      - name: Prepare the virtual CoreAudio input for installed dictation
-        if: runner.os == 'macOS'
-        run: bash verification/setup-macos-loopback.sh
       - name: Install Linux desktop dependencies
         if: runner.os == 'Linux'
         run: |
+          # Some hosted EC2 mirrors take minutes to deliver WebKit. Prefer the
+          # runner's Canonical mirrors there and keep the regional mirror as fallback.
+          if [[ -f /etc/apt/apt-mirrors.txt ]]; then
+            sudo sed -i -E '/\.ec2\.archive\.ubuntu\.com\//s/priority:1$/priority:4/' /etc/apt/apt-mirrors.txt
+          fi
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev libasound2-dev librsvg2-dev
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev libasound2-dev librsvg2-dev
       - name: Verify native speech runtime archive
-        if: runner.os != 'Windows'
         env:
           SHERPA_PLATFORM: ${{ matrix.sherpa_platform }}
         run: |
           python3 verification/stage-desktop-speech-runtime.py "$SHERPA_PLATFORM" "$RUNNER_TEMP"
           echo "SHERPA_ONNX_ARCHIVE_DIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
-      - name: Stage verified Windows speech runtime
-        if: runner.os == 'Windows'
-        run: |
-          python verification/stage-desktop-speech-runtime.py ${{ matrix.sherpa_platform }} "$env:RUNNER_TEMP"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          "SHERPA_ONNX_ARCHIVE_DIR=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
       - name: Build native desktop package
-        if: runner.os != 'Windows'
+        if: matrix.suite != 'native-tests'
         working-directory: desktop/src-tauri
         run: |
           rustup show active-toolchain
           pnpm --dir .. install --frozen-lockfile
-          pnpm --dir .. tauri build --debug --ci -- --locked
+          if [[ "${{ matrix.suite }}" == mac-dictation ]]; then
+            (
+              bash ../../verification/setup-macos-loopback.sh &&
+              swiftc ../../verification/test-macos-saved-history.swift -o "$RUNNER_TEMP/dictation-controls"
+            ) &
+            audio_setup=$!
+            nice -n 10 python3 ../../verification/test-desktop-dictation.py --prepare-installed-model "$RUNNER_TEMP/installed-dictation" &
+            model=$!
+            pnpm --dir .. tauri build --debug --ci -- --locked --example nemotron_profile
+            wait "$audio_setup"
+            wait "$model"
+            YAP_MODELS_DIR="$RUNNER_TEMP/installed-dictation/models" YAP_APP_DATA_DIR="$RUNNER_TEMP/dictation-verify" \
+              ./target/debug/examples/nemotron_profile --verify-model
+          else
+            pnpm --dir .. tauri build --debug --ci -- --locked
+          fi
       - name: Verify native dictation, recording imports, review exports and correction recovery
-        if: runner.os != 'Windows'
+        if: runner.os == 'Linux' || matrix.suite == 'native-tests'
         working-directory: desktop/src-tauri
         run: |
           set -o pipefail
-          for suite in jobs::remote::decode::tests::pcm16:: audio::capture::tests:: live::recordings::tests::recovery:: stt::nemotron::tests::loading:: live::recordings::tests::transcripts:: live::state::tests::lifecycle:: knowledge_connections::review_export::tests:: transcript_correction::revision::restore::tests:: transcript_correction::timing::tests::; do
+          for suite in jobs::remote::decode::tests::pcm16:: audio::capture::tests:: live::recordings::tests::recovery:: stt::nemotron::tests::loading:: live::recordings::tests::transcripts:: live::state::tests::lifecycle:: knowledge_connections::review_export::tests:: transcript_correction::revision::restore::tests:: transcript_correction::timing::tests:: server_connector::native_access_token_provider::tests:: server_connector::desktop::identity::tests::; do
             cargo test --locked --lib "$suite" -- --test-threads=1 | tee "$RUNNER_TEMP/native-desktop-tests.log"
             grep -Eq 'test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/native-desktop-tests.log"
           done
       - name: Transcribe the licensed recording with the pinned desktop recognizer
-        if: runner.os != 'Windows'
+        if: runner.os == 'Linux' || matrix.suite == 'native-tests'
+        env:
+          CHECK_MODEL_REPAIR: ${{ steps.review-scope.outputs.model_repair }}
         run: |
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            python3 verification/test-desktop-dictation.py --stage-model-in "$RUNNER_TEMP/installed-dictation"
+          if [[ "$CHECK_MODEL_REPAIR" == true ]]; then
+            python3 verification/test-desktop-dictation.py --keep-verified-model "$RUNNER_TEMP/installed-repair"
           else
             python3 verification/test-desktop-dictation.py
           fi
       - name: Run the linked ONNX dependency regression
+        if: runner.os == 'Linux' || matrix.suite == 'native-tests'
         working-directory: desktop/src-tauri
         shell: bash
-        run: |
+        run: &linked-onnx |
           set -o pipefail
           test_name=stt::ambernet_language_detector::tests::shipped_runtime_classifies_successive_feature_tensors
           cargo test --locked --lib "$test_name" -- --exact | tee "$RUNNER_TEMP/onnx-test.log"
           grep -Fqx "test $test_name ... ok" "$RUNNER_TEMP/onnx-test.log"
       - name: Check installed Debian package
+        env:
+          CHECK_MODEL_REPAIR: ${{ steps.review-scope.outputs.model_repair }}
         if: runner.os == 'Linux'
         run: |
           container=$(docker run -d --init --network bridge \
@@ -116,7 +200,8 @@ jobs:
               test "$(ls /sys/class/net)" = lo
               echo "Only the loopback interface is present for the desktop lifecycle check."
               useradd --create-home yap-smoke
-              test_home=$(runuser -u yap-smoke -- mktemp -d)
+              test_home=/home/yap-smoke/package-test
+              runuser -u yap-smoke -- mkdir -m 700 "$test_home"
               profile="$test_home/.local/share/com.mcnatg1.yap"
               check_launch() {
                 runuser -u yap-smoke -- dbus-run-session -- xvfb-run -a \
@@ -135,23 +220,319 @@ jobs:
               check_launch --recover both
               check_profile verify
             '
+          if [[ "$CHECK_MODEL_REPAIR" == true ]]; then
+            repair_profile_home=/home/yap-smoke/package-test
+            profile="$repair_profile_home/.local/share/com.mcnatg1.yap"
+            docker cp "$RUNNER_TEMP/installed-repair/models" "$container:$profile/"
+            docker exec "$container" chown -R yap-smoke:yap-smoke "$profile/models"
+            model_check() {
+              docker exec "$container" runuser -u yap-smoke -- env HOME="$repair_profile_home" XDG_DATA_HOME="$repair_profile_home/.local/share" \
+                XDG_CONFIG_HOME="$repair_profile_home/.config" NO_AT_BRIDGE=0 GTK_MODULES=gail:atk-bridge \
+                timeout --kill-after=5 120 dbus-run-session -- xvfb-run -a python3 verification/test-installed-model-repair.py "$1"
+            }
+            model_check damage
+            docker network connect bridge "$container"
+            model_check repair
+            docker network disconnect bridge "$container"
+            model_check relaunch
+            docker exec "$container" runuser -u yap-smoke -- python3 verification/package-profile.py verify "$profile"
+          fi
+      - &review-installer
+        name: Identify the stock installer for connection review
+        if: steps.review-scope.outputs.required == 'true'
+        id: installer
+        shell: bash
+        run: |
+          set -eu
+          shopt -s nullglob
+          case "$RUNNER_OS" in
+            macOS) files=(desktop/src-tauri/target/debug/bundle/dmg/*.dmg) ;;
+            Windows) files=(desktop/src-tauri/target/debug/bundle/nsis/*-setup.exe) ;;
+            *) exit 1 ;;
+          esac
+          test "${#files[@]}" = 1
+          test -f "${files[0]}"
+          digest=$(openssl dgst -sha256 -r "${files[0]}")
+          echo "file=${files[0]}" >> "$GITHUB_OUTPUT"
+          echo "sha256=${digest%% *}" >> "$GITHUB_OUTPUT"
+      - &upload-installer
+        name: Share the stock installer with this run's review
+        if: steps.review-scope.outputs.required == 'true'
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: connection-review-${{ runner.os }}-${{ github.event.pull_request.head.sha }}-${{ github.run_attempt }}
+          path: ${{ steps.installer.outputs.file }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
       - name: Install and launch the macOS app after ejecting its disk image
-        if: runner.os == 'macOS'
-        run: bash verification/test-macos-dmg.sh desktop/src-tauri/target/debug/bundle/dmg/*.dmg --live
+        id: stock-install
+        env: &inline-first-run
+          YAP_CHECK_FIRST_RUN: ${{ steps.review-scope.outputs.first_run }}
+        if: matrix.suite == 'mac-package' && steps.review-scope.outputs.required == 'false'
+        run: bash verification/test-macos-dmg.sh desktop/src-tauri/target/debug/bundle/dmg/*.dmg
+      - name: Dictate three times with the installed macOS app
+        if: matrix.suite == 'mac-dictation'
+        run: bash verification/test-macos-dmg.sh desktop/src-tauri/target/debug/bundle/dmg/*.dmg --dictation-only
 
+  mac-stock:
+    needs: package-inputs
+    if: &run-macos-package ${{ !cancelled() && (needs.package-inputs.result != 'success' || needs.package-inputs.outputs.macos != 'false') }}
+    name: Build stock installer (${{ matrix.sherpa_platform }})
+    runs-on: macos-15
+    strategy:
+      matrix:
+        suite: [mac-package]
+        sherpa_platform: [macos-aarch64]
+    timeout-minutes: 60
+    outputs: &review-outputs
+      required: ${{ steps.review-scope.outputs.required }}
+      first-run: ${{ steps.review-scope.outputs.first_run }}
+      inline-install: ${{ steps.stock-install.outcome }}
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      sha256: ${{ steps.installer.outputs.sha256 }}
+    env: *build-env
+    steps: *smoke-steps
+
+  mac:
+    needs: package-inputs
+    if: *run-macos-package
+    name: macOS / ${{ matrix.suite }}
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [mac-dictation, native-tests]
+        sherpa_platform: [macos-aarch64]
+    timeout-minutes: 60
+    env: *build-env
+    steps: *smoke-steps
+
+  windows:
+    needs: package-inputs
+    if: &run-windows-package ${{ !cancelled() && (needs.package-inputs.result != 'success' || needs.package-inputs.outputs.windows != 'false') }}
+    name: Build stock installer (windows-x86_64)
+    outputs: *review-outputs
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env: *build-env
+    steps:
+      - *checkout
+      - *review-scope
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        with:
+          version: 12.25.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Bind pnpm dependency store
+        shell: pwsh
+        run: |
+          & "$env:GITHUB_WORKSPACE\desktop\tests\scripts\bind-pnpm-cache-store.ps1"
+
+      - name: Restore pnpm dependency store
+        id: pnpm-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~\AppData\Local\pnpm\store\v11
+          key: pnpm-store-v11-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/pnpm-lock.yaml') }}
+      - run: pnpm install --frozen-lockfile
+        working-directory: desktop
+      - &windows-runtime
+        name: Stage verified Windows speech runtime
+        run: |
+          python verification/stage-desktop-speech-runtime.py windows-x86_64 "$env:RUNNER_TEMP"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "SHERPA_ONNX_ARCHIVE_DIR=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld.exe" >> $env:GITHUB_ENV
       - name: Build Windows NSIS debug package
-        if: runner.os == 'Windows'
         working-directory: desktop
         run: |
-          pnpm install --frozen-lockfile
+          $config = Join-Path $env:RUNNER_TEMP smoke-compression.json
+          '{"bundle":{"windows":{"nsis":{"compression":"zlib"}}}}' | Set-Content $config
+          pnpm tauri build --debug --ci --bundles nsis --config $config -- --locked
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          pnpm tauri build --debug --ci --bundles nsis -- --locked
+          Get-ChildItem src-tauri/target/debug/bundle/nsis/*.exe | Select-Object Name,Length
+      - *review-installer
+      - *upload-installer
       - name: Inspect available Windows audio endpoints
-        if: runner.os == 'Windows'
-        run: |
+        if: steps.review-scope.outputs.required == 'false'
+        run: &windows-audio-inspection |
           $devices = @(Get-CimInstance Win32_PnPEntity -Filter "PNPClass = 'AudioEndpoint'" -ErrorAction Stop | Where-Object Present)
           if ($devices.Count) { $devices | Format-Table Status, FriendlyName } else { Write-Host "No present Windows audio endpoints." }
       - name: Reinstall the stock Windows package and reopen saved History offline
-        if: runner.os == 'Windows'
+        id: stock-install
+        env: *inline-first-run
+        if: steps.review-scope.outputs.required == 'false'
         working-directory: desktop
         run: ./tests/scripts/smoke-nsis.ps1 -BundleDirectory ./src-tauri/target/debug/bundle/nsis -CheckOfflineHistory
+
+  # Each builder publishes an installer or completes the stock install in place.
+  # The named stock checks need another macOS or Windows runner only for a shared installer.
+  stock-macos:
+    name: macOS / mac-package
+    needs: [package-inputs, mac-stock]
+    if: *run-macos-package
+    runs-on: &stock-macos-runner ${{ needs.mac-stock.result == 'success' && needs.mac-stock.outputs.required == 'true' && 'macos-15' || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    env: &mac-package-result
+      BUILDER_RESULT: ${{ needs.mac-stock.result }}
+      INLINE_INSTALL: ${{ needs.mac-stock.outputs.inline-install }}
+      SHARED: ${{ needs.mac-stock.outputs.required }}
+      INSTALLER_ID: ${{ needs.mac-stock.outputs.artifact-id }}
+      INSTALLER_SHA256: ${{ needs.mac-stock.outputs.sha256 }}
+    steps:
+      - &require-package
+        name: Require the successful stock install or its immutable installer
+        shell: bash
+        run: |
+          set -eu
+          test "$BUILDER_RESULT" = success
+          case "$SHARED/$INLINE_INSTALL" in
+            false/success)
+              test -z "$INSTALLER_ID$INSTALLER_SHA256"
+              echo "The stock installer passed its install checks on the build runner."
+              ;;
+            true/skipped)
+              test "$GITHUB_EVENT_NAME" = pull_request
+              [[ "$INSTALLER_ID" =~ ^[0-9]+$ && "$INSTALLER_SHA256" =~ ^[0-9a-f]{64}$ ]]
+              ;;
+            *) echo "Missing or inconsistent stock install result." >&2; exit 1 ;;
+          esac
+      - &consumer-checkout
+        if: env.SHARED == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - &bind-review
+        name: Verify the installer consumer's checkout
+        if: env.SHARED == 'true'
+        shell: bash
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+      - &download-installer
+        name: Download the immutable installer from this run
+        if: env.SHARED == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ env.INSTALLER_ID }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/connection-review
+          digest-mismatch: error
+      - &verify-dmg
+        name: Verify the stock macOS disk image
+        if: env.SHARED == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          files=("$RUNNER_TEMP"/connection-review/*.dmg)
+          test "${#files[@]}" = 1
+          actual=$(shasum -a 256 "${files[0]}")
+          test "${actual%% *}" = "$INSTALLER_SHA256"
+      - name: Install and launch the macOS app after ejecting its disk image
+        env:
+          YAP_CHECK_FIRST_RUN: ${{ needs.mac-stock.outputs.first-run }}
+        if: env.SHARED == 'true'
+        run: bash verification/test-macos-dmg.sh "$RUNNER_TEMP"/connection-review/*.dmg
+
+  stock-windows:
+    name: Windows / windows-package
+    needs: [package-inputs, windows]
+    if: *run-windows-package
+    runs-on: &stock-windows-runner ${{ needs.windows.result == 'success' && needs.windows.outputs.required == 'true' && 'windows-2025' || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    env: &windows-package-result
+      BUILDER_RESULT: ${{ needs.windows.result }}
+      INLINE_INSTALL: ${{ needs.windows.outputs.inline-install }}
+      SHARED: ${{ needs.windows.outputs.required }}
+      INSTALLER_ID: ${{ needs.windows.outputs.artifact-id }}
+      INSTALLER_SHA256: ${{ needs.windows.outputs.sha256 }}
+    steps:
+      - *require-package
+      - *consumer-checkout
+      - *bind-review
+      - *download-installer
+      - name: Inspect available Windows audio endpoints
+        if: env.SHARED == 'true'
+        run: *windows-audio-inspection
+      - name: Reinstall the stock Windows package and reopen saved History offline
+        env:
+          YAP_CHECK_FIRST_RUN: ${{ needs.windows.outputs.first-run }}
+        if: env.SHARED == 'true'
+        working-directory: desktop
+        run: ./tests/scripts/smoke-nsis.ps1 -BundleDirectory "$env:RUNNER_TEMP/connection-review" -ExpectedInstallerSha256 $env:INSTALLER_SHA256 -CheckOfflineHistory
+
+  review-macos:
+    name: review (macos-15, dmg, macos-aarch64, python3)
+    needs: [package-inputs, mac-stock]
+    if: ${{ github.event_name == 'pull_request' && !cancelled() && (needs.package-inputs.result != 'success' || needs.package-inputs.outputs.macos != 'false') && needs.mac-stock.outputs.required != 'false' }}
+    runs-on: *stock-macos-runner
+    timeout-minutes: 15
+    env: *mac-package-result
+    steps:
+      - *require-package
+      - *consumer-checkout
+      - *bind-review
+      - *download-installer
+      - *verify-dmg
+      - name: Exercise the installed macOS app
+        run: bash verification/test-macos-dmg.sh "$RUNNER_TEMP"/connection-review/*.dmg --connection-review
+
+  review-windows:
+    name: review (windows-2025, nsis, windows-x86_64, python)
+    needs: [package-inputs, windows]
+    if: ${{ github.event_name == 'pull_request' && !cancelled() && (needs.package-inputs.result != 'success' || needs.package-inputs.outputs.windows != 'false') && needs.windows.outputs.required != 'false' }}
+    runs-on: *stock-windows-runner
+    timeout-minutes: 15
+    env: *windows-package-result
+    steps:
+      - *require-package
+      - *consumer-checkout
+      - *bind-review
+      - *download-installer
+      - name: Exercise the installed Windows app
+        working-directory: desktop
+        run: ./tests/scripts/smoke-nsis.ps1 -BundleDirectory "$env:RUNNER_TEMP/connection-review" -ExpectedInstallerSha256 $env:INSTALLER_SHA256 -CheckConnectionReview
+
+  windows-native:
+    needs: package-inputs
+    if: *run-windows-package
+    name: Windows / native-tests
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env: *build-env
+    steps:
+      - *checkout
+      - *windows-runtime
+      - name: Run the linked ONNX dependency regression
+        working-directory: desktop/src-tauri
+        shell: bash
+        run: *linked-onnx
+
+  mac-result:
+    name: package (macos-15, macos-aarch64)
+    needs: [package-inputs, stock-macos, mac]
+    if: ${{ always() && (needs.package-inputs.result != 'success' || needs.package-inputs.outputs.macos != 'false') }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require macOS package, dictation and native tests
+        env:
+          STOCK_RESULT: ${{ needs.stock-macos.result }}
+          SMOKE_RESULT: ${{ needs.mac.result }}
+        run: test "$STOCK_RESULT" = success && test "$SMOKE_RESULT" = success
+
+  windows-result:
+    name: windows-package
+    needs: [package-inputs, stock-windows, windows-native]
+    if: ${{ always() && (needs.package-inputs.result != 'success' || needs.package-inputs.outputs.windows != 'false') }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require Windows package and native tests
+        env:
+          INSTALLER: ${{ needs.stock-windows.result }}
+          NATIVE: ${{ needs.windows-native.result }}
+        run: test "$INSTALLER" = success && test "$NATIVE" = success

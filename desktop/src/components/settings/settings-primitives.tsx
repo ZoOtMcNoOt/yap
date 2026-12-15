@@ -49,6 +49,7 @@ export function SettingsRow({
   detail,
   error,
   errorId,
+  id,
   label,
   liveStatus = false,
   value,
@@ -58,12 +59,14 @@ export function SettingsRow({
   detail?: string;
   error?: string;
   errorId?: string;
+  id?: string;
   label: string;
   liveStatus?: boolean;
   value: string;
 }) {
   return (
-    <div className="grid grid-cols-1 gap-4 border-b py-5 first:pt-0 last:border-b-0 last:pb-0 @xl/settings-group:grid-cols-[minmax(0,1fr)_minmax(260px,360px)]">
+    <div id={id} role={id ? "group" : undefined} aria-label={id ? label : undefined} tabIndex={id ? -1 : undefined}
+      className="grid grid-cols-1 gap-4 border-b py-5 first:pt-0 last:border-b-0 last:pb-0 @xl/settings-group:grid-cols-[minmax(0,1fr)_minmax(260px,360px)]">
       <div className="min-w-0 text-pretty">
         <div className="font-medium">{label}</div>
         <div
@@ -73,7 +76,7 @@ export function SettingsRow({
         >
           <div className="mt-1 break-words text-sm text-foreground/80">{value}</div>
           {detail
-            ? <div className="mt-1 break-words text-xs text-muted-foreground">{detail}</div>
+            ? <div id={id ? `${id}-detail` : undefined} className="mt-1 break-words text-xs text-muted-foreground">{detail}</div>
             : null}
         </div>
         {error ? (

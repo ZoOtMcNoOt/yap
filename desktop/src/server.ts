@@ -22,6 +22,9 @@ export type ServerIdentityStatus = {
   configured: boolean;
   providerEnabled: boolean;
   signedIn: boolean;
+  savedSignInGeneration: number | null;
+  accountChanged: boolean;
+  providerStatusError?: string;
 };
 
 export type ServerCapabilities = {
@@ -90,15 +93,9 @@ export function serverCanRouteImportedRecording(
   snapshot: ServerConnectionSnapshot | null | undefined,
 ) {
   return (
-    snapshot?.state === "ready" && snapshot.capabilities?.batchJobs === true
-  );
-}
-
-export function serverCanRouteLive(
-  snapshot: ServerConnectionSnapshot | null | undefined,
-) {
-  return (
-    snapshot?.state === "ready" && snapshot.capabilities?.liveStreaming === true
+    snapshot?.state === "ready" &&
+    snapshot.capabilities?.batchJobs === true &&
+    snapshot.capabilities.jobStatus === true
   );
 }
 
@@ -162,12 +159,14 @@ export function serverIdentityStatus(): Promise<ServerIdentityStatus> {
   return invoke<ServerIdentityStatus>("server_identity_status");
 }
 
-export function signInToServer(): Promise<ServerIdentityStatus> {
-  return invoke<ServerIdentityStatus>("sign_in_to_server");
+export function signInToServer(settings: ServerSettings): Promise<ServerIdentityStatus> {
+  return invoke<ServerIdentityStatus>("sign_in_to_server", { settings });
 }
 
-export function signOutOfServer(): Promise<ServerIdentityStatus> {
-  return invoke<ServerIdentityStatus>("sign_out_of_server");
+export function signOutOfServer(savedSignIn?: { settings: ServerSettings; generation: number }): Promise<ServerIdentityStatus> {
+  return savedSignIn
+    ? invoke<ServerIdentityStatus>("sign_out_of_server", { savedSignIn })
+    : invoke<ServerIdentityStatus>("sign_out_of_server");
 }
 
 export async function testServerConnection(): Promise<ServerConnectionState> {

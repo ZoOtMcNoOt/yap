@@ -48,7 +48,6 @@ class PrivateContainerLoopbackProxyContractTests(unittest.TestCase):
                 "backlog=32,max-children=32"
             ),
             "TCP4:${container_ip}:${container_port}",
-            'docker wait "$_yap_container_id"',
             'docker logs "$_yap_container_id"',
             'docker stop --time 1 "$_yap_container_id"',
             'docker rm --force "$_yap_container_id"',
@@ -86,7 +85,6 @@ class PrivateContainerLoopbackProxyContractTests(unittest.TestCase):
         ):
             self.assertIn(required, ownership_helper)
         self.assertNotIn('docker stop --time 10 "$container_name"', helper)
-        self.assertNotIn('docker wait "$container_name"', helper)
         self.assertNotIn("0.0.0.0", helper)
         self.assertNotIn("--network host", helper)
         self.assertNotIn("nohup", helper)

@@ -1,6 +1,6 @@
 import { useRequestLifecycle } from "@/hooks/use-request-lifecycle";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 
 import {
   analystAnswerIsActive,
@@ -13,35 +13,30 @@ import {
 const maximumResults = 3;
 
 export function analystStatusLine({
-  available,
   starting,
   view,
 }: {
-  available: boolean;
   starting: boolean;
   view?: AnalystAnswerJobView;
 }) {
-  if (starting) return "Submitting a permission-safe question…";
-  if (!available && !view) {
-    return "Connect to your organization server with Analyst enabled.";
-  }
+  if (starting) return "Sending your question…";
   switch (view?.status) {
     case "queued":
-      return "Waiting for the shared cited-answer route…";
+      return "Your question is queued.";
     case "running":
-      return "Building an answer only from current authorized evidence…";
+      return "Looking for supporting passages…";
     case "cancellation-requested":
-      return "Waiting for cancellation acknowledgement…";
+      return "Cancelling your question…";
     case "complete":
-      return "A permission-safe cited answer is ready.";
+      return "Answer ready.";
     case "evidence-unavailable":
-      return "No permission-safe cited answer is available for that question.";
+      return "No sources available to answer this question.";
     case "cancelled":
-      return "Cited-answer request cancelled.";
+      return "Question cancelled.";
     case "failed":
-      return "The organization cited-answer request could not complete.";
+      return "Your question could not be completed.";
     default:
-      return "Ask a question and receive only server-derived, source-cited text.";
+      return "";
   }
 }
 
@@ -62,10 +57,10 @@ export function useAnalystAnswer({
   authorityRevision: string;
 }) {
   const [question, setQuestion] = useState("");
-  const lastSubmittedQuestionRef = useRef("");
+  const [submittedQuestion, setSubmittedQuestion] = useState("");
   const resetDraft = useCallback(() => {
     setQuestion("");
-    lastSubmittedQuestionRef.current = "";
+    setSubmittedQuestion("");
   }, []);
   const {
     active,
@@ -92,7 +87,7 @@ export function useAnalystAnswer({
       const normalized = requestedQuestion.trim();
       if (!current || !validQuestion(normalized)) return;
       await submitRequest(() => {
-        lastSubmittedQuestionRef.current = normalized;
+        setSubmittedQuestion(normalized);
         return startAnalystAnswer(
           normalized,
           maximumResults,
@@ -106,13 +101,18 @@ export function useAnalystAnswer({
 
   const run = useCallback(() => submit(question), [question, submit]);
   const retry = useCallback(
-    () => submit(lastSubmittedQuestionRef.current || question),
-    [question, submit],
+    () => submit(submittedQuestion),
+    [submittedQuestion, submit],
   );
 
+  const hasRequest = current && Boolean(starting || view || error);
+  const previousQuestion = hasRequest && submittedQuestion !== question.trim() ? submittedQuestion : "";
+  const retryCurrent = hasRequest && !previousQuestion &&
+    (Boolean(error) || (view !== undefined && view.status !== "complete"));
+
   const statusLine = cancelling
-    ? "Waiting for cancellation acknowledgement…"
-    : analystStatusLine({ available, starting, view });
+    ? "Cancelling your question…"
+    : analystStatusLine({ starting, view });
 
   return {
     active,
@@ -121,7 +121,9 @@ export function useAnalystAnswer({
     canRun: current && validQuestion(question) && !active,
     cancel,
     error,
+    previousQuestion,
     question: ownsDraft ? question : "",
+    retryCurrent,
     retry,
     run,
     setQuestion,

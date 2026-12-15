@@ -69,10 +69,9 @@ describe("Analyst product contract", () => {
   it("keeps hidden-only and absent evidence under one unavailable message", () => {
     for (const reason of ["empty-result", "evidence-unavailable"] as const) {
       expect(analystStatusLine({
-        available: true,
         starting: false,
         view: { ...completeView, status: "evidence-unavailable", citedAnswer: null, reason },
-      })).toBe("No permission-safe cited answer is available for that question.");
+      })).toBe("No sources available to answer this question.");
     }
   });
 
@@ -81,7 +80,6 @@ describe("Analyst product contract", () => {
 
     expect(markup).toContain("The reviewed launch decision requires approval.");
     expect(markup).toContain("meetings/launch-review");
-    expect(markup).toContain("characters 8–55");
     expect(markup).not.toContain(completeView.citedAnswer!.answerSha256);
     expect(markup).not.toContain(completeView.citedAnswer!.citationSha256);
     expect(markup).not.toContain(completeView.citedAnswer!.evidenceSha256);

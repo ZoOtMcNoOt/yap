@@ -5,7 +5,10 @@ import os
 from pathlib import Path
 import tempfile
 
-from yap_server.alignment_contract import validate_alignment_payload
+from yap_server.alignment_contract import (
+    validate_alignment_payload,
+    validate_word_timing_authority,
+)
 from yap_server.language_tags import canonical_bcp47
 from yap_server.language_span_contract import (
     validate_language_segment_source_links,
@@ -131,14 +134,20 @@ def validate_result(
         raise WorkerExecutionError(
             "isolated ASR worker alignment is invalid"
         ) from error
-    if (
-        isinstance(alignment, dict)
-        and alignment.get("status") == "available"
-        and (lock.pool_id != "cohere-batch" or job.route.provider_language != "en")
-    ):
-        raise WorkerExecutionError(
-            "isolated ASR worker advertised unsupported alignment"
-        )
+    if alignment["status"] == "available":
+        try:
+            if lock.pool_id != job.route.pool_id:
+                raise ValueError("ASR model pool differs from the frozen route")
+            validate_word_timing_authority(
+                language_bcp47=job.language,
+                model_id=lock.model_id,
+                model_revision=lock.model_revision,
+                route=job.route,
+            )
+        except ValueError as error:
+            raise WorkerExecutionError(
+                "isolated ASR worker advertised unsupported alignment"
+            ) from error
     runtime = payload.get("runtime")
     python_version = runtime.get("pythonVersion") if isinstance(runtime, dict) else None
     if (

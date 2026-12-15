@@ -198,6 +198,7 @@ class IdentityRepositoryTests(unittest.TestCase):
             self.admin,
             self.user.key,
             purpose="matching",
+            expected_epoch=0,
             metadata=metadata,
             administrator_roles=ADMINISTRATOR_ROLES,
         )
@@ -209,6 +210,8 @@ class IdentityRepositoryTests(unittest.TestCase):
             self.admin,
             self.user.key,
             purpose="matching",
+            grant_id=metadata.grant_id,
+            expected_epoch=granted_epoch,
             administrator_roles=ADMINISTRATOR_ROLES,
         )
         self.assertEqual(revoked_epoch, 2)

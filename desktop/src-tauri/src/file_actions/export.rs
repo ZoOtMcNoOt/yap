@@ -5,8 +5,8 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
+use crate::native_file_dialog::{choose_local_file, Action};
 use serde::Serialize;
-use tauri_plugin_dialog::DialogExt;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 pub(crate) mod accepted_correction;
@@ -32,7 +32,6 @@ pub(crate) enum TranscriptExport {
 
 #[tauri::command]
 pub(crate) async fn export_transcript(
-    app: tauri::AppHandle,
     window: tauri::WebviewWindow,
     path: String,
 ) -> Result<TranscriptExport, String> {
@@ -46,20 +45,19 @@ pub(crate) async fn export_transcript(
         let _permit = permit;
         let original = super::transcripts::read_text_file_at(path.clone())?;
         validate_text(&original)?;
-        let selected = app
-            .dialog()
-            .file()
-            .set_parent(&window)
-            .set_title("Export original transcript — choose a new file")
-            .set_file_name("transcript-export.txt")
-            .add_filter("UTF-8 transcript text", &["txt"])
-            .blocking_save_file();
+        let selected = choose_local_file(
+            &window,
+            Action::Save {
+                filename: "transcript-export.txt",
+            },
+            "Export original transcript — choose a new file",
+            "UTF-8 transcript text",
+            "txt",
+        )
+        .map_err(|_| "Choose a local destination for the transcript.".to_string())?;
         let Some(selected) = selected else {
             return Ok(TranscriptExport::Cancelled);
         };
-        let selected = selected
-            .into_path()
-            .map_err(|_| "Choose a local destination for the transcript.".to_string())?;
         export_selected_transcript(&original, &selected, &crate::paths::app_data_dir(), || {
             super::transcripts::read_text_file_at(path)
         })

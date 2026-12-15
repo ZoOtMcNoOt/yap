@@ -10,13 +10,13 @@ it.each<[ServerConnectionState, string, string]>([
   ["disabled", "Server disabled", "On-device dictation remains independent"],
   ["ready", "Org server", "Connected to the org server."],
   ["connecting", "Connecting", "Connecting to the org server."],
-  ["retrying", "Connecting", "Connecting to the org server."],
+  ["retrying", "Reconnecting", "Reconnecting to the org server."],
   ["sign_in_required", "Server sign-in", "Sign in to use server features."],
   ["access_denied", "Server access denied", "On-device setup remains independent"],
 ])("Home shows and announces the %s connection state", (state, label, announcement) => {
   const markup = renderToStaticMarkup(
     <WorkspaceHeader auth="" description="" historyCount={0} onOpenDetails={() => {}}
-      serverState={state} status="" title="Home" />,
+      serverSnapshot={{ state, retryAtMs: null }} status="" title="Home" />,
   );
   expect(markup).toContain(`>${label}<`);
   expect(markup).toContain(announcement);

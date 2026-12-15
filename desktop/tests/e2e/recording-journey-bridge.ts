@@ -15,6 +15,7 @@ export async function installRecordingJourneyBridge(page: Page, restoredStatus?:
       outputPath?: string;
       status: string;
       error?: string;
+      nextAttemptAtMs?: number;
       requiresNewSource?: boolean;
       route: string;
       sessionMode: string;
@@ -58,10 +59,18 @@ export async function installRecordingJourneyBridge(page: Page, restoredStatus?:
         setQueueFailure(value?: "snapshot") { failure = value; },
         failNextAction(jobId: string, command: string) { rejectedAction = { jobId, command }; },
         cancelNextPick() { cancelPicker = true; },
+        deferProcessing(until: number) {
+          const job = jobs.at(-1)!;
+          job.status = "uploading";
+          job.nextAttemptAtMs = until;
+          job.error = "The private server is busy. Yap will retry this recording automatically.";
+          emit("recording-jobs-changed", null);
+        },
         setState(status: string, requiresNewSource = false) {
           const job = jobs.at(-1);
           if (!job) throw new Error("Pick a recording before advancing its fixture.");
           job.status = status;
+          job.nextAttemptAtMs = undefined;
           job.requiresNewSource = requiresNewSource;
           job.error = status === "failed" ? "The server stopped before producing a result." : undefined;
           if (status === "complete") {

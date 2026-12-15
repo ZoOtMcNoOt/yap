@@ -12,7 +12,8 @@ impl StreamingRecording {
             return Ok(self.partial_result());
         }
 
-        let manifest = match self.finalize_inner() {
+        let asr_dropped_frames = std::num::NonZeroU64::new(self.asr_dropped_frames.get());
+        let manifest = match self.finalize_inner(asr_dropped_frames) {
             Ok(manifest) => manifest,
             Err(error) => {
                 self.failure = Some(error);
@@ -24,6 +25,7 @@ impl StreamingRecording {
             status: CaptureStatus::Complete,
             committed: Some(CommittedCapture {
                 has_capture_gaps: !self.journal.timeline_gaps.is_empty(),
+                has_asr_drops: asr_dropped_frames.is_some(),
                 manifest,
                 directory: self.paths.directory.clone(),
             }),
@@ -35,7 +37,10 @@ impl StreamingRecording {
         Ok(result)
     }
 
-    fn finalize_inner(&mut self) -> Result<CaptureCommitManifest, String> {
+    fn finalize_inner(
+        &mut self,
+        asr_dropped_frames: Option<std::num::NonZeroU64>,
+    ) -> Result<CaptureCommitManifest, String> {
         let mut audio = self
             .audio
             .take()
@@ -69,6 +74,7 @@ impl StreamingRecording {
         drop(audio);
 
         let sidecar = CaptureSidecar {
+            asr_dropped_frames,
             schema_version: CAPTURE_SCHEMA_VERSION,
             session_id: self.paths.session_id.clone(),
             audio_file: self.paths.wav_file_name(),
@@ -84,7 +90,11 @@ impl StreamingRecording {
             sink_degraded: self.journal.sink_degraded,
             directory_sync_supported: sync_parent_directory(&self.paths.directory),
             session_metadata: Some(self.session_metadata.clone()),
-            language_evidence: self.journal.language_evidence.clone(),
+            language_evidence: if asr_dropped_frames.is_none() {
+                self.journal.language_evidence.clone()
+            } else {
+                None
+            },
         };
         validate_audio_metadata_presence(sidecar.audio_bytes, &sidecar.tracks)?;
         validate_timeline_control_metadata(

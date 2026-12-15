@@ -18,6 +18,12 @@ transcript unchanged.
 4. Use **Copy saved correction** or **Export saved correction** for that selected
    revision. Copying a suggestion and saving a new revision remain separate actions.
 
+Choose **Read original transcript** to revisit a passage while comparing versions.
+The reader returns to your search and selected match for that recording. Escape
+or **Close** returns focus to **Read original transcript**, with the same accepted
+revision selected. Changing the recording or organization connection clears the
+remembered passage. Playback uses the current permission for the original audio.
+
 There is no history selector when only one revision is saved. If none is saved,
 Yap says so. Selection reads existing history; it does not restore an older revision
 as latest, accept new edits, delete revisions or repair damaged history. Saving a

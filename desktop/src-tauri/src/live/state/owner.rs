@@ -1,10 +1,15 @@
-use std::sync::Mutex;
+use std::{
+    path::Path,
+    sync::{Arc, Mutex},
+};
 
 use crate::{live::settings::LiveSettings, runtime};
 
 use super::{
-    memory::SessionMemory,
-    view::{LiveCaptureMode, LiveRoute, LiveSessionStatus, LiveSessionView},
+    memory::{RememberedTranscript, SessionMemory},
+    view::{
+        LiveCaptureMode, LiveRoute, LiveSessionStatus, LiveSessionView, LiveTranscriptDelivery,
+    },
 };
 
 pub struct LiveSessionState {
@@ -44,12 +49,57 @@ impl LiveSessionState {
         self.memory.clear_startup_shortcut_failure(is_paste);
     }
 
-    pub fn last_completed_transcript(&self) -> Option<String> {
+    pub(crate) fn last_completed_transcript(&self) -> Option<Arc<RememberedTranscript>> {
         self.memory.last_completed_transcript()
     }
 
-    pub fn remember_completed_transcript(&self, text: &str) {
-        self.memory.remember_completed_transcript(text);
+    pub(crate) fn remember_completed_transcript(
+        &self,
+        text: &str,
+    ) -> Option<Arc<RememberedTranscript>> {
+        self.memory.remember_completed_transcript(text)
+    }
+
+    pub(crate) fn remember_home_path(
+        &self,
+        remembered: &Arc<RememberedTranscript>,
+        path: &Path,
+    ) -> bool {
+        self.memory
+            .set_home_path_if_current(remembered, Some(path.to_owned()))
+    }
+
+    pub(crate) fn acknowledge_home_delivery(&self, notice_id: &str) -> Option<LiveSessionView> {
+        let mut view = self.view.lock().expect("live state poisoned");
+        if view.status != LiveSessionStatus::Idle
+            || view.delivery.as_ref()?.notice_id.as_deref() != Some(notice_id)
+        {
+            return None;
+        }
+        view.delivery = None;
+        Some(view.clone())
+    }
+
+    pub(crate) fn finish_paste_retry(
+        &self,
+        remembered: &Arc<RememberedTranscript>,
+        keep_home: bool,
+        delivery: Option<LiveTranscriptDelivery>,
+    ) -> Option<LiveSessionView> {
+        let mut view = self.view.lock().expect("live state poisoned");
+        if is_live_session_started(view.status) {
+            return None;
+        }
+        let path = if keep_home {
+            remembered.home_path.clone()
+        } else {
+            None
+        };
+        if !self.memory.set_home_path_if_current(remembered, path) {
+            return None;
+        }
+        view.delivery = delivery;
+        Some(view.clone())
     }
 
     pub fn snapshot(&self) -> LiveSessionView {
@@ -78,7 +128,9 @@ impl LiveSessionState {
     pub fn start(&self, setup: runtime::state::SetupState, server_ready: bool) -> LiveSessionView {
         self.clear_startup_shortcut_failure(false);
         self.update(|view| {
+            self.memory.new_capture();
             view.error = None;
+            view.delivery = None;
             view.level = Some(0.0);
             view.transcription_degraded = false;
             let route = live_route_for(setup, server_ready);
@@ -98,6 +150,7 @@ impl LiveSessionState {
     pub fn stop(&self) -> LiveSessionView {
         self.update(|view| {
             view.error = None;
+            view.delivery = None;
             view.level = Some(0.0);
             view.partial_text = None;
             view.route = LiveRoute::None;
@@ -114,6 +167,7 @@ impl LiveSessionState {
             return None;
         }
         view.error = None;
+        view.delivery = None;
         view.level = Some(0.0);
         view.status = LiveSessionStatus::Saving;
         view.active_capture_mode = None;
@@ -149,8 +203,10 @@ impl LiveSessionState {
         ) {
             return None;
         }
+        self.memory.new_capture();
         view.input_device_label = None;
         view.error = None;
+        view.delivery = None;
         view.partial_text = None;
         view.final_text = None;
         view.level = Some(0.0);
@@ -340,6 +396,9 @@ impl LiveSessionState {
         self.clear_startup_shortcut_failure(false);
         self.update(|view| {
             let was_saving = view.status == LiveSessionStatus::Saving;
+            if !was_saving {
+                view.delivery = None;
+            }
             view.error = Some(message.to_string());
             view.level = Some(0.0);
             if was_saving {

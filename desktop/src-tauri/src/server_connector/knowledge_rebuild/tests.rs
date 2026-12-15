@@ -344,7 +344,7 @@ fn authorization_failure_clears_identity_even_without_a_connector_revision() {
     };
     struct FailedRefresh(RequestAuthorizationError);
     impl ServerAccessTokenSource for FailedRefresh {
-        fn access(&self) -> AccessTokenFuture<'_> {
+        fn access(&self, _request_origin: Option<String>) -> AccessTokenFuture<'_> {
             Box::pin(async move { Err(self.0) })
         }
     }

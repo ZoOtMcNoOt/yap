@@ -31,6 +31,50 @@ fn damaged_complete_commit_past_partial_ttl_is_preserved_and_warned() {
 }
 
 #[test]
+fn misplaced_intact_commit_preserves_the_original_audio_past_partial_expiry() {
+    let dir = test_dir("misplaced-commit-ttl");
+    let session = SessionId::generate().unwrap();
+    let mut capture = StreamingRecording::create(&dir, session.clone()).unwrap();
+    capture.append_pcm16(&[1, 2]).unwrap();
+    save_finalized_capture_to_dir_for_test(&dir, "original words", capture.finalize().unwrap())
+        .unwrap();
+    let audio = dir.join(format!("live-{session}.wav"));
+    let text = dir.join(format!("live-{session}.txt"));
+    let journal = dir.join(format!("live-{session}.capture.journal.part"));
+    let commit = dir.join(format!("live-{session}.commit.json"));
+    let misplaced = dir.join("live-other.commit.json");
+    let original_audio = std::fs::read(&audio).unwrap();
+    std::fs::rename(&commit, &misplaced).unwrap();
+    std::fs::write(&journal, b"residual journal").unwrap();
+    set_old_modified_time(&audio);
+    set_old_modified_time(&journal);
+
+    let catalog = list_session_catalog_from_dir(&dir).unwrap();
+    assert!(catalog.sessions.is_empty());
+    assert!(catalog
+        .maintenance_warnings
+        .iter()
+        .any(|warning| warning.contains("other")));
+    assert!(list_recoverable_live_sessions_from_dir(&dir)
+        .unwrap()
+        .is_empty());
+    assert_eq!(std::fs::read(&audio).unwrap(), original_audio);
+    assert_eq!(std::fs::read_to_string(&text).unwrap(), "original words\n");
+    assert!(journal.is_file());
+
+    // A valid original may coexist with the misplaced duplicate.
+    std::fs::copy(&misplaced, &commit).unwrap();
+    let restored = list_session_catalog_from_dir(&dir).unwrap();
+    assert_eq!(restored.sessions.len(), 1);
+    assert_eq!(restored.sessions[0].session_id, session.as_str());
+    assert_eq!(
+        Path::new(&restored.sessions[0].output_path).file_name(),
+        text.file_name()
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn valid_recovered_partial_commit_past_partial_ttl_stays_in_saved_history() {
     let dir = test_dir("recovered-partial-ttl");
     let session = SessionId::new("s-recovered-partial-ttl").unwrap();

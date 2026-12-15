@@ -1,6 +1,7 @@
 """Exercise the native desktop recognizer with the licensed LibriSpeech recording."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import contextmanager
 import hashlib
 import json
@@ -22,6 +23,9 @@ from yap_server.transcript_metrics import word_error_rate
 
 MODEL_ID = "nemotron-3.5-asr-streaming-0.6b-1120ms-int8"
 RELEASE = f"sherpa-onnx-{MODEL_ID}-2026-06-11"
+MODEL_REVISION = "d2f58fb3c1ae44829133de74c1b5aa6e3e6dda04"
+MODEL_FILES = ("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt")
+MODEL_CONNECT_TIMEOUT_SECONDS = 15
 ARCHIVE_SHA256 = "adbdd5e9fef87300c37cebfcfc4f1ebe56845c860c8a760af0a1dd65ce9beed3"
 
 
@@ -52,6 +56,20 @@ def open_model_archive(archive):
 
 
 def stage_model(directory):
+    model = directory / "models" / MODEL_ID
+    model.mkdir(parents=True)
+    if os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted":
+        # The desktop verifier checks every file against the Rust catalog before inference.
+        source = f"https://huggingface.co/csukuangfj2/{RELEASE}/resolve/{MODEL_REVISION}"
+        command = ["curl", "--fail-early", "--parallel", "-fsSL", "--connect-timeout", str(MODEL_CONNECT_TIMEOUT_SECONDS),
+                   "--retry", "2", "--speed-limit", "1024", "--speed-time", "30"]
+        for name in MODEL_FILES:
+            command.extend(["-o", str(model / name), f"{source}/{name}"])
+        # Bound all four transfers and their retries within the 15-minute dictation job.
+        subprocess.run(command, check=True, timeout=8 * 60)
+        print("Downloaded all four files from the pinned desktop model revision.", flush=True)
+        return
+
     archive = directory / "model.tar.bz2"
     url = f"https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/{RELEASE}.tar.bz2"
     subprocess.run(["curl", "-fsSL", "--connect-timeout", "15", "--retry", "5", "--retry-all-errors",
@@ -59,10 +77,7 @@ def stage_model(directory):
     with archive.open("rb") as stream:
         if hashlib.file_digest(stream, "sha256").hexdigest() != ARCHIVE_SHA256:
             raise ValueError("The Nemotron release archive does not match its SHA-256")
-    model = directory / "models" / MODEL_ID
-    model.mkdir(parents=True)
-    names = ("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt")
-    files = {f"{RELEASE}/{name}": model / name for name in names}
+    files = {f"{RELEASE}/{name}": model / name for name in MODEL_FILES}
     started = time.monotonic()
     with open_model_archive(archive) as package:
         for member in package:
@@ -106,9 +121,15 @@ def main():
         "--installed-models", type=Path,
         help="Use an existing Yap models directory for an offline run",
     )
-    model_source.add_argument("--stage-model-in", type=Path,
-                              help="Keep the verified models in a new directory for the installed desktop test")
+    model_source.add_argument("--prepare-installed-model", type=Path,
+                              help="Stage the pinned files for verification by the installed-app check")
+    model_source.add_argument("--keep-verified-model", type=Path,
+                              help="Keep the model verified by this recognition run for the installed Repair check")
     args = parser.parse_args()
+    if args.prepare_installed_model:
+        args.prepare_installed_model.mkdir(mode=0o700)
+        stage_model(args.prepare_installed_model)
+        return
     fixture = json.loads((ROOT / "server/model-pools.lock.json").read_bytes())["fixture"]
     audio = ROOT / fixture["path"]
     if hashlib.sha256(audio.read_bytes()).hexdigest() != fixture["sha256"]:
@@ -120,17 +141,26 @@ def main():
         audio_ms = samples * 1000 // wav.getframerate()
         params = wav.getparams()
 
-    command = ["cargo", "run", "--locked", "--example", "nemotron_profile", "--"]
+    cargo_target = ["--locked", "--example", "nemotron_profile"]
+    command = ["cargo", "run", *cargo_target, "--"]
     with TemporaryDirectory(prefix="yap-dictation-") as tmp:
-        stage = Path(tmp)
-        if args.stage_model_in:
-            stage = args.stage_model_in.resolve()
-            stage.mkdir(mode=0o700)
+        stage = args.keep_verified_model.resolve() if args.keep_verified_model else Path(tmp)
         models = args.installed_models.resolve() if args.installed_models else stage / "models"
         env = {**os.environ, "YAP_APP_DATA_DIR": tmp, "YAP_MODELS_DIR": str(models)}
         cwd = ROOT / "desktop/src-tauri"
         if args.installed_models is None:
-            stage_model(stage)
+            if os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted":
+                # The compiler only needs the locked sources. Inference needs the verified model.
+                with ThreadPoolExecutor(max_workers=1) as executor:
+                    download = executor.submit(stage_model, stage)
+                    # macOS benefits from an early build. Other hosted runners usually finish
+                    # downloading in one connect window and can use the normal cargo run below.
+                    grace = 0 if os.environ.get("RUNNER_OS") == "macOS" else MODEL_CONNECT_TIMEOUT_SECONDS
+                    if wait([download], timeout=grace).not_done:
+                        subprocess.run(["cargo", "build", *cargo_target], cwd=cwd, env=env, check=True)
+                    download.result()
+            else:
+                stage_model(stage)
             subprocess.run([*command, "--verify-model"], cwd=cwd, env=env, check=True)
         silence = Path(tmp) / "silence.wav"
         with wave.open(str(silence), "wb") as wav:

@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "kind": "connection-review",
+  "status": "proposed",
+  "proposalId": "97ee0ac4f529ce3d34a97feed9b18177d84c33cc1f5ead5c5646041468668de0",
+  "generationSha256": "673c0bba480d355229b81f1e0e54e6150618b4697f3ed468db6a891474f0d5cc",
+  "candidate": {
+    "schemaVersion": 1,
+    "sourceConceptId": "projects/voiceos",
+    "targetConceptId": "decisions/release",
+    "relationshipType": "supports",
+    "rationale": "The cited fixture decision documents the finished project."
+  },
+  "sources": [
+    {
+      "node": {
+        "conceptId": "decisions/release",
+        "type": "Decision",
+        "title": "Release",
+        "sourcePath": "decisions/release.md",
+        "sourceRevision": "28489e2d9444af192d711c62c7ff0a37c61141aa",
+        "contentSha256": "07c2c9effbcac211b5897fc77e98ab22598bde4c8b410174260a4d04594f382b"
+      },
+      "citation": {
+        "conceptId": "decisions/release",
+        "sourceRevision": "28489e2d9444af192d711c62c7ff0a37c61141aa",
+        "contentSha256": "07c2c9effbcac211b5897fc77e98ab22598bde4c8b410174260a4d04594f382b",
+        "charStart": 11,
+        "charEnd": 61
+      },
+      "text": "The reviewed release records the finished project."
+    },
+    {
+      "node": {
+        "conceptId": "projects/voiceos",
+        "type": "Project",
+        "title": "VoiceOS",
+        "sourcePath": "projects/voiceos.md",
+        "sourceRevision": "28489e2d9444af192d711c62c7ff0a37c61141aa",
+        "contentSha256": "97262f2b15085878166fb0ca7edc958df42bdf33fac625797a18353c9d1d42fa"
+      },
+      "citation": {
+        "conceptId": "projects/voiceos",
+        "sourceRevision": "28489e2d9444af192d711c62c7ff0a37c61141aa",
+        "contentSha256": "97262f2b15085878166fb0ca7edc958df42bdf33fac625797a18353c9d1d42fa",
+        "charStart": 11,
+        "charEnd": 61
+      },
+      "text": "See the [release decision](/decisions/release.md)."
+    }
+  ]
+}

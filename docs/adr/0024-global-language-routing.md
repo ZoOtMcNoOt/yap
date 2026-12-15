@@ -473,6 +473,23 @@ focused candidate. Unsupported or failed provider/
 language pairs publish `alignedWords: []` plus an explicit unavailable reason;
 they never fabricate even spacing, confidence, or speaker attribution.
 
+An available word interval belongs to the raw English transcript and its
+immutable Cohere model revision. Publication checks the job's frozen provider,
+pool, execution mode, language and model revision. An accepted correction can
+reuse an interval only for a uniquely matched source word in order. Inserted
+or substituted words have no measured boundary. The catalog's alignment
+promotion still requires target evidence.
+[Correction timing implementation](../../desktop/src-tauri/src/transcript_correction/timing.rs)
+
+An upgrade exercise used the recording-job service to create, upload, commit
+and publish three fixture recordings on `49d38653`, then reopened the same
+store with the new validator. English word times and a French transcript with
+`ALIGNMENT_LANGUAGE_UNSUPPORTED` remained readable. The older publisher had
+also accepted English-only timing on a French job. Reading that revision now
+returns a nonretryable `ASR_RESULT_INVALID`. All 12 stored files retained their
+SHA-256 digests. The exercise used controlled worker outputs to qualify
+persistence and recovery. [Publication and recovery tests](../../server/tests/jobs/test_service_processing.py)
+
 Qwen3 ForcedAligner remains a benchmark challenger for its supported languages.
 MMS 300M is rejected as the enterprise baseline because its current model
 license is non-commercial. Nemotron decoder durations are not treated as forced

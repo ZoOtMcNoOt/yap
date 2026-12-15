@@ -41,11 +41,15 @@ $handle = Wait-For "installed Yap workspace" {
     if ($window) { $window.Current.NativeWindowHandle }
 }
 $workspace = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$handle)
-function Element($Root, [string]$Name, $Type) {
+function Element($Root, [string]$Name, $Type, [switch]$KeyboardFocusable) {
     $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Name)
     if ($Type) {
         $typeCondition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, $Type)
         $condition = [Windows.Automation.AndCondition]::new($condition, $typeCondition)
+    }
+    if ($KeyboardFocusable) {
+        $focusCondition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::IsKeyboardFocusableProperty, $true)
+        $condition = [Windows.Automation.AndCondition]::new($condition, $focusCondition)
     }
     $Root.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
 }
@@ -60,6 +64,12 @@ function Press($Control) {
     $Control.SetFocus()
     $null = Wait-For "focused review control" { $Control.Current.HasKeyboardFocus }
     [Windows.Forms.SendKeys]::SendWait("{ENTER}")
+}
+function Test-FocusedReviewButton($Button) {
+    if (-not $Button -or -not $Button.Current.IsEnabled) { return $false }
+    $focused = [Windows.Automation.AutomationElement]::FocusedElement
+    $focused -and [Windows.Automation.Automation]::Compare($focused, $Button) -and
+        [ReviewWindow]::GetForegroundWindow() -eq [IntPtr]$handle
 }
 function Picker {
     Wait-For "owned Save dialog" {
@@ -79,6 +89,43 @@ switch ($Action) {
             if ($item -and $item.Current.IsEnabled) { $item }
         }
         Press $control
+    }
+    "keyboardSignIn" {
+        $button = Wait-For "enabled $Value" {
+            $item = Element $workspace $Value ([Windows.Automation.ControlType]::Button)
+            if ($item -and $item.Current.IsEnabled) { $item }
+        }
+        if ([ReviewWindow]::GetForegroundWindow() -ne [IntPtr]$handle) { throw "The sign-in workspace lost focus." }
+        $button.SetFocus()
+        $null = Wait-For "keyboard focus on $Value" { Test-FocusedReviewButton $button }
+        [Windows.Forms.SendKeys]::SendWait("{ENTER}")
+        $null = Wait-For "keyboard focus to return to the enabled Sign out button" {
+            Test-FocusedReviewButton (Element $workspace "Sign out" ([Windows.Automation.ControlType]::Button))
+        }
+    }
+    "openReceipt" {
+        Focus-Window $handle
+        $checksum = { Element $workspace "Review package SHA-256" ([Windows.Automation.ControlType]::Edit) }
+        if (-not (& $checksum)) {
+            $button = Wait-For $Value {
+                $item = Element $workspace $Value ([Windows.Automation.ControlType]::Button)
+                if ($item -and $item.Current.IsEnabled) { $item }
+            }
+            $button.SetFocus()
+            $null = Wait-For "focused receipt disclosure" { $button.Current.HasKeyboardFocus }
+            if (-not (& $checksum)) {
+                $expand = $null
+                if ($button.TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$expand) -and
+                    $expand.Current.ExpandCollapseState -ne [Windows.Automation.ExpandCollapseState]::LeafNode) {
+                    if ($expand.Current.ExpandCollapseState -ne [Windows.Automation.ExpandCollapseState]::Expanded) {
+                        $expand.Expand()
+                    }
+                } else {
+                    [Windows.Forms.SendKeys]::SendWait("{ENTER}")
+                }
+            }
+        }
+        $null = Wait-For "open receipt with checksum field" $checksum
     }
     "waitGone" { $null = Wait-For "dismissal of $Value" { -not (Element $workspace $Value ([Windows.Automation.ControlType]::Button)) } }
     "text" { $null = Wait-For $Value { Element $workspace $Value } }
@@ -117,14 +164,16 @@ switch ($Action) {
             }
             if ($result -ceq "copied") { break }
         }
-        $label = if ($Action -ceq "copyReference") { "Proposal reference" } else { "Review package SHA-256" }
-        $field = Wait-For $label { Element $workspace $label ([Windows.Automation.ControlType]::Edit) }
+        $label = switch ($Action) {
+            "copyReference" { "Proposal reference" }
+            "copyChecksum" { "Review package SHA-256" }
+            "copyPath" { "Saved file path" }
+        }
+        $fieldType = if ($Action -cne "copyPath") { [Windows.Automation.ControlType]::Edit }
+        $field = Wait-For $label { Element $workspace $label $fieldType -KeyboardFocusable }
         $field.SetFocus()
         $null = Wait-For "focused $label" { $field.Current.HasKeyboardFocus }
-        if ($Action -ceq "copyPath") {
-            [Windows.Forms.SendKeys]::SendWait("{TAB}")
-            $null = Wait-For "focused saved file path" { -not $field.Current.HasKeyboardFocus }
-        } else { [Windows.Forms.SendKeys]::SendWait("^a") }
+        if ($Action -cne "copyPath") { [Windows.Forms.SendKeys]::SendWait("^a") }
         [Windows.Forms.SendKeys]::SendWait("^c")
         $null = Wait-For "expected value on the independent Windows clipboard" {
             $copied = [Windows.Forms.Clipboard]::GetText()

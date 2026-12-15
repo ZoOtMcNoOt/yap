@@ -9,6 +9,8 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from yap_server.api.health import health
+from yap_server.auth.purpose_authorization import IdentityAuthorizationService
+from .purpose_grant_requests import PurposeGrantRequestMixin
 from yap_server.auth import (
     AuthenticatedPrincipal,
     AuthenticationDisabledAuthenticator,
@@ -77,6 +79,7 @@ from .request_io import (
 )
 from .responses import ResponseMixin
 from .routes import (
+    PURPOSE_CONTROL_PATHS,
     ANALYST_ANSWER_PATH,
     ANALYST_ANSWERS_PATH,
     ARCHIVIST_INGESTION_PATH,
@@ -96,7 +99,7 @@ from .routes import (
     SUPPORTED_HTTP_VERSIONS,
     TRANSCRIPT_CORRECTION_PATH,
     TRANSCRIPT_CORRECTIONS_PATH,
-    allowed_methods as methods_for_path,
+    resolve_route,
 )
 from .transcript_correction_requests import (
     TranscriptCorrectionRequestMixin,
@@ -110,6 +113,7 @@ _REQUEST_LOGGER = logging.getLogger("yap_server.requests")
 
 
 class _HealthRequestHandler(
+    PurposeGrantRequestMixin,
     KnowledgePublicationRequestMixin,
     KnowledgeConnectionsRequestMixin,
     TerminologyRequestMixin,
@@ -135,6 +139,7 @@ class _HealthRequestHandler(
         *args: Any,
         request_logger: logging.Logger,
         request_authenticator: RequestAuthenticator,
+        purpose_authorization: IdentityAuthorizationService | None,
         job_service: RecordingJobService | None,
         lid_preflight_service: LidPreflightServiceProtocol | None,
         librarian_query_service: LibrarianQueryServiceProtocol | None,
@@ -153,6 +158,7 @@ class _HealthRequestHandler(
     ) -> None:
         self._request_logger = request_logger
         self._request_authenticator = request_authenticator
+        self._purpose_authorization = purpose_authorization
         self._principal: AuthenticatedPrincipal | None = None
         self._job_service = job_service
         self._lid_preflight_service = lid_preflight_service
@@ -170,6 +176,7 @@ class _HealthRequestHandler(
         self._asr_capabilities = asr_capabilities
         self._request_id = f"req-{uuid4().hex}"
         self._request_logged = False
+        self._request_route = "unresolved"
         self._request_body = BoundedRequestBody(self)
         self.requestline = ""
         self.request_version = ""
@@ -227,8 +234,8 @@ class _HealthRequestHandler(
                 message="Request target is invalid.",
             )
             return
-        allowed_methods = methods_for_path(path)
-        if allowed_methods is None:
+        route = resolve_route(path)
+        if route is None:
             self._send_error(
                 HTTPStatus.NOT_FOUND,
                 code="NOT_FOUND",
@@ -236,6 +243,7 @@ class _HealthRequestHandler(
             )
             return
 
+        self._request_route, allowed_methods = route
         if self.command not in allowed_methods:
             self._send_error(
                 HTTPStatus.METHOD_NOT_ALLOWED,
@@ -275,6 +283,14 @@ class _HealthRequestHandler(
             return
 
         if not self._authenticate_request():
+            return
+
+        if path in PURPOSE_CONTROL_PATHS:
+            if self._purpose_authorization is None:
+                self._send_error(HTTPStatus.NOT_IMPLEMENTED, code="NOT_IMPLEMENTED",
+                                 message="Organization purpose control is not configured.")
+                return
+            self._dispatch_purpose_grant(path)
             return
 
         if path in {
@@ -506,6 +522,7 @@ def create_server(
     *,
     logger: logging.Logger | None = None,
     request_authenticator: RequestAuthenticator | None = None,
+    purpose_authorization: IdentityAuthorizationService | None = None,
     job_service: RecordingJobService | None = None,
     lid_preflight_service: LidPreflightServiceProtocol | None = None,
     librarian_query_service: LibrarianQueryServiceProtocol | None = None,
@@ -522,6 +539,8 @@ def create_server(
     asr_capabilities: Mapping[str, object] | None = None,
 ) -> HTTPServer:
     ensure_private_application_bind(settings.host)
+    if purpose_authorization is not None and not settings.authentication.required:
+        raise ValueError("purpose control requires organization authentication")
     if (
         knowledge_connections_service is not None
         and not settings.authentication.required
@@ -563,6 +582,7 @@ def create_server(
         _HealthRequestHandler,
         request_logger=request_logger,
         request_authenticator=active_authenticator,
+        purpose_authorization=purpose_authorization,
         job_service=job_service,
         lid_preflight_service=lid_preflight_service,
         librarian_query_service=librarian_query_service,
@@ -582,6 +602,7 @@ def create_server(
         settings.host,
         threaded=(
             job_service is not None
+            or purpose_authorization is not None
             or lid_preflight_service is not None
             or librarian_query_service is not None
             or student_question_service is not None
@@ -607,6 +628,7 @@ def serve(
     *,
     job_service: RecordingJobService | None = None,
     request_authenticator: RequestAuthenticator | None = None,
+    purpose_authorization: IdentityAuthorizationService | None = None,
     lid_preflight_service: LidPreflightServiceProtocol | None = None,
     librarian_query_service: LibrarianQueryServiceProtocol | None = None,
     student_question_service: StudentQuestionServiceProtocol | None = None,
@@ -624,6 +646,7 @@ def serve(
     with create_server(
         settings,
         request_authenticator=request_authenticator,
+        purpose_authorization=purpose_authorization,
         job_service=job_service,
         lid_preflight_service=lid_preflight_service,
         librarian_query_service=librarian_query_service,

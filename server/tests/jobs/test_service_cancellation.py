@@ -32,8 +32,10 @@ class RecordingJobCancellationTests(unittest.TestCase):
             created = service.create(_create_request())
 
             cancelled = service.cancel(created["jobId"])
+            stages = service.get_stages(created["jobId"])
             replayed = service.cancel(created["jobId"])
 
+            self.assertEqual(service.get_stages(created["jobId"]), stages)
             self.assertEqual(cancelled["status"], "cancelled")
             self.assertEqual(replayed, cancelled)
             with self.assertRaises(JobServiceError) as blocked:
@@ -255,16 +257,56 @@ class RecordingJobCancellationTests(unittest.TestCase):
                     supported_languages=("en",),
                     now=lambda: "2026-07-14T21:07:26Z",
                 )
-            restarted = RecordingJobService(
-                root,
-                processor=_Processor(),
-                supported_languages=("en",),
-                now=lambda: "2026-07-14T21:07:26Z",
-                startup_worker_cleanup_verified=True,
+            job_id = created["jobId"]
+            job_root = root / "jobs" / job_id
+            state_path = job_root / "state.json"
+            running_attempts = json.loads(state_path.read_bytes())["stageAttempts"]
+
+            def restart(at: str) -> RecordingJobService:
+                return RecordingJobService(
+                    root,
+                    processor=_Processor(),
+                    supported_languages=("en",),
+                    now=lambda: at,
+                    startup_worker_cleanup_verified=True,
+                )
+
+            restarted = restart("2026-07-14T21:07:26Z")
+            cancelled = restarted.get(job_id)
+            self.assertEqual(cancelled["status"], "cancelled")
+            stages = restarted.get_stages(job_id)
+            self.assertEqual(
+                stages["stages"],
+                [
+                    {
+                        "stage": "asr",
+                        "attempt": 1,
+                        "state": "cancelled",
+                        "updatedAtUtc": cancelled["updatedAtUtc"],
+                        "retryable": False,
+                        "reason": "JOB_CANCELLED",
+                    }
+                ],
             )
-            self.assertEqual(restarted.get(created["jobId"])["status"], "cancelled")
-            job_root = root / "jobs" / created["jobId"]
             self.assertEqual(list((job_root / "chunks").iterdir()), [])
+            self.assertFalse((job_root / "input.wav").exists())
+
+            # An earlier release persisted the cancelled projection and left the
+            # worker attempt open. Recover it using the recorded cancellation time.
+            legacy = json.loads(state_path.read_bytes())
+            legacy["stageAttempts"] = running_attempts
+            state_path.write_text(json.dumps(legacy))
+            upgraded = restart("2026-07-14T22:00:00Z")
+            repaired = upgraded.get_stages(job_id)
+            self.assertEqual(repaired["stages"], stages["stages"])
+            self.assertGreater(
+                repaired["projectionRevision"], stages["projectionRevision"]
+            )
+            self.assertEqual(upgraded.get(job_id), cancelled)
+            # The receipt can reach disk before the last private artifact is unlinked.
+            (job_root / "input.wav").write_bytes(chunk)
+            reopened = restart("2026-07-14T23:00:00Z")
+            self.assertEqual(reopened.get_stages(job_id), repaired)
             self.assertFalse((job_root / "input.wav").exists())
 
             processor.future.set_exception(WorkerExecutionError("test cleanup"))

@@ -31,11 +31,7 @@ pub(super) async fn show_live_overlay(
     live::actions::warm_on_intent(&app, &live_runtime);
     let view = state.update(|view| view.visibility = live::state::LiveOverlayVisibility::Enabled);
     live::settings::save_view(&view)?;
-    if view.status == live::state::LiveSessionStatus::Idle {
-        live::overlay_window::ensure_idle(&app)?;
-    } else {
-        live::overlay_window::ensure_active(&app)?;
-    }
+    live::overlay_window::show_session_surface(&app, &view)?;
     live::events::emit_session(&app, &view);
     Ok(view)
 }
@@ -70,9 +66,7 @@ pub(super) fn set_live_overlay_surface(
 ) -> Result<(), String> {
     authorization::ensure_live_overlay(&window)?;
     let snapshot = state.snapshot();
-    if snapshot.visibility == live::state::LiveOverlayVisibility::Hidden
-        && !live::state::is_live_session_started(snapshot.status)
-    {
+    if snapshot.is_hidden_idle() {
         return Ok(());
     }
     if !live_overlay_surface_matches_state(&snapshot, &surface) {
@@ -82,25 +76,19 @@ pub(super) fn set_live_overlay_surface(
 }
 
 fn live_overlay_surface_matches_state(view: &live::state::LiveSessionView, surface: &str) -> bool {
-    use live::state::LiveSessionStatus;
-
-    match view.status {
-        LiveSessionStatus::Idle => match surface {
-            "collapsed" | "expanded" => view.error.is_none(),
-            "success" => {
-                view.error.is_none()
-                    && view
-                        .final_text
-                        .as_deref()
-                        .is_some_and(|text| !text.trim().is_empty())
-            }
-            "feedback" => view.error.is_some(),
-            _ => false,
-        },
-        LiveSessionStatus::Armed => surface == "initializing",
-        LiveSessionStatus::Listening | LiveSessionStatus::Speaking => surface == "recording",
-        LiveSessionStatus::Settling | LiveSessionStatus::Saving => surface == "processing",
-        LiveSessionStatus::Blocked => surface == "feedback",
+    if surface == live::overlay_window::session_surface(view) {
+        return true;
+    }
+    if view.status != live::state::LiveSessionStatus::Idle || view.has_feedback() {
+        return false;
+    }
+    match surface {
+        "expanded" => true,
+        "success" => view
+            .final_text
+            .as_deref()
+            .is_some_and(|text| !text.trim().is_empty()),
+        _ => false,
     }
 }
 
@@ -347,16 +335,28 @@ pub(super) fn show_main_workspace(
     window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     workspace: String,
+    notice_id: Option<String>,
 ) -> Result<(), String> {
     authorization::ensure_main_or_overlay(&window)?;
     match workspace.as_str() {
         "home" | "transcribe" | "correct" => {
-            live::actions::show_main_window(&app);
-            let _ = app.emit_to(
+            let live = app.state::<live::LiveSessionState>();
+            let home_notice = notice_id.filter(|_| {
+                workspace == "home" && window.label() == live::overlay_window::WINDOW_LABEL
+            });
+            if !live::actions::show_main_window(&app) {
+                return Err("Couldn't open the Yap window.".into());
+            }
+            app.emit_to(
                 authorization::MAIN_WINDOW_LABEL,
                 "open-workspace",
                 workspace,
-            );
+            )
+            .map_err(|error| format!("Couldn't open the workspace: {error}"))?;
+            if let Some(view) = home_notice.and_then(|id| live.acknowledge_home_delivery(&id)) {
+                live::events::emit_session(&app, &view);
+                live::overlay_window::present_completion(&app, &view)?;
+            }
             Ok(())
         }
         _ => Err("Unsupported workspace.".into()),
@@ -414,6 +414,10 @@ mod tests {
         let mut success = idle.clone();
         success.final_text = Some("saved".into());
         assert!(live_overlay_surface_matches_state(&success, "success"));
+        success.delivery = Some(live::state::LiveTranscriptDelivery::copy_from_home(1));
+        assert!(live_overlay_surface_matches_state(&success, "feedback"));
+        assert!(!live_overlay_surface_matches_state(&success, "success"));
+        assert!(!live_overlay_surface_matches_state(&success, "expanded"));
 
         let mut feedback = idle;
         feedback.error = Some("microphone unavailable".into());

@@ -55,6 +55,9 @@ fn main() {
                     "input": path,
                     "samples": wav.samples.len(),
                     "decode_ms": result.decode_ms,
+                    "partial_chunk_samples": result.partial_chunk_samples,
+                    "partial_chunk_us": result.partial_chunk_us,
+                    "finish_us": result.finish_us,
                     "transcript": result.text
                 })
             );
@@ -76,6 +79,9 @@ fn load_recognizer() -> (LiveStreamEngine, u128) {
 struct ClipResult {
     text: String,
     decode_ms: u128,
+    partial_chunk_samples: usize,
+    partial_chunk_us: u128,
+    finish_us: u128,
     first_text_ms: Option<u128>,
     chunks: usize,
 }
@@ -86,9 +92,13 @@ fn decode_clip(engine: &mut LiveStreamEngine, samples: &[f32]) -> ClipResult {
     let mut first_text_ms = None;
     let mut chunks = 0usize;
     let decode_started = Instant::now();
+    let mut partial_chunk_started = None;
 
     for samples in samples.chunks(chunk) {
         chunks += 1;
+        if samples.len() < chunk {
+            partial_chunk_started = Some(Instant::now());
+        }
         if let Some(text) = engine.accept_samples(samples) {
             if first_text_ms.is_none() {
                 first_text_ms = Some(decode_started.elapsed().as_millis());
@@ -96,7 +106,12 @@ fn decode_clip(engine: &mut LiveStreamEngine, samples: &[f32]) -> ClipResult {
             final_text = text;
         }
     }
-    if let Some(text) = engine.finish() {
+    let finish_started = Instant::now();
+    let partial_chunk_us =
+        partial_chunk_started.map_or(0, |start| (finish_started - start).as_micros());
+    let finished_text = engine.finish();
+    let finish_us = finish_started.elapsed().as_micros();
+    if let Some(text) = finished_text {
         if first_text_ms.is_none() {
             first_text_ms = Some(decode_started.elapsed().as_millis());
         }
@@ -106,6 +121,9 @@ fn decode_clip(engine: &mut LiveStreamEngine, samples: &[f32]) -> ClipResult {
     ClipResult {
         text: final_text,
         decode_ms: decode_started.elapsed().as_millis(),
+        partial_chunk_samples: samples.len() % chunk,
+        partial_chunk_us,
+        finish_us,
         first_text_ms,
         chunks,
     }
@@ -121,6 +139,9 @@ fn print_profile(
     let ClipResult {
         text,
         decode_ms,
+        partial_chunk_samples,
+        partial_chunk_us,
+        finish_us,
         first_text_ms,
         chunks,
     } = result;
@@ -135,6 +156,9 @@ fn print_profile(
     println!("chunks={chunks}");
     println!("load_ms={load_ms}");
     println!("decode_ms={decode_ms}");
+    println!("partial_chunk_samples={partial_chunk_samples}");
+    println!("partial_chunk_us={partial_chunk_us}");
+    println!("finish_us={finish_us}");
     println!("rtf={rtf:.3}");
     println!(
         "first_text_ms={}",

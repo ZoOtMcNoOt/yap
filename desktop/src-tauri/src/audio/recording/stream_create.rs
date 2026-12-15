@@ -148,6 +148,7 @@ impl StreamingRecording {
             journal_growth_stopped: false,
             journal_terminal_written: false,
             data_bytes: 0,
+            asr_dropped_frames: Default::default(),
             language_source_position: None,
             samples_since_sync: 0,
             sync_interval_samples: DEFAULT_SYNC_INTERVAL_SAMPLES,

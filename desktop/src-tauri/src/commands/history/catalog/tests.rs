@@ -42,7 +42,8 @@ fn catalog_combines_native_sources_with_explicit_provenance() {
             audio_partial_path: Some("recover.wav.part".into()),
             journal_partial_path: None,
             reason: "Interrupted".into(),
-            expires_at_ms: RECOVERY_WINDOW_MS + 20,
+            artifact_time_ms: Some(20),
+            expires_at_ms: 86_400_020,
         }],
         PublishedRemoteTranscriptCatalog {
             sessions: vec![PublishedRemoteTranscriptSummary {
@@ -207,7 +208,8 @@ fn catalog_keeps_an_orphaned_recoverable_row_visible_by_name() {
             audio_partial_path: None,
             journal_partial_path: None,
             reason: "Interrupted".into(),
-            expires_at_ms: RECOVERY_WINDOW_MS,
+            artifact_time_ms: None,
+            expires_at_ms: 86_400_000,
         }],
         PublishedRemoteTranscriptCatalog {
             sessions: Vec::new(),
@@ -215,6 +217,7 @@ fn catalog_keeps_an_orphaned_recoverable_row_visible_by_name() {
         },
     );
 
+    assert_eq!(catalog.sessions[0].created_at_ms, 0);
     assert_eq!(catalog.sessions[0].source_path, "live-orphan");
     assert_eq!(catalog.sessions[0].output_path, "live-orphan");
 }

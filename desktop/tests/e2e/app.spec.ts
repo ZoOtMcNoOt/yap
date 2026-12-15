@@ -42,7 +42,8 @@ test("opening Settings from Help replaces Help and returns to the workspace on E
   await expect(sidebar.getByRole("button", { name: "Home" })).toHaveAttribute("aria-current", "page");
 });
 
-test("first run saves a language and shows readiness without claiming verified dictation", async ({ page }) => {
+test("first run saves a language and shows readiness with a POSIX display locale", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, "language", { value: "C" }));
   await installQueuedServerBridge(page, "not_set", { primaryLanguageUnconfirmed: true });
   await page.goto("/");
 
@@ -51,11 +52,13 @@ test("first run saves a language and shows readiness without claiming verified d
   await expect(page.getByTestId("first-run-language")).toContainText("English");
   await takeover.getByRole("button", { name: "Confirm language", exact: true }).click();
   await expect(takeover.getByRole("heading", { name: "Choose how to transcribe" })).toBeFocused();
-  await expect(takeover).toContainText("Transcription engine ready");
-  await expect(takeover).toContainText("Set your microphone and shortcut in Settings, then try your first dictation.");
-  await takeover.getByRole("button", { name: "Explore Yap", exact: true }).click();
+  const languageName = await page.evaluate(() => new Intl.DisplayNames(undefined, { type: "language" }).of("en-US"));
+  await expect(takeover).toContainText(`${languageName} (en-US) is your primary language.`);
+  await expect(takeover.getByRole("button", { name: "Set up microphone" })).toBeVisible();
+  await expect(takeover).toContainText("The local model is installed.");
+  await takeover.getByRole("button", { name: "Browse recording library", exact: true }).click();
   await expect(takeover).toHaveCount(0);
-  await expect(page.getByText("Welcome back")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Recording library", exact: true })).toBeFocused();
 
   expect(await languageCalls(page)).toEqual([{
     args: { catalogRevision: null, languageBcp47: "en-US" },

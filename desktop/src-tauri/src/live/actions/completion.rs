@@ -1,10 +1,7 @@
 use tauri::Manager;
 
 use crate::live;
-
-pub(super) const INJECTION_COPIED_ERROR: &str =
-    "Couldn't insert text here. Transcript copied; press Ctrl+V.";
-const INJECTION_FAILED_ERROR: &str = "Couldn't insert or copy this transcript.";
+use crate::live::state::LiveTranscriptDelivery;
 
 pub(super) fn append_error(existing: Option<String>, message: &str) -> String {
     match existing {
@@ -12,18 +9,6 @@ pub(super) fn append_error(existing: Option<String>, message: &str) -> String {
         Some(existing) => format!("{existing} {message}"),
         None => message.into(),
     }
-}
-
-fn without_injection_feedback(error: Option<&str>) -> Option<String> {
-    let error = error?;
-    if !error.contains(INJECTION_COPIED_ERROR) && !error.contains(INJECTION_FAILED_ERROR) {
-        return Some(error.to_string());
-    }
-    let cleaned = error
-        .replace(INJECTION_COPIED_ERROR, "")
-        .replace(INJECTION_FAILED_ERROR, "");
-    let cleaned = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
-    (!cleaned.is_empty()).then_some(cleaned)
 }
 
 pub(super) struct CompletionEffects<I, S> {
@@ -75,47 +60,69 @@ pub(crate) fn inject_last_live_transcript(
     target: Option<live::injection::InjectionTarget>,
 ) {
     let live = app.state::<live::LiveSessionState>();
-    let result = match live.last_completed_transcript() {
-        Some(text) => live::injection::inject_text(app, target, &text).map(Some),
-        None => Ok(None),
+    let Some(view) = retry_last_transcript(&live, &live::recordings::recordings_dir(), |text| {
+        live::injection::inject_text(app, target, text)
+    }) else {
+        return;
     };
-    let view = apply_injection_result(&live, result);
-    if view.error.is_some() {
-        if let Err(error) = live::overlay_window::ensure_active(app) {
-            crate::diagnostics::log(&format!("live paste feedback show failed: {error}"));
-        }
-    } else if view.visibility == live::state::LiveOverlayVisibility::Enabled {
-        if let Err(error) = live::overlay_window::ensure_idle(app) {
-            crate::diagnostics::log(&format!("live paste idle show failed: {error}"));
-        }
-    } else if let Some(window) = app.get_webview_window(live::overlay_window::WINDOW_LABEL) {
-        let _ = window.hide();
+    if let Err(error) = live::overlay_window::present_completion(app, &view) {
+        crate::diagnostics::log(&format!("live paste overlay update failed: {error}"));
     }
     live::events::emit_session(app, &view);
+}
+
+pub(super) fn retry_last_transcript(
+    live: &live::LiveSessionState,
+    recordings_dir: &std::path::Path,
+    inject: impl FnOnce(&str) -> Result<live::injection::InjectionOutcome, String>,
+) -> Option<live::state::LiveSessionView> {
+    let remembered = live.last_completed_transcript()?;
+    let result = inject(&remembered.text);
+    let keep_home = result.is_ok()
+        || remembered.home_path.as_ref().is_some_and(|path| {
+            live::recordings::open_committed_live_transcript_from_dir(path, recordings_dir)
+                .and_then(crate::file_actions::transcripts::read_open_transcript)
+                .is_ok_and(|text| text.strip_suffix('\n') == Some(remembered.text.as_ref()))
+        });
+    let home_notice_id =
+        (keep_home && remembered.home_path.is_some()).then_some(remembered.notice_id);
+    update_injection_feedback(result.map(Some), home_notice_id, |delivery| {
+        live.finish_paste_retry(&remembered, keep_home, delivery)
+    })
 }
 
 pub(super) fn apply_injection_result(
     live: &live::LiveSessionState,
     result: Result<Option<live::injection::InjectionOutcome>, String>,
+    home_notice_id: Option<u64>,
 ) -> live::state::LiveSessionView {
-    match result {
-        Ok(Some(live::injection::InjectionOutcome::Injected)) => live.update(|view| {
-            view.error = without_injection_feedback(view.error.as_deref());
-        }),
+    update_injection_feedback(result, home_notice_id, |delivery| {
+        Some(live.update(|view| view.delivery = delivery))
+    })
+    .unwrap_or_else(|| live.snapshot())
+}
+
+fn update_injection_feedback(
+    result: Result<Option<live::injection::InjectionOutcome>, String>,
+    home_notice_id: Option<u64>,
+    update: impl FnOnce(Option<LiveTranscriptDelivery>) -> Option<live::state::LiveSessionView>,
+) -> Option<live::state::LiveSessionView> {
+    let delivery = match result {
+        Ok(Some(live::injection::InjectionOutcome::Injected)) => None,
         Ok(Some(live::injection::InjectionOutcome::CopiedOnly(reason))) => {
             crate::diagnostics::log(&format!("live injection copied fallback: {reason}"));
-            live.update(|view| {
-                let existing = without_injection_feedback(view.error.as_deref());
-                view.error = Some(append_error(existing, INJECTION_COPIED_ERROR));
-            })
+            Some(LiveTranscriptDelivery::COPIED)
         }
-        Ok(Some(live::injection::InjectionOutcome::Ignored)) | Ok(None) => live.snapshot(),
+        Ok(Some(live::injection::InjectionOutcome::Ignored)) | Ok(None) => {
+            return None;
+        }
         Err(error) => {
             crate::diagnostics::log(&format!("live transcript injection failed: {error}"));
-            live.update(|view| {
-                let existing = without_injection_feedback(view.error.as_deref());
-                view.error = Some(append_error(existing, INJECTION_FAILED_ERROR));
-            })
+            Some(home_notice_id.map_or(
+                LiveTranscriptDelivery::UNAVAILABLE,
+                LiveTranscriptDelivery::copy_from_home,
+            ))
         }
-    }
+    };
+    update(delivery)
 }

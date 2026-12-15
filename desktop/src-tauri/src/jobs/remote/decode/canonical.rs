@@ -76,6 +76,7 @@ impl<'a> CanonicalAudio<'a> {
             .finalize()
             .map_err(|e| format!("failed to finalize decoded audio: {e}"))?;
         Ok(DecodedSource {
+            original_flac: None,
             source_codec,
             source_sample_rate_hz: self.rate,
             source_channels: self.channels as u16,

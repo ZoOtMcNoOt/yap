@@ -64,10 +64,17 @@ use transcripts::{
 
 const AUDIO_SAVE_FAILED_WARNING: &str = "Live audio could not be saved. Transcript was saved.";
 const TRANSCRIPT_DEGRADED_WARNING: &str = "Live transcript may be incomplete. Audio was saved.";
-fn with_capture_gap_warning(
+fn with_capture_warning(
     warning: Option<String>,
+    transcription_degraded: bool,
     capture: Option<&recording::CommittedCapture>,
 ) -> Option<String> {
+    let warning = if transcription_degraded || capture.is_some_and(|capture| capture.has_asr_drops)
+    {
+        save::combine_warning(warning, TRANSCRIPT_DEGRADED_WARNING)
+    } else {
+        warning
+    };
     if capture.is_some_and(|capture| capture.has_capture_gaps) {
         save::combine_warning(
             warning,
@@ -107,6 +114,14 @@ pub struct SavedLiveSession {
     pub recovery_state: Option<String>,
 }
 
+impl SavedLiveSession {
+    pub(crate) fn committed_transcript_path(&self) -> Option<&Path> {
+        let path = Path::new(&self.output_path);
+        (self.capture_commit_path.is_some() && is_primary_live_transcript_path(path))
+            .then_some(path)
+    }
+}
+
 #[derive(Clone, Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedLiveSessionCatalog {
@@ -122,6 +137,8 @@ pub struct RecoverableLiveSession {
     pub audio_partial_path: Option<String>,
     pub journal_partial_path: Option<String>,
     pub reason: String,
+    #[serde(skip)]
+    pub(crate) artifact_time_ms: Option<u64>,
     pub expires_at_ms: u64,
 }
 

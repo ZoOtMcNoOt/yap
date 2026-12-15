@@ -11,9 +11,9 @@ export const historyPreviewSearchBatchSize = 20;
 export const historyPreviewSearchConcurrency = 8;
 export const historyPreviewSearchFlushDelayMs = 25;
 
-export type PreviewSearchBatch = {
+export type PreviewSearchBatch<Value = string> = {
   failedOutputPaths: string[];
-  loaded: Array<{ outputPath: string; text: string }>;
+  loaded: Array<{ outputPath: string; text: Value }>;
 };
 
 export type PreviewSearchFailureState = {
@@ -58,10 +58,10 @@ export function prunePreviewSearchFailures(
   return paths.size === current.paths.size ? current : { paths };
 }
 
-type PreviewSearchLoadOptions<Entry extends PreviewTextEntry> = {
+type PreviewSearchLoadOptions<Entry extends PreviewTextEntry, Value = string> = {
   entries: readonly Entry[];
-  loadText: (entry: Entry) => Promise<string>;
-  onBatch: (batch: PreviewSearchBatch) => void;
+  loadText: (entry: Entry) => Promise<Value>;
+  onBatch: (batch: PreviewSearchBatch<Value>) => void;
   signal?: AbortSignal;
 };
 
@@ -145,17 +145,17 @@ export function createHistoryReadScheduler<Value>(concurrency: number) {
   return { read };
 }
 
-async function loadPreviewSearchEntriesWithScheduler<Entry extends PreviewTextEntry>(
+async function loadPreviewSearchEntriesWithScheduler<Entry extends PreviewTextEntry, Value>(
   {
     entries,
     loadText,
     onBatch,
     signal,
-  }: PreviewSearchLoadOptions<Entry>,
-  scheduler: ReturnType<typeof createHistoryReadScheduler<string>>,
+  }: PreviewSearchLoadOptions<Entry, Value>,
+  scheduler: ReturnType<typeof createHistoryReadScheduler<Value>>,
   concurrency: number,
 ) {
-  let batch: PreviewSearchBatch = { failedOutputPaths: [], loaded: [] };
+  let batch: PreviewSearchBatch<Value> = { failedOutputPaths: [], loaded: [] };
   let flushTimeout: ReturnType<typeof setTimeout> | undefined;
   let nextIndex = 0;
 
@@ -222,10 +222,10 @@ async function loadPreviewSearchEntriesWithScheduler<Entry extends PreviewTextEn
   }
 }
 
-export function createPreviewSearchLoader(concurrency = historyPreviewSearchConcurrency) {
-  const scheduler = createHistoryReadScheduler<string>(concurrency);
+export function createPreviewSearchLoader<Value = string>(concurrency = historyPreviewSearchConcurrency) {
+  const scheduler = createHistoryReadScheduler<Value>(concurrency);
   return {
-    load<Entry extends PreviewTextEntry>(options: PreviewSearchLoadOptions<Entry>) {
+    load<Entry extends PreviewTextEntry>(options: PreviewSearchLoadOptions<Entry, Value>) {
       return loadPreviewSearchEntriesWithScheduler(options, scheduler, concurrency);
     },
   };

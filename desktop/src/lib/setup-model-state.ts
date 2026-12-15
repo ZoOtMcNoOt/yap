@@ -14,7 +14,7 @@ export function fallbackStatusText(view: FallbackModelView, enabled: boolean) {
     case "disabled":
       return "Local fallback disabled";
     case "error":
-      return view.message ?? "Local fallback needs attention";
+      return "Local fallback needs attention";
     case "missing":
     case "corrupted":
       return enabled ? "Local fallback model missing" : "Local fallback disabled";

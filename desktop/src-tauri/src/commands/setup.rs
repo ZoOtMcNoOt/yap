@@ -1,7 +1,6 @@
 use crate::live::runtime::LiveRuntime;
 use crate::{authorization, live, runtime_policy, stt};
 use tauri::Emitter;
-use tauri_plugin_dialog::DialogExt;
 
 #[tauri::command]
 pub(super) fn setup_status(
@@ -245,38 +244,52 @@ pub(super) async fn acoustic_language_detector_status(
     Ok(view)
 }
 
+#[derive(serde::Serialize)]
+#[serde(tag = "outcome", content = "view", rename_all = "camelCase")]
+pub(super) enum AcousticLanguageDetectorImport {
+    Cancelled,
+    Installed(stt::ambernet_language_detector::AcousticLanguageDetectorView),
+}
+
 #[tauri::command]
 pub(super) async fn acoustic_language_detector_import(
     window: tauri::WebviewWindow,
-    app: tauri::AppHandle,
     live_state: tauri::State<'_, live::LiveSessionState>,
     live_runtime: tauri::State<'_, LiveRuntime>,
     install_state: tauri::State<
         '_,
         stt::ambernet_language_detector::AcousticLanguageDetectorInstallState,
     >,
-) -> Result<
-    stt::ambernet_language_detector::AcousticLanguageDetectorView,
-    stt::dispatch::SttCommandError,
-> {
+) -> Result<AcousticLanguageDetectorImport, stt::dispatch::SttCommandError> {
     authorization::ensure_main_stt(&window)?;
-    let picker_app = app.clone();
+    let picker_window = window.clone();
     let selected = tauri::async_runtime::spawn_blocking(move || {
-        picker_app
-            .dialog()
-            .file()
-            .set_title("Choose the verified AmberNet language detector")
-            .add_filter("AmberNet ONNX model", &["onnx"])
-            .blocking_pick_file()
+        let title = "Choose the verified AmberNet language detector";
+        let filter = "AmberNet ONNX model";
+        #[cfg(target_os = "linux")]
+        {
+            use crate::native_file_dialog::{choose_local_file, Action};
+            choose_local_file(&picker_window, Action::Open, title, filter, "onnx")
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            use tauri_plugin_dialog::DialogExt;
+            picker_window
+                .dialog()
+                .file()
+                .set_title(title)
+                .add_filter(filter, &["onnx"])
+                .blocking_pick_file()
+                .map(|file| file.into_path().map_err(|_| ()))
+                .transpose()
+        }
     })
     .await
-    .map_err(|_| stt::dispatch::SttCommandError::from(stt::error::SttError::SidecarCrash))?;
-    let Some(selected) = selected else {
-        return acoustic_language_detector_status(window, install_state).await;
+    .map_err(|_| stt::dispatch::SttCommandError::from(stt::error::SttError::SidecarCrash))?
+    .map_err(|_| stt::dispatch::SttCommandError::from(stt::error::SttError::ModelMissing))?;
+    let Some(source_path) = selected else {
+        return Ok(AcousticLanguageDetectorImport::Cancelled);
     };
-    let source_path = selected
-        .into_path()
-        .map_err(|_| stt::dispatch::SttCommandError::from(stt::error::SttError::ModelMissing))?;
     let _model_mutation = begin_language_support_mutation(&live_state, &live_runtime)?;
     let operation = install_state
         .begin()
@@ -288,6 +301,7 @@ pub(super) async fn acoustic_language_detector_import(
     .await;
     install_state.finish(&operation);
     finish_auxiliary_model_operation(joined, &operation)
+        .map(AcousticLanguageDetectorImport::Installed)
 }
 
 #[tauri::command]

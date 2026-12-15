@@ -5,6 +5,7 @@ import {
   projectSpeakerTranscript,
   speakerTranscriptSpeakerLabel,
   speakerTranscriptPageSize,
+  speakerTurnAtPassage,
   type SpeakerTranscriptTurn,
 } from "@/lib/speaker-transcript";
 
@@ -59,6 +60,24 @@ describe("speaker transcript projection", () => {
     );
 
     expect(projection.mode).toBe("attributed");
+  });
+
+  it("uses the original UTF-16 span when identical passages belong to different speakers", () => {
+    const first = { ...turn(0), text: "Café 🍋" };
+    const second = { ...turn(1), speakerId: "speaker-2", text: first.text };
+    const text = `${first.text}\n\n${second.text}\n`;
+    const start = text.lastIndexOf("🍋");
+    expect(speakerTurnAtPassage(text, [first, second], { start, end: start + 2 })).toEqual({
+      turn: second, page: 0, start: 5, end: 7,
+    });
+  });
+
+  it("leaves separate transcripts and matches across speakers unattributed", () => {
+    const turns = [turn(0), turn(1)];
+    const text = "Turn 1 Turn 2";
+    expect(speakerTurnAtPassage(text, turns, { start: 4, end: 11 })).toBeUndefined();
+    expect(speakerTurnAtPassage(text + " appendix", turns, { start: 0, end: 4 })).toBeUndefined();
+    expect(speakerTurnAtPassage("Turn 1 other", turns, { start: 0, end: 4 })).toBeUndefined();
   });
 
   it("keeps every attributed page within the fixed DOM bound", () => {

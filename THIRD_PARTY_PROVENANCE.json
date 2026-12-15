@@ -35,22 +35,22 @@
         },
         {
           "path": "desktop/src-tauri/src/live/overlay_window.rs",
-          "sha256": "5baa53e1df9a1a7d9c4a1f6b3635ce548b89f2a0d565682c77e1a17edcc5ad4b",
+          "sha256": "e87d3e43ecadd7106f20746c8c59269a44227672cdc52fd739742a8e2185bf9f",
           "derivedFrom": "Sources/RecordingOverlay.swift"
         },
         {
           "path": "desktop/src/components/live/live-overlay-state.ts",
-          "sha256": "b288d23e036b7ba79e529080c2307296a4a97a80ab02de6e752352c07165fa86",
+          "sha256": "277308b2e069999be8b11a26bb486656c279a5ba761f32693ea4098aae474f15",
           "derivedFrom": "Sources/RecordingOverlay.swift"
         },
         {
           "path": "desktop/src/components/live/live-overlay-views.tsx",
-          "sha256": "971d6f1196dd2d4cce84e0e07bd49899710258e0812afdff0993464fd9934e6c",
+          "sha256": "2ec8cee5ff7fe761ffcb7725af8dba037774e4f07dee5ac01650bfb20eeab5ec",
           "derivedFrom": "Sources/RecordingOverlay.swift"
         },
         {
           "path": "desktop/src/components/live/live-overlay.tsx",
-          "sha256": "6c02c1ab19dd8226f81d634b79b0918eff1b5c7901444084ae2b960aef17d839",
+          "sha256": "89aa5bf9b76d899a493ace7b671c40987bb2a98f34b733f4569f40543baf158d",
           "derivedFrom": "Sources/RecordingOverlay.swift"
         },
         {
@@ -60,7 +60,7 @@
         },
         {
           "path": "desktop/src/components/live/use-live-overlay-presentation.ts",
-          "sha256": "7e34c41f563ab46dbc017acbea1554a588e08d17b5f6a599baf098027ae3783d"
+          "sha256": "2dd2a460be8e23099fbc2b80c439cedd92408e995dcd3e89c7a5c4f399a772c5"
         },
         {
           "path": "desktop/src/components/live/use-prefers-reduced-motion.ts",
@@ -130,11 +130,11 @@
       "files": [
         {
           "path": "desktop/src-tauri/Cargo.toml",
-          "sha256": "246748d8fd3cf340f97d6497339b63dfb589123040e74faf924e1333f8499859"
+          "sha256": "28521efdfbf420d5528b26259c6a79e73c90192ed0f41ac02a6d445d53656bd2"
         },
         {
           "path": "desktop/src-tauri/Cargo.lock",
-          "sha256": "ab74067e88f0a41cbfce6ce696bb3071caf49d0ecf2aa73363043152766320c1"
+          "sha256": "b48405c031fa42bfa250e951c744b05adb07f35dc1998c3752cf919ea400ebc5"
         }
       ]
     },

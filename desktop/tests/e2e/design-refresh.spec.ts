@@ -18,17 +18,26 @@ test("rendered knowledge text and form boundaries have readable contrast", async
   await page.goto("/");
   await page.getByRole("button", { name: "Knowledge", exact: true }).click();
   const field = page.getByRole("textbox", { name: "What reviewed information are you looking for?" });
-  const colors = await field.evaluate((node) => {
-    const style = getComputedStyle(node);
-    return { text: style.color, background: style.backgroundColor, border: style.borderTopColor };
-  });
-  expect(contrast(colors.text, colors.background)).toBeGreaterThanOrEqual(4.5);
-  expect(contrast(colors.border, colors.background)).toBeGreaterThanOrEqual(3);
-  const help = await page.locator("#librarian-search-help").evaluate((node) => ({
-    color: getComputedStyle(node).color,
-    background: getComputedStyle(node.closest('[data-slot="card"]')!).backgroundColor,
-  }));
-  expect(contrast(help.color, help.background)).toBeGreaterThanOrEqual(4.5);
+  await field.fill("review notes");
+  await field.focus();
+  for (const colorScheme of ["light", "dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme });
+    const canvas = await page.locator("body").evaluate((node) => getComputedStyle(node).backgroundColor);
+    expect(contrast(canvas, colorScheme === "dark" ? "rgb(255,255,255)" : "rgb(0,0,0)")).toBeGreaterThan(7);
+    const colors = await field.evaluate((node) => {
+      const style = getComputedStyle(node);
+      return { text: style.color, background: style.backgroundColor, border: style.borderTopColor };
+    });
+    expect(contrast(colors.text, colors.background)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(colors.border, colors.background)).toBeGreaterThanOrEqual(3);
+    const help = await page.locator("#librarian-search-help").evaluate((node) => ({
+      color: getComputedStyle(node).color,
+      background: getComputedStyle(node.closest('[data-slot="card"]')!).backgroundColor,
+    }));
+    expect(contrast(help.color, help.background)).toBeGreaterThanOrEqual(4.5);
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue("review notes");
+  }
 });
 
 for (const viewport of [

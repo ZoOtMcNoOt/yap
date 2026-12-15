@@ -40,6 +40,39 @@ test("saved names stay visible and clearing a History search keeps keyboard focu
   await expect(page.getByRole("heading", { name: "Transcribe", exact: true })).toBeVisible();
 });
 
+test("hiding a recording keeps keyboard focus in the visible library", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 480 });
+  await page.addInitScript(() => {
+    const entries = ["Alpha", "Beta", "Gamma", "Delta"].map((name, i) => ({
+      name,
+      createdAt: new Date(Date.UTC(2026, 10, 28 - i)).toISOString(),
+      outputPath: `/Recordings/${name}.txt`,
+      sourcePath: `/Recordings/${name}.wav`,
+    }));
+    localStorage.setItem("yap.transcriptHistory.v1", JSON.stringify(entries));
+  });
+  await page.goto("/");
+  const actions = (name: string) => page.getByRole("button", { name: `Actions for ${name}`, exact: true });
+  const search = page.getByRole("textbox", { name: "Search past transcripts" });
+  async function hide(name: string) {
+    await actions(name).press("Enter");
+    await page.getByRole("menuitem", { name: "Hide", exact: true }).press("Enter");
+    await expect(actions(name)).toHaveCount(0);
+  }
+
+  await hide("Beta");
+  await expect(actions("Gamma")).toBeFocused();
+  await hide("Delta");
+  await expect(actions("Gamma")).toBeFocused();
+  await search.fill("Gamma");
+  await hide("Gamma");
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("Gamma");
+  await search.press("Escape");
+  await hide("Alpha");
+  await expect(page.getByRole("button", { name: "Transcribe a recording" })).toBeFocused();
+});
+
 test("history body search paints indexing before an empty result", async ({ page }) => {
   await page.addInitScript(() => {
     const recordingsDir = "C:\\Users\\tester\\AppData\\Local\\Yap\\live-recordings";
@@ -216,36 +249,50 @@ test("history keeps committed review actions separate from recoverable capture a
 
   const rows = page.locator("tr[data-history-entry-row]");
   await expect(rows).toHaveCount(3);
-  const audioRow = rows.filter({ has: page.getByRole("button", { name: `Open recording ${audioName}` }) });
+  const [committedTitle, audioTitle, recoverableTitle] = await page.evaluate(() => {
+    const time: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit", second: "2-digit" };
+    const millisecondTime = { ...time, fractionalSecondDigits: 3 };
+    const sharedClock = new Intl.DateTimeFormat(undefined, millisecondTime).format(new Date("2026-07-11T12:00:00Z"));
+    const partialClock = new Intl.DateTimeFormat(undefined, time).format(new Date("2026-07-11T12:01:00Z"));
+    return [`${sharedClock} · Recording · 2a-0`, `${sharedClock} · Recording · 2a-2`, `${partialClock} · Recording`];
+  });
+  const search = page.getByRole("textbox", { name: "Search past transcripts" });
+  await search.fill(committedName);
+  await expect(rows).toHaveCount(1);
+  await expect(rows.getByRole("button", { name: `Review recording ${committedTitle}` })).toBeVisible();
+  await search.fill(committedTitle);
+  await expect(rows).toHaveCount(1);
+  await page.getByRole("button", { name: "Clear search" }).click();
+  const audioRow = rows.filter({ has: page.getByRole("button", { name: `Open recording ${audioTitle}` }) });
   await expect(audioRow.getByText(/could not verify the matching text file/)).toBeVisible();
   await expect(audioRow.getByRole("button", { name: /Copy transcript/ })).toHaveCount(0);
-  await audioRow.getByRole("button", { name: `Actions for ${audioName}` }).click();
+  await audioRow.getByRole("button", { name: `Actions for ${audioTitle}` }).click();
   await expect(page.getByRole("menuitem", { name: "Preview" })).toHaveCount(0);
   await page.getByRole("menuitem", { name: "Show in folder" }).click();
   await expect.poll(() => page.evaluate(() => localStorage.getItem("revealedRecording"))).toBe(`${recordingsDir}\\${audioName}.wav`);
 
   const committedRow = rows.filter({
-    has: page.getByRole("button", { name: `Review recording ${committedName}` }),
+    has: page.getByRole("button", { name: `Review recording ${committedTitle}` }),
   });
   const captureWarning = "Some microphone audio is missing from this recording.";
   await expect(committedRow.getByText(captureWarning)).toBeVisible();
   await expect(audioRow.getByText(captureWarning)).toHaveCount(0);
-  await committedRow.getByRole("button", { name: `Copy transcript for ${committedName}` }).click();
+  await committedRow.getByRole("button", { name: `Copy transcript for ${committedTitle}` }).click();
   await expect(page.getByText("Empty transcript copied")).toBeVisible();
 
-  await committedRow.getByRole("button", { name: `Review recording ${committedName}` }).click();
-  await expect(page.getByRole("dialog", { name: committedName }).getByText(captureWarning)).toBeVisible();
+  await committedRow.getByRole("button", { name: `Review recording ${committedTitle}` }).click();
+  await expect(page.getByRole("dialog", { name: committedTitle }).getByText(captureWarning)).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog", { name: committedName })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: committedTitle })).toHaveCount(0);
 
   const recoverableRow = rows.filter({ hasText: "Partial" });
   await expect(recoverableRow).toHaveCount(1);
   await expect(recoverableRow.getByText("Partial recording", { exact: true })).toBeVisible();
-  await expect(recoverableRow.getByRole("button", { name: `Copy transcript for ${recoverableName}` })).toHaveCount(0);
-  await expect(recoverableRow.getByRole("button", { name: `Review recording ${recoverableName}` })).toHaveCount(0);
+  await expect(recoverableRow.getByRole("button", { name: `Copy transcript for ${recoverableTitle}` })).toHaveCount(0);
+  await expect(recoverableRow.getByRole("button", { name: `Review recording ${recoverableTitle}` })).toHaveCount(0);
 
   const cardCount = await page.locator('[data-slot="card"]').count();
-  await recoverableRow.getByRole("button", { name: `Actions for ${recoverableName}` }).click();
+  await recoverableRow.getByRole("button", { name: `Actions for ${recoverableTitle}` }).click();
   const menu = page.getByRole("menu");
   await expect(menu).toBeVisible();
   await expect(menu.getByRole("menuitem")).toHaveText(["Recover", "Hide", "Delete"]);

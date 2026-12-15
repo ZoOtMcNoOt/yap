@@ -1,24 +1,14 @@
 name: Installed connection review
 
+# PR reviews use the same run’s stock installers in desktop-packages.yml.
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - ".github/workflows/installed-review.yml"
-      - "desktop/src/components/knowledge/**"
-      - "desktop/src-tauri/src/knowledge_connections/**"
-      - "desktop/src-tauri/src/knowledge_connections.rs"
-      - "desktop/src-tauri/src/server_connector/knowledge_connections.rs"
-      - "desktop/tests/scripts/smoke-nsis.ps1"
-      - "verification/fixtures/connection-review.json"
-      - "verification/*review-controls.*"
-      - "verification/test-installed-review.py"
 
 permissions:
   contents: read
 
 concurrency:
-  group: installed-review-${{ github.event.pull_request.number || github.ref }}
+  group: installed-review-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -44,7 +34,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.sha }}
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           version: 12.25.1
@@ -52,9 +42,6 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with:
-          toolchain: 1.100.1
       - run: pnpm install --frozen-lockfile
         working-directory: desktop
       - name: Stage the pinned desktop speech runtime
@@ -62,8 +49,19 @@ jobs:
         run: |
           ${{ matrix.python }} verification/stage-desktop-speech-runtime.py ${{ matrix.speech_platform }} "$RUNNER_TEMP"
           echo "SHERPA_ONNX_ARCHIVE_DIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
-      - run: pnpm tauri build --verbose --debug --ci --bundles ${{ matrix.bundle }} -- --locked
+      - name: Build the macOS review package
+        if: runner.os == 'macOS'
         working-directory: desktop
+        run: pnpm tauri build --verbose --debug --ci --bundles ${{ matrix.bundle }} -- --locked
+      - name: Build the Windows review package
+        if: runner.os == 'Windows'
+        working-directory: desktop
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
+        run: |
+          $config = Join-Path $env:RUNNER_TEMP smoke-compression.json
+          '{"bundle":{"windows":{"nsis":{"compression":"zlib"}}}}' | Set-Content $config
+          pnpm tauri build --verbose --debug --ci --bundles ${{ matrix.bundle }} --config $config -- --locked
       - name: Exercise the installed Windows app
         if: runner.os == 'Windows'
         shell: pwsh
@@ -72,15 +70,4 @@ jobs:
       - name: Exercise the installed macOS app
         if: runner.os == 'macOS'
         shell: bash
-        run: |
-          set -euo pipefail
-          work=$(mktemp -d "$RUNNER_TEMP/yap-review.XXXXXX")
-          mkdir "$work/mount" "$work/Applications"
-          (
-            hdiutil attach -readonly -nobrowse -mountpoint "$work/mount" desktop/src-tauri/target/debug/bundle/dmg/*.dmg
-            trap 'hdiutil detach "$work/mount"' EXIT
-            ditto "$work/mount/Yap.app" "$work/Applications/Yap.app"
-          )
-          app="$work/Applications/Yap.app"
-          binary=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")
-          python3 verification/test-installed-review.py "$app/Contents/MacOS/$binary"
+        run: bash verification/test-macos-dmg.sh desktop/src-tauri/target/debug/bundle/dmg/*.dmg --connection-review

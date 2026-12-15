@@ -2,21 +2,22 @@ use super::super::remote;
 use super::{
     ArchivistIngestionSource, JobCommandError, PublishedRemoteTranscriptCatalog,
     PublishedRemoteTranscriptSummary, PublishedSpeakerTranscript, PublishedSpeakerTranscriptTurn,
-    RecordingJobs, TranscriptLanguageStatus, TranscriptResultSummary, TranscriptTimingStatus,
+    RecordingJobs, SpeakerPlaybackChoice, SpeakerPlaybackTimeline, SpeakerTranscriptDetail,
+    TranscriptLanguageStatus, TranscriptResultSummary, TranscriptTimingStatus,
 };
 use crate::{
     jobs::{LanguageLabelReview, RecordingJobRecord, RecordingJobStatus, RecordingRoute},
     server_connector::batch::{
         validate_speaker_result_for_recording, validate_transcript_result_for_recording,
         AlignmentStatus, AnonymousSpeakerAttribution, CreateRecordingJobRequest,
-        TranscriptResultRevision,
+        SpeakerResultRevision, TranscriptResultRevision,
     },
 };
 
 struct SourceBoundPublishedResult {
     bundle: remote::PublishedRemoteResultBundle,
     request: CreateRecordingJobRequest,
-    source_path: String,
+    source_path: std::path::PathBuf,
 }
 
 fn summarize_result(
@@ -46,6 +47,81 @@ fn summarize_result(
             .map(|review| review.active_correction_count),
         language_review_required_count: language_review.map(|review| review.review_required_count),
     })
+}
+
+#[derive(PartialEq, Eq)]
+struct OriginalPlayback {
+    flac: Option<remote::OriginalFlac>,
+    duration_samples: u64,
+    byte_length: u64,
+    sha256: String,
+}
+
+impl OriginalPlayback {
+    fn extension(&self) -> &'static str {
+        if self.flac.is_some() {
+            "flac"
+        } else {
+            "wav"
+        }
+    }
+}
+
+impl From<crate::media_protocol::ChosenWavError> for SpeakerPlaybackChoice {
+    fn from(error: crate::media_protocol::ChosenWavError) -> Self {
+        use crate::media_protocol::ChosenWavError;
+        match error {
+            ChosenWavError::Mismatch => Self::Mismatch,
+            ChosenWavError::Retryable => Self::Retryable,
+            ChosenWavError::Unavailable => Self::Unavailable,
+        }
+    }
+}
+
+impl SourceBoundPublishedResult {
+    fn selectable_playback(
+        &self,
+    ) -> Result<OriginalPlayback, crate::media_protocol::ChosenWavError> {
+        use crate::media_protocol::ChosenWavError;
+        let normalization = self
+            .request
+            .preprocessing_evidence
+            .as_ref()
+            .ok_or(ChosenWavError::Unavailable)?
+            .normalization();
+        let samples = normalization.source_sample_count();
+        if !normalization.is_original_wav() {
+            let flac = remote::available_flac(&self.bundle.result_directory, &self.request)
+                .ok_or(ChosenWavError::Unavailable)?;
+            return Ok(OriginalPlayback {
+                byte_length: flac.byte_length,
+                flac: Some(flac),
+                duration_samples: samples,
+                sha256: normalization.stage_input_sha256().to_owned(),
+            });
+        }
+        let plain_length = samples
+            .checked_mul(2)
+            .and_then(|bytes| bytes.checked_add(44))
+            .ok_or(ChosenWavError::Unavailable)?;
+        let length = if remote::matches_playable_capture_manifest(&self.request, plain_length) {
+            plain_length
+        } else {
+            let length =
+                remote::stored_capture_source_bytes(&self.bundle.result_directory, &self.request)
+                    .ok_or(ChosenWavError::Retryable)?;
+            if !remote::matches_playable_capture_manifest(&self.request, length) {
+                return Err(ChosenWavError::Unavailable);
+            }
+            length
+        };
+        Ok(OriginalPlayback {
+            flac: None,
+            duration_samples: samples,
+            byte_length: length,
+            sha256: normalization.stage_input_sha256().to_owned(),
+        })
+    }
 }
 
 impl RecordingJobs {
@@ -124,7 +200,7 @@ impl RecordingJobs {
                     recording_id: record.job_id.clone(),
                     session_id: published.bundle.result.session_id,
                     name: record.display_name.clone(),
-                    source_path: published.source_path,
+                    source_path: published.source_path.display().to_string(),
                     output_path: output_path.display().to_string(),
                     created_at_ms: record.updated_at_ms,
                     speaker_transcript_available,
@@ -161,17 +237,65 @@ impl RecordingJobs {
         session_id: &str,
         output_path: &str,
     ) -> Result<Option<PublishedSpeakerTranscript>, JobCommandError> {
-        let records = self.ledger().list_jobs()?;
-        let Some(record) = records.into_iter().find(|record| {
-            matches!(
-                record.status,
-                RecordingJobStatus::Complete | RecordingJobStatus::Partial
-            ) && record.route == Some(RecordingRoute::ServerBatch)
-                && record
-                    .output_path
-                    .as_deref()
-                    .is_some_and(|path| path.display().to_string() == output_path)
-        }) else {
+        Ok(self
+            .speaker_transcript_detail(session_id, output_path)?
+            .map(|detail| detail.transcript))
+    }
+
+    pub(crate) fn speaker_transcript_detail(
+        &self,
+        session_id: &str,
+        output_path: &str,
+    ) -> Result<Option<SpeakerTranscriptDetail>, JobCommandError> {
+        let Some((published, speaker_result)) =
+            self.load_speaker_source(session_id, output_path)?
+        else {
+            return Ok(None);
+        };
+        let turns = speaker_result
+            .speaker_turns
+            .into_iter()
+            .map(|turn| {
+                let speaker_id = match turn.attribution {
+                    AnonymousSpeakerAttribution::SessionSpeaker { session_speaker_id } => {
+                        Some(session_speaker_id)
+                    }
+                    AnonymousSpeakerAttribution::Unknown => None,
+                };
+                PublishedSpeakerTranscriptTurn {
+                    turn_id: turn.turn_id,
+                    speaker_id,
+                    start_ms: turn.start_ms,
+                    end_ms: turn.end_ms,
+                    text: turn.text,
+                    overlap_group_id: turn.overlap_group_id,
+                }
+            })
+            .collect();
+        let format = published
+            .selectable_playback()
+            .ok()
+            .map(|original| original.extension());
+        Ok(Some(SpeakerTranscriptDetail {
+            can_choose_playback_file: format.is_some(),
+            playback_file_format: format,
+            transcript: PublishedSpeakerTranscript {
+                session_id: published.bundle.result.session_id,
+                source_result_sha256: published.bundle.result_sha256,
+                turns,
+            },
+        }))
+    }
+
+    fn load_speaker_source(
+        &self,
+        session_id: &str,
+        output_path: &str,
+    ) -> Result<Option<(SourceBoundPublishedResult, SpeakerResultRevision)>, JobCommandError> {
+        let Some(record) = self
+            .ledger()
+            .find_published_remote_job_by_output(output_path)?
+        else {
             return Ok(None);
         };
         let published = self
@@ -205,30 +329,158 @@ impl RecordingJobs {
                 "The saved speaker transcript conflicts with its source recording.",
             )
         })?;
-        let turns = speaker_result
-            .speaker_turns
-            .into_iter()
-            .map(|turn| {
-                let speaker_id = match turn.attribution {
-                    AnonymousSpeakerAttribution::SessionSpeaker { session_speaker_id } => {
-                        Some(session_speaker_id)
+        Ok(Some((published, speaker_result)))
+    }
+
+    pub(crate) fn choose_speaker_playback(
+        &self,
+        binding: crate::media_protocol::SpeakerPlaybackBinding,
+        pick: impl FnOnce(&'static str) -> Result<Option<std::path::PathBuf>, ()>,
+        media: &crate::media_protocol::MediaOwner,
+    ) -> SpeakerPlaybackChoice {
+        use crate::media_protocol::ChosenWavError;
+        let current = || {
+            self.load_speaker_source(&binding.session_id, &binding.output_path)
+                .map_err(|_| ChosenWavError::Retryable)?
+                .map(|(published, _)| published)
+                .filter(|published| published.bundle.result_sha256 == binding.result_sha256)
+                .ok_or(ChosenWavError::Unavailable)?
+                .selectable_playback()
+        };
+        let original = match current() {
+            Ok(original) => original,
+            Err(error) => return error.into(),
+        };
+        let selected = match pick(original.extension()) {
+            Ok(Some(path)) => path,
+            Ok(None) => return SpeakerPlaybackChoice::Cancelled,
+            Err(()) => return SpeakerPlaybackChoice::Retryable,
+        };
+        let still_current = || {
+            if current()? == original {
+                Ok(())
+            } else {
+                Err(ChosenWavError::Unavailable)
+            }
+        };
+        if let Err(error) = still_current() {
+            return error.into();
+        }
+        let admitted = if let Some(flac) = original.flac.as_ref() {
+            media.admit_chosen_flac(
+                &selected,
+                binding.clone(),
+                crate::media_protocol::FlacPlaybackEvidence {
+                    original_byte_length: flac.byte_length,
+                    original_sha256: &flac.sha256,
+                    duration_samples: original.duration_samples,
+                    wav_sha256: &original.sha256,
+                },
+                |file| {
+                    let (published, _) = self
+                        .load_speaker_source(&binding.session_id, &binding.output_path)
+                        .map_err(|_| ChosenWavError::Retryable)?
+                        .ok_or(ChosenWavError::Unavailable)?;
+                    if published.bundle.result_sha256 != binding.result_sha256 {
+                        return Err(ChosenWavError::Unavailable);
                     }
-                    AnonymousSpeakerAttribution::Unknown => None,
-                };
-                PublishedSpeakerTranscriptTurn {
-                    turn_id: turn.turn_id,
-                    speaker_id,
-                    start_ms: turn.start_ms,
-                    end_ms: turn.end_ms,
-                    text: turn.text,
-                    overlap_group_id: turn.overlap_group_id,
+                    remote::write_flac_playback(
+                        file,
+                        &published.bundle.result_directory,
+                        &published.request,
+                        original.duration_samples,
+                    )
+                },
+                still_current,
+            )
+        } else {
+            media.admit_chosen_wav(
+                &selected,
+                binding.clone(),
+                original.byte_length,
+                original.duration_samples,
+                &original.sha256,
+                still_current,
+            )
+        };
+        match admitted {
+            Ok(verified_playback_path) => SpeakerPlaybackChoice::Ready {
+                timeline: SpeakerPlaybackTimeline {
+                    source_result_sha256: binding.result_sha256,
+                    duration_samples: original.duration_samples,
+                    verified_playback_path,
+                },
+            },
+            Err(error) => error.into(),
+        }
+    }
+
+    pub(crate) fn speaker_playback_timeline(
+        &self,
+        session_id: &str,
+        output_path: &str,
+        result_sha256: &str,
+        playback_path: &str,
+        media: &crate::media_protocol::MediaOwner,
+    ) -> Result<Option<SpeakerPlaybackTimeline>, JobCommandError> {
+        let Some((published, _)) = self.load_speaker_source(session_id, output_path)? else {
+            return Ok(None);
+        };
+        if published.bundle.result_sha256 != result_sha256 {
+            return Ok(None);
+        }
+        let request = &published.request;
+        let Some(preprocessing) = request.preprocessing_evidence.as_ref() else {
+            return Ok(None);
+        };
+        let normalization = preprocessing.normalization();
+        let binding = crate::media_protocol::SpeakerPlaybackBinding {
+            session_id: session_id.to_owned(),
+            output_path: output_path.to_owned(),
+            result_sha256: result_sha256.to_owned(),
+        };
+        let verified_playback_path = if media
+            .current_chosen_wav_length(playback_path, &binding, normalization.stage_input_sha256())
+            .is_some_and(|length| {
+                if normalization.is_original_wav() {
+                    remote::matches_playable_capture_manifest(request, length)
+                } else {
+                    normalization
+                        .source_sample_count()
+                        .checked_mul(2)
+                        .and_then(|n| n.checked_add(44))
+                        == Some(length)
+                        && remote::available_flac(&published.bundle.result_directory, request)
+                            .is_some()
                 }
-            })
-            .collect();
-        Ok(Some(PublishedSpeakerTranscript {
-            session_id: published.bundle.result.session_id,
+            }) {
+            playback_path.to_owned()
+        } else if !normalization.is_original_wav() {
+            return Ok(None);
+        } else if let Some(verified) = media.verify_wav_timeline(
+            playback_path,
+            &published.source_path,
+            normalization.stage_input_sha256(),
+            normalization.source_sample_count(),
+            |length| remote::matches_playable_capture_manifest(request, length),
+            || {
+                self.load_speaker_source(session_id, output_path)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|(current, _)| {
+                        current.bundle.result_sha256 == result_sha256
+                            && current.source_path == published.source_path
+                    })
+            },
+        ) {
+            verified
+        } else {
+            return Ok(None);
+        };
+        Ok(Some(SpeakerPlaybackTimeline {
             source_result_sha256: published.bundle.result_sha256,
-            turns,
+            duration_samples: normalization.source_sample_count(),
+            verified_playback_path,
         }))
     }
 
@@ -259,7 +511,7 @@ impl RecordingJobs {
         Ok(SourceBoundPublishedResult {
             bundle,
             request,
-            source_path: source_path.display().to_string(),
+            source_path: source_path.to_path_buf(),
         })
     }
 }

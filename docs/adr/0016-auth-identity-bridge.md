@@ -28,6 +28,14 @@
 > enterprise handoff. Pre-Phase-7 remote work remains bound only to the
 > development-loopback authority and is never claimed by the first signer.
 
+> **Desktop consent binding:** An explicitly enabled provider can resume silent
+> acquisition only for an account that completed interactive sign-in to the
+> same server origin, tenant, client and delegated scope. Changing these
+> settings or signing out retires the local authorization. The application
+> stores public registration details and the account digest separately from
+> credentials. Existing unbound profiles require a fresh sign-in. macOS and
+> Linux provider selection and endpoint qualification remain with IT.
+
 ## Context
 
 The team profile (ADR 0014) introduces a server tier that processes audio and stores knowledge on behalf of multiple users. Two things are now required that were absent in the solo profile:

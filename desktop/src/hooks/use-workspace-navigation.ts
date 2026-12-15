@@ -2,12 +2,12 @@ import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { isWorkspaceView, type RailAction, type WorkspaceView } from "@/lib/workspace";
+import { isWorkspaceView, type RailAction, type SettingsTarget, type WorkspaceView } from "@/lib/workspace";
 
 export type WorkspaceNavigationState = {
   activeRail: RailAction;
   detailsOpen: boolean;
-  settingsTarget?: "server";
+  settingsTarget?: SettingsTarget;
   helpOpen: boolean;
   workspaceView: WorkspaceView;
 };
@@ -15,10 +15,10 @@ export type WorkspaceNavigationState = {
 export type WorkspaceNavigationAction =
   | { type: "closeDetails" }
   | { type: "closeHelp" }
-  | { type: "openWorkspace"; action: RailAction; settingsTarget?: "server" }
+  | { type: "openWorkspace"; action: RailAction; settingsTarget?: SettingsTarget }
   | { type: "setDetailsOpen"; open: boolean }
   | { type: "setHelpOpen"; open: boolean }
-  | { type: "showDetails" };
+  | { type: "showDetails"; settingsTarget?: SettingsTarget };
 
 export type WorkspaceNavigationIntent =
   | { type: "openWorkspace"; action: RailAction }
@@ -83,7 +83,7 @@ export function workspaceNavigationStateForAction(
         ? { ...state, activeRail: "help", detailsOpen: false, helpOpen: true, settingsTarget: undefined }
         : workspaceNavigationStateForAction(state, { type: "closeHelp" });
     case "showDetails":
-      return { ...state, activeRail: "details", detailsOpen: true, helpOpen: false, settingsTarget: undefined };
+      return { ...state, activeRail: "details", detailsOpen: true, helpOpen: false, settingsTarget: action.settingsTarget };
   }
 }
 
@@ -99,14 +99,14 @@ export function useWorkspaceNavigation({
     onOpenDetailsRef.current = onOpenDetails;
   }, [onOpenDetails]);
 
-  const openWorkspace = useCallback((action: RailAction, settingsTarget?: "server") => {
+  const openWorkspace = useCallback((action: RailAction, settingsTarget?: SettingsTarget) => {
     setNavigation((state) => workspaceNavigationStateForAction(state, { type: "openWorkspace", action, settingsTarget }));
     const effect = workspaceNavigationEffectForIntent({ type: "openWorkspace", action });
     if (effect === "refreshDetails") onOpenDetailsRef.current();
   }, []);
 
-  const showDetails = useCallback(() => {
-    setNavigation((state) => workspaceNavigationStateForAction(state, { type: "showDetails" }));
+  const showDetails = useCallback((settingsTarget?: SettingsTarget) => {
+    setNavigation((state) => workspaceNavigationStateForAction(state, { type: "showDetails", settingsTarget }));
   }, []);
 
   useEffect(() => {

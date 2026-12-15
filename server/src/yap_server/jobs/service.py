@@ -15,6 +15,8 @@ from yap_server.pools.batch_contract import (
     BatchReservation,
     DurableAsrRouting,
     PoolBackpressure,
+    ProviderCapacityUnavailable,
+    ProviderServiceUnavailable,
     validate_asr_catalog_revision,
     validate_asr_route_id,
 )
@@ -68,6 +70,10 @@ _MAX_EXPIRED_JOB_TRANSITIONS_PER_PASS = 8
 _CANCELLATION_ACK_TIMEOUT_SECONDS = 2.0
 
 
+class _SupervisedAdmissionFailure(JobServiceError):
+    """The external queue cannot accept the current durable owner and input."""
+
+
 class BatchJobProcessor(Protocol):
     @property
     def asr_catalog_revision(self) -> str: ...
@@ -92,6 +98,10 @@ class RecordingJobService:
         storage_root: Path,
         *,
         processor: BatchJobProcessor,
+        reserve_owned: Callable[
+            [str, PrincipalKey, AsrRouteDecision, int], BatchReservation
+        ]
+        | None = None,
         supported_languages: Sequence[str],
         now: Callable[[], str],
         cancellation_timeout_seconds: float = _CANCELLATION_ACK_TIMEOUT_SECONDS,
@@ -105,6 +115,7 @@ class RecordingJobService:
         if not isinstance(startup_worker_cleanup_verified, bool):
             raise ValueError("startup cleanup verification must be boolean")
         self._processor = processor
+        self._reserve_owned = reserve_owned
         self._asr_catalog_revision = processor.asr_catalog_revision
         validate_asr_catalog_revision(self._asr_catalog_revision)
         self._supported_languages = frozenset(supported_languages)
@@ -482,10 +493,7 @@ class RecordingJobService:
                 self._state.requests[job_id],
             )
             try:
-                reservation = self._processor.reserve(
-                    job_id,
-                    pcm_byte_length=preparation.pcm_byte_length,
-                )
+                reservation = self._reserve_processing_locked(preparation)
             except PoolBackpressure as pool_error:
                 raise JobServiceError(
                     429,
@@ -632,10 +640,7 @@ class RecordingJobService:
                     "The bounded ASR stage history is exhausted.",
                 ) from capacity_error
             try:
-                reservation = self._processor.reserve(
-                    job_id,
-                    pcm_byte_length=preparation.pcm_byte_length,
-                )
+                reservation = self._reserve_processing_locked(preparation)
             except PoolBackpressure as error:
                 raise JobServiceError(
                     429,
@@ -823,6 +828,34 @@ class RecordingJobService:
             component_revision=routing.route.model_revision,
             started_at_utc=started_at_utc,
         )
+
+    def _reserve_processing_locked(
+        self, preparation: BatchInputPreparation
+    ) -> BatchReservation:
+        size = preparation.pcm_byte_length
+        if self._reserve_owned is None:
+            return self._processor.reserve(preparation.job_id, pcm_byte_length=size)
+        try:
+            return self._reserve_owned(
+                preparation.job_id,
+                self._state.owners[preparation.job_id],
+                preparation.route,
+                size,
+            )
+        except ProviderCapacityUnavailable as error:
+            raise _SupervisedAdmissionFailure(
+                429,
+                "SERVER_BUSY",
+                "Server capacity is temporarily unavailable.",
+                retryable=True,
+            ) from error
+        except ProviderServiceUnavailable as error:
+            raise _SupervisedAdmissionFailure(
+                503,
+                "ASR_WORKER_FAILED",
+                "The recording service is temporarily unavailable.",
+                retryable=True,
+            ) from error
 
     def _preflight_asr_stage_locked(self, job_id: str, started_at_utc: str) -> None:
         candidate_attempts = deepcopy(self._state.stage_attempts[job_id])
@@ -1015,13 +1048,19 @@ class RecordingJobService:
                         job_id,
                         self._state.requests[job_id],
                     )
-                    reservation = self._processor.reserve(
-                        job_id,
-                        pcm_byte_length=preparation.pcm_byte_length,
-                    )
+                    reservation = self._reserve_processing_locked(preparation)
                 except PoolBackpressure:
                     self._pending_processing.appendleft(job_id)
                     return
+                except _SupervisedAdmissionFailure as error:
+                    # Remote capacity may be held by another process. There is
+                    # no local completion to wake this queue; retain an explicit
+                    # retryable stage and the uploaded input for its owner.
+                    self._start_asr_stage_locked(job_id, started_at)
+                    self._mark_processing_activation_failed_locked(
+                        job_id, code=error.code, message=error.message
+                    )
+                    continue
                 except StageAttemptCapacityError:
                     self._mark_stage_attempt_limit_locked(job_id)
                     continue
@@ -1066,14 +1105,20 @@ class RecordingJobService:
             for pending_job_id in self._pending_processing
         )
 
-    def _mark_processing_activation_failed_locked(self, job_id: str) -> None:
+    def _mark_processing_activation_failed_locked(
+        self,
+        job_id: str,
+        *,
+        code: str = "SERVER_STORAGE_ERROR",
+        message: str = "Private processing could not be resumed safely.",
+    ) -> None:
         job = self._state.jobs[job_id]
         failed_at = self._now()
         job["status"] = "failed"
         job["updatedAtUtc"] = failed_at
         job["error"] = {
-            "code": "SERVER_STORAGE_ERROR",
-            "message": "Private processing could not be resumed safely.",
+            "code": code,
+            "message": message,
             "retryable": True,
             "requestId": f"job-{job_id}",
         }
@@ -1082,7 +1127,7 @@ class RecordingJobService:
             "asr",
             state="failed",
             retryable=True,
-            reason="SERVER_STORAGE_ERROR",
+            reason=code,
             completed_at_utc=failed_at,
         )
         self._persist_job_locked(job_id)
@@ -1192,7 +1237,8 @@ class RecordingJobService:
         operation_owner = self._operation_owner(owner)
         with self._lock:
             self._require_job_owner_locked(job_id, operation_owner)
-            if job_id not in self._state.results:
+            result = self._readable_result_locked(job_id)
+            if result is None:
                 raise JobServiceError(
                     409,
                     "RESULT_NOT_READY",
@@ -1200,7 +1246,7 @@ class RecordingJobService:
                     retryable=self._state.jobs[job_id].get("status")
                     not in {"failed", "cancelled"},
                 )
-            return deepcopy(self._state.results[job_id])
+            return deepcopy(result)
 
     def get_speaker_result(
         self,
@@ -1211,6 +1257,7 @@ class RecordingJobService:
         operation_owner = self._operation_owner(owner)
         with self._lock:
             self._require_job_owner_locked(job_id, operation_owner)
+            self._readable_result_locked(job_id)
             if job_id not in self._state.speaker_results:
                 raise JobServiceError(
                     409,
@@ -1220,6 +1267,18 @@ class RecordingJobService:
                     not in {"failed", "cancelled"},
                 )
             return deepcopy(self._state.speaker_results[job_id])
+
+    def _readable_result_locked(self, job_id: str) -> dict[str, object] | None:
+        if job_id not in self._state.results:
+            return None
+        result = self._state.results[job_id]
+        if result is None:
+            raise JobServiceError(
+                409,
+                "ASR_RESULT_INVALID",
+                "This saved result contains word times unsupported by its ASR source.",
+            )
+        return result
 
     def _purge_private_audio_locked(self, job_id: str) -> None:
         self._store.purge_private_audio(self._state, job_id)

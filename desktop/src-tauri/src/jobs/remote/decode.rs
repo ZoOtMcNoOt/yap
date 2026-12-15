@@ -17,6 +17,8 @@ use symphonia::core::{
 };
 
 mod canonical;
+mod flac;
+pub(in crate::jobs) use flac::OriginalFlac;
 mod mpeg4_timing;
 mod ogg_opus;
 mod opus;
@@ -31,7 +33,8 @@ pub(super) const CANONICAL_SAMPLE_RATE_HZ: u32 = 16_000;
 /// small compressed file can describe far more audio than it occupies, so this
 /// is enforced while decoding rather than after.
 pub(super) const MAX_SOURCE_DURATION_SECONDS: u64 = 4 * 60 * 60;
-const MAX_OUTPUT_SAMPLES: u64 = MAX_SOURCE_DURATION_SECONDS * CANONICAL_SAMPLE_RATE_HZ as u64;
+pub(super) const MAX_OUTPUT_SAMPLES: u64 =
+    MAX_SOURCE_DURATION_SECONDS * CANONICAL_SAMPLE_RATE_HZ as u64;
 // At most one second of input and 4,096 frames per call. At the minimum
 // legal rate (1 Hz), one retained interpolation frame adds at most another
 // second: output stays below 32,768 f32 samples (128 KiB capacity).
@@ -62,6 +65,7 @@ fn compressed_container(path: &Path) -> Option<&'static str> {
 /// What the decode observed about the source, for the normalization record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::jobs) struct DecodedSource {
+    pub(in crate::jobs) original_flac: Option<OriginalFlac>,
     pub(in crate::jobs) source_codec: String,
     pub(in crate::jobs) source_sample_rate_hz: u32,
     pub(in crate::jobs) source_channels: u16,
@@ -99,11 +103,15 @@ fn decode_to_canonical_wav(
     if let Some(extension) = source_path.extension().and_then(|value| value.to_str()) {
         hint.with_extension(extension);
     }
+    let raw_length = file.metadata().map_err(|e| e.to_string())?.len();
+    let flac_digest = (container == "flac" && raw_length <= MAX_OUTPUT_SAMPLES * 2)
+        .then(flac::StreamDigest::default);
     let mut format = probe_import(
         file.try_clone()
             .map_err(|error| format!("failed to inspect imported audio: {error}"))?,
         &hint,
         is_mpeg4,
+        flac_digest.as_ref(),
     )?;
     if format.format_info().short_name != container {
         return Err(PreparationError::ContainerMismatch(
@@ -123,7 +131,7 @@ fn decode_to_canonical_wav(
         file.seek(SeekFrom::Start(0))
             .map_err(|error| format!("failed to inspect imported audio: {error}"))?;
         ensure_active()?;
-        format = probe_import(file, &hint, true)?;
+        format = probe_import(file, &hint, true, None)?;
     }
     let (track, parameters) = audio_track(format.as_ref())?;
     if track.num_frames == Some(0) {
@@ -184,6 +192,12 @@ fn decode_to_canonical_wav(
     if channel_count == 0 || channel_count > 8 {
         return Err("imported audio declares an unsupported channel count".into());
     }
+    let mut identity_timeline = is_flac
+        && flac_digest.is_some()
+        && expected_source_frames.is_some()
+        && source_sample_rate_hz == CANONICAL_SAMPLE_RATE_HZ
+        && channel_count == 1
+        && parameters.bits_per_sample == Some(16);
     let mut decoder = if opus.is_some() {
         opus::decoder(parameters)?
     } else {
@@ -244,6 +258,11 @@ fn decode_to_canonical_wav(
         }
         let mut interleaved = vec![0.0_f32; decoded.samples_interleaved()];
         decoded.copy_to_slice_interleaved(&mut interleaved);
+        if identity_timeline {
+            identity_timeline = u64::try_from(packet.pts.get()).ok() == Some(output.frames)
+                && packet.dts == packet.pts
+                && packet.dur.get() == interleaved.len() as u64;
+        }
         let interleaved = if let Some(opus) = &mut opus {
             opus.content(&packet, &mut interleaved, channel_count)?
         } else if let Some(range) = content_range {
@@ -279,14 +298,22 @@ fn decode_to_canonical_wav(
             "imported audio does not match its declared duration",
         ));
     }
-    if decoder.finalize().verify_ok == Some(false) {
+    let verified = decoder.finalize().verify_ok;
+    if verified == Some(false) {
         return Err(PreparationError::DamagedAudio(
             "imported audio failed its integrity check",
         ));
     }
 
     ensure_active()?;
-    Ok(output.finish(source_codec)?)
+    let mut evidence = output.finish(source_codec)?;
+    if identity_timeline
+        && verified == Some(true)
+        && expected_source_frames == Some(evidence.output_sample_count)
+    {
+        evidence.original_flac = flac_digest.and_then(|digest| digest.finish(raw_length));
+    }
+    Ok(evidence)
 }
 
 fn validate_source_duration(frames: u64, sample_rate: u32) -> Result<(), String> {
@@ -348,9 +375,12 @@ fn probe_import(
     file: std::fs::File,
     hint: &Hint,
     seekable: bool,
+    digest: Option<&flac::StreamDigest>,
 ) -> Result<Box<dyn FormatReader>, String> {
     let source: Box<dyn MediaSource> = if seekable {
         Box::new(file)
+    } else if let Some(digest) = digest {
+        Box::new(ReadOnlySource::new(digest.reader(file)))
     } else {
         Box::new(ReadOnlySource::new(file))
     };

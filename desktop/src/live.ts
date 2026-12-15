@@ -126,8 +126,8 @@ export function deleteSavedLiveSession(
   });
 }
 
-export function showMainWorkspace(workspace: WorkspaceView): Promise<void> {
-  return invoke<void>("show_main_workspace", { workspace });
+export function showMainWorkspace(workspace: WorkspaceView, noticeId?: string): Promise<void> {
+  return invoke<void>("show_main_workspace", noticeId === undefined ? { workspace } : { workspace, noticeId });
 }
 
 export async function listenLiveSession(onUpdate: (view: LiveSessionView) => void): Promise<UnlistenFn> {
@@ -145,16 +145,6 @@ export async function listenLiveOverlaySession(
 export async function listenLiveLevel(onUpdate: (view: LiveLevelView) => void): Promise<UnlistenFn> {
   if (!isTauri()) return () => undefined;
   return listen<LiveLevelView>("live-level", (event) => onUpdate(event.payload));
-}
-
-/// Whether the pill should be out of the bezel. Rust owns this because a
-/// retracted overlay ignores cursor events, so the webview cannot see the
-/// pointer arrive.
-export async function listenLiveOverlayReveal(
-  onReveal: (revealed: boolean) => void,
-): Promise<UnlistenFn> {
-  if (!isTauri()) return () => undefined;
-  return listen<boolean>("live-overlay-reveal", (event) => onReveal(event.payload));
 }
 
 export async function listenLiveSessionSaved(

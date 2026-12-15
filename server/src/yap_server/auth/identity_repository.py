@@ -16,6 +16,8 @@ from yap_server.auth.identity_records import (
     PrincipalRecord,
     Purpose,
     PurposeGrantMetadata,
+    PurposeGrantStatus,
+    canonical_uuid,
     optional_display_name,
     utc_timestamp,
     validated_purpose,
@@ -27,7 +29,6 @@ from yap_server.auth.identity_storage import (
     create_identity_schema,
     insert_purpose_revision,
     latest_purpose,
-    next_purpose_epoch,
     principal_record,
     principal_row,
     require_principal,
@@ -37,6 +38,10 @@ from yap_server.auth.principal import AuthenticatedPrincipal, PrincipalKey
 
 class ControlAuthorizationDenied(PermissionError):
     """The authenticated actor cannot perform an identity control mutation."""
+
+
+class PurposeGrantConflict(ValueError):
+    """The requested transition no longer matches the purpose record."""
 
 
 class SqliteIdentityRepository:
@@ -67,7 +72,6 @@ class SqliteIdentityRepository:
             connection.execute("PRAGMA synchronous = FULL")
             connection.execute("PRAGMA busy_timeout = 2000")
             create_identity_schema(connection)
-            verify_audit_chain(connection)
         except BaseException:
             connection.close()
             raise
@@ -260,12 +264,12 @@ class SqliteIdentityRepository:
             )
             return epoch
 
-        return self._authorized_control_mutation(
+        return self._authorized_control(
             actor,
             target,
             action="revoke_access",
             administrator_roles=administrator_roles,
-            mutation=mutation,
+            operation=mutation,
         )
 
     def restore_access(
@@ -302,12 +306,37 @@ class SqliteIdentityRepository:
             )
             return epoch
 
-        return self._authorized_control_mutation(
+        return self._authorized_control(
             actor,
             target,
             action="restore_access",
             administrator_roles=administrator_roles,
-            mutation=mutation,
+            operation=mutation,
+        )
+
+    def inspect_purpose(
+        self,
+        actor: AuthenticatedPrincipal,
+        target: PrincipalKey,
+        *,
+        purpose: Purpose,
+        administrator_roles: frozenset[str],
+    ) -> PurposeGrantStatus:
+        purpose = validated_purpose(purpose)
+
+        def inspect(connection, _target_row, _utc, _unix) -> PurposeGrantStatus:
+            row = latest_purpose(connection, target, purpose)
+            if row is None:
+                return PurposeGrantStatus(0, "absent", None)
+            return PurposeGrantStatus(int(row[0]), str(row[1]), str(row[2]))
+
+        return self._authorized_control(
+            actor,
+            target,
+            action="inspect_purpose",
+            purpose=purpose,
+            administrator_roles=administrator_roles,
+            operation=inspect,
         )
 
     def grant_purpose(
@@ -317,17 +346,47 @@ class SqliteIdentityRepository:
         *,
         purpose: Purpose,
         metadata: PurposeGrantMetadata,
+        expected_epoch: int,
         administrator_roles: frozenset[str],
     ) -> int:
         purpose = validated_purpose(purpose)
 
         def mutation(
             connection: sqlite3.Connection,
-            _target_row: tuple[object, ...],
+            target_row: tuple[object, ...],
             occurred_at_utc: str,
             _occurred_at_unix: int,
         ) -> int:
-            epoch = next_purpose_epoch(connection, target, purpose)
+            current = latest_purpose(connection, target, purpose)
+            current_epoch = int(current[0]) if current is not None else 0
+            if (
+                current is not None
+                and current_epoch == expected_epoch + 1
+                and current[1:]
+                == (
+                    "granted",
+                    metadata.grant_id,
+                    metadata.legal_basis_code,
+                    metadata.privacy_assessment_ref,
+                    metadata.notice_version,
+                    metadata.special_category_condition,
+                    metadata.consent_text_version,
+                )
+            ):
+                return current_epoch
+            if current_epoch != expected_epoch or (current and current[1] == "granted"):
+                raise PurposeGrantConflict()
+            if target_row[6]:
+                raise PurposeGrantConflict()
+            reused = connection.execute(
+                """SELECT 1 FROM purpose_grant_revision
+                   WHERE tenant_id = ? AND subject_id = ? AND purpose = ? AND grant_id = ?
+                   LIMIT 1""",
+                (target.tenant_id, target.subject_id, purpose, metadata.grant_id),
+            ).fetchone()
+            if reused is not None:
+                raise PurposeGrantConflict()
+            epoch = current_epoch + 1
             insert_purpose_revision(
                 connection,
                 actor.key,
@@ -350,12 +409,13 @@ class SqliteIdentityRepository:
             )
             return epoch
 
-        return self._authorized_control_mutation(
+        return self._authorized_control(
             actor,
             target,
             action="grant_purpose",
+            purpose=purpose,
             administrator_roles=administrator_roles,
-            mutation=mutation,
+            operation=mutation,
         )
 
     def revoke_purpose(
@@ -364,9 +424,12 @@ class SqliteIdentityRepository:
         target: PrincipalKey,
         *,
         purpose: Purpose,
+        grant_id: str,
+        expected_epoch: int,
         administrator_roles: frozenset[str],
     ) -> int:
         purpose = validated_purpose(purpose)
+        grant_id = canonical_uuid(grant_id, "grant_id")
 
         def mutation(
             connection: sqlite3.Connection,
@@ -375,14 +438,20 @@ class SqliteIdentityRepository:
             _occurred_at_unix: int,
         ) -> int:
             current = latest_purpose(connection, target, purpose)
-            if current is None or current[1] != "granted":
-                raise KeyError("active purpose grant not found")
-            epoch = int(current[0]) + 1
+            if current is None or current[2] != grant_id:
+                raise PurposeGrantConflict()
+            if current[1] == "revoked" and current[0] == expected_epoch + 1:
+                return int(current[0])
+            if current[1] != "granted" or current[0] != expected_epoch:
+                raise PurposeGrantConflict()
+            epoch = expected_epoch + 1
             metadata = PurposeGrantMetadata(
                 grant_id=str(current[2]),
                 legal_basis_code=str(current[3]),
                 privacy_assessment_ref=str(current[4]),
                 notice_version=str(current[5]),
+                special_category_condition=current[6],
+                consent_text_version=current[7],
             )
             insert_purpose_revision(
                 connection,
@@ -406,40 +475,45 @@ class SqliteIdentityRepository:
             )
             return epoch
 
-        return self._authorized_control_mutation(
+        return self._authorized_control(
             actor,
             target,
             action="revoke_purpose",
+            purpose=purpose,
             administrator_roles=administrator_roles,
-            mutation=mutation,
+            operation=mutation,
         )
 
-    def _authorized_control_mutation(
+    def _authorized_control[T](
         self,
         actor: AuthenticatedPrincipal,
         target: PrincipalKey,
         *,
         action: str,
+        purpose: Purpose | None = None,
         administrator_roles: frozenset[str],
-        mutation: Callable[
+        operation: Callable[
             [sqlite3.Connection, tuple[object, ...], str, int],
-            int,
+            T,
         ],
-    ) -> int:
+    ) -> T:
         if not isinstance(administrator_roles, frozenset) or not administrator_roles:
             raise ValueError("administrator role policy is invalid")
-        occurred_at_utc, occurred_at_unix = utc_timestamp(self._clock())
         same_tenant = actor.tenant_id == target.tenant_id
         safe_target = target if same_tenant else actor.key
         denial_reason: str | None = None
-        result: int | None = None
+        result: T | None = None
         with self._lock, self._transaction() as connection:
+            occurred_at_utc, occurred_at_unix = utc_timestamp(self._clock())
             actor_row = require_principal(connection, actor.key)
             if not same_tenant:
                 denial_reason = "tenant_mismatch"
             elif not administrator_roles.intersection(actor.roles):
                 denial_reason = "administrator_role_required"
-            elif not self._row_allows_access(actor, actor_row):
+            elif not self._row_allows_access(actor, actor_row) or (
+                actor.expires_at_unix is not None
+                and actor.expires_at_unix <= occurred_at_unix
+            ):
                 denial_reason = "access_denied"
 
             if denial_reason is None:
@@ -452,8 +526,9 @@ class SqliteIdentityRepository:
                     outcome="allowed",
                     occurred_at_utc=occurred_at_utc,
                     epoch=int(actor_row[5]),
+                    purpose=purpose,
                 )
-                result = mutation(
+                result = operation(
                     connection,
                     target_row,
                     occurred_at_utc,
@@ -468,6 +543,7 @@ class SqliteIdentityRepository:
                     outcome="denied",
                     occurred_at_utc=occurred_at_utc,
                     epoch=int(actor_row[5]),
+                    purpose=purpose,
                     reason=denial_reason,
                 )
 

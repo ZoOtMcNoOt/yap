@@ -24,6 +24,15 @@ This dependency inventory is separate from direct source-adaptation provenance
 in `THIRD_PARTY_PROVENANCE.json`. Package-manager metadata does not authorize
 copying source into Yap, and a new license term fails closed pending review.
 
+## Katagami Sans
+
+Recording titles use the unmodified upright variable font from the Katagami
+1.9.1 English release. The original font and copyright notices are distributed
+under the SIL Open Font License 1.1. The installer includes
+`licenses/Katagami-OFL.txt`. The shipped font has SHA-256
+`35f2914539d18f57642b791d5a8b62bd7ee875c612534047144628b55275ec22`.
+[Upstream release](https://github.com/Kevin-Liu-01/Katagami/releases/tag/v1.9.1) · [License and credits](desktop/public/fonts/Katagami-OFL.txt)
+
 ## Ogg Opus decoder
 
 The three desktop targets link the bundled libopus 1.6.1 reference decoder

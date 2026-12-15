@@ -2,9 +2,9 @@
 
 use std::{io::Write, path::Path};
 
+use crate::native_file_dialog::{choose_local_file, Action};
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
-use tauri_plugin_dialog::DialogExt;
 
 use super::TranscriptExportError;
 use crate::jobs::commands::{PublishedSpeakerTranscript, RecordingJobs};
@@ -75,20 +75,17 @@ pub(crate) async fn export_speaker_transcript(
             ),
             TimedExportFormat::WebVtt => ("Export subtitles", "transcript.vtt", "WebVTT subtitles"),
         };
-        let selected = app
-            .dialog()
-            .file()
-            .set_parent(&window)
-            .set_title(format!("{title} — choose a new file"))
-            .set_file_name(filename)
-            .add_filter(filter, &[format.extension()])
-            .blocking_save_file();
+        let selected = choose_local_file(
+            &window,
+            Action::Save { filename },
+            &format!("{title} — choose a new file"),
+            filter,
+            format.extension(),
+        )
+        .map_err(|_| "Choose a local destination for the timed speaker transcript.".to_string())?;
         let Some(selected) = selected else {
             return Ok(SpeakerTranscriptExport::Cancelled);
         };
-        let selected = selected.into_path().map_err(|_| {
-            "Choose a local destination for the timed speaker transcript.".to_string()
-        })?;
         export_selected(
             &original,
             format,

@@ -1,0 +1,199 @@
+import { MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+
+import { indexTranscriptMatches, normalizeHistorySearchText } from "@/components/history/history-search";
+import { speakerTurnAtPassage, type SpeakerTranscriptTurn, type SpeakerTurnMatch } from "@/lib/speaker-transcript";
+import { Button } from "@/components/ui/button";
+
+function MatchArrow({ down = false }: { down?: boolean }) {
+  return (
+    <svg aria-hidden="true" fill="none" viewBox="0 0 16 16">
+      <path
+        d={down ? "M3.5 6 8 10.5 12.5 6" : "M3.5 10 8 5.5 12.5 10"}
+        stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5"
+      />
+    </svg>
+  );
+}
+
+export type TranscriptFindPlace = { text: string; draft?: string; libraryQuery?: string; occurrence: number };
+export type TranscriptFindVisit = { initial?: TranscriptFindPlace; current: RefObject<TranscriptFindPlace | undefined> };
+
+export function TranscriptReading({ children, findVisit, isMac, searchQuery, singleSpeaker, speakerTurns, onShowSpeakerPage, text }: {
+  children?: (match?: SpeakerTurnMatch) => ReactNode;
+  speakerTurns?: SpeakerTranscriptTurn[];
+  onShowSpeakerPage: (index: number) => void;
+  findVisit?: TranscriptFindVisit;
+  isMac: boolean;
+  searchQuery?: string;
+  singleSpeaker: boolean;
+  text: string;
+}) {
+  const initial = findVisit?.initial?.text === text ? findVisit.initial : undefined;
+  const [draft, setDraft] = useState<string | undefined>(initial?.draft);
+  const libraryQuery = initial?.libraryQuery ?? searchQuery;
+  const query = draft ?? libraryQuery ?? "";
+  const matches = useMemo(
+    () => indexTranscriptMatches(text, normalizeHistorySearchText(query.trim())),
+    [query, text],
+  );
+  const [index, setIndex] = useState(initial?.occurrence ?? 0);
+  const [speakerView, setSpeakerView] = useState<{ text: string; query: string; match?: SpeakerTurnMatch }>();
+  const activeIndex = Math.min(index, matches.count - 1);
+  const match = useMemo(() => matches.at(activeIndex), [matches, activeIndex]);
+  const finding = Boolean(match || draft?.trim());
+  const activeSpeakerView = speakerView?.text === text && speakerView.query === query ? speakerView : undefined;
+  const showTurns = Boolean(children && (!finding || activeSpeakerView));
+  const findInput = useRef<HTMLInputElement>(null);
+  const activeMark = useRef<HTMLElement>(null);
+  const turns = useRef<HTMLDivElement>(null);
+
+  const currentVisit = findVisit?.current;
+  useLayoutEffect(() => {
+    if (!currentVisit) return;
+    currentVisit.current = !showTurns && finding
+      ? { text, draft, libraryQuery, occurrence: Math.max(0, activeIndex) }
+      : undefined;
+    return () => { currentVisit.current = undefined; };
+  }, [activeIndex, currentVisit, draft, finding, libraryQuery, showTurns, text]);
+
+  useEffect(() => {
+    const input = findInput.current;
+    const scope = input?.closest<HTMLElement>('[role="dialog"]') ?? input?.closest<HTMLElement>('[data-slot="card"]');
+    if (!input || !scope) return;
+    const focusFind = (event: KeyboardEvent) => {
+      const modifier = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+      if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey
+        || !modifier || event.key.toLowerCase() !== "f") return;
+      event.preventDefault();
+      input.focus();
+      input.select();
+    };
+    scope.addEventListener("keydown", focusFind);
+    return () => scope.removeEventListener("keydown", focusFind);
+  }, [isMac]);
+
+  useLayoutEffect(() => {
+    if (!match) return;
+    if (showTurns) {
+      const section = turns.current?.querySelector<HTMLElement>('section[aria-current="true"]');
+      section?.focus({ preventScroll: true });
+      (section ?? turns.current)?.scrollIntoView({ block: "start" });
+      // A long speaker turn can put the matching words below its heading.
+      section?.querySelector("mark")?.scrollIntoView({ block: "nearest" });
+    } else activeMark.current?.scrollIntoView({ block: "center" });
+  }, [match, showTurns]);
+
+  function updateQuery(value: string) {
+    setDraft(value);
+    setIndex(0);
+    setSpeakerView(undefined);
+  }
+
+  function step(direction: number) {
+    if (!matches.count) return;
+    setSpeakerView(undefined);
+    setIndex((activeIndex + direction + matches.count) % matches.count);
+  }
+
+  return (
+    <>
+      <div
+        aria-label={finding ? "Transcript search matches" : "Transcript search"}
+        className="passage-tools sticky top-2 z-10 mb-4 ml-auto flex w-fit max-w-full flex-wrap items-center gap-1 rounded-xl border px-1.5 py-1 text-xs"
+        role={finding ? "group" : "search"}
+      >
+        <label className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 focus-within:ring-2 focus-within:ring-ring">
+          <MagnifyingGlass aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          <input
+            aria-keyshortcuts={isMac ? "Meta+F" : "Control+F"}
+            aria-label="Find in transcript"
+            autoComplete="off"
+            className="h-8 w-40 min-w-12 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+            onChange={(event) => updateQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return;
+              if (event.key === "Enter") {
+                event.preventDefault();
+                step(event.shiftKey ? -1 : 1);
+              } else if (event.key === "Escape" && event.currentTarget.value) {
+                event.preventDefault();
+                event.stopPropagation();
+                updateQuery("");
+              }
+            }}
+            placeholder="Find in transcript"
+            ref={findInput}
+            spellCheck={false}
+            type="search"
+            value={draft ?? (match ? query : "")}
+          />
+        </label>
+        {match && children && (
+          <Button className="shrink-0" size="xs" type="button" variant="secondary" onClick={() => {
+            if (showTurns) {
+              setSpeakerView(undefined);
+            } else {
+              const target = speakerTurns && speakerTurnAtPassage(text, speakerTurns, match);
+              if (target) onShowSpeakerPage(target.page);
+              setSpeakerView({ text, query, match: target });
+            }
+          }}>
+            {showTurns ? "Back to match" : "Speaker turns"}
+            </Button>
+          )}
+          {finding && !showTurns && (
+            <>
+              <span className="shrink-0 border-l px-2 tabular-nums text-muted-foreground" role="status">
+                {match ? <><span className="sr-only">Match </span>{activeIndex + 1} of {matches.count}</> : "No matches"}
+              </span>
+              {matches.count > 1 && (
+                <>
+                  <Button
+                    aria-label="Previous match"
+                    className="size-9 motion-reduce:active:scale-100"
+                    onClick={() => step(-1)}
+                    size="icon-sm"
+                    title="Previous match"
+                    type="button"
+                    variant="ghost"
+                  >
+                    <MatchArrow />
+                  </Button>
+                  <Button
+                    aria-label="Next match"
+                    className="size-9 motion-reduce:active:scale-100"
+                    onClick={() => step(1)}
+                    size="icon-sm"
+                    title="Next match"
+                    type="button"
+                    variant="ghost"
+                  >
+                    <MatchArrow down />
+                  </Button>
+                </>
+              )}
+            </>
+          )}
+        </div>
+      {showTurns ? (
+        <div className="scroll-mt-14 [&_section]:scroll-mt-14" ref={turns}>{children?.(activeSpeakerView?.match)}</div>
+      ) : (
+        <pre
+          aria-label="Transcript text"
+          role="region"
+          className="whitespace-pre-wrap wrap-anywhere font-sans text-[15px] leading-7 text-foreground"
+          data-testid={singleSpeaker ? "single-speaker-transcript" : undefined}
+        >
+          {match ? (
+            <>
+              {text.slice(0, match.start)}
+              <mark className="passage-match passage-match-current" ref={activeMark}>{text.slice(match.start, match.end)}</mark>
+              {text.slice(match.end)}
+            </>
+          ) : text}
+        </pre>
+      )}
+    </>
+  );
+}

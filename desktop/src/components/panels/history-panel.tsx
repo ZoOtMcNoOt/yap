@@ -2,7 +2,7 @@ import { FileAudio } from "@phosphor-icons/react/FileAudio";
 import { Plus } from "@phosphor-icons/react/Plus";
 import { MagnifyingGlass as Search } from "@phosphor-icons/react/MagnifyingGlass";
 import { X } from "@phosphor-icons/react/X";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { HistoryEntryActions, HistoryPanelProps } from "@/components/history/history-panel-contract";
 import { HistoryResults } from "@/components/history/history-results";
@@ -13,10 +13,14 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Empty, EmptyDescription, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { currentHistoryCalendar, groupHistoryByDay } from "@/lib/display-format";
+import type { TranscriptHistoryEntry } from "@/history-model";
+import { groupHistoryByDay } from "@/lib/display-format";
 import { expandedHistoryLimit, renderHistoryWindow } from "@/lib/history-render-window";
 
 export function HistoryPanel({
+  authorityRevision,
+  calendar,
+  captureTitles,
   catalogState = "ready",
   entries,
   onCopy,
@@ -35,36 +39,25 @@ export function HistoryPanel({
   onTranscribe,
   selectedOutputPath,
 }: HistoryPanelProps) {
+  const library = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
+  const browseHint = useId();
+  const transcribeAction = useRef<HTMLButtonElement>(null);
+  const hideRequest = useRef(0);
+  const afterHide = useRef<{ trigger: HTMLButtonElement; neighbors: HTMLButtonElement[] }>(undefined);
   const [searchFilter, setSearchFilter] = useState("");
   const [expandedPaths, setExpandedPaths] = useState<ReadonlySet<string>>();
-  const [calendar, setCalendar] = useState(currentHistoryCalendar);
-  useEffect(() => {
-    function updateCalendar() {
-      const next = currentHistoryCalendar();
-      setCalendar((previous) => previous.today === next.today && previous.timeZone === next.timeZone
-        && previous.locale === next.locale ? previous : next);
-    }
-    let timer: number;
-    function tick() {
-      updateCalendar();
-      timer = window.setTimeout(tick, 60_000 - Date.now() % 60_000);
-    }
-    tick();
-    window.addEventListener("focus", updateCalendar);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("focus", updateCalendar);
-    };
-  }, []);
   const {
+    bodyQuery,
     filteredEntries,
     indexingBodies,
     loadPreviewText,
+    matchedPassages,
     previewTextByPath,
     retrySearchFailures,
     unavailablePreviewPaths,
   } = useHistorySearch({
+    captureTitles,
     entries,
     onLoadPreviewText,
     query: searchFilter,
@@ -83,17 +76,49 @@ export function HistoryPanel({
     hasResults: visibleGroups.length > 0,
     indexingBodies,
   });
-  const actions: HistoryEntryActions = {
+  const canBrowse = Boolean(searchFilter.trim()) && visibleGroups.length > 0;
+  useLayoutEffect(() => () => {
+    hideRequest.current++;
+    afterHide.current = undefined;
+  }, [authorityRevision, searchFilter]);
+
+  const hideEntry = useCallback((entry: TranscriptHistoryEntry, trigger: HTMLButtonElement) => {
+    const request = ++hideRequest.current;
+    const menuItem = document.activeElement;
+    void onHide(entry, () => {
+      if (request !== hideRequest.current || !library.current?.contains(trigger)) return;
+      if (document.activeElement !== trigger && document.activeElement !== menuItem) return;
+      const visible = Array.from(library.current.querySelectorAll<HTMLButtonElement>("[data-history-actions]"));
+      const index = visible.indexOf(trigger);
+      afterHide.current = { trigger, neighbors: [visible[index + 1], visible[index - 1]].filter(Boolean) };
+    });
+  }, [onHide]);
+
+  useLayoutEffect(() => {
+    const handoff = afterHide.current;
+    if (!handoff || handoff.trigger.isConnected) return;
+    afterHide.current = undefined;
+    if (!document.hasFocus() || document.activeElement !== document.body) return;
+    const target = handoff.neighbors.find((button) => button.isConnected)
+      ?? searchInput.current ?? transcribeAction.current;
+    target?.focus();
+  }, [entries]);
+
+  const actions = useMemo<HistoryEntryActions>(() => ({
     onCopy,
     onDelete,
     onDeleteRecoverable,
     onExportRecovered,
-    onHide,
+    onHide: hideEntry,
     onOpen,
     onPreview,
     onRecover,
     onReveal,
-  };
+  }), [onCopy, onDelete, onDeleteRecoverable, onExportRecovered, hideEntry, onOpen, onPreview, onRecover, onReveal]);
+  const selectEntry = useCallback(
+    (entry: TranscriptHistoryEntry) => onSelect(entry, bodyQuery),
+    [bodyQuery, onSelect],
+  );
 
   function retrySearch() {
     retrySearchFailures();
@@ -110,15 +135,33 @@ export function HistoryPanel({
     searchInput.current?.focus();
   }
 
+  function browseResults(event: KeyboardEvent<HTMLDivElement>) {
+    if (!canBrowse || event.defaultPrevented || event.nativeEvent.isComposing
+      || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+      || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
+
+    const fromSearch = event.target === searchInput.current;
+    if (fromSearch && event.key === "ArrowUp") return;
+    if (!fromSearch && (!(event.target instanceof HTMLButtonElement)
+      || !event.target.hasAttribute("data-history-result") || event.target.hasAttribute("aria-haspopup"))) return;
+
+    const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button[data-history-result]"));
+    const current = buttons.findIndex((button) => button === event.target);
+    if (!fromSearch && current < 0) return;
+    const next = current + (event.key === "ArrowDown" ? 1 : -1);
+    event.preventDefault();
+    (next === -1 ? searchInput.current : buttons[next])?.focus();
+  }
+
   const transcribeButton = onTranscribe && (
-    <Button onClick={onTranscribe} type="button">
+    <Button onClick={onTranscribe} ref={transcribeAction} type="button">
       <Plus aria-hidden="true" data-icon="inline-start" />
       Transcribe a recording
     </Button>
   );
 
   return (
-    <Card className="surface-workspace-inset min-w-0 bg-card py-0">
+    <Card ref={library} className="surface-workspace-inset @container/library min-w-0 bg-card py-0" onKeyDown={browseResults}>
       <CardContent className="grid gap-4 p-4 sm:p-5">
         {catalogState === "loading" ? (
           <p className="text-sm text-muted-foreground" role="status">Loading transcript history…</p>
@@ -131,10 +174,12 @@ export function HistoryPanel({
         {entries.length ? (
           <>
             <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
-              <div className="grid w-full items-center sm:max-w-sm">
+              <div className="grid w-full min-w-0 items-center @md/library:max-w-sm @md/library:flex-1">
                 <Search aria-hidden="true" className="pointer-events-none z-10 col-start-1 row-start-1 ml-3 size-4 text-muted-foreground" />
                 <Input
                   ref={searchInput}
+                  aria-describedby={canBrowse ? browseHint : undefined}
+                  aria-keyshortcuts={canBrowse ? "ArrowDown" : undefined}
                   aria-label="Search past transcripts"
                   autoComplete="off"
                   autoCorrect="off"
@@ -171,6 +216,8 @@ export function HistoryPanel({
             >
               {searchDisplay === "results" ? (
                 <HistoryResults
+                  browseHintId={canBrowse ? browseHint : undefined}
+                  captureTitles={captureTitles}
                   actions={actions}
                   groups={visibleGroups}
                   hiddenCount={historyWindow.hiddenCount}
@@ -179,7 +226,8 @@ export function HistoryPanel({
                   previewTextByPath={previewTextByPath}
                   nextLimit={historyWindow.nextLimit}
                   onRetrySearch={retrySearch}
-                  onSelect={onSelect}
+                  matchedPassages={matchedPassages}
+                  onSelect={selectEntry}
                   onShowOlder={(limit) => setExpandedPaths(new Set(filteredEntries.slice(0, limit).map((entry) => entry.outputPath)))}
                   selectedOutputPath={selectedOutputPath}
                   unavailablePreviewPaths={unavailablePreviewPaths}

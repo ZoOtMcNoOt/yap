@@ -214,7 +214,13 @@ fn completed_remote_catalog_revalidates_the_immutable_result_before_history_proj
     let database = dir.join("jobs.sqlite3");
     let source_path = dir.join("meeting.wav");
     let remote_jobs = dir.join("remote-jobs");
-    write_pcm_wav(&source_path, &vec![0_u8; 320]);
+    write_pcm_wav(&source_path, &[0_u8; 314]);
+    // FFmpeg's conventional LIST/INFO encoder tag precedes the single PCM data chunk.
+    let mut tagged = fs::read(&source_path).unwrap();
+    tagged.splice(36..36, *b"LIST\x1a\0\0\0INFOISFT\x0d\0\0\0Lavf61.7.103\0\0");
+    let riff_size = (tagged.len() as u32 - 8).to_le_bytes();
+    tagged[4..8].copy_from_slice(&riff_size);
+    fs::write(&source_path, tagged).unwrap();
     let mut source = fs::File::open(&source_path).unwrap();
     let owner = crate::audio::session::OwnerNamespace::local("i-catalog-test").unwrap();
     let prepared = remote::prepare_imported_pcm_wav(
@@ -451,6 +457,126 @@ fn completed_remote_catalog_revalidates_the_immutable_result_before_history_proj
     use crate::file_actions::export::speaker_transcript as timed_export;
     let session = &catalog.sessions[0].session_id;
     let output_path = &catalog.sessions[0].output_path;
+    let media = MediaOwner::new();
+    let binding = crate::media_protocol::SpeakerPlaybackBinding {
+        session_id: session.to_string(),
+        output_path: output_path.to_string(),
+        result_sha256: expected_result_sha256.clone(),
+    };
+    use super::super::SpeakerPlaybackChoice;
+    assert!(
+        jobs.speaker_transcript_detail(session, output_path)
+            .unwrap()
+            .unwrap()
+            .can_choose_playback_file
+    );
+    assert_eq!(
+        jobs.choose_speaker_playback(binding.clone(), |_| Ok(None), &media),
+        SpeakerPlaybackChoice::Cancelled
+    );
+    assert_eq!(
+        jobs.choose_speaker_playback(binding.clone(), |_| Err(()), &media),
+        SpeakerPlaybackChoice::Retryable
+    );
+    let capture = remote_jobs.join("job-completed-catalog/capture-manifest.json");
+    let saved_capture = fs::read(&capture).unwrap();
+    fs::write(&capture, b"{}").unwrap();
+    assert_eq!(
+        jobs.choose_speaker_playback(
+            binding.clone(),
+            |_| panic!("unverified capture opened picker"),
+            &media
+        ),
+        SpeakerPlaybackChoice::Retryable
+    );
+    fs::write(capture, saved_capture).unwrap();
+    let renamed = dir.join("found original.wav");
+    assert_eq!(
+        jobs.choose_speaker_playback(binding.clone(), |_| Ok(Some(renamed.clone())), &media),
+        SpeakerPlaybackChoice::Retryable
+    );
+    assert_eq!(media.active_admission_count_for_test(), 0);
+    let original = fs::read(&source_path).unwrap();
+    let mut wrong = original.clone();
+    wrong[56] ^= 1; // Change just the encoder tag.
+    fs::write(&renamed, wrong).unwrap();
+    assert_eq!(
+        jobs.choose_speaker_playback(binding.clone(), |_| Ok(Some(renamed.clone())), &media),
+        SpeakerPlaybackChoice::Mismatch
+    );
+    assert_eq!(media.active_admission_count_for_test(), 0);
+    fs::write(&renamed, original).unwrap();
+    let SpeakerPlaybackChoice::Ready { timeline: chosen } =
+        jobs.choose_speaker_playback(binding.clone(), |_| Ok(Some(renamed.clone())), &media)
+    else {
+        panic!("renamed identical original was rejected")
+    };
+    assert_eq!(chosen.duration_samples, 157);
+    assert_eq!(
+        jobs.speaker_playback_timeline(
+            session,
+            output_path,
+            &binding.result_sha256,
+            &chosen.verified_playback_path,
+            &media
+        )
+        .unwrap()
+        .as_ref(),
+        Some(&chosen)
+    );
+    assert!(media.release(&chosen.verified_playback_path));
+    let stale = crate::media_protocol::SpeakerPlaybackBinding {
+        result_sha256: "0".repeat(64),
+        ..binding.clone()
+    };
+    assert_eq!(
+        jobs.choose_speaker_playback(stale, |_| panic!("stale result opened chooser"), &media),
+        SpeakerPlaybackChoice::Unavailable
+    );
+    let result_path = output.parent().unwrap().join("result.json");
+    let saved_result = fs::read(&result_path).unwrap();
+    assert_eq!(
+        jobs.choose_speaker_playback(
+            binding,
+            |_| {
+                fs::write(&result_path, b"{}").unwrap();
+                Ok(Some(renamed))
+            },
+            &media
+        ),
+        SpeakerPlaybackChoice::Retryable
+    );
+    fs::write(result_path, saved_result).unwrap();
+    assert_eq!(media.active_admission_count_for_test(), 0);
+    let playback = media.admit(&source_path, 0).unwrap();
+    let timeline = jobs
+        .speaker_playback_timeline(
+            session,
+            output_path,
+            &expected_result_sha256,
+            &playback.url,
+            &media,
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(timeline.source_result_sha256, expected_result_sha256);
+    assert_eq!(timeline.duration_samples, 157);
+    assert!(jobs
+        .speaker_playback_timeline(session, output_path, &"0".repeat(64), &playback.url, &media)
+        .unwrap()
+        .is_none());
+    assert!(media.release(&timeline.verified_playback_path));
+    assert!(jobs
+        .speaker_playback_timeline(
+            session,
+            output_path,
+            &expected_result_sha256,
+            &playback.url,
+            &media
+        )
+        .unwrap()
+        .is_none());
+    drop(media);
     let loaded =
         timed_export::load_source(&jobs, output_path, session, &expected_result_sha256).unwrap();
     assert_eq!(loaded, speaker_transcript);

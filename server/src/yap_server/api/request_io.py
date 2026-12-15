@@ -16,6 +16,13 @@ REQUEST_WALL_CLOCK_DEADLINE_SECONDS = 2.0
 _BODY_DRAIN_READ_BYTES = 64 * 1024
 
 
+def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("duplicate JSON field")
+    return fields
+
+
 class RequestBodyHandler(Protocol):
     headers: HTTPMessage
     rfile: BinaryIO
@@ -136,7 +143,7 @@ class BoundedRequestBody:
         except (OSError, TimeoutError, ValueError):
             self._handler.close_connection = True
 
-    def read_json(self) -> Mapping[str, object]:
+    def read_json(self, *, unique_fields: bool = False) -> Mapping[str, object]:
         if self._handler.headers.get_content_type() != "application/json":
             raise JobServiceError(
                 415,
@@ -145,8 +152,11 @@ class BoundedRequestBody:
             )
         content_length = self.required_content_length()
         try:
-            payload = json.loads(self.read_exact(content_length))
-        except (UnicodeDecodeError, json.JSONDecodeError) as error:
+            payload = json.loads(
+                self.read_exact(content_length),
+                object_pairs_hook=_unique_fields if unique_fields else None,
+            )
+        except (ValueError, RecursionError) as error:
             raise JobServiceError(
                 400,
                 "INVALID_JSON",

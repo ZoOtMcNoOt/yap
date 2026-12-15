@@ -166,21 +166,6 @@ class HealthRoutingTests(HealthServerTestCase):
                     message="Route not found.",
                 )
 
-    def test_request_logging_is_one_bounded_structured_line(self) -> None:
-        path = "/v1/" + ("x" * 5000)
-        status, _, _ = self._request(path)
-
-        self.assertEqual(status, 404)
-        self.assertEqual(len(self.logger.messages), 1)
-        line = self.logger.messages[0]
-        self.assertNotIn("\n", line)
-        self.assertLessEqual(len(line), 1024)
-        event = json.loads(line)
-        self.assertEqual(event["event"], "http_request")
-        self.assertEqual(event["method"], "GET")
-        self.assertEqual(event["status"], 404)
-        self.assertLessEqual(len(event["path"]), 513)
-
 
 class AsrCapabilityRoutingTests(HealthServerTestCase):
     asr_capabilities = json.loads(

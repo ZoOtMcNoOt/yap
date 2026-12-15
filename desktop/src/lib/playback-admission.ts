@@ -178,7 +178,15 @@ const runtimeAdmissionTracker: PlaybackAdmissionTracker = createPlaybackAdmissio
   (playbackPath) => invokeRelease(playbackPath),
 );
 
-function isRuntimePlaybackPath(playbackPath: string) {
+export function isRuntimePlaybackPath(playbackPath: string) {
+  return isLoopbackMediaPath(playbackPath, runtimePlaybackPathPattern);
+}
+
+export function isVerifiedSpeakerPlaybackPath(playbackPath: string) {
+  return isLoopbackMediaPath(playbackPath, /^\/verified-media\/[0-9a-f]{64}$/);
+}
+
+function isLoopbackMediaPath(playbackPath: string, pattern: RegExp) {
   try {
     const url = new URL(playbackPath);
     return (
@@ -189,7 +197,7 @@ function isRuntimePlaybackPath(playbackPath: string) {
       !url.password &&
       !url.search &&
       !url.hash &&
-      runtimePlaybackPathPattern.test(url.pathname)
+      pattern.test(url.pathname)
     );
   } catch {
     return false;
@@ -197,7 +205,7 @@ function isRuntimePlaybackPath(playbackPath: string) {
 }
 
 async function invokeRelease(playbackPath: string) {
-  if (!isTauri() || !isRuntimePlaybackPath(playbackPath)) return;
+  if (!isTauri() || (!isRuntimePlaybackPath(playbackPath) && !isVerifiedSpeakerPlaybackPath(playbackPath))) return;
   await invoke("release_recording_playback", { playbackPath });
 }
 

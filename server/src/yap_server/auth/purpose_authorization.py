@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 from yap_server.auth.identity_records import (
     Purpose,
     PurposeGrantMetadata,
+    PurposeGrantStatus,
     bounded_identity_text,
 )
 from yap_server.auth.identity_repository import (
@@ -108,6 +109,19 @@ class IdentityAuthorizationService:
             )
         return PurposeAuthorization(principal.key, operation, epochs)
 
+    def inspect_purpose(
+        self, actor: AuthenticatedPrincipal, target: PrincipalKey, *, purpose: Purpose
+    ) -> PurposeGrantStatus:
+        try:
+            return self._repository.inspect_purpose(
+                actor,
+                target,
+                purpose=purpose,
+                administrator_roles=self._policy.administrator_roles,
+            )
+        except ControlAuthorizationDenied as error:
+            raise AuthorizationDenied(str(error)) from error
+
     def grant_purpose(
         self,
         actor: AuthenticatedPrincipal,
@@ -115,6 +129,7 @@ class IdentityAuthorizationService:
         *,
         purpose: Purpose,
         metadata: PurposeGrantMetadata,
+        expected_epoch: int,
     ) -> int:
         try:
             return self._repository.grant_purpose(
@@ -122,6 +137,7 @@ class IdentityAuthorizationService:
                 target,
                 purpose=purpose,
                 metadata=metadata,
+                expected_epoch=expected_epoch,
                 administrator_roles=self._policy.administrator_roles,
             )
         except ControlAuthorizationDenied as error:
@@ -133,12 +149,16 @@ class IdentityAuthorizationService:
         target: PrincipalKey,
         *,
         purpose: Purpose,
+        grant_id: str,
+        expected_epoch: int,
     ) -> int:
         try:
             return self._repository.revoke_purpose(
                 actor,
                 target,
                 purpose=purpose,
+                grant_id=grant_id,
+                expected_epoch=expected_epoch,
                 administrator_roles=self._policy.administrator_roles,
             )
         except ControlAuthorizationDenied as error:

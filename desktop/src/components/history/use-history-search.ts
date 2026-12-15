@@ -32,10 +32,12 @@ type HistoryPreviewState = {
 };
 
 export function useHistorySearch({
+  captureTitles,
   entries,
   onLoadPreviewText,
   query,
 }: {
+  captureTitles: ReadonlyMap<string, string>;
   entries: TranscriptHistoryEntry[];
   onLoadPreviewText?: (entry: TranscriptHistoryEntry) => Promise<string>;
   query: string;
@@ -256,11 +258,11 @@ export function useHistorySearch({
     return normalizedQuery
       ? searchableEntries.filter((entry) =>
           normalizeHistorySearchText(
-            `${entry.name} ${entry.sourcePath} ${searchBodies ? previewTextByPath[entry.outputPath] ?? "" : ""}`,
+            `${entry.name} ${captureTitles.get(entry.outputPath) ?? ""} ${entry.sourcePath} ${searchBodies ? previewTextByPath[entry.outputPath] ?? "" : ""}`,
           ).includes(normalizedQuery),
         )
       : searchableEntries;
-  }, [normalizedQuery, previewTextByPath, searchBodies, searchableEntries]);
+  }, [captureTitles, normalizedQuery, previewTextByPath, searchBodies, searchableEntries]);
 
   const previewMatchPaths = useMemo(
     () => new Set(previewMatches.map((entry) => entry.outputPath)),
@@ -281,24 +283,27 @@ export function useHistorySearch({
     retry: retryGeneration,
   });
 
-  const resultPreviews = useMemo(() => {
-    if (!searchBodies) return previewTextByPath;
-    const displayed = { ...previewTextByPath };
-    for (const { outputPath } of previewMatches) {
-      const preview = previewTextByPath[outputPath];
-      if (preview) displayed[outputPath] = historySearchPassage(preview, normalizedQuery) ?? preview;
+  const matchedPassages = useMemo(() => {
+    const passages = new Map(full.matches);
+    if (searchBodies) {
+      for (const { outputPath } of previewMatches) {
+        const preview = previewTextByPath[outputPath];
+        const passage = preview && historySearchPassage(preview, normalizedQuery);
+        if (passage) passages.set(outputPath, passage);
+      }
     }
-    for (const [path, passage] of full.matches) displayed[path] = passage;
-    return displayed;
+    return passages;
   }, [full.matches, normalizedQuery, previewMatches, previewTextByPath, searchBodies]);
 
   return {
+    bodyQuery: searchBodies ? query.trim() : undefined,
     filteredEntries: full.matches.size
       ? searchableEntries.filter((entry) => previewMatchPaths.has(entry.outputPath) || full.matches.has(entry.outputPath))
       : previewMatches,
     indexingBodies: indexingBodies || full.pending,
     loadPreviewText,
-    previewTextByPath: resultPreviews,
+    matchedPassages,
+    previewTextByPath,
     retrySearchFailures,
     unavailablePreviewPaths: full.unavailable.size
       ? new Set([...unavailablePreviewPaths, ...full.unavailable])

@@ -5,9 +5,11 @@ use crate::live::settings::LiveSettings;
 fn last_completed_transcript_survives_a_new_active_session() {
     let state = LiveSessionState::new(LiveSettings::default());
     state.update_partial("unfinished words");
-    assert_eq!(state.last_completed_transcript(), None);
+    assert!(state.last_completed_transcript().is_none());
 
-    state.remember_completed_transcript("finished words");
+    state
+        .remember_completed_transcript("finished words")
+        .unwrap();
     state.update(|view| view.status = LiveSessionStatus::Armed);
     state
         .try_begin_listening_from_armed(Default::default())
@@ -15,7 +17,10 @@ fn last_completed_transcript_survives_a_new_active_session() {
     state.update_partial("new unfinished words");
 
     assert_eq!(
-        state.last_completed_transcript().as_deref(),
+        state
+            .last_completed_transcript()
+            .as_deref()
+            .map(|last| last.text.as_ref()),
         Some("finished words")
     );
 }

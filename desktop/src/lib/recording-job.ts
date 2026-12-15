@@ -56,6 +56,7 @@ export type RecordingJobView = {
   playbackPath?: string;
   outputPath?: string;
   error?: string;
+  nextAttemptAtMs?: number;
   requiresNewSource?: boolean;
   name: string;
   sessionMode: "dictation" | "meeting";

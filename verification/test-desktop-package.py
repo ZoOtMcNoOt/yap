@@ -5,6 +5,7 @@ import configparser
 import json
 import os
 import plistlib
+import re
 import signal
 import socket
 import subprocess
@@ -60,10 +61,18 @@ def main() -> None:
                 env.pop(key, None)
             data_dir = "Library/Application Support" if sys.platform == "darwin" else ".local/share"
             profile = home / data_dir / config["identifier"]
+        audio_config = None
         if args.recover and sys.platform == "linux":
             env.update(NO_AT_BRIDGE="0", GTK_MODULES="gail:atk-bridge")
+            if args.recover == "earlier" and not Path("/dev/snd").exists():
+                audio_config = Path(directory) / "asound.conf"
+                audio_config.write_text("")
+                env["ALSA_CONFIG_PATH"] = str(audio_config)
         log = profile / "logs/yap.log"
         previous_starts = log.read_text().count(" app start") if log.exists() else 0
+        check_idle_overlay = sys.platform == "linux" and not args.recover and previous_starts == 0
+        if check_idle_overlay:
+            env["GDK_SCALE"] = "1"
         command = [executable]
         if args.macos_app and args.recover:
             command = [*macos_offline_prefix(), executable]
@@ -100,6 +109,8 @@ def main() -> None:
             time.sleep(3)
             if process.poll() is not None:
                 raise RuntimeError("Packaged app exited immediately after startup")
+            if check_idle_overlay:
+                verify_linux_live_overlay(process.pid)
             if args.recover:
                 checks = Path(__file__).resolve().parent
                 reference = checks / "fixtures/package-profile/local-dictation/live-s-package-dictation.txt"
@@ -107,14 +118,17 @@ def main() -> None:
                 export_dir.mkdir()
                 destination = export_dir / "transcript-export.txt"
                 if args.macos_app:
+                    # Full recovery also chooses three original audio files in native Open panels.
+                    history_timeout = 180 if args.recover == "both" else 120
                     subprocess.run(
                         ["swift", str(checks / "test-macos-saved-history.swift"), str(process.pid),
                          "review-and-export", "live-s-package-dictation", str(reference), str(export_dir), str(revisions),
                          args.recover, str(backups), str(profile), sys.executable],
-                        check=True, timeout=120,
+                        check=True, timeout=history_timeout,
                     )
                 else:
-                    verify_debian_history(process.pid, reference, destination, revisions, backups, profile, args.recover == "both")
+                    verify_debian_history(process.pid, reference, destination, revisions, backups, profile,
+                                          args.recover == "both", audio_config)
                 if destination.read_bytes() != reference.read_bytes():
                     raise RuntimeError("The exported file differs from the original saved transcript")
                 subtitle = Path(directory).resolve() / "Subtitle exports/transcript.vtt"
@@ -183,29 +197,102 @@ else:
     return prefix
 
 
-def verify_debian_history(pid: int, reference: Path, destination: Path, revisions: Path,
-                        backups: Path, profile: Path, recover_both: bool) -> None:
+def verify_debian_passage(review: str) -> None:
+    import pyatspi
+    from desktop_accessibility import has_text, wait_for
+
+    def key(*keys):
+        subprocess.run(["xdotool", "key", *keys], check=True, timeout=5)
+
+    def type_text(text):
+        subprocess.run(["xdotool", "type", "--clearmodifiers", text], check=True, timeout=5)
+
+    def focused(node):
+        return node.getState().contains(pyatspi.STATE_FOCUSED)
+
+    def focus(node):
+        if not node.queryComponent().grabFocus():
+            raise RuntimeError(f"Could not focus {node.name}")
+
+    def match(ordinal):
+        wait_for(f"match {ordinal}", lambda n: n.getRoleName() == "status bar" and has_text(n, f"Match {ordinal}"))
+
+    search = wait_for("library search", lambda n: n.name == "Search past transcripts" and n.getRoleName() == "entry")
+    focus(search)
+    type_text("portrait")
+    wait_for("filtered transcript snippet", lambda n: has_text(n, "portrait"))
+    row = wait_for(review, lambda n: n.name == review and n.getRoleName() == "button")
+    focus(row)
+    key("Return")
+    wait_for("inherited passage search", lambda n: n.name == "Find in transcript" and has_text(n, "portrait"))
+    match("1 of 1")
+    key("ctrl+f")
+    wait_for("focused in-recording find", lambda n: n.name == "Find in transcript" and focused(n))
+    type_text("it")
+    match("1 of 3")
+    key("Return")
+    match("2 of 3")
+    key("shift+Return")
+    match("1 of 3")
+    key("Escape")
+    wait_for("empty in-recording find", lambda n: n.name == "Find in transcript" and focused(n) and has_text(n, ""))
+    key("Escape")
+    wait_for("focus returned to the recording", lambda n: n.name == review and focused(n))
+    search = wait_for("original library filter", lambda n: n.name == "Search past transcripts" and has_text(n, "portrait"))
+    focus(search)
+    key("ctrl+a", "BackSpace")
+    wait_for("unfiltered recording library", lambda n: n.name == "Search past transcripts" and has_text(n, ""))
+    print("Installed Debian History opened the searched passage, moved between matches by keyboard and restored the original filter and focus.", flush=True)
+
+
+def verify_debian_microphone(audio_config: Path) -> None:
     import pyatspi
     from desktop_accessibility import descendants, has_text, wait_for
 
-    name = "live-s-package-dictation"
+    def button(name, focused=False):
+        return wait_for(name, lambda n: n.getRoleName() == "button" and n.name == name
+                        and n.getState().contains(pyatspi.STATE_ENABLED)
+                        and (not focused or n.getState().contains(pyatspi.STATE_FOCUSED)))
+
+    def key(name):
+        subprocess.run(["xdotool", "key", name], check=True, timeout=5)
+
+    for name in ("Settings", "General"):
+        if not button(name).queryAction().doAction(0):
+            raise RuntimeError(f"Could not open {name}")
+    if not button("Check").queryComponent().grabFocus():
+        raise RuntimeError("Could not focus the microphone check")
+    button("Check", focused=True)
+    key("Return")
+    wait_for("missing microphone input", lambda n: has_text(n, "No microphone input detected"))
+    button("Check again", focused=True)
+    audio_config.write_text("pcm.default { type null }\n")
+    key("Return")
+    wait_for("selected virtual input", lambda n: n.name == "Microphone"
+             and any(has_text(child, "default") for child in descendants(n)))
+    button("Check", focused=True)
+    key("Escape")
+    print("The installed microphone check kept keyboard focus from no input through retry with an ALSA null input.")
+
+
+def verify_debian_history(pid: int, reference: Path, destination: Path, revisions: Path,
+                        backups: Path, profile: Path, recover_both: bool, audio_config: Path | None) -> None:
+    import pyatspi
+    from desktop_accessibility import descendants, has_text, saved_dictation_title, wait_for
+
+    name = saved_dictation_title(profile)
     review = f"Review recording {name}"
 
     def is_button(node, label):
         return node.getRoleName() == "button" and node.name == label
 
-    button = wait_for(
-        "onboarding or saved recording",
-        lambda n: is_button(n, "Skip for now") or is_button(n, review),
-    )
-    if button.name == "Skip for now":
-        if not button.queryAction().doAction(0):
-            raise RuntimeError("Could not dismiss onboarding")
-    search = wait_for("History search", lambda n: n.getRoleName() == "entry" and n.name == "Search past transcripts")
     subprocess.run(
         ["xdotool", "search", "--onlyvisible", "--pid", str(pid), "--name", "^Yap$", "windowfocus", "--sync"],
         check=True, timeout=5,
     )
+    if audio_config is not None:
+        verify_debian_microphone(audio_config)
+    search = wait_for("History search", lambda n: n.getRoleName() == "entry" and n.name == "Search past transcripts")
     if not search.queryComponent().grabFocus():
         raise RuntimeError("Could not focus the History search field")
     subprocess.run(["xdotool", "key", "asciitilde"], check=True, timeout=5)
@@ -214,6 +301,8 @@ def verify_debian_history(pid: int, reference: Path, destination: Path, revision
     clear = wait_for("Clear search", lambda n: is_button(n, "Clear search"))
     if not clear.queryAction().doAction(0):
         raise RuntimeError("Could not clear the History filter")
+    if not recover_both:
+        verify_debian_passage(review)
     button = wait_for(review, lambda n: is_button(n, review))
     if not button.queryAction().doAction(0):
         raise RuntimeError("Could not open the saved recording from History")
@@ -233,7 +322,7 @@ def verify_debian_history(pid: int, reference: Path, destination: Path, revision
     print("Installed Debian History reopened the saved transcript and copied its complete text to the X11 clipboard.")
 
     verify_gtk_export(f"Export original transcript for {name}", "Export original transcript", destination,
-                      "Export cancelled", "Transcript exported")
+                      "Export cancelled", "Transcript exported", workspace_pid=pid)
     subprocess.run(["xdotool", "key", "Escape"], check=True, timeout=5)
     def press(label):
         button = wait_for(label, lambda n: is_button(n, label))
@@ -305,8 +394,28 @@ def verify_debian_history(pid: int, reference: Path, destination: Path, revision
             selector = wait_for("revision selector", lambda n: n.getRoleName() == "combo box" and n.name == "Accepted revision")
             if not selector.queryComponent().grabFocus():
                 raise RuntimeError("Could not focus the accepted revisions")
-            subprocess.run(["xdotool", "key", "End", "Return"], check=True, timeout=5)
+            # End selects the oldest revision. Return here would reopen the native popup.
+            subprocess.run(["xdotool", "key", "End"], check=True, timeout=5)
         wait_for(f"accepted revision {number}", lambda n: has_text(n, f"Saved accepted revision {number}"))
+        if number == 1:
+            opener = "Read original transcript"
+            button = wait_for(opener, lambda n: is_button(n, opener))
+            if not button.queryComponent().grabFocus():
+                raise RuntimeError("Could not focus Read original transcript")
+            wait_for("reader button keyboard focus",
+                     lambda n: is_button(n, opener) and n.getState().contains(pyatspi.STATE_FOCUSED))
+            subprocess.run(["xdotool", "key", "Return"], check=True, timeout=5)
+            original = (revisions.parent / "result-00000000000000000001/transcript.txt").read_text(encoding="utf-8")
+            wait_for("original WebM transcript in its reader", lambda n:
+                     n.getRoleName() == "dialog" and n.name == "tone-mono-vorbis.webm"
+                     and any(child.name == "Transcript text" and has_text(child, original) for child in descendants(n)))
+            subprocess.run(["xdotool", "key", "Escape"], check=True, timeout=5)
+            wait_for("focus returned to Read original transcript",
+                     lambda n: is_button(n, opener) and n.getState().contains(pyatspi.STATE_FOCUSED))
+            wait_for("restored revision 1", lambda n: has_text(n, "Saved accepted revision 1"))
+            revision = json.loads((revisions / f"correction-{number:020d}.json").read_bytes())
+            wait_for("restored revision 1 text", lambda n: has_text(n, revision["correctedText"]))
+            print("Installed Debian opened the original transcript and returned focus to the reader button on saved revision 1.", flush=True)
         if not recover_both:
             verify_gtk_export("Back up saved revision", "Back up saved revision", backups / f"correction-{number:020d}.json",
                               "Revision backup cancelled", f"Revision {number} backed up")
@@ -321,7 +430,29 @@ def verify_debian_history(pid: int, reference: Path, destination: Path, revision
                               "Word timing export cancelled", f"Word timings for revision {number} exported")
 
 
-def verify_gtk_export(label: str, title: str, destination: Path, cancelled: str, saved: str) -> None:
+def verify_linux_dialog_parent(pid: int, title: str) -> None:
+    def visible_window(name: str) -> int:
+        result = subprocess.check_output(
+            ["xdotool", "search", "--all", "--onlyvisible", "--pid", str(pid), "--name", f"^{re.escape(name)}$"],
+            text=True, timeout=3,
+        )
+        window, = result.split()
+        return int(window)
+
+    workspace = visible_window("Yap")
+    dialog = visible_window(title)
+    parent = subprocess.check_output(
+        ["xprop", "-id", hex(dialog), "WM_TRANSIENT_FOR"], text=True, timeout=3,
+        env={**os.environ, "LC_ALL": "C"},
+    ).strip()
+    match = re.fullmatch(r"WM_TRANSIENT_FOR\(WINDOW\): window id # (0x[\da-fA-F]+)", parent)
+    if not match or int(match[1], 16) != workspace:
+        raise RuntimeError(f"{title} ({dialog:#x}) must be parented to Yap ({workspace:#x}), got {parent}")
+    print(f"Installed Debian Save dialog {dialog:#x} belongs to the visible Yap workspace {workspace:#x}.", flush=True)
+
+
+def verify_gtk_export(label: str, title: str, destination: Path, cancelled: str, saved: str,
+                      *, workspace_pid: int | None = None) -> None:
     from desktop_accessibility import descendants, has_text, wait_for
 
     def open_picker():
@@ -334,6 +465,8 @@ def verify_gtk_export(label: str, title: str, destination: Path, cancelled: str,
     existing = set(destination.parent.iterdir())
     for action in ("Cancel", "Save"):
         picker = open_picker()
+        if action == "Cancel" and workspace_pid is not None:
+            verify_linux_dialog_parent(workspace_pid, picker.name)
         name = next(n for n in descendants(picker) if has_text(n, destination.name))
         if not name.queryEditableText().setTextContents(str(destination)):
             raise RuntimeError("Could not enter the export filename")
@@ -345,6 +478,33 @@ def verify_gtk_export(label: str, title: str, destination: Path, cancelled: str,
             if set(destination.parent.iterdir()) != existing:
                 raise RuntimeError("Cancelling export created a file")
     wait_for("saved export", lambda n: has_text(n, saved))
+
+
+def verify_linux_live_overlay(pid: int) -> None:
+    window = subprocess.check_output(
+        ["xdotool", "search", "--all", "--onlyvisible", "--sync", "--limit", "1",
+         "--pid", str(pid), "--name", "^Yap Live$"],
+        text=True, timeout=8,
+    ).strip()
+
+    def wait_size(width: int, height: int) -> None:
+        deadline = time.monotonic() + 4
+        while True:
+            geometry = subprocess.check_output(
+                ["xdotool", "getwindowgeometry", "--shell", window], text=True, timeout=3,
+            )
+            fields = dict(line.split("=", 1) for line in geometry.splitlines())
+            actual = (int(fields["WIDTH"]), int(fields["HEIGHT"]))
+            if actual == (width, height):
+                return
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"Visible Yap Live X11 surface is {actual}, expected {(width, height)} at 1×")
+            time.sleep(0.1)
+
+    wait_size(92, 38)
+    subprocess.run(["xdotool", "mousemove", "--window", window, "46", "19"], check=True, timeout=3)
+    wait_size(180, 96)
+    print("Installed Yap Live occupies 92×38 at rest and expands to 180×96 on pointer hover.")
 
 
 def linux_window_is_visible() -> bool:

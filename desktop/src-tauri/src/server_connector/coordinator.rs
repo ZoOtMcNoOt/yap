@@ -244,6 +244,17 @@ pub(crate) enum CoordinatorClientError {
     ResponseTooLarge,
 }
 
+impl CoordinatorClientError {
+    pub(crate) fn user_message(&self) -> String {
+        match self {
+            Self::Api {
+                status, retryable, ..
+            } => super::task_rejection_message(*status, *retryable, self),
+            _ => self.to_string(),
+        }
+    }
+}
+
 impl std::fmt::Display for CoordinatorClientError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let message = match self {

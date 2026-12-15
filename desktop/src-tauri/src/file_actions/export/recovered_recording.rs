@@ -3,8 +3,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use crate::native_file_dialog::{choose_local_file, Action};
 use sha2::{Digest, Sha256};
-use tauri_plugin_dialog::DialogExt;
 
 use crate::audio::{recording, session::SessionId};
 
@@ -26,20 +26,16 @@ pub(crate) async fn export_recovered_recording(
             &session,
             &crate::paths::app_data_dir(),
             || {
-                window
-                    .dialog()
-                    .file()
-                    .set_parent(&window)
-                    .set_title("Export recovered recording")
-                    .set_file_name(format!("recovered-{session}.wav"))
-                    .add_filter("WAV audio", &["wav"])
-                    .blocking_save_file()
-                    .map(|selected| {
-                        selected.into_path().map_err(|_| {
-                            "Choose a local destination for the recording.".to_string()
-                        })
-                    })
-                    .transpose()
+                choose_local_file(
+                    &window,
+                    Action::Save {
+                        filename: &format!("recovered-{session}.wav"),
+                    },
+                    "Export recovered recording",
+                    "WAV audio",
+                    "wav",
+                )
+                .map_err(|_| "Choose a local destination for the recording.".to_string())
             },
         )
     })

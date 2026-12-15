@@ -1,6 +1,7 @@
 import type { TranscriptReviewFailure } from "@/hooks/use-transcript-file-actions";
 import type { TimedExportFormat } from "@/speaker-transcript-export";
 import type { ComponentProps } from "react";
+import { toast } from "sonner";
 
 import { HelpSheet } from "@/components/panels/help-sheet";
 import { LanguageLabelCorrections } from "@/components/language-label-corrections";
@@ -8,11 +9,12 @@ import { SettingsSheet } from "@/components/panels/settings-sheet";
 import { TranscriptPreviewDialog } from "@/components/transcript-preview-dialog";
 import { TranscriptReviewDialog } from "@/components/transcript-review-dialog";
 import type { useSettingsControl } from "@/hooks/use-settings-control";
+import { historyCatalogEntryKey } from "@/history-catalog";
 import type { TranscriptHistoryEntry } from "@/history-model";
 import type { RecordingJobView } from "@/lib/recording-job";
 import type { SpeakerTranscriptDetailState } from "@/lib/speaker-transcript";
 import type { FixedBatchLanguageOption } from "@/language-preference";
-import type { RailAction } from "@/lib/workspace";
+import type { RailAction, SettingsTarget } from "@/lib/workspace";
 
 const unavailableHistoryRetry = () => undefined;
 
@@ -26,21 +28,26 @@ type AppOverlaysProps = {
   speakerFailure?: TranscriptReviewFailure;
   exportFailure?: { path: string; message: string };
   detailsOpen: boolean;
-  openServerSettings: boolean;
+  settingsTarget?: SettingsTarget;
   helpOpen: boolean;
   historyJob: (entry: TranscriptHistoryEntry) => RecordingJobView;
   historyReviewOpen: boolean;
+  onReviewCorrections?: () => void;
+  originalPlaybackRequest?: ComponentProps<typeof TranscriptReviewDialog>["originalPlaybackRequest"];
+  originalReaderOpener?: HTMLButtonElement;
   languageOptions: FixedBatchLanguageOption[];
   onDetailsOpenChange: (open: boolean) => void;
   onHelpOpenChange: (open: boolean) => void;
   openAppPath: (path: string) => unknown;
   openWorkspace: (action: RailAction) => void;
   previewEntry?: TranscriptHistoryEntry;
+  previewTitle?: string;
   previewError: string;
   previewHistoryEntry: (entry: TranscriptHistoryEntry) => Promise<void>;
   previewText?: string;
   revealPath: (path: string) => unknown;
-  reviewMorphOrigin?: ComponentProps<typeof TranscriptReviewDialog>["morphOrigin"];
+  reviewSearchQuery?: string;
+  findVisit?: ComponentProps<typeof TranscriptReviewDialog>["findVisit"];
   knowledgeStaging?: ComponentProps<typeof TranscriptReviewDialog>["knowledgeStaging"];
   selectedHistoryItem?: RecordingJobView;
   selectedHistoryEntry?: TranscriptHistoryEntry;
@@ -62,10 +69,13 @@ export function AppOverlays({
   speakerFailure,
   exportFailure,
   detailsOpen,
-  openServerSettings,
+  settingsTarget,
   helpOpen,
   historyJob,
   historyReviewOpen,
+  onReviewCorrections,
+  originalReaderOpener,
+  originalPlaybackRequest,
   languageOptions,
   onDetailsOpenChange,
   onHelpOpenChange,
@@ -73,10 +83,12 @@ export function AppOverlays({
   openWorkspace,
   previewEntry,
   previewError,
+  previewTitle,
   previewHistoryEntry,
   previewText,
   revealPath,
-  reviewMorphOrigin,
+  reviewSearchQuery,
+  findVisit,
   knowledgeStaging,
   selectedHistoryItem,
   selectedHistoryEntry,
@@ -93,8 +105,10 @@ export function AppOverlays({
         auth={settings.auth}
         busy={settings.busy}
         fallbackActionPending={settings.fallback.actionPending}
+        fallbackInstallError={settings.fallback.installError}
         fallbackModel={settings.fallback.model}
         liveBusy={settings.live.busy}
+        microphoneCheckPending={settings.live.microphoneCheckPending}
         liveStartPending={settings.live.startPending}
         liveLanguageRouting={settings.languageRouting}
         liveSettingsError={settings.live.settingsError}
@@ -105,7 +119,9 @@ export function AppOverlays({
         primaryLanguagePending={settings.language.pending}
         primaryLanguageStatus={settings.language.status}
         onCancelFallbackInstall={() => void settings.fallback.cancelInstall()}
-        onConfirmPrimaryLanguage={(languageBcp47) => void settings.language.confirm(languageBcp47)}
+        onConfirmPrimaryLanguage={async (languageBcp47) => {
+          if (await settings.language.confirm(languageBcp47)) toast.success("Primary language saved");
+        }}
         onInstallFallback={(options) => void settings.fallback.install(options)}
         onOpenChange={onDetailsOpenChange}
         onOpenFallbackFolder={() => void settings.fallback.openFolder()}
@@ -125,7 +141,7 @@ export function AppOverlays({
         onStopLive={settings.live.stop}
         onVerifyFallback={() => void settings.fallback.verify()}
         open={detailsOpen}
-        openServerSettings={openServerSettings}
+        settingsTarget={settingsTarget}
         serverLabel={settings.serverLabel}
         serverSnapshot={settings.serverSnapshot}
         sileroVad={settings.vad}
@@ -133,6 +149,7 @@ export function AppOverlays({
       />
       <HelpSheet onOpenChange={onHelpOpenChange} onOpenSettings={() => openWorkspace("details")} open={helpOpen} />
       <TranscriptReviewDialog
+        key={JSON.stringify([settings.serverSnapshot.authorityRevision, selectedHistoryEntry && historyCatalogEntryKey(selectedHistoryEntry)])}
         knowledgeStaging={knowledgeStaging}
         onExportTimed={onExportTimed}
         speakerFailure={speakerFailure}
@@ -149,12 +166,12 @@ export function AppOverlays({
               languageOptions={languageOptions}
             />
           ) : undefined}
-        morphOrigin={reviewMorphOrigin}
+        searchQuery={reviewSearchQuery}
+        findVisit={findVisit}
         onCopy={copyTranscript}
-        onCorrect={() => {
-          closeHistoryReview();
-          openWorkspace("correct");
-        }}
+        onCorrect={onReviewCorrections}
+        originalPlaybackRequest={originalPlaybackRequest}
+        returnFocusTo={originalReaderOpener}
         onOpen={(path) => void openAppPath(path)}
         onOpenChange={(open) => {
           if (!open) closeHistoryReview();
@@ -170,6 +187,7 @@ export function AppOverlays({
         textError={selectedHistoryItem?.outputPath ? transcriptTextErrors[selectedHistoryItem.outputPath] : undefined}
       />
       <TranscriptPreviewDialog
+        displayTitle={previewTitle}
         error={previewError}
         entry={!detailsOpen && !helpOpen && !historyReviewOpen ? previewEntry : undefined}
         onCopy={(entry) => void copyTranscript(historyJob(entry))}

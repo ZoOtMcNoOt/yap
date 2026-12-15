@@ -14,7 +14,8 @@
 
 use windows::core::HSTRING;
 use windows::Security::Authentication::Web::Core::{
-    WebAuthenticationCoreManager, WebTokenRequest, WebTokenRequestResult, WebTokenRequestStatus,
+    FindAllWebAccountsStatus, WebAuthenticationCoreManager, WebTokenRequest, WebTokenRequestResult,
+    WebTokenRequestStatus,
 };
 use windows::Security::Credentials::WebAccountProvider;
 use windows::Win32::Foundation::HWND;
@@ -262,14 +263,31 @@ fn session_status_blocking(
         .and_then(|operation| operation.join())
         .map_err(|_| NativeAccessTokenProviderError::UNAVAILABLE)?;
 
-    let account_id = accounts
-        .Accounts()
-        .ok()
-        .and_then(|list| list.GetAt(0).ok())
-        .and_then(|account| account.Id().ok())
-        .map(|id| id.to_string_lossy());
-
+    let unavailable = |_| NativeAccessTokenProviderError::UNAVAILABLE;
+    check_account_lookup(accounts.Status().map_err(unavailable)?)?;
+    let list = accounts.Accounts().map_err(unavailable)?;
+    let account_id = if list.Size().map_err(unavailable)? == 0 {
+        None
+    } else {
+        let id = list
+            .GetAt(0)
+            .and_then(|account| account.Id())
+            .map_err(unavailable)?;
+        Some(id.to_string_lossy())
+    };
     Ok(NativeAccessTokenSession { account_id })
+}
+
+fn check_account_lookup(
+    status: FindAllWebAccountsStatus,
+) -> Result<(), NativeAccessTokenProviderError> {
+    match status {
+        FindAllWebAccountsStatus::Success => Ok(()),
+        FindAllWebAccountsStatus::NotAllowedByProvider => {
+            Err(NativeAccessTokenProviderError::POLICY_DENIED)
+        }
+        _ => Err(NativeAccessTokenProviderError::UNAVAILABLE),
+    }
 }
 
 /// Maps WAM's response status onto the connector's error vocabulary. The
@@ -296,6 +314,28 @@ fn classify(status: WebTokenRequestStatus) -> Result<(), NativeAccessTokenProvid
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unsuccessful_account_lookup_does_not_report_a_signed_out_session() {
+        assert_eq!(
+            check_account_lookup(FindAllWebAccountsStatus::Success),
+            Ok(())
+        );
+        assert_eq!(
+            check_account_lookup(FindAllWebAccountsStatus::NotAllowedByProvider),
+            Err(NativeAccessTokenProviderError::POLICY_DENIED)
+        );
+        for status in [
+            FindAllWebAccountsStatus::NotSupportedByProvider,
+            FindAllWebAccountsStatus::ProviderError,
+            FindAllWebAccountsStatus(9999),
+        ] {
+            assert_eq!(
+                check_account_lookup(status),
+                Err(NativeAccessTokenProviderError::UNAVAILABLE)
+            );
+        }
+    }
 
     // The distinction that decides the header affordance in the workspace
     // header: interaction-required is the one state a user can act on, so it

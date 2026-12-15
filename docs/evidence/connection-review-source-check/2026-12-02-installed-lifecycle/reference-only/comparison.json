@@ -1,0 +1,13 @@
+{
+  "comparedGenerationSha256": "f3e839987200b74552930d18376e7783b59feb8bd9bd792bc5e8fc55409a9647",
+  "generationSha256": "673c0bba480d355229b81f1e0e54e6150618b4697f3ed468db6a891474f0d5cc",
+  "kind": "connection-review-validation",
+  "packageSha256": "80b698d00671a5407795d43c6413023ce968fc2063d7ad5107ba66e4d70dd140",
+  "proposalId": "97ee0ac4f529ce3d34a97feed9b18177d84c33cc1f5ead5c5646041468668de0",
+  "relationshipAuthorities": [
+    "human_confirmed"
+  ],
+  "schemaVersion": 1,
+  "sourceCount": 2,
+  "status": "export-and-source-matched"
+}

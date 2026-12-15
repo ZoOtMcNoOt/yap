@@ -224,6 +224,22 @@ def finish_stage(
     current.update(terminal)
 
 
+def cancel_running_stages(
+    attempts: list[dict[str, object]], cancelled_at: str
+) -> None:
+    for attempt in attempts:
+        if attempt["state"] == "running":
+            finish_stage(
+                attempts,
+                stage=str(attempt["stage"]),
+                attempt=int(attempt["attempt"]),
+                state="cancelled",
+                completed_at_utc=cancelled_at,
+                retryable=False,
+                reason="JOB_CANCELLED",
+            )
+
+
 def latest_stage_projection(
     attempts: Sequence[Mapping[str, object]],
 ) -> list[dict[str, object]]:

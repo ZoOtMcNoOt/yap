@@ -106,10 +106,11 @@ pub(super) fn finalize_live_runtime_with_mode(
     } else {
         live.snapshot()
     };
+    let mut remembered = None;
     let effects = run_completion_effects_with_mode(
         &before_stop,
         mode,
-        |text| live.remember_completed_transcript(text),
+        |text| remembered = live.remember_completed_transcript(text),
         |text| live::injection::inject_text(&app, injection_target, text),
         || {
             let stop = live_runtime.finish_stop(finish_report);
@@ -121,7 +122,20 @@ pub(super) fn finalize_live_runtime_with_mode(
             )
         },
     );
-    apply_injection_result(live, effects.injection);
+    let home_path = effects
+        .save
+        .as_ref()
+        .ok()
+        .and_then(Option::as_ref)
+        .and_then(live::recordings::SavedLiveSession::committed_transcript_path);
+    let home_notice_id = remembered
+        .as_ref()
+        .zip(home_path)
+        .and_then(|(remembered, path)| {
+            live.remember_home_path(remembered, path)
+                .then_some(remembered.notice_id)
+        });
+    apply_injection_result(live, effects.injection, home_notice_id);
     if let Some(message) = completion_error {
         live.update(|view| {
             view.transcription_degraded = true;
@@ -154,16 +168,8 @@ fn finish_live_finalization(
     save_error: Option<String>,
 ) -> FinalizationOutcome {
     let view = live.finish_saving();
-    if view.error.is_some() {
-        if let Err(error) = live::overlay_window::ensure_active(&app) {
-            crate::diagnostics::log(&format!("live overlay feedback show failed: {error}"));
-        }
-    } else if view.visibility == live::state::LiveOverlayVisibility::Enabled {
-        if let Err(error) = live::overlay_window::ensure_idle(&app) {
-            crate::diagnostics::log(&format!("live overlay idle show failed: {error}"));
-        }
-    } else if let Some(window) = app.get_webview_window(live::overlay_window::WINDOW_LABEL) {
-        let _ = window.hide();
+    if let Err(error) = live::overlay_window::present_completion(&app, &view) {
+        crate::diagnostics::log(&format!("live completion overlay update failed: {error}"));
     }
     live::events::emit_session(&app, &view);
     FinalizationOutcome { view, save_error }

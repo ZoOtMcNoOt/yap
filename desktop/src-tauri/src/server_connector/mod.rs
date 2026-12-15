@@ -62,6 +62,22 @@ fn allow_insecure_private_server() -> bool {
     std::env::var("YAP_ALLOW_INSECURE_PRIVATE_SERVER").as_deref() == Ok("1")
 }
 
+fn task_rejection_message(
+    status: reqwest::StatusCode,
+    retryable: bool,
+    diagnostic: &impl std::fmt::Display,
+) -> String {
+    match (status, retryable) {
+        (reqwest::StatusCode::TOO_MANY_REQUESTS, true) => {
+            "The organization service is busy. Try again in a moment.".into()
+        }
+        (reqwest::StatusCode::SERVICE_UNAVAILABLE, true) => {
+            "The organization service is temporarily unavailable. Try again in a moment.".into()
+        }
+        _ => diagnostic.to_string(),
+    }
+}
+
 fn canonical_json_sha256(mut value: serde_json::Value) -> Option<String> {
     value.sort_all_objects();
     let bytes = serde_json::to_vec(&value).ok()?;
@@ -149,8 +165,9 @@ pub(crate) async fn sign_in_to_server(
     window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     connector: tauri::State<'_, ServerConnector>,
+    settings: config::ServerSettings,
 ) -> Result<native_access_token_provider::AccessTokenSessionStatus, String> {
-    desktop::sign_in_to_server(window, app, connector).await
+    desktop::sign_in_to_server(window, app, connector, settings).await
 }
 
 #[tauri::command]
@@ -158,8 +175,9 @@ pub(crate) async fn sign_out_of_server(
     window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     connector: tauri::State<'_, ServerConnector>,
+    saved_sign_in: Option<native_access_token_provider::SavedSignInSelection>,
 ) -> Result<native_access_token_provider::AccessTokenSessionStatus, String> {
-    desktop::sign_out_of_server(window, app, connector).await
+    desktop::sign_out_of_server(window, app, connector, saved_sign_in).await
 }
 
 #[cfg(test)]

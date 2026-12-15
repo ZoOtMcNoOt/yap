@@ -7,7 +7,7 @@ pub use owner::{
 };
 pub use view::{
     LiveCaptureMode, LiveInputDeviceView, LiveLevelView, LiveOverlayView, LiveOverlayVisibility,
-    LiveRoute, LiveSessionStatus, LiveSessionView,
+    LiveRoute, LiveSessionStatus, LiveSessionView, LiveTranscriptDelivery,
 };
 
 #[cfg(test)]

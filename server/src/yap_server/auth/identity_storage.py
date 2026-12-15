@@ -8,6 +8,7 @@ from uuid import uuid4
 from yap_server.auth.authorization_audit import (
     append_audit_event,
     create_audit_schema,
+    verify_audit_chain,
 )
 from yap_server.auth.identity_records import (
     PrincipalRecord,
@@ -17,13 +18,14 @@ from yap_server.auth.identity_records import (
 from yap_server.auth.principal import PrincipalKey
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def create_identity_schema(connection: sqlite3.Connection) -> None:
     connection.execute("BEGIN IMMEDIATE")
     try:
         _create_identity_schema(connection)
+        verify_audit_chain(connection)
     except BaseException:
         connection.rollback()
         raise
@@ -33,8 +35,11 @@ def create_identity_schema(connection: sqlite3.Connection) -> None:
 
 def _create_identity_schema(connection: sqlite3.Connection) -> None:
     user_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
-    if user_version not in {0, SCHEMA_VERSION}:
+    if user_version not in {0, 2, SCHEMA_VERSION}:
         raise ValueError("identity repository schema is unsupported")
+    if user_version == 2:
+        connection.execute("ALTER TABLE purpose_grant_revision ADD COLUMN special_category_condition TEXT")
+        connection.execute("ALTER TABLE purpose_grant_revision ADD COLUMN consent_text_version TEXT")
     connection.execute(
         """
         CREATE TABLE IF NOT EXISTS principal_identity (
@@ -62,6 +67,8 @@ def _create_identity_schema(connection: sqlite3.Connection) -> None:
             legal_basis_code TEXT NOT NULL,
             privacy_assessment_ref TEXT NOT NULL,
             notice_version TEXT NOT NULL,
+            special_category_condition TEXT,
+            consent_text_version TEXT,
             changed_at_utc TEXT NOT NULL,
             actor_tenant_id TEXT NOT NULL,
             actor_subject_id TEXT NOT NULL,
@@ -117,22 +124,6 @@ def require_principal(
     return row
 
 
-def next_purpose_epoch(
-    connection: sqlite3.Connection,
-    target: PrincipalKey,
-    purpose: Purpose,
-) -> int:
-    row = connection.execute(
-        """
-        SELECT MAX(epoch)
-        FROM purpose_grant_revision
-        WHERE tenant_id = ? AND subject_id = ? AND purpose = ?
-        """,
-        (target.tenant_id, target.subject_id, purpose),
-    ).fetchone()
-    return 1 if row is None or row[0] is None else int(row[0]) + 1
-
-
 def latest_purpose(
     connection: sqlite3.Connection,
     target: PrincipalKey,
@@ -146,7 +137,9 @@ def latest_purpose(
             grant_id,
             legal_basis_code,
             privacy_assessment_ref,
-            notice_version
+            notice_version,
+            special_category_condition,
+            consent_text_version
         FROM purpose_grant_revision
         WHERE tenant_id = ? AND subject_id = ? AND purpose = ?
         ORDER BY epoch DESC
@@ -179,10 +172,12 @@ def insert_purpose_revision(
             legal_basis_code,
             privacy_assessment_ref,
             notice_version,
+            special_category_condition,
+            consent_text_version,
             changed_at_utc,
             actor_tenant_id,
             actor_subject_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             target.tenant_id,
@@ -194,6 +189,8 @@ def insert_purpose_revision(
             metadata.legal_basis_code,
             metadata.privacy_assessment_ref,
             metadata.notice_version,
+            metadata.special_category_condition,
+            metadata.consent_text_version,
             occurred_at_utc,
             actor.tenant_id,
             actor.subject_id,

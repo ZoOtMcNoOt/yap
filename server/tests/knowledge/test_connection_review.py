@@ -331,6 +331,96 @@ class ConnectionReviewTests(unittest.TestCase):
                 self.assertEqual(refused.stdout, "")
                 self.assertNotIn("Different proposal rationale", refused.stderr)
 
+    def declare_edges(self, bundle, source_id, target_id, kind, authorities):
+        source = bundle / (source_id + ".md")
+        declarations = "relationships:\n" + "".join(
+            f"  - {{type: {kind}, target: /{target_id}.md, authority: {authority}}}\n"
+            for authority in authorities
+        )
+        original = source.read_text(encoding="utf-8")
+        source.write_text(
+            original.replace("\n---\n", f"\n{declarations}---\n", 1), encoding="utf-8"
+        )
+
+    def test_compare_local_revision_reports_exact_edge_authorities_and_generation(self):
+        compared = self.root / "compared"
+        shutil.copytree(self.bundle, compared)
+        candidate = self.package["candidate"]
+        self.declare_edges(
+            compared,
+            candidate["sourceConceptId"],
+            candidate["targetConceptId"],
+            "supports",
+            ["human_confirmed", "agent_proposed", "asserted"],
+        )
+        before = self.snapshot()
+        digest = hashlib.sha256(self.path.read_bytes()).hexdigest()
+        result = self.run_checker(
+            "--compare-bundle",
+            str(compared),
+            "reviewed-2",
+            "--expected-package-sha256",
+            digest,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        expected = compile_okf_bundle(
+            compared, tenant_id="fixture-tenant", source_revision="reviewed-2"
+        )
+        self.assertEqual(
+            json.loads(result.stdout),
+            {
+                **self.verify(),
+                "status": "export-and-source-matched",
+                "relationshipAuthorities": ["asserted", "human_confirmed"],
+                "comparedGenerationSha256": expected.generation_sha256,
+            },
+        )
+        self.assertEqual(self.snapshot(), before)
+        refused = self.run_checker("--compare-bundle", str(compared), "reviewed-1")
+        self.assertEqual(refused.returncode, 2)
+        self.assertIn("same source revision", refused.stderr)
+
+    def test_comparison_rejects_reversed_unconfirmed_and_different_typed_edges(self):
+        compared = self.root / "compared"
+        shutil.copytree(self.bundle, compared)
+        candidate = self.package["candidate"]
+        origin, destination = candidate["sourceConceptId"], candidate["targetConceptId"]
+        for start, end, kind, authority in [
+            (destination, origin, "supports", "asserted"),
+            (origin, destination, "references", "human_confirmed"),
+            (origin, destination, "supports", "agent_proposed"),
+        ]:
+            source = compared / (start + ".md")
+            original = source.read_bytes()
+            self.declare_edges(compared, start, end, kind, [authority])
+            with (
+                self.subTest(kind=kind, authority=authority),
+                self.assertRaisesRegex(ValueError, "direction and type"),
+            ):
+                verify_connection_review_package(
+                    self.path,
+                    self.bundle,
+                    tenant_id="fixture-tenant",
+                    source_revision="reviewed-1",
+                    compare_bundle=(compared, "reviewed-2"),
+                )
+            source.write_bytes(original)
+
+        self.declare_edges(compared, origin, destination, "supports", ["asserted"])
+        for entry in self.package["sources"]:
+            source = compared / entry["node"]["sourcePath"]
+            original = source.read_text(encoding="utf-8")
+            source.write_text(original.replace(QUOTE, "前 " + QUOTE), encoding="utf-8")
+            with self.subTest(source=source.name):
+                refused = self.run_checker(
+                    "--compare-bundle", str(compared), "reviewed-2"
+                )
+                self.assertEqual(refused.returncode, 2)
+                self.assertEqual(refused.stdout, "")
+                self.assertIn("cited passage", refused.stderr)
+                self.assertNotIn(QUOTE, refused.stderr)
+            source.write_text(original, encoding="utf-8")
+
     def test_actual_operator_command_reports_match_or_safe_refusal(self) -> None:
         before = self.snapshot()
         result = self.run_checker()

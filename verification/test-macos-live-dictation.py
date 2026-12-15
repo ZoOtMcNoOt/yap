@@ -118,7 +118,7 @@ def report_input_gaps(sidecar, before_playback, after_playback):
     }), flush=True)
 
 
-def run(bundle, models, switch):
+def run(bundle, models, switch, controls, profiler):
     require(os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted" and os.uname().sysname == "Darwin",
             "Requires the disposable Mac audio runner")
     def verify_loopback():
@@ -139,8 +139,6 @@ def run(bundle, models, switch):
         profile.mkdir(mode=0o700)
         (profile / "primary-language.json").write_text(json.dumps({"schemaVersion": 1, "languageBcp47": "en-US"}))
         env = {**os.environ, "YAP_APP_DATA_DIR": str(profile), "YAP_MODELS_DIR": str(models.resolve(strict=True))}
-        controls = Path(work) / "workspace-control"
-        subprocess.run(["swiftc", CHECKS / "test-macos-saved-history.swift", "-o", controls], check=True)
         log = profile / "logs/yap.log"
         recordings = profile / "live-recordings"
         def perform(app, action, *args):
@@ -210,7 +208,7 @@ def run(bundle, models, switch):
                     stream.writeframes(bytes(leading) + source_pcm + bytes(trailing))
                 inputs.append(control)
             replay = subprocess.run(
-                ["cargo", "run", "--offline", "--locked", "--example", "nemotron_profile", "--", "--batch", *inputs],
+                [profiler, "--batch", *inputs],
                 cwd=REPO / "desktop/src-tauri", env={**env, "YAP_APP_DATA_DIR": str(Path(work) / "replay")},
                 check=True, capture_output=True, text=True, timeout=120,
             )
@@ -251,5 +249,8 @@ if __name__ == "__main__":
     parser.add_argument("bundle", type=Path)
     parser.add_argument("models", type=Path)
     parser.add_argument("switch", type=Path)
+    parser.add_argument("controls", type=Path)
+    parser.add_argument("profiler", type=Path)
     args = parser.parse_args()
-    run(args.bundle.resolve(strict=True), args.models, args.switch.resolve(strict=True))
+    run(args.bundle.resolve(strict=True), args.models.resolve(strict=True), args.switch.resolve(strict=True),
+        args.controls.resolve(strict=True), args.profiler.resolve(strict=True))

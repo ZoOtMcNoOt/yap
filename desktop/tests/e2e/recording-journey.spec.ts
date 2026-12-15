@@ -28,10 +28,93 @@ test("History finds canonically equivalent recording names and transcript text",
     await search.fill(match);
     await expect(recording).toBeVisible();
   }
+  await search.fill("The room was quiet. ".repeat(9).trim());
+  await expect(recording.locator("mark")).toContainText("The room was quiet. The room was quiet.");
+  await search.fill("CAFE\u0301");
   await expect(recording).toContainText("We met at the café.");
   await expect(recording).not.toContainText("The room was quiet. ".repeat(5));
   await recording.click();
   await expect(page.getByRole("dialog", { name: filename, exact: true }).locator("pre")).toHaveText(transcript);
+});
+
+test("keyboard review follows each matching passage and returns to the filtered recording", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 480 });
+  const paragraph = "Earlier discussion about the project.\n\n".repeat(32);
+  const transcript = "İstanbul. " + paragraph + "At the cafe\u0301.\n\n" + paragraph + "CAFÉ again.";
+  await installRecordingJourneyBridge(page, "complete", undefined, transcript);
+  await page.goto("/");
+  const search = page.getByRole("textbox", { name: "Search past transcripts" });
+  const row = page.getByRole("button", { name: "Review recording restored.mp3" });
+  await search.fill("Café");
+  await expect(row.locator("mark")).toHaveText("cafe\u0301");
+  await search.press("ArrowDown");
+  await expect(row).toBeFocused();
+  await page.keyboard.press("Enter");
+  const review = page.getByRole("dialog", { name: "restored.mp3" });
+  const reader = review.getByRole("region", { name: "Transcript text" });
+  const hit = reader.locator("mark");
+  expect(await reader.textContent()).toBe(transcript);
+  await expect(hit).toHaveText("cafe\u0301");
+  await expect(hit).toBeInViewport();
+  const next = review.getByRole("button", { name: "Next match" });
+  await next.focus();
+  await page.keyboard.press("Enter");
+  await expect(hit).toHaveText("CAFÉ");
+  await expect(hit).toBeInViewport();
+  await expect(next).toBeFocused();
+  const tools = review.getByRole("group", { name: "Transcript search matches" });
+  await expect(tools.getByRole("status")).toHaveText("Match 2 of 2");
+  await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
+  await expect(tools).toHaveCSS("backdrop-filter", "none");
+  await expect(hit).toHaveCSS("outline-style", "solid");
+  await review.getByRole("button", { name: "Previous match" }).click();
+  await expect(hit).toHaveText("cafe\u0301");
+  await page.keyboard.press("Escape");
+  await expect(row).toBeFocused();
+  await expect(search).toHaveValue("Café");
+
+  await search.fill("restored");
+  await row.click();
+  await expect(reader).toBeVisible();
+  await expect(reader.locator("mark")).toHaveCount(0);
+  await expect(review.getByRole("group", { name: "Transcript search matches" })).toHaveCount(0);
+});
+
+test("browsing filtered recordings opens the chosen result and keeps its actions available", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 480 });
+  await installRecordingJourneyBridge(page, "queued_server");
+  await page.addInitScript(() => {
+    const entries = ["Pilot notes", "Unrelated", "Pilot interview"].map((name, index) => ({
+      name, createdAt: new Date(Date.UTC(2025, 0, index + 1)).toISOString(),
+      sourcePath: `/archive/${name}.wav`, outputPath: `/archive/${name}.txt`,
+    }));
+    localStorage.setItem("yap.transcriptHistory.v1", JSON.stringify(entries));
+  });
+  await page.goto("/");
+  const search = page.getByRole("textbox", { name: "Search past transcripts" });
+  const first = page.getByRole("button", { name: "Review recording Pilot interview", exact: true });
+  const second = page.getByRole("button", { name: "Review recording Pilot notes", exact: true });
+  await search.fill("Pilot");
+  await expect(second).toBeVisible();
+  await search.press("ArrowDown");
+  await expect(first).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(search).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await expect(second).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(second).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Pilot notes", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(second).toBeFocused();
+  await expect(search).toHaveValue("Pilot");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Copy transcript for Pilot notes" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("menu")).toBeVisible();
 });
 
 async function holdNextHistoryRead(page: Page, command: "read_text_file" | "read_text_preview", replacement?: string) {
@@ -571,7 +654,7 @@ for (const status of ["queued_server", "failed", "complete"] as const) {
   });
 }
 
-test("recording preparation failure and retry fit a narrow window", async ({ page }) => {
+test("a narrow recording queue can retry a failure and cancel during upload", async ({ page }) => {
   const filename = "interview.m4a";
   await page.setViewportSize({ width: 360, height: 900 });
   await installRecordingJourneyBridge(page, undefined, filename);
@@ -613,9 +696,13 @@ test("recording preparation failure and retry fit a narrow window", async ({ pag
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(360);
-  await page
-    .getByRole("button", { name: "Cancel recording", exact: true })
-    .click();
+  await page.evaluate(() =>
+    (globalThis as unknown as { __recordingJourney: { setState: (status: string) => void } })
+      .__recordingJourney.setState("uploading"),
+  );
+  const row = page.getByRole("listitem").filter({ has: title });
+  await expect(row.getByText("Uploading", { exact: true })).toBeVisible();
+  await row.getByRole("button", { name: "Cancel recording", exact: true }).press("Enter");
   await expect(page.getByText("No audio queued")).toBeVisible();
 });
 
@@ -667,6 +754,52 @@ test("opening a failed queue row brings its recovery message into view", async (
   await expect(page.getByRole("button", { name: "Retry transcription" })).toBeFocused();
 });
 
+test("a keyboard retry returns to the queue and the published notice opens that recording", async ({ page }) => {
+  await installRecordingJourneyBridge(page, "failed", "retry-this.wav");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Transcribe", exact: true }).click();
+  await page.getByRole("button", { name: "Choose files", exact: true }).click();
+  await page.evaluate(() => (window as any).__recordingJourney.setState("failed"));
+  await page.getByRole("button", { name: "Select retry-this.wav" }).click();
+  const retry = page.getByRole("button", { name: "Retry transcription" });
+  await retry.focus();
+  await page.keyboard.press("Enter");
+  const heading = page.getByRole("heading", { name: /^Queue/ });
+  await expect(heading).toBeFocused();
+  await page.evaluate(() => (window as any).__recordingJourney.setState("complete"));
+  await expect(page.getByRole("button", { name: "Select retry-this.wav" })).toHaveCount(0);
+  await expect(heading).toBeFocused();
+  await expect(page.getByRole("button", { name: "Select restored.mp3" })).toBeVisible();
+  const review = page.getByRole("button", { name: "Review transcript", exact: true });
+  await review.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "retry-this.wav", exact: true })).toBeVisible();
+});
+
+test("completion of an outstanding queue retry preserves a newer keyboard destination", async ({ page }) => {
+  await installRecordingJourneyBridge(page, "failed");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Transcribe", exact: true }).click();
+  await page.getByRole("button", { name: "Select restored.mp3" }).click();
+  await page.evaluate(() => {
+    const bridge = (window as any).__TAURI_INTERNALS__;
+    const invoke = bridge.invoke;
+    bridge.invoke = async (command: string, args: unknown) => {
+      if (command === "recording_job_retry") {
+        await new Promise<void>(resolve => window.addEventListener("finish-retry", () => resolve(), { once: true }));
+      }
+      return invoke(command, args);
+    };
+  });
+  await page.getByRole("button", { name: "Retry transcription" }).focus();
+  await page.keyboard.press("Enter");
+  const choose = page.getByRole("button", { name: "Choose files", exact: true });
+  await choose.focus();
+  await page.evaluate(() => window.dispatchEvent(new Event("finish-retry")));
+  await expect(page.getByRole("button", { name: "Retry transcription" })).toHaveCount(0);
+  await expect(choose).toBeFocused();
+});
+
 test("rejected imports and queue actions explain the failure and preserve the queued recording", async ({ page }) => {
   await installRecordingJourneyBridge(page, "failed");
   await page.goto("/");
@@ -683,6 +816,7 @@ test("rejected imports and queue actions explain the failure and preserve the qu
   expect(await page.evaluate(() => (window as any).__recordingJourney.mutations)).toEqual([]);
   await page.getByRole("button", { name: "Retry transcription" }).click();
   await expect(page.getByText(/Could not retry recording:.*Could not update/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Retry transcription" })).toBeFocused();
   await page.evaluate(() => (window as any).__recordingJourney.failNextAction("restored-1", "recording_job_dismiss"));
   await page.getByRole("button", { name: "Dismiss failed import" }).click();
   await expect(page.getByText(/Could not remove recording:.*Could not update/)).toBeVisible();
@@ -699,7 +833,15 @@ test("clearing imports continues after one failure and retries only the remainin
 
   const clear = page.getByRole("button", { name: "Clear", exact: true });
   const confirm = page.getByRole("button", { name: "Clear queue", exact: true });
-  await clear.click();
+  await clear.focus();
+  await page.keyboard.press("Enter");
+  const review = page.getByRole("alertdialog", { name: "Clear the queue?" });
+  await expect(review.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
+  await expect(review.getByRole("list", { name: "Cancel 1 recording" })).toHaveText("interview.mp3");
+  await expect(review.getByRole("list", { name: "Dismiss 1 failed recording" })).toHaveText("restored.mp3");
+  await page.keyboard.press("Escape");
+  await expect(clear).toBeFocused();
+  await page.keyboard.press("Enter");
   await confirm.click();
   await expect(page.getByRole("button", { name: "Select interview.mp3" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Select restored.mp3" })).toBeVisible();
@@ -728,6 +870,9 @@ test("a recording added while Clear is open stays in the queue", async ({ page }
     (window as any).__recordingJourney.emitNativeEvent("recording-jobs-changed", null);
   });
   await expect(page.getByText("interview.mp3", { exact: true }).first()).toBeAttached();
+  const review = page.getByRole("alertdialog", { name: "Clear the queue?" });
+  await expect(review.getByRole("list", { name: "Cancel 1 recording" })).toHaveText("restored.mp3");
+  await expect(review.getByText("interview.mp3")).toHaveCount(0);
   await page.getByRole("button", { name: "Clear queue", exact: true }).click();
   await expect(page.getByRole("button", { name: "Select restored.mp3" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Select interview.mp3" })).toBeVisible();
@@ -776,6 +921,7 @@ test("Transcribe reloads recording languages when an offline server returns or i
     let ready = false;
     let revision = "1";
     let releaseCatalog: (() => void) | undefined;
+    let missingCatalogRead = false;
     const snapshot = async () => ({
       ...await original("server_connection_status") as object,
       state: ready ? "ready" : "offline",
@@ -794,7 +940,11 @@ test("Transcribe reloads recording languages when an offline server returns or i
       if (cmd === "server_connection_status" || cmd === "refresh_server_connection") return snapshot();
       if (cmd === "primary_language_status") {
         const status = await original(cmd, args) as { capabilityCatalog: unknown };
-        if (!ready || revision === "3") return { ...status, capabilityCatalog: null };
+        if (!ready) return { ...status, capabilityCatalog: null };
+        if (revision === "3" && !missingCatalogRead) {
+          missingCatalogRead = true;
+          return { ...status, capabilityCatalog: null };
+        }
         if (revision === "2") await new Promise<void>(resolve => { releaseCatalog = resolve; });
         return status;
       }
@@ -812,7 +962,52 @@ test("Transcribe reloads recording languages when an offline server returns or i
   await expect(page.getByRole("heading", { name: "Loading recording languages" })).toBeVisible();
   await page.evaluate(() => (window as any).changeRecordingConnection(true, "3"));
   await page.evaluate(() => (window as any).releaseRecordingCatalog());
-  await expect(page.getByRole("button", { name: "Reload languages" })).toBeVisible();
+  const reload = page.getByRole("button", { name: "Reload languages" });
+  await expect(reload).toBeVisible();
   await expect(choose).toHaveCount(0);
+  await reload.press("Enter");
+  await expect(choose).toBeEnabled();
   await expect(page.getByRole("button", { name: "Select restored.mp3" })).toBeVisible();
+});
+
+test("a deferred recording shows its next eligible attempt until processing resumes", async ({ page }) => {
+  await installRecordingJourneyBridge(page, "queued_server");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Transcribe", exact: true }).click();
+  await page.getByRole("button", { name: "Choose files" }).click();
+  await page.getByRole("button", { name: "Select interview.mp3" }).click();
+  const date = "2032-10-12T18:24:37Z";
+  const localTime = await page.evaluate((iso) => {
+    const bridge = (window as unknown as { __recordingJourney: { deferProcessing(ms: number): void } }).__recordingJourney;
+    const instant = new Date(iso);
+    bridge.deferProcessing(instant.getTime());
+    return instant.toLocaleString(undefined, { dateStyle: "short", timeStyle: "medium" });
+  }, date);
+  const row = page.getByRole("listitem").filter({ has: page.getByRole("button", { name: "Select interview.mp3" }) });
+  await expect(row.getByText("Waiting to retry")).toBeVisible();
+  await expect(row.getByText(`Retry after ${localTime}`, { exact: false })).toBeVisible();
+  const message = page.getByRole("status").filter({ hasText: "The private server is busy." });
+  await expect(message).toContainText(`Next automatic attempt after ${localTime}.`);
+  await expect(page.getByRole("button", { name: "Retry transcription" })).toHaveCount(0);
+  await expect(row.getByRole("button", { name: "Cancel recording" })).toBeEnabled();
+
+  await page.getByRole("button", { name: "Select restored.mp3" }).click();
+  await expect(message).toHaveCount(0);
+  await expect(row.getByText("Waiting to retry")).toBeVisible();
+  await page.getByRole("button", { name: "Select interview.mp3" }).click();
+  await expect(message).toBeVisible();
+
+  await page.evaluate(() => {
+    (window as unknown as { __recordingJourney: { setState(status: string): void } }).__recordingJourney.setState("server_processing");
+  });
+  await expect(row.getByText("Waiting to retry")).toHaveCount(0);
+  await expect(message).toHaveCount(0);
+  await expect(page.getByText("Your organization server is transcribing this recording.", { exact: false })).toBeVisible();
+
+  await page.evaluate(() => {
+    (window as unknown as { __recordingJourney: { setState(status: string): void } }).__recordingJourney.setState("failed");
+  });
+  await expect(row.getByText("Error", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Retry transcription" })).toBeVisible();
+  await expect(message).toHaveCount(0);
 });

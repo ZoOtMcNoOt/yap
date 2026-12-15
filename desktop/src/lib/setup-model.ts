@@ -39,6 +39,10 @@ export type AuxiliaryModelView = {
   installActive: boolean;
 };
 
+export type AuxiliaryModelInstallResult<View extends AuxiliaryModelView> =
+  | { outcome: "cancelled" }
+  | { outcome: "installed"; view: View };
+
 export type AuxiliaryModelDownloadProgress = {
   downloadedBytes: number;
   totalBytes?: number | null;

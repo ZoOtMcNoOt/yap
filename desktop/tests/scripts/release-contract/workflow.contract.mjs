@@ -195,20 +195,30 @@ test("every exact-head CI closure job verifies its own checked-out commit", asyn
   );
 
   const rustGate = ci.jobs.rust;
-  assert.deepEqual(rustGate.needs, ["rust-lint", "rust-runtime"]);
+  assert.deepEqual(rustGate.needs, ["rust-lint", "rust-runtime", "rust-connectors", "rust-dictation"]);
   assert.equal(rustGate.if, "always()");
   assert.equal(rustGate.steps.length, 1);
   const [requireSuccess] = rustGate.steps;
   assert.deepEqual(requireSuccess.env, {
+    CONNECTOR_RESULT: "${{ needs.rust-connectors.result }}",
+    DICTATION_RESULT: "${{ needs.rust-dictation.result }}",
     LINT_RESULT: "${{ needs.rust-lint.result }}",
     RUNTIME_RESULT: "${{ needs.rust-runtime.result }}",
   });
-  assert.equal(requireSuccess.run, '[[ "$LINT_RESULT" == success && "$RUNTIME_RESULT" == success ]]');
+  assert.equal(requireSuccess.run, '[[ "$LINT_RESULT" == success && "$RUNTIME_RESULT" == success && "$CONNECTOR_RESULT" == success && "$DICTATION_RESULT" == success ]]');
   const lintSteps = workflowSteps(ci, "rust-lint").steps;
   assert.ok(lintSteps.some((step) => step.run === "cargo fmt --all --check"));
   assert.ok(lintSteps.some((step) => step.run === "cargo clippy --locked --all-targets -- -D warnings"));
+  const dictation = workflowSteps(ci, "rust-dictation").steps.find(
+    (step) => step.run === "python ../../verification/test-desktop-dictation.py",
+  );
+  assert.ok(dictation);
+  assert.equal(dictation.if, undefined);
   const rustRuntime = jobContracts.find(({ closureJob }) => closureJob === "rust");
-  for (const contract of [...jobContracts, { ...rustRuntime, jobName: "rust-lint" }]) {
+  const rustJobs = ["rust-lint", "rust-connectors", "rust-dictation"].map((jobName) => ({
+    ...rustRuntime, jobName,
+  }));
+  for (const contract of [...jobContracts, ...rustJobs]) {
     const { job, steps } = workflowSteps(ci, contract.jobName);
     assert.equal(job["runs-on"], contract.runsOn);
     const checkout = steps.find(
@@ -471,59 +481,24 @@ test("server orchestrator CI owns the locked Linux lifecycle closure", async () 
 
 test("Rust connector CI populates a cold locked environment before contained runtimes", async () => {
   const ci = await readWorkflow(".github/workflows/ci.yml");
-  const { job, steps } = workflowSteps(ci, "rust-runtime");
-  const populateEnvironment = steps.find(
-    (step) => (
-      step.name === "Populate exact server dependencies for connector runtimes"
-    ),
-  );
-  const serverConnector = steps.find(
-    (step) => step.name === "Run exact server connector integration",
-  );
-  const authenticatedConnector = steps.find(
-    (step) => step.name === "Run exact authenticated connector integration",
-  );
-
-  assert.equal(
-    job.env.YAP_CHECKED_HEAD,
-    "${{ github.event.pull_request.head.sha || github.sha }}",
-  );
+  const { job, steps } = workflowSteps(ci, "rust-connectors");
+  assert.equal(job.strategy["fail-fast"], false);
+  assert.deepEqual(job.strategy.matrix.include, [
+    { profile: "server-connector", target: "--test server_connector" },
+    { profile: "authenticated-server-connector", target: "--lib" },
+  ]);
+  assert.equal(job.env.YAP_CHECKED_HEAD, "${{ github.event.pull_request.head.sha || github.sha }}");
   assert.equal(job.env.YAP_RUNNER_ENVIRONMENT, undefined);
-  assert.equal(
-    serverConnector?.env?.YAP_RUNNER_ENVIRONMENT,
-    "${{ runner.environment }}",
+  const populate = steps.findIndex((step) =>
+    step["working-directory"] === "server" &&
+    step.run === "uv sync --locked --exact --python (Get-Command python.exe).Source --no-python-downloads"
   );
-  assert.equal(
-    authenticatedConnector?.env?.YAP_RUNNER_ENVIRONMENT,
-    "${{ runner.environment }}",
+  const runtime = steps.findIndex((step) =>
+    step.run === "node ./verification/run-hosted-windows-runtime-check.mjs ${{ matrix.profile }}"
   );
-  assert.ok(populateEnvironment);
-  assert.equal(populateEnvironment["working-directory"], "server");
-  assert.equal(
-    normalizedRunBody(populateEnvironment.run),
-    "uv sync --locked --exact --python (Get-Command python.exe).Source --no-python-downloads",
-  );
-  assert.equal(serverConnector["working-directory"], "${{ github.workspace }}");
-  assert.equal(
-    normalizedRunBody(serverConnector.run),
-    "node ./verification/run-hosted-windows-runtime-check.mjs server-connector",
-  );
-  assert.equal(
-    authenticatedConnector["working-directory"],
-    "${{ github.workspace }}",
-  );
-  assert.equal(
-    normalizedRunBody(authenticatedConnector.run),
-    "node ./verification/run-hosted-windows-runtime-check.mjs authenticated-server-connector",
-  );
-  assert.ok(
-    steps.indexOf(populateEnvironment) < steps.indexOf(serverConnector),
-    "the online lock population must precede the connector's offline sync",
-  );
-  assert.ok(
-    steps.indexOf(serverConnector) < steps.indexOf(authenticatedConnector),
-    "connector runtime checks must remain independently observable",
-  );
+  assert.ok(populate >= 0 && runtime > populate);
+  assert.equal(steps[runtime].env.YAP_RUNNER_ENVIRONMENT, "${{ runner.environment }}");
+  assert.equal(steps[runtime]["working-directory"], "${{ github.workspace }}");
 });
 
 test("mock OIDC CI is the reviewed pinned Linux Docker closure", async () => {
@@ -582,7 +557,7 @@ test("mock OIDC CI is the reviewed pinned Linux Docker closure", async () => {
 
 test("CI runs the exact fail-closed Windows dependency-boundary script", async () => {
   const ci = await readWorkflow(".github/workflows/ci.yml");
-  const { steps: rustSteps } = workflowSteps(ci, "rust-runtime");
+  const { steps: rustSteps } = workflowSteps(ci, "rust-lint");
   const boundaryStep = rustSteps.find(
     (step) => step.name === "Verify exact Windows dependency boundary",
   );
@@ -607,7 +582,7 @@ test("CI runs the exact fail-closed Windows dependency-boundary script", async (
 
 test("CI runs the exact checksum-verified RustSec audit script", async () => {
   const ci = await readWorkflow(".github/workflows/ci.yml");
-  const { steps: rustSteps } = workflowSteps(ci, "rust-runtime");
+  const { steps: rustSteps } = workflowSteps(ci, "rust-lint");
   const allRunScripts = rustSteps.map((step) => String(step.run ?? "")).join("\n");
   const auditStep = rustSteps.find(
     (step) => step.name === "Audit exact Windows Rust dependencies",

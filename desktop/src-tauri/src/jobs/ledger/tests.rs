@@ -18,6 +18,52 @@ use std::{
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
 #[test]
+fn published_output_lookup_selects_the_first_eligible_job_in_ledger_order() {
+    use RecordingJobStatus::{Complete, Failed, Partial};
+    use RecordingRoute::{LocalFallback, ServerBatch};
+    let ledger = JobLedger::open_in_memory().unwrap();
+    let output = std::env::temp_dir().join("Transcript.txt");
+    let other = output.with_file_name("transcript.txt");
+    for (id, status, route, created, path) in [
+        ("failed", Failed, ServerBatch, 1, &output),
+        ("local", Complete, LocalFallback, 2, &output),
+        ("other", Complete, ServerBatch, 3, &other),
+        ("z-tie", Complete, ServerBatch, 4, &output),
+        ("a-tie", Partial, ServerBatch, 4, &output),
+        ("a-later", Complete, ServerBatch, 5, &output),
+    ] {
+        let mut job = if route == ServerBatch {
+            server_batch_job(id)
+        } else {
+            imported_job(id)
+        };
+        job.status = status;
+        job.route = Some(route);
+        job.output_path = Some(path.clone());
+        job.created_at_ms = created;
+        ledger.insert_job(&job).unwrap();
+    }
+    let first = ledger
+        .find_published_remote_job_by_output(output.to_str().unwrap())
+        .unwrap()
+        .unwrap();
+    assert_eq!(first.job_id, "a-tie");
+    assert_eq!(first.status, Partial);
+    assert_eq!(
+        ledger
+            .find_published_remote_job_by_output(other.to_str().unwrap())
+            .unwrap()
+            .unwrap()
+            .job_id,
+        "other"
+    );
+    assert!(ledger
+        .find_published_remote_job_by_output("missing")
+        .unwrap()
+        .is_none());
+}
+
+#[test]
 fn remote_authority_is_immutable_across_account_switch_and_restart() {
     let dir = temp_dir("remote-authority");
     let path = dir.join("jobs.sqlite3");

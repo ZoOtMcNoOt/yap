@@ -19,6 +19,14 @@ export type LiveInputDeviceView = {
   matchesPreference?: boolean;
 };
 
+export type LiveDelivery =
+  | { status: "copyFromHome"; message: string; noticeId: string }
+  | { status: "copied" | "unavailable"; message: string };
+
+export function liveFeedbackMessage(error?: string | null, delivery?: LiveDelivery | null): string {
+  return [error, delivery?.message].filter(Boolean).join(" ");
+}
+
 export type LiveSessionView = {
   visibility: LiveOverlayVisibility;
   status: LiveSessionStatus;
@@ -36,16 +44,19 @@ export type LiveSessionView = {
   finalText?: string | null;
   transcriptionDegraded?: boolean;
   error?: string | null;
+  delivery?: LiveDelivery | null;
 };
 
 export type LiveOverlayView = {
   visibility: LiveOverlayVisibility;
+  revealed: boolean;
   status: LiveSessionStatus;
   captureMode: LiveCaptureMode;
   activeCaptureMode?: LiveCaptureMode | null;
   level?: number | null;
   hasFinalText: boolean;
   error?: string | null;
+  delivery?: LiveDelivery | null;
 };
 
 export function liveRouteLabel(route: LiveRoute) {

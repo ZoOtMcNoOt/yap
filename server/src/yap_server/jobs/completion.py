@@ -13,6 +13,7 @@ from yap_server.alignment_contract import (
 )
 from yap_server.pools.batch_contract import (
     ProviderCapacityUnavailable,
+    ProviderServiceUnavailable,
     WorkerContainmentError,
 )
 from yap_server.transcript_text import canonical_transcript
@@ -32,7 +33,12 @@ from .result_bundle import (
     result_bundle_fingerprint,
 )
 from .result_contract import capture_duration_ms, validate_result_revision
-from .stage_attempts import canonical_json_sha256, finish_stage, start_stage
+from .stage_attempts import (
+    cancel_running_stages,
+    canonical_json_sha256,
+    finish_stage,
+    start_stage,
+)
 
 
 _RESULT_COMPONENT_REVISION = "result-schema-1-alignment-v1"
@@ -126,6 +132,14 @@ class JobCompletionCoordinator:
                 future,
                 code="SERVER_BUSY",
                 message="Server capacity is temporarily unavailable.",
+            )
+            return
+        except ProviderServiceUnavailable:
+            self._mark_failed_unless_cancelled(
+                job_id,
+                future,
+                code="ASR_WORKER_FAILED",
+                message="The private speech service is unavailable. Retry the ASR stage when the service is ready.",
             )
             return
         except BatchInputIntegrityError:
@@ -347,6 +361,7 @@ class JobCompletionCoordinator:
                 result,
                 job,
                 maximum_end_ms=maximum_end_ms,
+                route=routing.route,
             )
         asr_output_sha256 = canonical_json_sha256(
             {
@@ -407,6 +422,7 @@ class JobCompletionCoordinator:
                 bundle.transcript_result,
                 job,
                 maximum_end_ms=maximum_end_ms,
+                route=routing.route,
             )
             if bundle.created_at_utc != created_at:
                 raise ValueError("adapted result changed the publication time")
@@ -652,15 +668,7 @@ class JobCompletionCoordinator:
         )
 
     def _cancel_running_stages(self, job_id: str, cancelled_at: str) -> None:
-        for stage in ("asr", "alignment", "result_publication"):
-            self._finish_running_stage(
-                job_id,
-                stage,
-                state="cancelled",
-                retryable=False,
-                reason="JOB_CANCELLED",
-                completed_at_utc=cancelled_at,
-            )
+        cancel_running_stages(self._state.stage_attempts[job_id], cancelled_at)
 
     def _discard_future(self, job_id: str, future: object) -> None:
         if self._futures.get(job_id) is future:

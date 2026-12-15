@@ -187,6 +187,23 @@ is a development profile, not an enterprise deployment:
   different loopback port and API key. None is a persistent supervised
   production service.
 
+### Inspect a failed recording job
+
+With the recording owner’s existing authorized connection, read
+`GET /v1/jobs/{jobId}/stages`. This returns the latest attempt number, state,
+timestamp, reason code and retryability for each recorded stage, together with
+the job ID, projection revision and whether the history is complete. Save the
+JSON in an owner-private location to inspect it offline. Retrieving it leaves
+the recording and retry state untouched.
+
+For an HTTP error, match the response’s server-issued `requestId` to the
+`requestId` in the Yap service’s private structured request log. Its `path` is
+the registered route template. An unrecognized or unparsed request has
+`path: "unresolved"`. The line contains the method, status and request ID,
+without the caller’s track, job, or terminology record identifiers. The stage
+receipt belongs to its owner. Share only the fields needed for the incident
+and delete any saved diagnostic copy when the review ends.
+
 ### Phase 7 application-authentication mode
 
 The executable Entra mode is an application boundary, not permission to invent
@@ -234,11 +251,22 @@ production same-origin HTTPS/WSS edge or managed/live discovery mechanism
 exists, so do not publish `18766` directly or treat this admission
 boundary as a promoted live-ASR service.
 
+Check `GET /v1/health` before selecting a recording route. With the stock batch
+profile, `batchJobs` and `jobStatus` are true and `liveStreaming` is false.
+An authorized `GET /v1/asr/capabilities` lists the configured model modes.
+The stock catalog lists only `fixedBatch` for `en-US`. A health-only service
+returns 501 for that authenticated catalog request. Both checks use no audio.
+On the desktop, microphone dictation runs locally when the fallback is ready
+and otherwise asks for setup. Importing a saved recording is a separate action.
+
 Before any real-provider test, verify the identity directory is private,
 untracked, outside hosted artifacts, and covered by the approved encryption,
 backup, deletion, audit-retention, and administrator-access policy. The current
 SQLite adapter is for executable development/restart evidence; it is not the
 approved production database or audit sink.
+
+For operator commands to inspect, grant or withdraw one purpose, see
+[Organization purpose grants](organization-purpose-grants.md).
 
 The mock-OIDC dependency is digest-pinned in
 [`verification/mock-oidc-provider.lock.json`](../../verification/mock-oidc-provider.lock.json),
@@ -461,10 +489,15 @@ immutable IDs must
 come from the same receipt bytes in every shell. Do not persist either API key
 in a shell file. Set one private printable-ASCII Cohere API key in both the
 Cohere and Yap foreground shells without writing it to a file or command
-argument. Start the model server first:
+argument. The manual start checks the nine local model files against the serving
+lock before invoking Docker. Allow one full read of the 4.13 GB model directory
+each time you run this command. The check needs no network access.
 
 ```bash
-cd "$release_root"
+cd "$release_root" &&
+PYTHONPATH="$release_root/server/src" python3.12 -B -P -S -m yap_server.pools.model_assets \
+  --lock "$release_root/server/cohere-vllm-serving.lock.json" \
+  --model-dir "$model_dir" --verify-only &&
 YAP_CHECKED_HEAD="$checked_head" \
 YAP_COHERE_VLLM_IMAGE="$vllm_image" \
 YAP_COHERE_MODEL_DIR="$model_dir" \
@@ -514,6 +547,15 @@ YAP_LANGUAGE_DETECTION_PREPARATION_RECEIPT_SHA256="$YAP_LANGUAGE_DETECTION_PREPA
 YAP_UV_BINARY="/absolute/path/to/uv" \
 bash infra/yap-server-node/development-batch-server.sh
 ```
+
+If a saved batch job reports that the private speech service is unavailable,
+restore the resident service and check its model readiness. The recording owner
+can then read `GET /v1/jobs/{jobId}/stages` and retry the failed ASR attempt
+with `POST /v1/jobs/{jobId}/stages/asr/retry`. Supply `stage: "asr"`, the
+failed `attempt`, the current `projectionRevision` and the saved job’s
+`captureManifest.sha256` as `captureManifestSha256`. The retry uses the audio
+already admitted for that job. A stale projection requires another stage read.
+[Owner-scoped retry](../../server/src/yap_server/jobs/service.py) · [Resident HTTP checks](../../server/tests/model_pools/test_vllm_transcription_client.py)
 
 Omit the five language-detection variables only when intentionally testing
 the explicit manual-review fallback. In that mode the server does not

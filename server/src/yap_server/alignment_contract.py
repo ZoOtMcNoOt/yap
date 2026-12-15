@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Mapping, Sequence
+from typing import TYPE_CHECKING, Mapping, Sequence
 
 from yap_server.transcript_text import canonical_transcript
+
+if TYPE_CHECKING:
+    from yap_server.pools.batch_contract import AsrRouteDecision
 
 
 ALIGNMENT_COMPONENT_REVISION = "cohere-attention-en-v1"
@@ -98,6 +102,34 @@ def available_alignment(
         "componentRevision": ALIGNMENT_COMPONENT_REVISION,
         "alignedWords": checked,
     }
+
+
+class UnsupportedWordTiming(ValueError):
+    """Well-formed word timings lack an authoritative ASR source."""
+
+
+def validate_word_timing_authority(
+    *,
+    language_bcp47: str,
+    model_id: str,
+    model_revision: str,
+    route: AsrRouteDecision | None,
+) -> None:
+    if language_bcp47.split("-", 1)[0] != "en":
+        raise UnsupportedWordTiming("available alignment requires English transcript language")
+    # Earlier terminal jobs retain model provenance but may predate frozen routing.
+    if model_id != "CohereLabs/cohere-transcribe-03-2026" or not re.fullmatch(
+        r"[0-9a-f]{40}", model_revision
+    ):
+        raise UnsupportedWordTiming("available alignment lacks immutable Cohere model provenance")
+    if route is not None and (
+        route.provider_id != "cohere"
+        or route.pool_id != "cohere-batch"
+        or route.execution_mode != "fixedBatch"
+        or route.provider_language != "en"
+        or route.model_revision != model_revision
+    ):
+        raise UnsupportedWordTiming("available alignment conflicts with the frozen ASR route")
 
 
 def validate_alignment_payload(

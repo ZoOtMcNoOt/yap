@@ -131,10 +131,11 @@ test("narrow correction previews fit short originals and bound long suggestions"
     .getByRole("button", { name: "Correct transcript", exact: true })
     .click();
   await fixture(page, "setStatus", "complete");
-  const added = page.locator("ins");
-  await expect(added).toContainText("A long corrected paragraph.");
+  await expect(page.getByText("Showing both full texts without change highlights.")).toBeVisible();
+  const revision = page.locator("pre").filter({ hasText: "A long corrected paragraph." });
+  expect(await revision.textContent()).toBe("A long corrected paragraph.\n".repeat(100));
   const viewport = page.locator("[data-slot=scroll-area-viewport]").filter({
-    has: added,
+    has: revision,
   });
   const dimensions = await viewport.evaluate((node) => ({
     height: node.clientHeight,

@@ -1,0 +1,100 @@
+feature done
+blob
+mark :1
+data 294
+---
+type: Decision
+title: Release
+resource: yap://tenant/publication-api-0ab8880a12794c2c9ad7fcb17b334bdd/decision/release
+timestamp: 2026-08-09T12:00:00Z
+yap_schema: 1
+provenance: {source: synthetic, source_revision: source-1}
+---
+# Release
+
+The reviewed release records the finished project.
+
+blob
+mark :2
+data 39
+---
+okf_version: '0.1'
+---
+# Knowledge
+
+blob
+mark :3
+data 199
+path_prefix: decisions/
+audience: {users: [{tenant_id: publication-api-0ab8880a12794c2c9ad7fcb17b334bdd, subject_id: alice}]}
+purposes: [knowledge.read]
+classification: internal
+denials: {users: []}
+
+blob
+mark :4
+data 198
+path_prefix: projects/
+audience: {users: [{tenant_id: publication-api-0ab8880a12794c2c9ad7fcb17b334bdd, subject_id: alice}]}
+purposes: [knowledge.read]
+classification: internal
+denials: {users: []}
+
+blob
+mark :5
+data 382
+---
+type: Project
+title: VoiceOS
+resource: yap://tenant/publication-api-0ab8880a12794c2c9ad7fcb17b334bdd/project/voiceos
+timestamp: 2026-08-09T12:00:00Z
+yap_schema: 1
+provenance: {source: synthetic, source_revision: source-1}
+relationships:
+  - {type: depends_on, target: /decisions/release.md, authority: asserted}
+---
+# VoiceOS
+
+See the [release decision](/decisions/release.md).
+
+reset refs/heads/master
+commit refs/heads/master
+mark :6
+author QA Fixture <qa@example.invalid> 1796258453 -0600
+committer QA Fixture <qa@example.invalid> 1796258453 -0600
+data 15
+Fixture source
+M 100644 :1 knowledge/decisions/release.md
+M 100644 :2 knowledge/index.md
+M 100644 :3 knowledge/permissions/decisions.yml
+M 100644 :4 knowledge/permissions/projects.yml
+M 100644 :5 knowledge/projects/voiceos.md
+
+blob
+mark :7
+data 462
+---
+type: Project
+title: VoiceOS
+resource: yap://tenant/publication-api-0ab8880a12794c2c9ad7fcb17b334bdd/project/voiceos
+timestamp: 2026-08-09T12:00:00Z
+yap_schema: 1
+provenance: {source: synthetic, source_revision: source-1}
+relationships:
+  - {type: supports, target: /decisions/release.md, authority: human_confirmed}
+  - {type: depends_on, target: /decisions/release.md, authority: asserted}
+---
+# VoiceOS
+
+See the [release decision](/decisions/release.md).
+
+commit refs/heads/proposal-source
+mark :8
+author Fixture source author <source-author@example.invalid> 1796258453 -0600
+committer Fixture source author <source-author@example.invalid> 1796258453 -0600
+data 45
+Fixture successor with directed relationship
+from :6
+M 100644 :7 knowledge/projects/voiceos.md
+
+done

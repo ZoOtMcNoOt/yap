@@ -163,61 +163,42 @@ pub(in crate::live::recordings) fn has_valid_transcript_revision(
     session_id: &crate::audio::session::SessionId,
     capture_sidecar_sha256: &str,
 ) -> bool {
-    let text_name = format!("live-{session_id}.txt");
-    let revision_prefix = format!("live-{session_id}.transcript.r");
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return false;
-    };
-    let highest = entries
-        .filter_map(Result::ok)
-        .filter_map(|entry| {
-            let name = entry.file_name().to_str().map(str::to_owned)?;
-            name.strip_prefix(&revision_prefix)
-                .and_then(|value| value.strip_suffix(".json"))
-                .and_then(|value| value.parse::<u64>().ok())
-                .filter(|revision| *revision > 0)
-        })
-        .max();
-    let Some(highest) = highest else {
-        return false;
-    };
-    transcript_revision_chain_matches_receipt(
-        dir,
-        session_id,
-        highest,
-        &text_name,
-        capture_sidecar_sha256,
-    )
+    validated_transcript_receipt(dir, session_id, capture_sidecar_sha256).is_some()
 }
 
-pub(in crate::live::recordings) fn transcript_revision_chain_matches_receipt(
+pub(in crate::live::recordings) fn validated_transcript_receipt(
     dir: &std::path::Path,
     session_id: &crate::audio::session::SessionId,
-    highest_revision: u64,
-    text_name: &str,
     capture_sidecar_sha256: &str,
-) -> bool {
-    let Ok((_, current_text_sha256)) = recording::read_and_hash_regular_artifact(dir, text_name)
-    else {
-        return false;
-    };
+) -> Option<(u64, String)> {
+    // Case-insensitive filesystems can open a differently named receipt. Require the
+    // canonical directory entry just as the recording catalog does.
+    let commit_name = format!("live-{session_id}.commit.json");
+    let revision_prefix = format!("live-{session_id}.transcript.r");
+    let mut has_commit = false;
+    let mut highest_revision = 0;
+    for entry in std::fs::read_dir(dir).ok()? {
+        let name = entry.ok()?.file_name();
+        let Some(name) = name.to_str() else { continue };
+        has_commit |= name == commit_name;
+        if let Some(revision) = revision_number(name, &revision_prefix) {
+            highest_revision = highest_revision.max(revision);
+        }
+    }
+    if !has_commit || highest_revision == 0 {
+        return None;
+    }
+    let text_name = format!("live-{session_id}.txt");
+    let (_, current_text_sha256) =
+        recording::read_and_hash_regular_artifact(dir, &text_name).ok()?;
     let mut previous_hash = None;
     for revision in 1..=highest_revision {
         let revision_name = format!("live-{session_id}.transcript.r{revision}.json");
-        let Ok((revision_text, revision_hash)) =
-            recording::read_and_hash_regular_artifact(dir, &revision_name)
-        else {
-            return false;
-        };
-        if serde_json::from_str::<TranscriptResultRevision>(&revision_text).is_err() {
-            return false;
-        }
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(&revision_text) else {
-            return false;
-        };
-        let Some(object) = value.as_object() else {
-            return false;
-        };
+        let (revision_text, revision_hash) =
+            recording::read_and_hash_regular_artifact(dir, &revision_name).ok()?;
+        serde_json::from_str::<TranscriptResultRevision>(&revision_text).ok()?;
+        let value = serde_json::from_str::<serde_json::Value>(&revision_text).ok()?;
+        let object = value.as_object()?;
         let previous_matches = match previous_hash.as_deref() {
             Some(previous_hash) => {
                 object
@@ -232,7 +213,7 @@ pub(in crate::live::recordings) fn transcript_revision_chain_matches_receipt(
                         .is_some_and(serde_json::Value::is_null)
             }
         };
-        if object.get("textFile").and_then(|value| value.as_str()) != Some(text_name)
+        if object.get("textFile").and_then(|value| value.as_str()) != Some(text_name.as_str())
             || object.get("textSha256").and_then(|value| value.as_str())
                 != Some(current_text_sha256.as_str())
             || object
@@ -243,11 +224,11 @@ pub(in crate::live::recordings) fn transcript_revision_chain_matches_receipt(
             || object.get("revision").and_then(|value| value.as_u64()) != Some(revision)
             || !previous_matches
         {
-            return false;
+            return None;
         }
         previous_hash = Some(revision_hash);
     }
-    true
+    Some((highest_revision, current_text_sha256))
 }
 
 pub(in crate::live::recordings) fn transcript_result_value(
@@ -343,11 +324,7 @@ pub(in crate::live::recordings) fn highest_transcript_revision(
         .ok()?
         .filter_map(Result::ok)
         .filter_map(|entry| entry.file_name().to_str().map(str::to_owned))
-        .filter_map(|name| {
-            name.strip_prefix(&prefix)
-                .and_then(|value| value.strip_suffix(".json"))
-                .and_then(|value| value.parse::<u64>().ok())
-        })
+        .filter_map(|name| revision_number(&name, &prefix))
         .filter(|revision| *revision > 0)
         .max()
 }
@@ -358,4 +335,11 @@ pub(in crate::live::recordings) fn transcript_revision_path(
     revision: u64,
 ) -> std::path::PathBuf {
     dir.join(format!("live-{session_id}.transcript.r{revision}.json"))
+}
+
+fn revision_number(name: &str, prefix: &str) -> Option<u64> {
+    name.strip_prefix(prefix)?
+        .strip_suffix(".json")?
+        .parse()
+        .ok()
 }

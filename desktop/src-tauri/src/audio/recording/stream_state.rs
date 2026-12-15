@@ -1,6 +1,7 @@
 use super::*;
 
 pub struct StreamingRecording {
+    pub(super) asr_dropped_frames: SinkDropCount,
     pub(super) paths: RecordingPaths,
     pub(super) session_metadata: SessionMetadata,
     pub(super) audio: Option<File>,

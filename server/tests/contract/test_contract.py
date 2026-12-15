@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from yap_server.api.routes import allowed_methods
+from yap_server.api.routes import resolve_route
 
 from . import contract_http_values as http_contract
 from . import contract_identity_values as identity_contract
@@ -451,7 +451,7 @@ class ContractTests(unittest.TestCase):
                 if path == template
             )
             with self.subTest(template=template, concrete_path=concrete_path):
-                self.assertEqual(allowed_methods(concrete_path), expected_methods)
+                self.assertEqual(resolve_route(concrete_path), (template, expected_methods))
 
     def test_transcript_correction_contract_keeps_authority_server_owned(self) -> None:
         document = contract_schema.load_json(http_contract.OPENAPI_PATH)

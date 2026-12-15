@@ -230,7 +230,7 @@ pub(crate) async fn start_analyst_answer(
 ) -> Result<AnalystAnswerJobView, String> {
     crate::authorization::ensure_main(&window)?;
     let request = AnalystRequest::new(question, maximum_results, expected_generation_sha256)
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.user_message())?;
     let lease = connector.analyst_connection_lease()?.ok_or_else(|| {
         "Cited answers require a connected organization server with Analyst enabled.".to_string()
     })?;
@@ -240,7 +240,7 @@ pub(crate) async fn start_analyst_answer(
         .client()
         .submit(&request)
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.user_message())?;
     let request_id = view.request_id.clone();
     let commit = connector
         .with_current_analyst_lease(&lease, || submission.commit(request, lease.clone(), view))
@@ -276,7 +276,7 @@ pub(crate) async fn analyst_answer_status(
         .client()
         .status(&request_id)
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.user_message())?;
     connector.with_current_analyst_lease(&owned.lease, || owner.update(&owned, view))?
 }
 
@@ -294,7 +294,7 @@ pub(crate) async fn cancel_analyst_answer(
         .client()
         .cancel(&request_id)
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.user_message())?;
     connector.with_current_analyst_lease(&owned.lease, || owner.update(&owned, view))?
 }
 

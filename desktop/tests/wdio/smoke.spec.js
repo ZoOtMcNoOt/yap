@@ -244,7 +244,7 @@ describe("Yap desktop shell", () => {
     )).toBe(expectedBuildGitSha);
 
     await skipOnboarding.click();
-    await $("h1=Welcome back").waitForDisplayed();
+    await $("h1=Recording library").waitForDisplayed();
   });
 
   it("keeps representative native command families registered", async () => {

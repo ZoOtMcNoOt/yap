@@ -29,18 +29,34 @@ public static class InstalledWorkspace
         }
     }
 
+    // Look only for the expected top-level title owned by this instance.
+    private static IntPtr VisibleWindow(uint pid, string title, out bool hasHiddenWindow)
+    {
+        hasHiddenWindow = false;
+        IntPtr window = IntPtr.Zero;
+        while ((window = FindWindowEx(IntPtr.Zero, window, null, title)) != IntPtr.Zero)
+        {
+            GetWindowThreadProcessId(window, out uint owner);
+            if (owner != pid) continue;
+            if (IsWindowVisible(window)) return window;
+            hasHiddenWindow = true;
+        }
+        return IntPtr.Zero;
+    }
+
     public static IntPtr Find(uint pid, int seconds, string title)
     {
         IntPtr window = IntPtr.Zero;
-        Wait(() => {
-            while ((window = FindWindowEx(IntPtr.Zero, window, null, title)) != IntPtr.Zero)
-            {
-                GetWindowThreadProcessId(window, out uint owner);
-                if (owner == pid && IsWindowVisible(window)) return true;
-            }
-            return false;
-        }, seconds, "The installed process did not show its " + title + " window.");
+        Wait(() => (window = VisibleWindow(pid, title, out _)) != IntPtr.Zero,
+            seconds, "The installed process did not show its " + title + " window.");
         return window;
+    }
+
+    public static string WorkspaceState(uint pid)
+    {
+        IntPtr window = VisibleWindow(pid, "Yap", out bool hidden);
+        if (window != IntPtr.Zero) return IsIconic(window) ? "visible, minimized" : "visible";
+        return hidden ? "hidden" : "no matching window";
     }
 
     public static void Minimize(IntPtr window, int seconds)

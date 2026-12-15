@@ -13,6 +13,8 @@ const reviewedActionRepositories = Object.freeze({
   cacheRestore: "actions/cache/restore",
   cacheSave: "actions/cache/save",
   checkout: "actions/checkout",
+  codeqlInit: "github/codeql-action/init",
+  codeqlAnalyze: "github/codeql-action/analyze",
   downloadArtifact: "actions/download-artifact",
   setupNode: "actions/setup-node",
   setupPnpm: "pnpm/action-setup",
@@ -29,6 +31,7 @@ const USES = /^\s*-?\s*uses:\s*(\S+)[^\S\n]*(?:#.*)?$/gm;
 
 export const workflowPaths = Object.freeze([
   ".github/workflows/ci.yml",
+  ".github/workflows/codeql.yml",
   ".github/workflows/installed-review.yml",
   ".github/workflows/desktop-packages.yml",
   ".github/workflows/model-dependency-audit.yml",
@@ -87,15 +90,18 @@ export const exactCacheKeys = Object.freeze({
 });
 
 export const expectedCacheFamilies = Object.freeze({
+  ".github/workflows/codeql.yml": Object.freeze({}),
   ".github/workflows/ci.yml": Object.freeze({
     frontend: Object.freeze(["playwright", "pnpm"]),
     "native-wdio": Object.freeze(["cargo", "pnpm"]),
+    "rust-connectors": Object.freeze(["cargo"]),
+    "rust-dictation": Object.freeze(["cargo"]),
     "rust-lint": Object.freeze(["cargo"]),
     "rust-runtime": Object.freeze(["cargo"]),
     "server-orchestrator": Object.freeze(["serverOrchestratorCargo"]),
   }),
   ".github/workflows/installed-review.yml": Object.freeze({}),
-  ".github/workflows/desktop-packages.yml": Object.freeze({}),
+  ".github/workflows/desktop-packages.yml": Object.freeze({ windows: Object.freeze(["pnpm"]) }),
   ".github/workflows/model-dependency-audit.yml": Object.freeze({}),
   ".github/workflows/nsis-smoke.yml": Object.freeze({
     "nsis-bundle-smoke": Object.freeze(["cargo", "pnpm"]),

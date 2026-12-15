@@ -70,7 +70,7 @@ impl Callback for ObservingHandshake {
 struct FixedTokenSource;
 
 impl ServerAccessTokenSource for FixedTokenSource {
-    fn access(&self) -> AccessTokenFuture<'_> {
+    fn access(&self, _request_origin: Option<String>) -> AccessTokenFuture<'_> {
         Box::pin(async { Ok(Some(test_access(SECRET_TOKEN))) })
     }
 }
@@ -78,7 +78,7 @@ impl ServerAccessTokenSource for FixedTokenSource {
 struct UnavailableTokenSource;
 
 impl ServerAccessTokenSource for UnavailableTokenSource {
-    fn access(&self) -> AccessTokenFuture<'_> {
+    fn access(&self, _request_origin: Option<String>) -> AccessTokenFuture<'_> {
         Box::pin(async { Err(RequestAuthorizationError::Unavailable) })
     }
 }
@@ -100,7 +100,7 @@ impl PendingTokenSource {
 }
 
 impl ServerAccessTokenSource for PendingTokenSource {
-    fn access(&self) -> AccessTokenFuture<'_> {
+    fn access(&self, _request_origin: Option<String>) -> AccessTokenFuture<'_> {
         Box::pin(async move {
             if let Some(entered) = self.entered.lock().unwrap().take() {
                 let _ = entered.send(());

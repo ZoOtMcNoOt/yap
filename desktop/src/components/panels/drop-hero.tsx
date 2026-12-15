@@ -22,21 +22,32 @@ import type { ServerConnectionState } from "@/lib/setup-model";
 import { acceptedFormats } from "@/lib/media-file";
 import { cn } from "@/lib/utils";
 
+type ImportServerState = ServerConnectionState | "noRecordingService";
+
 function recordingImportPrompt(
-  state: ServerConnectionState,
+  state: ImportServerState,
   loadingLanguages: boolean,
   openSettings: () => void,
   retryConnection: () => void,
   reloadLanguages: () => void,
+  inspectServerSettings: () => void,
 ) {
   switch (state) {
     case "retrying":
     case "offline":
       return {
         title: "Recording server unavailable",
-        description: "Reconnect to add recordings. Your existing queue is saved on this device.",
+        description: "Your queue is saved on this device. Adding recordings requires a connection.",
         label: "Retry connection",
         action: retryConnection,
+        canCheckServerSettings: true,
+      };
+    case "noRecordingService":
+      return {
+        title: "Recording transcription unavailable",
+        description: "Your organization server is connected but does not offer recording transcription.",
+        label: "Review server settings",
+        action: inspectServerSettings,
       };
     case "connecting":
       return { title: "Connecting to your recording server", description: "Recording languages will load when the server responds." };
@@ -77,6 +88,7 @@ export function DropHero({
   onDragOver,
   onDrop,
   onOpenHelp,
+  onInspectServerSettings,
   onOpenSettings,
   onRetryConnection,
   onReloadLanguages,
@@ -94,10 +106,11 @@ export function DropHero({
   onDragOver: (event: DragEvent<HTMLElement>) => void;
   onDrop: (event: DragEvent<HTMLElement>) => void;
   onOpenHelp?: () => void;
+  onInspectServerSettings: () => void;
   onOpenSettings: () => void;
   onRetryConnection: () => void;
   onReloadLanguages: () => void;
-  serverState: ServerConnectionState;
+  serverState: ImportServerState;
   loadingLanguages: boolean;
   onLanguageChange: (optionId: string) => void;
   onPickFiles: () => void;
@@ -105,7 +118,7 @@ export function DropHero({
   selectedLanguageOptionId: string | null;
 }) {
   const prompt = languageOptions.length ? null : recordingImportPrompt(
-    serverState, loadingLanguages, onOpenSettings, onRetryConnection, onReloadLanguages,
+    serverState, loadingLanguages, onOpenSettings, onRetryConnection, onReloadLanguages, onInspectServerSettings,
   );
 
   return (
@@ -166,7 +179,14 @@ export function DropHero({
               {!canPickFiles && <p className="text-sm text-muted-foreground">Choose a recording language to add files.</p>}
             </>
           )}
-          {prompt?.action && <Button onClick={prompt.action} type="button">{prompt.label}</Button>}
+          {prompt?.action && (
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={prompt.action} type="button">{prompt.label}</Button>
+              {prompt.canCheckServerSettings && (
+                <Button onClick={onInspectServerSettings} type="button" variant="outline">Check server settings</Button>
+              )}
+            </div>
+          )}
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 border-t px-5 py-2 text-xs text-muted-foreground @2xl/import:px-7">

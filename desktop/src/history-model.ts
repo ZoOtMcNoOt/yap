@@ -65,6 +65,11 @@ export function transcriptPathIdentity(path: string) {
   return normalized.toLowerCase();
 }
 
+export function historyEntryTime(entry: { createdAt: string }) {
+  const time = Date.parse(entry.createdAt);
+  return Number.isFinite(time) ? time : Number.MIN_SAFE_INTEGER;
+}
+
 export function normalizeTranscriptHistory(value: unknown) {
   if (!Array.isArray(value)) return [];
 
@@ -77,7 +82,7 @@ export function normalizeTranscriptHistory(value: unknown) {
       seen.add(identity);
       return true;
     })
-    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+    .sort((a, b) => historyEntryTime(b) - historyEntryTime(a))
     .slice(0, maxTranscriptHistoryEntries);
 }
 

@@ -1,6 +1,7 @@
 """Check saved recordings and organization settings in a disposable installed profile."""
 
 import argparse
+import gzip
 import hashlib
 import io
 import json
@@ -138,6 +139,48 @@ def check_recording(db, action, profile, job, source, files, request):
             raise ValueError(f"Package lifecycle changed {job}/{relative}")
 
 
+def check_flac_recording(db, action, profile):
+    # Frozen outputs of the normal marker FLAC import, including its original-file
+    # evidence and padded private PCM. Never seed a prior playback grant.
+    fixture = PREPARED / "markers-flac"
+    manifest = (fixture / "capture-manifest.json").read_bytes()
+    request = (fixture / "create-request.json").read_text(encoding="utf-8")
+    result = (fixture / "result.json").read_bytes()
+    speaker = (fixture / "speaker-result.json").read_bytes()
+    chunk, = json.loads(request)["chunks"]
+    key = chunk["replayKey"]
+    pcm = gzip.decompress((fixture / "retained.pcm.gz").read_bytes())
+    original = (fixture / "markers.flac").read_bytes()
+    publication = json.loads(result)
+    for data, digest in (
+        (original, json.loads(manifest)["source"]["originalFlac"]["sha256"]),
+        (pcm, chunk["contentIdentity"]["sha256"]),
+        (manifest, publication["captureManifestSha256"]),
+        (speaker, publication["speakerResultSha256"]),
+    ):
+        if hashlib.sha256(data).hexdigest() != digest:
+            raise ValueError("The FLAC fixture differs from the native import")
+    if original.count(b"Mapping-A") != 1:
+        raise ValueError("Expected exactly one FLAC title tag")
+    for location, data in (("relocated", original), ("retagged", original.replace(b"Mapping-A", b"Mapping-B"))):
+        path = profile / location / "markers.flac"
+        if action == "seed":
+            path.parent.mkdir(mode=0o700)
+            with path.open("xb") as stream:
+                stream.write(data)
+        if path.read_bytes() != data:
+            raise ValueError(f"Package lifecycle changed {location} FLAC")
+    files = {
+        Path("capture-manifest.json"): manifest,
+        Path(f"track-1-{key['sequenceStart']}-{key['sequenceEnd']}.pcm"): pcm,
+        REVISION / "result.json": result,
+        REVISION / "speaker-result.json": speaker,
+        REVISION / "transcript.txt": (publication["transcript"] + "\n").encode(),
+    }
+    check_recording(db, action, profile, "job-b5d81041cab8dc03e5f2eb4f",
+                    profile / "original" / "markers.flac", files, request)
+
+
 def check(action, profile):
     uri = (profile / "jobs.sqlite3").as_uri()
     mode = "rw" if action == "seed" else "ro"
@@ -164,12 +207,13 @@ def check(action, profile):
         if source.read_bytes() != audio:
             raise ValueError("Package lifecycle changed the timed recording's audio")
         check_recording(db, action, profile, "job-completed-catalog", source, files, request)
-        if db.execute("SELECT count(*) FROM recording_jobs").fetchone() != (2,):
+        check_flac_recording(db, action, profile)
+        if db.execute("SELECT count(*) FROM recording_jobs").fetchone() != (3,):
             raise ValueError("Package lifecycle changed the set of completed recordings")
     if action == "verify":
         check_profile_settings(action, profile)
     check_local_dictation(action, profile)
-    print("Verified both recordings, corrections, speaker timing, saved dictation, primary language, disabled server registration and explicit sign-out.")
+    print("Verified three imported recordings, corrections, speaker timing, saved dictation, primary language, disabled server registration and explicit sign-out.")
 
 
 if __name__ == "__main__":

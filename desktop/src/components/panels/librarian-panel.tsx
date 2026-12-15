@@ -271,35 +271,47 @@ export function LibrarianPanel({
                 ) : (
                   <Button disabled={!query.canRun} type="submit">
                     <MagnifyingGlass data-icon="inline-start" />
-                    Search knowledge
+                    {query.retryCurrent ? "Retry search" : "Search knowledge"}
                   </Button>
                 )}
-                {!query.active && query.view ? (
-                  <Button
-                    onClick={() => void query.retry()}
-                    type="button"
-                    variant="secondary"
-                  >
-                    <Repeat data-icon="inline-start" />
-                    Retry
-                  </Button>
-                ) : null}
               </div>
             </form>
 
-            <div
-              aria-live="polite"
-              className="flex items-center gap-2 text-sm leading-6 text-muted-foreground"
-            >
-              {query.active ? <Spinner aria-hidden="true" /> : null}
-              <p>{query.statusLine}</p>
-            </div>
+            {query.previousSearch ? (
+              <div className="grid min-w-0 gap-1 border-l-2 border-primary/35 pl-3">
+                <details className="group min-w-0 text-sm">
+                  <summary className="cursor-pointer rounded-sm text-xs font-medium text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring">
+                    Previous search
+                    <span aria-hidden="true" className="mt-1 line-clamp-2 whitespace-pre-wrap wrap-anywhere text-sm text-foreground group-open:hidden">
+                      {query.previousSearch}
+                    </span>
+                  </summary>
+                  <p className="mt-1 whitespace-pre-wrap wrap-anywhere">{query.previousSearch}</p>
+                </details>
+                <Button
+                  aria-disabled={query.active || undefined}
+                  className="h-auto min-h-8 w-fit max-w-full whitespace-normal py-1 aria-disabled:opacity-50"
+                  onClick={() => { if (!query.active) void query.retry(); }}
+                  size="sm"
+                  type="button"
+                  variant="secondary"
+                >
+                  <Repeat data-icon="inline-start" />
+                  Run previous search again
+                </Button>
+              </div>
+            ) : null}
+
+            {query.active || !query.error ? (
+              <div aria-live="polite" className="flex items-center gap-2 text-sm leading-6 text-muted-foreground">
+                {query.active ? <Spinner aria-hidden="true" /> : null}
+                <p>{query.statusLine}</p>
+              </div>
+            ) : null}
 
             {query.error ? (
               <Alert variant="destructive">
-                <AlertDescription>
-                  {query.error} Local controls are unchanged.
-                </AlertDescription>
+                <AlertDescription>{query.error}</AlertDescription>
               </Alert>
             ) : null}
 

@@ -11,7 +11,7 @@ pub(crate) use paths::{
 pub(super) use paths::{system_time_to_unix_millis, transcript_artifact_names};
 pub(super) use revision::{
     has_valid_transcript_revision, highest_transcript_revision, transcript_revision_path,
-    write_transcript_revision,
+    validated_transcript_receipt, write_transcript_revision,
 };
 #[cfg(test)]
 pub(super) use revision::{

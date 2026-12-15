@@ -133,9 +133,14 @@ fn media_worker(
     }
 }
 
-fn handle_connection(mut stream: TcpStream, owner: &MediaOwnerInner, authority: &str) {
-    let _ = stream.set_read_timeout(Some(SOCKET_TIMEOUT));
-    let _ = stream.set_write_timeout(Some(SOCKET_TIMEOUT));
+pub(super) fn handle_connection(mut stream: TcpStream, owner: &MediaOwnerInner, authority: &str) {
+    // Winsock inherits the listener's nonblocking mode on accepted sockets.
+    if stream.set_nonblocking(false).is_err()
+        || stream.set_read_timeout(Some(SOCKET_TIMEOUT)).is_err()
+        || stream.set_write_timeout(Some(SOCKET_TIMEOUT)).is_err()
+    {
+        return;
+    }
     let request = match read_request(&mut stream, authority) {
         Ok(request) => request,
         Err(status) => {
@@ -160,7 +165,9 @@ fn handle_connection(mut stream: TcpStream, owner: &MediaOwnerInner, authority: 
         let _ = write_empty_response(&mut stream, 404, "Not Found", &[]);
         return;
     };
-    if entry.revoked().load(Ordering::Acquire) {
+    if entry.revoked().load(Ordering::Acquire)
+        || (entry.speaker_binding.is_some() && !request.path.starts_with("/verified-media/"))
+    {
         let _ = write_empty_response(&mut stream, 404, "Not Found", &[]);
         return;
     }
@@ -174,6 +181,15 @@ fn handle_connection(mut stream: TcpStream, owner: &MediaOwnerInner, authority: 
         return;
     }
 
+    let verified = if request.path.starts_with("/verified-media/") {
+        let Some(proof) = entry.verified.get() else {
+            let _ = write_empty_response(&mut stream, 404, "Not Found", &[]);
+            return;
+        };
+        Some(proof)
+    } else {
+        None
+    };
     let total_length = entry.byte_length();
     let selected = match select_range(request.range.as_deref(), total_length) {
         Ok(selected) => selected,
@@ -215,20 +231,29 @@ fn handle_connection(mut stream: TcpStream, owner: &MediaOwnerInner, authority: 
         return;
     }
 
-    let mut reader = FileRangeReader::new(entry.source_file(), selected.start);
-    match stream_exact_range(
-        &mut reader,
-        &mut stream,
-        selected.length,
-        entry.revoked().as_ref(),
-    ) {
+    let mut reader: Box<dyn Read + '_> = match verified {
+        Some(proof) => Box::new(proof.reader(entry.source_file(), total_length, selected.start)),
+        None => Box::new(FileRangeReader::new(entry.source_file(), selected.start)),
+    };
+    match stream_exact_range(&mut reader, &mut stream, selected.length, || {
+        if verified.is_some() {
+            owner.is_current(token, &entry)
+        } else {
+            !entry.revoked().load(Ordering::Acquire)
+        }
+    }) {
         Ok(StreamOutcome::Complete) => {
             if !entry.source_is_unchanged() {
                 owner.revoke_if_current(token, &entry);
             }
         }
         Ok(StreamOutcome::Revoked) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => {
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::InvalidData
+            ) =>
+        {
             owner.revoke_if_current(token, &entry);
         }
         Err(_) => {}
@@ -245,11 +270,11 @@ pub(super) fn stream_exact_range<R: Read, W: Write>(
     reader: &mut R,
     writer: &mut W,
     mut remaining: u64,
-    revoked: &AtomicBool,
+    current: impl Fn() -> bool,
 ) -> std::io::Result<StreamOutcome> {
     let mut buffer = vec![0_u8; STREAM_BUFFER_BYTES];
     while remaining > 0 {
-        if revoked.load(Ordering::Acquire) {
+        if !current() {
             return Ok(StreamOutcome::Revoked);
         }
         let requested = usize::try_from(remaining.min(STREAM_BUFFER_BYTES as u64))
@@ -261,7 +286,7 @@ pub(super) fn stream_exact_range<R: Read, W: Write>(
                 "media ended before the admitted range",
             ));
         }
-        if revoked.load(Ordering::Acquire) {
+        if !current() {
             return Ok(StreamOutcome::Revoked);
         }
         writer.write_all(&buffer[..read])?;

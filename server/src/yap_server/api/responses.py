@@ -1,32 +1,15 @@
 import json
 from http import HTTPStatus
 from typing import Any, Mapping
-from urllib.parse import urlsplit
 
 from yap_server.jobs import JobServiceError
 
 from .routes import SUPPORTED_HTTP_VERSIONS
 
 
-MAX_LOG_METHOD_CHARS = 16
-MAX_LOG_PATH_CHARS = 128
-
-
-def _bounded(value: str | None, maximum: int) -> str:
-    if not isinstance(value, str):
-        return ""
-    if len(value) <= maximum:
-        return value
-    return value[:maximum] + "…"
-
-
-def _sanitized_log_path(value: object) -> str:
-    if not isinstance(value, str):
-        return ""
-    try:
-        return urlsplit(value).path
-    except ValueError:
-        return ""
+_LOG_METHODS = frozenset(
+    {"GET", "POST", "PUT", "DELETE", "HEAD", "PATCH", "OPTIONS", "CONNECT", "TRACE"}
+)
 
 
 class ResponseMixin:
@@ -109,13 +92,11 @@ class ResponseMixin:
         if self._request_logged:
             return
         self._request_logged = True
+        method = getattr(self, "command", None)
         event = {
             "event": "http_request",
-            "method": _bounded(getattr(self, "command", ""), MAX_LOG_METHOD_CHARS),
-            "path": _bounded(
-                _sanitized_log_path(getattr(self, "path", "")),
-                MAX_LOG_PATH_CHARS,
-            ),
+            "method": method if method in _LOG_METHODS else "OTHER",
+            "path": self._request_route,
             "status": status,
             "requestId": self._request_id,
         }

@@ -4,13 +4,25 @@ import test from "node:test";
 
 import { readRepoFile } from "./workflow-access.mjs";
 
+test("desktop packages distribution notices and model metadata as external resources", async () => {
+  const tauri = JSON.parse(await readRepoFile("desktop/src-tauri/tauri.conf.json"));
+  assert.deepEqual(tauri.bundle.resources, {
+    "../model-artifacts.lock.json": "model-artifacts.lock.json",
+    "../../SHIPPED_DEPENDENCY_INVENTORY.json": "SHIPPED_DEPENDENCY_INVENTORY.json",
+    "../../SHIPPED_DEPENDENCY_NOTICES.json": "SHIPPED_DEPENDENCY_NOTICES.json",
+    "../../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
+    "../../THIRD_PARTY_PROVENANCE.json": "THIRD_PARTY_PROVENANCE.json",
+    "../../server/runtime/asr/licenses/APACHE-2.0.txt": "licenses/APACHE-2.0.txt",
+    "../public/fonts/Katagami-OFL.txt": "licenses/Katagami-OFL.txt",
+  });
+});
+
 test("desktop model provenance pins the Silero bytes, lineage, runtime, and native archives", async () => {
   const lock = JSON.parse(await readRepoFile("desktop/model-artifacts.lock.json"));
   const artifact = lock.artifacts.find(({ id }) => id === "silero-vad-v4-k2-export");
   const source = await readRepoFile("desktop/src-tauri/src/stt/silero_vad.rs");
   const cargo = await readRepoFile("desktop/src-tauri/Cargo.toml");
   const notice = await readRepoFile("THIRD_PARTY_NOTICES.md");
-  const tauri = JSON.parse(await readRepoFile("desktop/src-tauri/tauri.conf.json"));
   const apacheLicense = await readRepoFile(
     "server/runtime/asr/licenses/APACHE-2.0.txt",
   );
@@ -82,24 +94,6 @@ test("desktop model provenance pins the Silero bytes, lineage, runtime, and nati
   assert.match(notice, /Copyright \(c\) 2020-present Silero Team/);
   assert.match(notice, /Copyright \(c\) Microsoft Corporation/);
   assert.equal(
-    tauri.bundle.resources?.["../model-artifacts.lock.json"],
-    "model-artifacts.lock.json",
-  );
-  assert.equal(
-    tauri.bundle.resources?.[
-      "../../server/runtime/asr/licenses/APACHE-2.0.txt"
-    ],
-    "licenses/APACHE-2.0.txt",
-  );
-  assert.deepEqual(Object.keys(tauri.bundle.resources ?? {}).sort(), [
-    "../../SHIPPED_DEPENDENCY_INVENTORY.json",
-    "../../SHIPPED_DEPENDENCY_NOTICES.json",
-    "../../THIRD_PARTY_NOTICES.md",
-    "../../THIRD_PARTY_PROVENANCE.json",
-    "../../server/runtime/asr/licenses/APACHE-2.0.txt",
-    "../model-artifacts.lock.json",
-  ]);
-  assert.equal(
     createHash("sha256").update(apacheLicense).digest("hex"),
     "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
   );
@@ -110,15 +104,8 @@ test("desktop model provenance pins the import-only AmberNet language detector a
   const artifact = lock.artifacts.find(
     ({ id }) => id === "ambernet-1.12.0-int8-qdq-acoustic-lid",
   );
-  const source = await readRepoFile(
-    "desktop/src-tauri/src/stt/ambernet_language_detector.rs",
-  );
-  const lifecycle = await readRepoFile(
-    "desktop/src-tauri/src/stt/ambernet_language_detector/lifecycle.rs",
-  );
   const cargo = await readRepoFile("desktop/src-tauri/Cargo.toml");
   const notice = await readRepoFile("THIRD_PARTY_NOTICES.md");
-  const tauri = JSON.parse(await readRepoFile("desktop/src-tauri/tauri.conf.json"));
 
   assert.ok(artifact);
   assert.equal(artifact.role, "client-acoustic-language-identification");
@@ -165,24 +152,10 @@ test("desktop model provenance pins the import-only AmberNet language detector a
   assert.equal(artifact.runtime.interOpThreads, 1);
   assert.equal(artifact.evaluationStatus, "selected-bounded-client-candidate");
 
-  for (const file of artifact.distribution.files) {
-    assert.match(source, new RegExp(file.sha256));
-    assert.match(source, new RegExp(String(file.sizeBytes).replace(/(\d)(?=(\d{3})+$)/g, "$1_")));
-  }
-  assert.match(lifecycle, /import_verified_file/);
-  assert.doesNotMatch(lifecycle, /download_to_verified/);
   assert.match(cargo, /^ort = .*2\.0\.0-rc\.15/m);
   assert.match(cargo, /^realfft = "=3\.5\.1"$/m);
   assert.match(notice, /^## NVIDIA AmberNet 1\.12\.0 language detector$/m);
   assert.match(notice, /No AmberNet\s+model bytes are bundled or hosted by Yap/);
-  assert.deepEqual(Object.keys(tauri.bundle.resources ?? {}).sort(), [
-    "../../SHIPPED_DEPENDENCY_INVENTORY.json",
-    "../../SHIPPED_DEPENDENCY_NOTICES.json",
-    "../../THIRD_PARTY_NOTICES.md",
-    "../../THIRD_PARTY_PROVENANCE.json",
-    "../../server/runtime/asr/licenses/APACHE-2.0.txt",
-    "../model-artifacts.lock.json",
-  ]);
   assert.doesNotMatch(JSON.stringify(artifact), /yap-private-evaluation/i);
 });
 

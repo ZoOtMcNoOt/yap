@@ -1048,7 +1048,7 @@
       },
       {
         "name": "@tauri-apps/api",
-        "version": "2.12.5",
+        "version": "2.13.0",
         "licenseExpression": "Apache-2.0 OR MIT",
         "licenseTerms": [
           "Apache-2.0",
@@ -1128,6 +1128,22 @@
           {
             "sourceFile": "LICENSE",
             "sha256": "54b32293ea560d22cd9b62af9b2cda1a030d910a48c6601d227c5ff2338d95f8"
+          }
+        ]
+      },
+      {
+        "name": "diff",
+        "version": "9.0.0",
+        "licenseExpression": "BSD-3-Clause",
+        "licenseTerms": [
+          "BSD-3-Clause"
+        ],
+        "reviewDisposition": "mapped-to-shipped-license-family",
+        "noticeDisposition": "exact-installed-notice-files",
+        "noticeDocuments": [
+          {
+            "sourceFile": "LICENSE",
+            "sha256": "eda81a415869e67809f6a9f3fd6056062cb83a462118e07eec5e92b2e0c40ce9"
           }
         ]
       },
@@ -6010,6 +6026,27 @@
           {
             "sourceFile": "LICENSE-MIT",
             "sha256": "9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d"
+          }
+        ]
+      },
+      {
+        "name": "tempfile",
+        "version": "3.27.0",
+        "licenseExpression": "MIT OR Apache-2.0",
+        "licenseTerms": [
+          "Apache-2.0",
+          "MIT"
+        ],
+        "reviewDisposition": "mapped-to-shipped-license-family",
+        "noticeDisposition": "exact-installed-notice-files",
+        "noticeDocuments": [
+          {
+            "sourceFile": "LICENSE-APACHE",
+            "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+          },
+          {
+            "sourceFile": "LICENSE-MIT",
+            "sha256": "8b427f5bc501764575e52ba4f9d95673cf8f6d80a86d0d06599852e1a9a20a36"
           }
         ]
       },

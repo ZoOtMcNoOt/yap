@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 
+# The supervised Cohere entry supplies private request/response descriptors.
+_yap_wait_readiness=()
+
+
 # Source this helper from a checked provider launcher. The model container stays
 # on an egress-blocked Docker internal bridge; one bounded host process group
 # exposes only its service port on numeric IPv4 loopback.
@@ -155,6 +159,8 @@ run_private_container_with_loopback_proxy() {
   _yap_container_id_file="$container_id_file"
   _yap_proxy_group_file="$proxy_group_file"
   _yap_requested_exit=0
+  _yap_wait_control=""
+  _yap_wait_pid=""
 
   private_loopback_proxy_stop_group() {
     local process_status=125
@@ -376,6 +382,13 @@ run_private_container_with_loopback_proxy() {
 
   private_loopback_proxy_cleanup() {
     local cleanup_status=0
+    if [ -n "$_yap_wait_control" ]; then
+      exec {_yap_wait_control}>&-
+      _yap_wait_control=""
+    fi
+    if [ -n "$_yap_wait_pid" ]; then
+      wait "$_yap_wait_pid" || true
+    fi
     private_loopback_proxy_stop_container || cleanup_status=1
     private_loopback_proxy_stop_group || cleanup_status=1
     if ss -H -ltn "sport = :$_yap_host_port" | grep -q .; then
@@ -389,7 +402,8 @@ run_private_container_with_loopback_proxy() {
   # shellcheck disable=SC2317
   private_loopback_proxy_exit() {
     local original_status="$?"
-    trap - EXIT HUP INT TERM
+    trap '' HUP INT TERM
+    trap - EXIT
     if ! private_loopback_proxy_cleanup && [ "$original_status" -eq 0 ]; then
       original_status=1
     fi
@@ -399,6 +413,7 @@ run_private_container_with_loopback_proxy() {
   # Invoked indirectly through the traps installed below.
   # shellcheck disable=SC2317
   private_loopback_proxy_request_stop() {
+    trap '' HUP INT TERM
     _yap_requested_exit="$1"
     exit "$_yap_requested_exit"
   }
@@ -578,20 +593,24 @@ run_private_container_with_loopback_proxy() {
     return 1
   fi
 
-  local container_exit wait_status
-  set +e
-  container_exit="$(docker wait "$_yap_container_id")"
-  wait_status="$?"
-  set -e
-  if [ "$_yap_requested_exit" -ne 0 ]; then
-    container_exit="$_yap_requested_exit"
-  elif [ "$wait_status" -ne 0 ] \
-    || [[ ! "$container_exit" =~ ^[0-9]+$ ]] \
-    || [ "$container_exit" -gt 255 ]; then
-    container_exit=1
+  # Bind the operator's eventual data socket to this generation's checked
+  # forwarding process. Send its identity before the in-container R signal.
+  if [ -n "${YAP_COHERE_BATCH_ADMISSION_SOCKET:-}" ] && [ "${#_yap_wait_readiness[@]}" -gt 0 ]; then
+    printf 'P%s\n' "$_yap_proxy_pid" >&"${_yap_wait_readiness[1]}"
   fi
 
-  trap - EXIT HUP INT TERM
+  local container_exit=0 helper_directory
+  helper_directory="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+  exec {_yap_wait_control}> >(
+    exec /usr/bin/python3.12 -I -S "$helper_directory/wait-for-private-provider.py" \
+      "$_yap_container_id" "$_yap_proxy_reap_pid" "$_yap_proxy_result_file" "${_yap_wait_readiness[@]}"
+  )
+  _yap_wait_pid="$!"
+  wait "$_yap_wait_pid" || container_exit="$?"
+  _yap_wait_pid=""
+
+  trap '' HUP INT TERM
+  trap - EXIT
   local cleanup_status=0
   private_loopback_proxy_cleanup || cleanup_status="$?"
   if [ "$container_exit" -eq 0 ] && [ "$cleanup_status" -ne 0 ]; then

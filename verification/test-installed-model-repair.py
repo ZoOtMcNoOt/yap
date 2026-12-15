@@ -1,0 +1,150 @@
+"""Use the installed Debian client's Settings to repair a damaged dictation model."""
+
+import argparse
+import hashlib
+import json
+import resource
+import signal
+import subprocess
+from pathlib import Path
+
+import pyatspi
+
+from desktop_accessibility import has_text, saved_dictation_title, wait_for
+
+TOKEN_PREFIX_BYTES = 32 * 1024
+
+
+def in_model_row(node):
+    while node is not None:
+        if node.name == "On-device dictation":
+            return True
+        node = node.parent
+    return False
+
+
+def button(*names, model=False, timeout=15):
+    return wait_for("enabled " + " or ".join(names), lambda node:
+                    node.getRoleName() in ("button", "push button") and node.name in names
+                    and node.getState().contains(pyatspi.STATE_ENABLED) and (not model or in_model_row(node)), timeout=timeout)
+
+
+def press(control):
+    if not control.queryAction().doAction(0):
+        raise RuntimeError(f"Could not activate {control.name}")
+
+
+def digests(model):
+    result = {}
+    for name in ("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"):
+        with (model / name).open("rb") as stream:
+            result[name] = hashlib.file_digest(stream, "sha256").hexdigest()
+    return result
+
+
+def check_saved_copy(title):
+    press(button(f"Copy transcript for {title}"))
+    wait_for("copy confirmation", lambda node: has_text(node, "Transcript copied"))
+    copied = subprocess.check_output(["xclip", "-selection", "clipboard", "-out"], timeout=5)
+    reference = Path(__file__).parent / "fixtures/package-profile/local-dictation/live-s-package-dictation.txt"
+    if copied != reference.read_bytes():
+        raise RuntimeError("Clipboard differs from the original saved transcript")
+
+
+def interrupt_token_repair(app, model, expected, prefix_digest):
+    tokens = model / "tokens.txt"
+    damaged = hashlib.sha256(tokens.read_bytes()).hexdigest()
+    if damaged == expected["tokens.txt"]:
+        raise RuntimeError("Interrupted Repair requires damaged tokens")
+    before = set(model.iterdir())
+    repair = button("Repair", model=True)
+    # Limit only this desktop process after startup. Linux stops its writer on the
+    # write after the prefix, even if the full token arrives in one HTTP chunk.
+    resource.prlimit(app.pid, resource.RLIMIT_CORE, (0, 0))
+    resource.prlimit(app.pid, resource.RLIMIT_FSIZE, (TOKEN_PREFIX_BYTES, TOKEN_PREFIX_BYTES))
+    press(repair)
+    if app.wait(timeout=75) != -signal.SIGXFSZ:
+        raise RuntimeError("Repair did not terminate at its file-size limit")
+    stages = [path for path in set(model.iterdir()) - before
+              if path.is_file() and path.stat().st_size == TOKEN_PREFIX_BYTES
+              and hashlib.sha256(path.read_bytes()).hexdigest() == prefix_digest]
+    if len(stages) != 1 or digests(model) != {**expected, "tokens.txt": damaged}:
+        raise RuntimeError("Interrupted Repair lost the pinned prefix or changed a prior artifact")
+    print(f"Repair interrupted with {TOKEN_PREFIX_BYTES} verified prefix bytes and all prior artifacts intact.", flush=True)
+    return stages[0]
+
+
+def check(phase, app):
+    offline = {entry.name for entry in Path("/sys/class/net").iterdir()} == {"lo"}
+    if offline != (phase in ("damage", "relaunch")):
+        raise RuntimeError(f"Unexpected network state for {phase}")
+    profile = Path.home() / ".local/share/com.mcnatg1.yap"
+    model, = (profile / "models").glob("nemotron-*")
+    record = Path.home() / "model-before-damage.json"
+    title = saved_dictation_title(profile)
+    check_saved_copy(title)
+    press(button("Settings"))
+    press(button("System"))
+    if phase == "damage":
+        # The staged bytes already passed the native catalog verifier and recognizer.
+        state = button("Repair", "Reinstall", model=True)
+        if state.name == "Repair":
+            press(state)
+        button("Reinstall", model=True)
+        expected = digests(model)
+        with (model / "tokens.txt").open("r+b") as stream:
+            prefix = stream.read(TOKEN_PREFIX_BYTES)
+            stream.seek(0)
+            stream.write(bytes([prefix[0] ^ 1]))
+        with record.open("x") as stream:
+            json.dump({"model": expected, "tokenPrefixSha256": hashlib.sha256(prefix).hexdigest()}, stream)
+        press(button("Verify", model=True))
+        button("Repair", model=True)
+        print("Offline Settings verification detected the same-length token corruption.", flush=True)
+        return
+
+    baseline = json.loads(record.read_bytes())
+    expected = baseline["model"]
+    if phase == "interrupt":
+        return interrupt_token_repair(app, model, expected, baseline["tokenPrefixSha256"])
+    if phase == "repair":
+        if hashlib.sha256((model / "tokens.txt").read_bytes()).hexdigest() == expected["tokens.txt"]:
+            raise RuntimeError("Online Repair must begin with damaged bytes")
+        press(button("Repair", model=True))
+    # Reinstall is offered only for Ready. Allow for native hash verification and the pinned transfer.
+    button("Reinstall", timeout=75, model=True)
+    wait_for("On-device dictation Ready", lambda node: has_text(node, "Ready") and in_model_row(node))
+    button("Verify", model=True)
+    if digests(model) != expected:
+        raise RuntimeError(f"The four model files differ from the catalog-verified inputs after {phase}")
+    print(f"{phase}: Settings reported Ready, all four digests matched, saved text copied.", flush=True)
+
+
+def run_installed(phase):
+    with subprocess.Popen(["/usr/bin/yap-desktop"]) as app:
+        try:
+            return check(phase, app)
+        finally:
+            if app.poll() is None:
+                app.terminate()
+                try:
+                    app.wait(timeout=8)
+                except subprocess.TimeoutExpired:
+                    app.kill()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("phase", choices=("damage", "repair", "relaunch"))
+    phase = parser.parse_args().phase
+    if phase == "repair":
+        stage = run_installed("interrupt")
+        run_installed("repair")
+        if stage.exists():
+            raise RuntimeError("Successful Repair left the interrupted token stage behind")
+    else:
+        run_installed(phase)
+
+
+if __name__ == "__main__":
+    main()

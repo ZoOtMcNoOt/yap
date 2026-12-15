@@ -95,3 +95,7 @@ behavior remain separate. No correction model was run or qualified. Reading
 saved accepted text establishes neither suggestion quality nor production
 enterprise operation. Timed/speaker export and explicit history repair remain
 open; the project goal continues across the full queue.
+
+A later [acoustic timing trial](../2026-12-02-acoustic-word-evidence.md)
+tested substitutions on licensed speech and digital silence. It records why
+accepted revisions still require uniquely matched source words for timing export.

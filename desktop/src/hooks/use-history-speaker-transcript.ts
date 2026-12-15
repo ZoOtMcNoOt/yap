@@ -30,15 +30,15 @@ export function useHistorySpeakerTranscript(entry?: TranscriptHistoryEntry) {
     }
 
     let current = true;
-    void loadHistorySpeakerTranscript({
-      origin: "remote",
-      outputPath,
-      sessionId,
-    }).then(
+    const source = { origin: "remote" as const, outputPath, sessionId };
+    void loadHistorySpeakerTranscript(source).then(
       (loaded) => {
         if (!current) return;
         setLoaded({
           detail: {
+            identity: source,
+            canChoosePlaybackFile: loaded.canChoosePlaybackFile === true,
+            playbackFileFormat: loaded.playbackFileFormat,
             sourceResultSha256: loaded.sourceResultSha256,
             status: "ready",
             turns: loaded.turns,

@@ -1,14 +1,20 @@
+import { historyEntryTime } from "@/history-model";
+import type { ServerConnectionSnapshot } from "@/server";
+
+const retryClock = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" });
+
+export function serverRetryTime({ state, retryAtMs }: Pick<ServerConnectionSnapshot, "state" | "retryAtMs">) {
+  if (state !== "retrying" || retryAtMs == null) return undefined;
+  const time = new Date(retryAtMs);
+  return Number.isFinite(time.getTime()) ? retryClock.format(time) : undefined;
+}
+
 function localDayKey(date: Date) {
   return [
     date.getFullYear(),
     String(date.getMonth() + 1).padStart(2, "0"),
     String(date.getDate()).padStart(2, "0"),
   ].join("-");
-}
-
-function historyEntryTime(entry: { createdAt: string }) {
-  const time = Date.parse(entry.createdAt);
-  return Number.isFinite(time) ? time : 0;
 }
 
 export function formatElapsed(seconds: number) {

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from bisect import bisect_left
 from dataclasses import dataclass
 import hashlib
 import json
@@ -459,19 +460,18 @@ def _latest_silence_boundary(
     search_start: int,
     hard_boundary: int,
 ) -> int | None:
-    candidate: int | None = None
-    for gap_start, gap_end in silence:
-        overlap_start = max(gap_start, search_start)
-        overlap_end = min(gap_end, hard_boundary)
-        if overlap_start >= overlap_end:
-            continue
-        if gap_end > hard_boundary:
-            boundary = hard_boundary
-        else:
-            boundary = overlap_start + (overlap_end - overlap_start) // 2
-        if boundary >= search_start and (candidate is None or boundary > candidate):
-            candidate = boundary
-    return candidate
+    # Silence ranges are ordered and disjoint. Only the last one that starts
+    # before the limit can supply the latest boundary inside the search window.
+    index = bisect_left(silence, hard_boundary, key=lambda gap: gap[0])
+    if index == 0:
+        return None
+    gap_start, gap_end = silence[index - 1]
+    if gap_end <= search_start:
+        return None
+    if gap_end > hard_boundary:
+        return hard_boundary
+    overlap_start = max(gap_start, search_start)
+    return overlap_start + (gap_end - overlap_start) // 2
 
 
 def _encode_plan(plan: UtterancePlan) -> bytes:

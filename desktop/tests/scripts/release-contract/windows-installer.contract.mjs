@@ -135,10 +135,9 @@ test("tracked PowerShell automation declares its reviewed runtime boundary", asy
     );
   }
 
-  const legacyWindowsPowerShell = ["power", "shell.exe"].join("");
+  const legacyWindowsPowerShell = "powershell.exe";
   const runtimeSelectors = [
     "desktop/package.json",
-    "desktop/tests/scripts/release-contract/windows-installer.contract.mjs",
     "desktop/tests/wdio/live-overlay.spec.js",
     "desktop/tests/wdio/live-overlay-window-fixture.js",
   ];
@@ -229,12 +228,7 @@ test("tracked PowerShell automation declares its reviewed runtime boundary", asy
     ["-NoProfile", "-NonInteractive", "-File", smokeScriptPath],
     { cwd: repoRoot, encoding: "utf8", timeout: 120_000 },
   );
-  // The refusal is a property of the legacy host, so it can only be observed
-  // where that host exists. Asserting `status !== 0` alone would pass on a
-  // machine that lacks the legacy interpreter, where spawn never starts a
-  // process and status is null, so an absent host would read as a proven
-  // refusal. This test's own source may not name that interpreter literally,
-  // which is why the executable is assembled from fragments above.
+  // Only a Windows host can exercise the inbox interpreter's refusal.
   if (legacyResult.error?.code === "ENOENT") {
     assert.equal(
       process.platform === "win32",

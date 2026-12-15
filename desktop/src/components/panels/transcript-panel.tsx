@@ -10,8 +10,11 @@ import { Question as HelpCircle } from "@phosphor-icons/react/Question";
 import { ArrowCounterClockwise as RotateCcw } from "@phosphor-icons/react/ArrowCounterClockwise";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 
+import { TranscriptReading, type TranscriptFindVisit } from "@/components/transcript-reading";
 import { RecordingPlayer } from "@/components/playback/recording-player";
-import { recordingActivityDescription, recordingActivityLabel } from "@/components/playback/recording-status";
+import { useOriginalRecordingPicker } from "@/components/playback/use-original-recording-picker";
+import { useSpeakerTurnSeek } from "@/components/playback/use-speaker-turn-seek";
+import { recordingActivityDescription, recordingActivityLabel, recordingRetryTime } from "@/components/playback/recording-status";
 import { TranscriptResultSummaryLine } from "@/components/transcript-result-summary";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -40,9 +43,20 @@ import { projectTranscriptText } from "@/lib/transcript-text";
 import {
   projectSpeakerTranscript,
   speakerTranscriptSpeakerLabel,
+  speakerTimestampLabel,
+  speakerTurnEndLabel,
   type SpeakerTranscriptDetailState,
 } from "@/lib/speaker-transcript";
 import { cn } from "@/lib/utils";
+
+const recordingPickerMessage = (format: "flac" | "wav" = "wav") => ({
+  idle: `Choose the original ${format.toUpperCase()} to listen from a timestamp.`,
+  pending: "Waiting for the original recording…",
+  mismatch: `That file doesn’t match this transcript. Choose the original ${format.toUpperCase()}.`,
+  retryable: "Couldn’t open the recording for playback. Try choosing the file again.",
+  lost: `Playback is no longer available. Choose the original ${format.toUpperCase()} again.`,
+  unavailable: "Speaker playback is unavailable for this saved transcript.",
+});
 
 const timedExportOptions = [
   {
@@ -71,6 +85,8 @@ export function TranscriptPanel({
   languageLabelReview,
   onCopy,
   onCorrect,
+  originalPlaybackRequest,
+  onPlayReady,
   onExport,
   onExportTimed,
   speakerFailure,
@@ -80,6 +96,8 @@ export function TranscriptPanel({
   onReloadText,
   onReveal,
   running,
+  searchQuery,
+  findVisit,
   speakerTranscript,
   text,
   textError,
@@ -95,21 +113,26 @@ export function TranscriptPanel({
   knowledgeStaging?: ReturnType<typeof useArchivistIngestion>;
   languageLabelReview?: ReactNode;
   onCopy: (item: RecordingJobView) => void;
+  originalPlaybackRequest?: "requested" | "unavailable";
+  onPlayReady?: (button: HTMLButtonElement | null) => void;
   onCorrect?: () => void;
   onExport?: (item: RecordingJobView) => void;
   onExportTimed?: (format: TimedExportFormat) => void;
   speakerFailure?: TranscriptReviewFailure;
   onOpen: (path: string) => void;
   onOpenHelp?: () => void;
-  onRetry: (id: string) => void;
+  onRetry: (id: string, opener: HTMLButtonElement) => void;
   onReloadText?: (path: string) => void;
   onReveal: (path: string) => void;
   running: boolean;
+  searchQuery?: string;
+  findVisit?: TranscriptFindVisit;
   speakerTranscript?: SpeakerTranscriptDetailState;
   text?: string;
   textError?: string;
   variant?: "panel" | "modal";
 }) {
+  const retryTime = recordingRetryTime(item);
   const modal = variant === "modal";
   const TranscriptArea = modal ? "div" : ScrollArea;
   const output = item?.outputPath;
@@ -131,6 +154,14 @@ export function TranscriptPanel({
     : undefined;
   const speakerPage = speakerProjection?.mode === "attributed" ? speakerProjection : undefined;
   const transcriptText = projectTranscriptText(text);
+  const [readyAudio, setReadyAudio] = useState<HTMLAudioElement | null>(null);
+  const seekSource = speakerPage && transcriptText.state === "ready" && speakerTranscript?.status === "ready"
+    && speakerTranscript.identity.outputPath === item?.outputPath ? speakerTranscript : undefined;
+  const pickerSource = modal && !item?.playbackPath && seekSource?.canChoosePlaybackFile ? seekSource : undefined;
+  const picker = useOriginalRecordingPicker(pickerSource);
+  const picked = picker.state.status === "ready" ? picker.state : undefined;
+  const playbackPath = picked?.timeline.verifiedPlaybackPath ?? item?.playbackPath;
+  const turnSeek = useSpeakerTurnSeek(readyAudio, seekSource, playbackPath, speakerPageIndex, picked?.timeline, picker.lose);
   const isMac = navigator.platform.startsWith("Mac");
   const stagingStatusRef = useRef<HTMLParagraphElement>(null);
   const copyButtonRef = useRef<HTMLButtonElement>(null);
@@ -178,9 +209,9 @@ export function TranscriptPanel({
         className,
       )}
     >
-      <CardHeader className={cn("gap-3 border-b", modal ? "p-8 pb-6" : "p-4 sm:p-5")}>
+      <CardHeader className={cn("gap-3 border-b", modal ? "bg-card px-5 py-4 sm:px-8 sm:py-5" : "p-4 sm:p-5")}>
         <div className="min-w-0">
-          <CardTitle className="truncate text-lg">{item?.name ?? "Transcript"}</CardTitle>
+          <CardTitle className="recording-title truncate pr-7 text-lg">{item?.name ?? "Transcript"}</CardTitle>
           <CardDescription>
             {isDone
               ? (
@@ -198,13 +229,15 @@ export function TranscriptPanel({
                   </span>
                 </>
               )
-              : isRunning
-                ? item ? recordingActivityLabel(item.status) : "Working"
-                : isError
-                  ? "Transcription failed"
-                  : item
-                    ? "Waiting in queue"
-                    : "Select a file or finish a transcription to preview text here."}
+              : retryTime
+                ? "Waiting to retry"
+                : isRunning
+                  ? item ? recordingActivityLabel(item.status) : "Working"
+                  : isError
+                    ? "Transcription failed"
+                    : item
+                      ? "Waiting in queue"
+                      : "Select a file or finish a transcription to preview text here."}
           </CardDescription>
           <TranscriptResultSummaryLine className="mt-2" summary={item?.resultSummary} />
           {knowledgeStaging ? (
@@ -342,10 +375,44 @@ export function TranscriptPanel({
         role={modal ? "region" : undefined}
         tabIndex={modal ? 0 : undefined}
       >
-        {item ? (
+        {originalPlaybackRequest && !playbackPath && (
+          <p role="status" className="border-b px-5 py-3 text-sm text-muted-foreground sm:px-8">
+            {originalPlaybackRequest === "unavailable" ? "Original recording unavailable." : "Opening original recording…"}
+          </p>
+        )}
+        {pickerSource && picker.state.status !== "ready" ? (
+          <section aria-label="Recording playback" className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 border-b bg-muted/40 px-5 py-4 sm:px-8">
+            <div className="min-w-0 flex-1 basis-64">
+              <h3 className="text-sm font-semibold">Listen to speaker turns</h3>
+              <p className="mt-1 text-sm text-muted-foreground" role="status" tabIndex={-1}>
+                {recordingPickerMessage(pickerSource.playbackFileFormat)[picker.state.status]}
+              </p>
+            </div>
+            {picker.state.status !== "unavailable" && (
+              <Button
+                ref={picker.chooseButton}
+                aria-disabled={picker.state.status === "pending"}
+                onClick={event => void picker.choose(event.currentTarget)}
+                size="sm"
+                type="button"
+                variant="outline"
+              >
+                <FolderOpen data-icon="inline-start" />
+                Choose original recording
+              </Button>
+            )}
+          </section>
+        ) : item ? (
           <RecordingPlayer
-            key={item.playbackPath}
+            key={JSON.stringify([item.id, item.outputPath, playbackPath])}
             item={item}
+            pickedPlaybackPath={picked?.timeline.verifiedPlaybackPath}
+            focusPlayButton={picked?.focusTransport}
+            onPickedUnavailable={picker.lose}
+            onPlayReady={onPlayReady}
+            onReadyAudio={setReadyAudio}
+            onManualSeek={turnSeek.cancelPendingSeek}
+            verifiedPlaybackPath={turnSeek.verifiedPlaybackPath}
             onOpen={onOpen}
             onReveal={onReveal}
             variant={variant}
@@ -353,7 +420,7 @@ export function TranscriptPanel({
         ) : null}
         {languageLabelReview}
         <TranscriptArea className={cn("min-h-[280px] bg-[var(--surface-transcript)]", modal ? "grow" : "flex-1")}>
-          <div className={cn("min-h-[280px]", modal ? "p-8 pt-7" : "p-5")}>
+          <div className={cn("min-h-[280px]", modal ? "mx-auto w-full max-w-[76ch] px-5 py-5 sm:px-8 sm:py-7" : "p-5")}>
             {item?.status === "partial" && item.error ? (
               <Alert className="mb-5">
                 <HelpCircle />
@@ -375,67 +442,85 @@ export function TranscriptPanel({
               </div>
             ) : isDone ? (
               transcriptText.state === "ready" ? (
-                speakerPage ? (
-                  <div className="space-y-5" data-testid="speaker-attributed-transcript">
-                    {speakerPage.turns.map((turn, index) => (
-                      <section
-                        key={turn.turnId}
-                        ref={index === 0 ? firstTurnRef : undefined}
-                        tabIndex={index === 0 && speakerPage.pageCount > 1 ? -1 : undefined}
-                      >
-                        <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                          {speakerTranscriptSpeakerLabel(turn.speakerId)}
-                          {" · "}
-                          {formatElapsed(Math.floor(turn.startMs / 1000))}
-                          {"–"}
-                          {formatElapsed(Math.ceil(turn.endMs / 1000))}
-                        </p>
-                        <p className="whitespace-pre-wrap break-words text-[15px] leading-7 text-foreground">
-                          {turn.text}
-                        </p>
-                      </section>
-                    ))}
-                    {speakerPage.pageCount > 1 ? (
-                      <div
-                        className="flex flex-wrap items-center justify-between gap-3 border-t pt-4"
-                        data-testid="speaker-transcript-pagination"
-                      >
-                        <p className="text-xs text-muted-foreground">
-                          Turns {speakerPage.start + 1}–{speakerPage.end} of {speakerTurns?.length}
-                        </p>
-                        <ButtonGroup aria-label="Speaker transcript pages">
-                          <Button
-                            disabled={speakerPage.index === 0}
-                            onClick={() => openSpeakerPage(speakerPage.index - 1)}
-                            size="sm"
-                            type="button"
-                            variant="secondary"
-                          >
-                            Previous
-                          </Button>
-                          <Button
-                            disabled={speakerPage.index + 1 >= speakerPage.pageCount}
-                            onClick={() => openSpeakerPage(speakerPage.index + 1)}
-                            size="sm"
-                            type="button"
-                            variant="secondary"
-                          >
-                            Next
-                          </Button>
-                        </ButtonGroup>
-                      </div>
-                    ) : null}
-                  </div>
-                ) : (
-                  <pre
-                    aria-label="Transcript text"
-                    role="region"
-                    className="whitespace-pre-wrap break-words font-sans text-[15px] leading-7 text-foreground"
-                    data-testid={speakerProjection?.mode === "plain" ? "single-speaker-transcript" : undefined}
-                  >
-                    {transcriptText.text}
-                  </pre>
-                )
+                <TranscriptReading
+                  key={item?.outputPath}
+                  findVisit={findVisit}
+                  isMac={isMac}
+                  onShowSpeakerPage={setSpeakerPageIndex}
+                  searchQuery={searchQuery}
+                  singleSpeaker={speakerProjection?.mode === "plain"}
+                  speakerTurns={speakerTurns}
+                  text={transcriptText.text}
+                >
+                  {speakerPage ? (passage) => (
+                    <div className="space-y-5" data-testid="speaker-attributed-transcript">
+                      <span className="sr-only" role="status">{turnSeek.notice}</span>
+                      {speakerPage.turns.map((turn, index) => (
+                        <section
+                          key={turn.turnId}
+                          aria-current={passage?.turn === turn || undefined}
+                          className="rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                          ref={index === 0 ? firstTurnRef : undefined}
+                          tabIndex={-1}
+                        >
+                          <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                            {speakerTranscriptSpeakerLabel(turn.speakerId)}
+                            {" · "}
+                            {turnSeek.canSeek(turn.startMs) ? (
+                              <button
+                                aria-label={`Seek to ${speakerTranscriptSpeakerLabel(turn.speakerId)} at ${speakerTimestampLabel(turn.startMs)}`}
+                                className="inline-flex min-h-6 cursor-pointer items-center rounded-sm text-primary underline decoration-current/60 underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                                onClick={event => void turnSeek.seek(turn.startMs, event.currentTarget)}
+                                type="button"
+                              >{speakerTimestampLabel(turn.startMs)}</button>
+                            ) : speakerTimestampLabel(turn.startMs)}
+                            {"–"}
+                            {speakerTurnEndLabel(turn)}
+                          </p>
+                          <p className="whitespace-pre-wrap break-words text-[15px] leading-7 text-foreground">
+                            {passage?.turn === turn ? (
+                              <>
+                                {turn.text.slice(0, passage.start)}
+                                <mark className="passage-match passage-match-current scroll-mt-14 scroll-mb-3">{turn.text.slice(passage.start, passage.end)}</mark>
+                                {turn.text.slice(passage.end)}
+                              </>
+                            ) : turn.text}
+                          </p>
+                        </section>
+                      ))}
+                      {speakerPage.pageCount > 1 ? (
+                        <div
+                          className="flex flex-wrap items-center justify-between gap-3 border-t pt-4"
+                          data-testid="speaker-transcript-pagination"
+                        >
+                          <p className="text-xs text-muted-foreground">
+                            Turns {speakerPage.start + 1}–{speakerPage.end} of {speakerTurns?.length}
+                          </p>
+                          <ButtonGroup aria-label="Speaker transcript pages">
+                            <Button
+                              disabled={speakerPage.index === 0}
+                              onClick={() => openSpeakerPage(speakerPage.index - 1)}
+                              size="sm"
+                              type="button"
+                              variant="secondary"
+                            >
+                              Previous
+                            </Button>
+                            <Button
+                              disabled={speakerPage.index + 1 >= speakerPage.pageCount}
+                              onClick={() => openSpeakerPage(speakerPage.index + 1)}
+                              size="sm"
+                              type="button"
+                              variant="secondary"
+                            >
+                              Next
+                            </Button>
+                          </ButtonGroup>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : undefined}
+                </TranscriptReading>
               ) : transcriptText.state === "empty" ? (
                 <p className="text-[15px] leading-7 text-muted-foreground">{transcriptText.text}</p>
               ) : (
@@ -446,13 +531,18 @@ export function TranscriptPanel({
                   <p className="text-sm text-muted-foreground">{transcriptText.text}</p>
                 </div>
               )
+            ) : retryTime && item ? (
+              <div className="grid gap-2" role="status">
+                {item.error && <p className="text-sm">{item.error}</p>}
+                <p className="text-sm text-muted-foreground">Next automatic attempt after {retryTime}.</p>
+              </div>
             ) : isError ? (
               <div className="flex flex-col gap-4">
                 <Alert ref={failureRef} tabIndex={-1} variant="destructive">
                   <HelpCircle />
                   <AlertDescription>{item.error}</AlertDescription>
                 </Alert>
-                <Button className="w-fit" onClick={chooseSource?.run ?? (() => onRetry(item.id))} type="button">
+                <Button className="w-fit" onClick={chooseSource?.run ?? ((event) => onRetry(item.id, event.currentTarget))} type="button">
                   {chooseSource ? <FolderOpen data-icon="inline-start" /> : <RotateCcw data-icon="inline-start" />}
                   {chooseSource?.label ?? "Retry transcription"}
                 </Button>

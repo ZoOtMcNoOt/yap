@@ -84,15 +84,17 @@ pub(in crate::live::recordings) fn recoverable_session_from_dir(
     ]
     .into_iter()
     .filter_map(|artifact| artifact_modified_at_ms(dir, artifact))
-    .min()
-    .unwrap_or_else(|| unix_millis_now().unwrap_or(0));
-    let expires_at_ms = recorded_at.saturating_add(PARTIAL_RECOVERY_TTL.as_millis() as u64);
+    .min();
+    let expires_at_ms = recorded_at
+        .unwrap_or_else(|| unix_millis_now().unwrap_or(0))
+        .saturating_add(PARTIAL_RECOVERY_TTL.as_millis() as u64);
     Ok(RecoverableLiveSession {
         session_id: session_id.to_string(),
         name,
         audio_partial_path: audio,
         journal_partial_path: journal,
         reason: "Recording did not finish and can be recovered or deleted.".into(),
+        artifact_time_ms: recorded_at,
         expires_at_ms,
     })
 }

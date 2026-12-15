@@ -6,7 +6,7 @@ import { FileText } from "@phosphor-icons/react/FileText";
 import { FolderOpen } from "@phosphor-icons/react/FolderOpen";
 import { DotsThree as MoreHorizontal } from "@phosphor-icons/react/DotsThree";
 import { Trash as Trash2 } from "@phosphor-icons/react/Trash";
-import { useRef, useState } from "react";
+import { memo, useRef, useState } from "react";
 
 import type { HistoryEntryActions } from "@/components/history/history-panel-contract";
 import {
@@ -39,12 +39,16 @@ import {
 } from "@/native-history";
 import type { TranscriptHistoryEntry } from "@/history-model";
 
-export function HistoryActionMenu({
+export const HistoryActionMenu = memo(function HistoryActionMenu({
   actions,
   entry,
+  isPrimaryAction,
+  name,
 }: {
   actions: HistoryEntryActions;
   entry: TranscriptHistoryEntry;
+  isPrimaryAction: boolean;
+  name: string;
 }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -55,12 +59,18 @@ export function HistoryActionMenu({
   const audioOnly = isAudioOnlySavedRecording(entry);
   const hideOnly = isUntrustedNativeLiveTranscriptHistoryEntry(entry);
 
+  function hide() {
+    if (menuTrigger.current) actions.onHide(entry, menuTrigger.current);
+  }
+
   return (
     <>
       <DropdownMenu onOpenChange={setMenuOpen} open={menuOpen}>
         <DropdownMenuTrigger asChild>
           <Button
-            aria-label={`Actions for ${entry.name}`}
+            aria-label={`Actions for ${name}`}
+            data-history-actions
+            data-history-result={isPrimaryAction ? "" : undefined}
             ref={menuTrigger}
             onClick={(event) => event.stopPropagation()}
             size="icon-xs"
@@ -93,7 +103,7 @@ export function HistoryActionMenu({
                   Recover
                 </DropdownMenuItem>
               ) : null}
-              <DropdownMenuItem onSelect={() => actions.onHide(entry)}>
+              <DropdownMenuItem onSelect={hide}>
                 <EyeSlash />
                 Hide
               </DropdownMenuItem>
@@ -112,7 +122,7 @@ export function HistoryActionMenu({
               ) : null}
             </DropdownMenuGroup>
           ) : hideOnly ? (
-            <DropdownMenuItem onSelect={() => actions.onHide(entry)}>
+            <DropdownMenuItem onSelect={hide}>
               <EyeSlash />
               Hide
             </DropdownMenuItem>
@@ -139,7 +149,7 @@ export function HistoryActionMenu({
                 </DropdownMenuItem>
               </DropdownMenuGroup>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => actions.onHide(entry)}>
+              <DropdownMenuItem onSelect={hide}>
                 <EyeSlash />
                 Hide
               </DropdownMenuItem>
@@ -177,7 +187,7 @@ export function HistoryActionMenu({
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              className="bg-destructive text-white hover:bg-destructive/90 focus-visible:ring-destructive/20"
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90 focus-visible:ring-ring"
               onClick={() => recoverable ? actions.onDeleteRecoverable(entry) : actions.onDelete(entry)}
             >
               Delete
@@ -187,4 +197,4 @@ export function HistoryActionMenu({
       </AlertDialog>
     </>
   );
-}
+});

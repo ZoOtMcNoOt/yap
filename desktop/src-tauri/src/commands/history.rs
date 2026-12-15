@@ -8,15 +8,14 @@ use tauri::Manager;
 
 use crate::jobs::{
     commands::{
-        emit_jobs_changed, JobCommandError, PublishedSpeakerTranscript, RecordingJobs,
-        TranscriptResultSummary,
+        emit_jobs_changed, JobCommandError, RecordingJobs, SpeakerPlaybackChoice,
+        SpeakerPlaybackTimeline, SpeakerTranscriptDetail, TranscriptResultSummary,
     },
     LanguageLabelReview,
 };
 use catalog::{collect_history_catalog, project_history_catalog, resolve_current_native_identity};
 use visibility::HistoryVisibility;
 
-const RECOVERY_WINDOW_MS: u64 = 24 * 60 * 60 * 1_000;
 const MAX_HISTORY_SESSIONS: usize = 500;
 const MAX_HISTORY_PATH_CHARS: usize = 32_768;
 
@@ -113,6 +112,8 @@ impl SpeakerDetailLoadCoordinator {
 
 pub(crate) struct HistoryCatalogOwner {
     speaker_detail_gate: tokio::sync::Semaphore,
+    picker_gate: tokio::sync::Semaphore,
+    playback_proof_gate: std::sync::Arc<tokio::sync::Semaphore>,
     speaker_detail_loads: SpeakerDetailLoadCoordinator,
     visibility: HistoryVisibility,
 }
@@ -121,6 +122,8 @@ impl HistoryCatalogOwner {
     pub(crate) fn open_default() -> Self {
         Self {
             speaker_detail_gate: tokio::sync::Semaphore::new(1),
+            picker_gate: tokio::sync::Semaphore::new(1),
+            playback_proof_gate: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
             speaker_detail_loads: SpeakerDetailLoadCoordinator::default(),
             visibility: HistoryVisibility::open_default(),
         }
@@ -159,7 +162,7 @@ pub(crate) async fn history_speaker_transcript(
     app: tauri::AppHandle,
     owner: tauri::State<'_, HistoryCatalogOwner>,
     identity: NativeHistoryIdentity,
-) -> Result<PublishedSpeakerTranscript, JobCommandError> {
+) -> Result<SpeakerTranscriptDetail, JobCommandError> {
     ensure_history_authorized(&window)?;
     if !valid_native_identity(&identity) || identity.origin != HistoryOrigin::Remote {
         return Err(stale_history_identity_error());
@@ -175,7 +178,7 @@ pub(crate) async fn history_speaker_transcript(
     let worker_app = app.clone();
     let detail = tauri::async_runtime::spawn_blocking(move || {
         let jobs = worker_app.state::<RecordingJobs>();
-        jobs.published_speaker_transcript(&identity.session_id, &identity.output_path)?
+        jobs.speaker_transcript_detail(&identity.session_id, &identity.output_path)?
             .ok_or_else(stale_history_identity_error)
     })
     .await
@@ -186,6 +189,86 @@ pub(crate) async fn history_speaker_transcript(
         return Err(stale_history_identity_error());
     }
     Ok(detail)
+}
+
+#[tauri::command]
+pub(crate) async fn history_choose_speaker_playback(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    owner: tauri::State<'_, HistoryCatalogOwner>,
+    identity: NativeHistoryIdentity,
+    source_result_sha256: String,
+) -> Result<SpeakerPlaybackChoice, JobCommandError> {
+    ensure_history_authorized(&window)?;
+    if !valid_native_identity(&identity)
+        || identity.origin != HistoryOrigin::Remote
+        || source_result_sha256.len() != 64
+    {
+        return Ok(SpeakerPlaybackChoice::Unavailable);
+    }
+    let Ok(_permit) = owner.picker_gate.try_acquire() else {
+        return Ok(SpeakerPlaybackChoice::Retryable);
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<RecordingJobs>().choose_speaker_playback(
+            crate::media_protocol::SpeakerPlaybackBinding {
+                session_id: identity.session_id,
+                output_path: identity.output_path,
+                result_sha256: source_result_sha256,
+            },
+            |extension| {
+                crate::native_file_dialog::choose_local_file(
+                    &window,
+                    crate::native_file_dialog::Action::Open,
+                    "Choose original recording",
+                    "Original recording",
+                    extension,
+                )
+            },
+            &app.state::<crate::media_protocol::MediaOwner>(),
+        )
+    })
+    .await
+    .or(Ok(SpeakerPlaybackChoice::Retryable))
+}
+
+#[tauri::command]
+pub(crate) async fn history_speaker_playback_timeline(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    owner: tauri::State<'_, HistoryCatalogOwner>,
+    identity: NativeHistoryIdentity,
+    playback_path: String,
+    source_result_sha256: String,
+) -> Result<Option<SpeakerPlaybackTimeline>, JobCommandError> {
+    ensure_history_authorized(&window)?;
+    if !valid_native_identity(&identity)
+        || identity.origin != HistoryOrigin::Remote
+        || source_result_sha256.len() != 64
+        || playback_path.len() > 256
+    {
+        return Ok(None);
+    }
+    let permit = owner
+        .playback_proof_gate
+        .clone()
+        .acquire_owned()
+        .await
+        .map_err(|_| {
+            speaker_transcript_load_error("Speaker playback verification is unavailable.")
+        })?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _permit = permit;
+        app.state::<RecordingJobs>().speaker_playback_timeline(
+            &identity.session_id,
+            &identity.output_path,
+            &source_result_sha256,
+            &playback_path,
+            &app.state::<crate::media_protocol::MediaOwner>(),
+        )
+    })
+    .await
+    .map_err(|_| speaker_transcript_load_error("Speaker playback verification stopped."))?
 }
 
 #[tauri::command]

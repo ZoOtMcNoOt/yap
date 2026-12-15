@@ -25,7 +25,6 @@ import { isWorkspaceView } from "@/lib/workspace";
 import {
   catalogSupportsMode,
   serverCanRouteImportedRecording,
-  serverCanRouteLive,
   type AsrCapabilityCatalog,
 } from "@/server";
 
@@ -76,7 +75,7 @@ describe("client workflow projections", () => {
     expect(serverConnectionLabel("disabled")).toBe("Disabled");
   });
 
-  it("fails closed when projecting server capabilities", () => {
+  it("requires a ready server with job submission and status for recording imports", () => {
     const readyWithoutCapabilities = {
       state: "ready" as const,
       authorityRevision: "1",
@@ -100,20 +99,16 @@ describe("client workflow projections", () => {
     };
 
     expect(serverCanRouteImportedRecording(readyWithoutCapabilities)).toBe(false);
-    expect(serverCanRouteLive(readyWithoutCapabilities)).toBe(false);
     expect(serverCanRouteImportedRecording({
       ...readyWithoutCapabilities,
       capabilities: { ...readyWithoutCapabilities.capabilities, batchJobs: true },
-    })).toBe(true);
-    expect(serverCanRouteLive({
-      ...readyWithoutCapabilities,
-      capabilities: { ...readyWithoutCapabilities.capabilities, liveStreaming: true },
-    })).toBe(true);
-    expect(serverCanRouteLive({
-      ...readyWithoutCapabilities,
-      state: "offline",
-      capabilities: { ...readyWithoutCapabilities.capabilities, liveStreaming: true },
     })).toBe(false);
+    const readyForImports = {
+      ...readyWithoutCapabilities,
+      capabilities: { ...readyWithoutCapabilities.capabilities, batchJobs: true, jobStatus: true },
+    };
+    expect(serverCanRouteImportedRecording(readyForImports)).toBe(true);
+    expect(serverCanRouteImportedRecording({ ...readyForImports, state: "offline" })).toBe(false);
   });
 
   it("keeps fixed-language and dynamic-language availability distinct", () => {
@@ -164,7 +159,7 @@ describe("client workflow projections", () => {
 
   it("projects the full fallback lifecycle action matrix", () => {
     expect(projectFallbackLifecycle({ ...baseFallbackModel, status: "missing" }, { commandPending: false, liveStatus: "idle" })).toMatchObject({
-      detail: "Local fallback is not installed.",
+      detail: "Local dictation does not require a server or account.",
       value: "Not installed",
       primaryAction: { id: "install", disabled: false, label: "Install" },
       secondaryActions: [{ id: "open-folder", disabled: false, label: "Open folder" }],
@@ -187,14 +182,13 @@ describe("client workflow projections", () => {
       { commandPending: false, liveStatus: "idle" },
     );
     expect(verifying).toMatchObject({
-      detail: "Verifying files.",
       value: "Verifying files",
       secondaryActions: [{ id: "open-folder", disabled: false, label: "Open folder" }],
     });
     expect(verifying.primaryAction).toBeUndefined();
 
     expect(projectFallbackLifecycle({ ...baseFallbackModel, status: "ready" }, { commandPending: false, liveStatus: "idle" })).toMatchObject({
-      detail: "Ready.",
+      detail: "Local dictation does not require a server or account.",
       value: "Ready",
       primaryAction: { id: "reinstall", disabled: false, label: "Reinstall" },
       secondaryActions: [
@@ -206,7 +200,7 @@ describe("client workflow projections", () => {
     });
 
     expect(projectFallbackLifecycle({ ...baseFallbackModel, status: "corrupted" }, { commandPending: false, liveStatus: "idle" })).toMatchObject({
-      detail: "Files failed verification.",
+      detail: "Repair may download replacement files. Once repaired, dictation works offline.",
       value: "Files failed verification.",
       primaryAction: { id: "repair", disabled: false, label: "Repair" },
       secondaryActions: [
@@ -230,21 +224,13 @@ describe("client workflow projections", () => {
       message: "Checksum mismatch",
       status: "error",
     }, { commandPending: false, liveStatus: "idle" })).toMatchObject({
-      detail: "Checksum mismatch",
+      detail: "Retry may download model files. Once ready, dictation works offline.",
       value: "Needs attention",
       primaryAction: { id: "retry", disabled: false, label: "Retry" },
       secondaryActions: [
         { id: "remove", disabled: false, label: "Remove" },
         { id: "open-folder", disabled: false, label: "Open folder" },
       ],
-    });
-
-    expect(projectFallbackLifecycle({
-      ...baseFallbackModel,
-      message: undefined,
-      status: "error",
-    }, { commandPending: false, liveStatus: "idle" })).toMatchObject({
-      detail: "Local fallback needs attention.",
     });
   });
 

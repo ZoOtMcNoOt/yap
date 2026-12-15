@@ -55,6 +55,10 @@ pub(super) fn request(url: &str, method: &str, range: Option<&str>) -> RawRespon
         "{method} {path} HTTP/1.1\r\nHost: {authority}\r\n{range}Connection: close\r\n\r\n"
     );
     stream.write_all(request.as_bytes()).unwrap();
+    read_response(stream)
+}
+
+fn read_response(mut stream: TcpStream) -> RawResponse {
     let mut bytes = Vec::new();
     if let Err(error) = stream.read_to_end(&mut bytes) {
         // A deliberate `Connection: close` can surface as WSAECONNRESET on

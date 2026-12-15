@@ -209,7 +209,7 @@ test("stale generations require refreshed topics and unavailable access keeps lo
   ).toBeVisible();
   await page.getByRole("button", { name: "Home", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "Welcome back", exact: true }),
+    page.getByRole("heading", { name: "Recording library", exact: true }),
   ).toBeVisible();
 });
 test("empty authorized topic discovery offers clear recovery", async ({

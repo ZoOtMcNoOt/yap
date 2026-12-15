@@ -22,6 +22,8 @@ export function useRegisteredPlayback(
   const [historyPlaybackAdmissions, setHistoryPlaybackAdmissions] =
     useState<HistoryPlaybackAdmissions>({});
 
+  const [unavailableEntry, setUnavailableEntry] = useState<TranscriptHistoryEntry>();
+
   useEffect(() => {
     const selectedHistory = selectedHistoryEntry
       ? history.filter((entry) => entry.outputPath === selectedHistoryEntry.outputPath)
@@ -32,6 +34,7 @@ export function useRegisteredPlayback(
   }, [history, selectedHistoryEntry]);
 
   useEffect(() => {
+    setUnavailableEntry(undefined);
     if (
       !selectedHistoryEntry ||
       historyPlaybackAdmissions[selectedHistoryEntry.outputPath]
@@ -41,7 +44,10 @@ export function useRegisteredPlayback(
     void restoreHistoryPlaybackAdmission(selectedHistoryEntry, {
       signal: controller.signal,
     }).then((restored) => {
-      if (!restored) return;
+      if (!restored) {
+        if (!controller.signal.aborted) setUnavailableEntry(selectedHistoryEntry);
+        return;
+      }
       if (controller.signal.aborted) {
         void releaseRecordingPlaybackPaths([restored.playbackPath]);
         return;
@@ -64,5 +70,6 @@ export function useRegisteredPlayback(
 
   return {
     historyPlaybackAdmissions,
+    playbackUnavailable: Boolean(selectedHistoryEntry && unavailableEntry === selectedHistoryEntry),
   };
 }

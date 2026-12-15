@@ -154,17 +154,8 @@ pub(crate) struct CuratorConnectionLease {
 #[cfg(test)]
 pub(crate) fn transcript_correction_connection_lease_for_test(
 ) -> TranscriptCorrectionConnectionLease {
-    struct NoAccess;
-    impl super::authorization::ServerAccessTokenSource for NoAccess {
-        fn access(&self) -> super::authorization::AccessTokenFuture<'_> {
-            Box::pin(async { Ok(None) })
-        }
-    }
-
-    let authenticated = super::AuthenticatedRequestDispatcher::from_source(
+    let authenticated = super::AuthenticatedRequestDispatcher::unauthenticated(
         client::bounded_client().expect("bounded test client"),
-        Arc::new(NoAccess),
-        super::authorization::AuthenticatedSession::new(),
     );
     let client = transcript_correction::TranscriptCorrectionApiClient::new(
         authenticated,
@@ -180,17 +171,8 @@ pub(crate) fn transcript_correction_connection_lease_for_test(
 
 #[cfg(test)]
 pub(crate) fn librarian_connection_lease_for_test() -> LibrarianConnectionLease {
-    struct NoAccess;
-    impl super::authorization::ServerAccessTokenSource for NoAccess {
-        fn access(&self) -> super::authorization::AccessTokenFuture<'_> {
-            Box::pin(async { Ok(None) })
-        }
-    }
-
-    let authenticated = super::AuthenticatedRequestDispatcher::from_source(
+    let authenticated = super::AuthenticatedRequestDispatcher::unauthenticated(
         client::bounded_client().expect("bounded test client"),
-        Arc::new(NoAccess),
-        super::authorization::AuthenticatedSession::new(),
     );
     let client = librarian::LibrarianApiClient::new(authenticated, "http://127.0.0.1:1")
         .expect("fixed test librarian origin");
@@ -203,17 +185,8 @@ pub(crate) fn librarian_connection_lease_for_test() -> LibrarianConnectionLease 
 
 #[cfg(test)]
 pub(crate) fn analyst_connection_lease_for_test() -> AnalystConnectionLease {
-    struct NoAccess;
-    impl super::authorization::ServerAccessTokenSource for NoAccess {
-        fn access(&self) -> super::authorization::AccessTokenFuture<'_> {
-            Box::pin(async { Ok(None) })
-        }
-    }
-
-    let authenticated = super::AuthenticatedRequestDispatcher::from_source(
+    let authenticated = super::AuthenticatedRequestDispatcher::unauthenticated(
         client::bounded_client().expect("bounded test client"),
-        Arc::new(NoAccess),
-        super::authorization::AuthenticatedSession::new(),
     );
     let client = analyst::AnalystApiClient::new(authenticated, "http://127.0.0.1:1")
         .expect("fixed test analyst origin");
@@ -226,17 +199,8 @@ pub(crate) fn analyst_connection_lease_for_test() -> AnalystConnectionLease {
 
 #[cfg(test)]
 pub(crate) fn coordinator_connection_lease_for_test() -> CoordinatorConnectionLease {
-    struct NoAccess;
-    impl super::authorization::ServerAccessTokenSource for NoAccess {
-        fn access(&self) -> super::authorization::AccessTokenFuture<'_> {
-            Box::pin(async { Ok(None) })
-        }
-    }
-
-    let authenticated = super::AuthenticatedRequestDispatcher::from_source(
+    let authenticated = super::AuthenticatedRequestDispatcher::unauthenticated(
         client::bounded_client().expect("bounded test client"),
-        Arc::new(NoAccess),
-        super::authorization::AuthenticatedSession::new(),
     );
     let client = coordinator::CoordinatorApiClient::new(authenticated, "http://127.0.0.1:1")
         .expect("fixed test coordinator origin");
@@ -249,17 +213,8 @@ pub(crate) fn coordinator_connection_lease_for_test() -> CoordinatorConnectionLe
 
 #[cfg(test)]
 pub(crate) fn auditor_connection_lease_for_test() -> AuditorConnectionLease {
-    struct NoAccess;
-    impl super::authorization::ServerAccessTokenSource for NoAccess {
-        fn access(&self) -> super::authorization::AccessTokenFuture<'_> {
-            Box::pin(async { Ok(None) })
-        }
-    }
-
-    let authenticated = super::AuthenticatedRequestDispatcher::from_source(
+    let authenticated = super::AuthenticatedRequestDispatcher::unauthenticated(
         client::bounded_client().expect("bounded test client"),
-        Arc::new(NoAccess),
-        super::authorization::AuthenticatedSession::new(),
     );
     let client = auditor::AuditorApiClient::new(authenticated, "http://127.0.0.1:1")
         .expect("fixed test auditor origin");
@@ -272,17 +227,8 @@ pub(crate) fn auditor_connection_lease_for_test() -> AuditorConnectionLease {
 
 #[cfg(test)]
 pub(crate) fn student_connection_lease_for_test() -> StudentConnectionLease {
-    struct NoAccess;
-    impl super::authorization::ServerAccessTokenSource for NoAccess {
-        fn access(&self) -> super::authorization::AccessTokenFuture<'_> {
-            Box::pin(async { Ok(None) })
-        }
-    }
-
-    let authenticated = super::AuthenticatedRequestDispatcher::from_source(
+    let authenticated = super::AuthenticatedRequestDispatcher::unauthenticated(
         client::bounded_client().expect("bounded test client"),
-        Arc::new(NoAccess),
-        super::authorization::AuthenticatedSession::new(),
     );
     let client = student::StudentApiClient::new(authenticated, "http://127.0.0.1:1")
         .expect("fixed test student origin");
@@ -295,17 +241,8 @@ pub(crate) fn student_connection_lease_for_test() -> StudentConnectionLease {
 
 #[cfg(test)]
 pub(crate) fn archivist_connection_lease_for_test() -> ArchivistConnectionLease {
-    struct NoAccess;
-    impl super::authorization::ServerAccessTokenSource for NoAccess {
-        fn access(&self) -> super::authorization::AccessTokenFuture<'_> {
-            Box::pin(async { Ok(None) })
-        }
-    }
-
-    let authenticated = super::AuthenticatedRequestDispatcher::from_source(
+    let authenticated = super::AuthenticatedRequestDispatcher::unauthenticated(
         client::bounded_client().expect("bounded test client"),
-        Arc::new(NoAccess),
-        super::authorization::AuthenticatedSession::new(),
     );
     let client = archivist::ArchivistApiClient::new(authenticated, "http://127.0.0.1:1")
         .expect("fixed test archivist origin");
@@ -318,17 +255,8 @@ pub(crate) fn archivist_connection_lease_for_test() -> ArchivistConnectionLease 
 
 #[cfg(test)]
 pub(crate) fn curator_connection_lease_for_test() -> CuratorConnectionLease {
-    struct NoAccess;
-    impl super::authorization::ServerAccessTokenSource for NoAccess {
-        fn access(&self) -> super::authorization::AccessTokenFuture<'_> {
-            Box::pin(async { Ok(None) })
-        }
-    }
-
-    let authenticated = super::AuthenticatedRequestDispatcher::from_source(
+    let authenticated = super::AuthenticatedRequestDispatcher::unauthenticated(
         client::bounded_client().expect("bounded test client"),
-        Arc::new(NoAccess),
-        super::authorization::AuthenticatedSession::new(),
     );
     let client = curator::CuratorApiClient::new(authenticated, "http://127.0.0.1:1")
         .expect("fixed test curator origin");

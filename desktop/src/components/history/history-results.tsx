@@ -1,10 +1,12 @@
 import { Copy } from "@phosphor-icons/react/Copy";
-import type { MouseEvent } from "react";
+import { memo } from "react";
 
+import type { HistorySearchPassage } from "@/components/history/history-search";
 import { HistoryActionMenu } from "@/components/history/history-action-menu";
 import type { HistoryEntryActions } from "@/components/history/history-panel-contract";
 import { HistoryEntryPreview } from "@/components/panels/history-entry-preview";
 import { Button } from "@/components/ui/button";
+import { Kbd } from "@/components/ui/kbd";
 import {
   Table,
   TableBody,
@@ -26,34 +28,36 @@ import type { TranscriptHistoryEntry } from "@/history-model";
 import type { HistoryDayGroup } from "@/lib/display-format";
 import { cn } from "@/lib/utils";
 
-function HistoryEntryRow({
+const HistoryEntryRow = memo(function HistoryEntryRow({
   actions,
   entry,
+  captureTitle,
   time,
   loadPreviewText,
   previewText,
   onSelect,
-  selectedOutputPath,
+  selected,
+  passage,
 }: {
   actions: HistoryEntryActions;
   entry: TranscriptHistoryEntry;
+  captureTitle?: string;
   time: string;
   loadPreviewText: (entry: TranscriptHistoryEntry) => Promise<string>;
   previewText?: string;
-  onSelect: (entry: TranscriptHistoryEntry, origin?: DOMRect) => void;
-  selectedOutputPath?: string;
+  onSelect: (entry: TranscriptHistoryEntry) => void;
+  selected: boolean;
+  passage?: HistorySearchPassage;
 }) {
-  const selected = entry.outputPath === selectedOutputPath;
+  const name = captureTitle ?? entry.name;
   const recoverable = isRecoverableTranscriptHistoryEntry(entry);
   const hideOnly = isUntrustedNativeLiveTranscriptHistoryEntry(entry);
   const audioOnly = isAudioOnlySavedRecording(entry);
   const recoveredAudio = isRecoveredAudioRecording(entry);
   const selectable = !recoverable && !hideOnly && !audioOnly;
 
-  function selectEntry(event: MouseEvent<HTMLElement>) {
-    if (!selectable) return;
-    const row = event.currentTarget.closest("[data-history-entry-row]");
-    onSelect(entry, row?.getBoundingClientRect());
+  function selectEntry() {
+    onSelect(entry);
   }
 
   return (
@@ -66,40 +70,35 @@ function HistoryEntryRow({
       data-history-entry-row
     >
       <TableCell
+        colSpan={captureTitle ? 2 : 1}
         className={cn(
-          "w-24 align-top text-xs tabular-nums text-muted-foreground",
-          selectable && "cursor-pointer",
-        )}
-        onClick={selectable ? selectEntry : undefined}
-      >
-        {time}
-      </TableCell>
-      <TableCell
-        className={cn(
-          "max-w-0 whitespace-normal align-top",
+          "max-w-0 py-3 whitespace-normal align-top",
           selectable && "cursor-pointer",
         )}
         onClick={selectable ? selectEntry : undefined}
       >
         <div className="flex min-w-0 items-start gap-2">
           {audioOnly ? (
-            <button aria-label={`${recoveredAudio ? "Open recovered recording" : "Open recording"} ${entry.name}`} className="min-w-0 text-left" onClick={() => actions.onOpen(entry)} type="button">
-              <span className="block truncate font-medium">{entry.name}</span>
+            <button aria-label={`${recoveredAudio ? "Open recovered recording" : "Open recording"} ${name}`} className="min-w-0 text-left" data-history-result onClick={() => actions.onOpen(entry)} type="button">
+              <span className={captureTitle ? "block wrap-anywhere font-medium" : "block truncate font-medium"}>{name}</span>
               <span className="text-xs text-muted-foreground">{recoveredAudio ? "Recovered partial audio" : "Saved audio"}</span>
             </button>
           ) : recoverable ? (
             <div className="min-w-0">
-              <span className="block truncate font-medium">{entry.name}</span>
+              <span className={captureTitle ? "block wrap-anywhere font-medium" : "block truncate font-medium"}>{name}</span>
               <span className="text-xs text-muted-foreground">Partial recording</span>
             </div>
           ) : hideOnly ? (
-            <span className="truncate text-sm text-muted-foreground">{entry.name}</span>
+            <span className="truncate text-sm text-muted-foreground">{name}</span>
           ) : (
             <HistoryEntryPreview
+              name={name}
+              wrapTitle={Boolean(captureTitle)}
               entry={entry}
               onLoadPreviewText={loadPreviewText}
               previewText={previewText}
-              onReview={(origin) => onSelect(entry, origin)}
+              onReview={selectEntry}
+              passage={passage}
             />
           )}
         </div>
@@ -107,13 +106,19 @@ function HistoryEntryRow({
           <p className="mt-1 text-xs text-muted-foreground">{entry.warning}</p>
         ) : null}
       </TableCell>
-      <TableCell className="w-[4.5rem] align-top text-right">
+      {!captureTitle && <TableCell
+        className={cn("w-px py-3.5 text-right align-top text-xs tabular-nums text-muted-foreground @max-sm/library:hidden", selectable && "cursor-pointer")}
+        onClick={selectable ? selectEntry : undefined}
+      >
+        <span className="recording-time">{time}</span>
+      </TableCell>}
+      <TableCell className="w-px py-2 align-top text-right">
         <div className="flex items-center justify-end gap-0.5">
           {selectable ? (
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
-                  aria-label={`Copy transcript for ${entry.name}`}
+                  aria-label={`Copy transcript for ${name}`}
                   onClick={(event) => {
                     event.stopPropagation();
                     actions.onCopy(entry);
@@ -129,14 +134,17 @@ function HistoryEntryRow({
               <TooltipContent>Copy</TooltipContent>
             </Tooltip>
           ) : null}
-          <HistoryActionMenu actions={actions} entry={entry} />
+          <HistoryActionMenu actions={actions} entry={entry} isPrimaryAction={!selectable && !audioOnly} name={name} />
         </div>
+        {!captureTitle && <span className="recording-time mt-1 hidden text-xs text-muted-foreground @max-sm/library:block">{time}</span>}
       </TableCell>
     </TableRow>
   );
-}
+});
 
 export function HistoryResults({
+  browseHintId,
+  captureTitles,
   actions,
   groups,
   hiddenCount,
@@ -148,9 +156,12 @@ export function HistoryResults({
   onSelect,
   onShowOlder,
   selectedOutputPath,
+  matchedPassages,
   unavailablePreviewPaths,
 }: {
+  browseHintId?: string;
   actions: HistoryEntryActions;
+  captureTitles: ReadonlyMap<string, string>;
   groups: HistoryDayGroup<TranscriptHistoryEntry>[];
   hiddenCount: number;
   indexingBodies: boolean;
@@ -158,13 +169,14 @@ export function HistoryResults({
   previewTextByPath: Readonly<Record<string, string>>;
   nextLimit: number;
   onRetrySearch: () => void;
-  onSelect: (entry: TranscriptHistoryEntry, origin?: DOMRect) => void;
+  onSelect: (entry: TranscriptHistoryEntry) => void;
   onShowOlder: (nextLimit: number) => void;
   selectedOutputPath?: string;
+  matchedPassages: ReadonlyMap<string, HistorySearchPassage>;
   unavailablePreviewPaths: ReadonlySet<string>;
 }) {
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       {indexingBodies || unavailablePreviewPaths.size > 0 ? (
         <div
           aria-live="polite"
@@ -183,23 +195,32 @@ export function HistoryResults({
           ) : null}
         </div>
       ) : null}
-      {groups.map((group) => (
+      {groups.map((group, index) => (
         <section key={group.key}>
-          <h3 className="mb-1 rounded-lg bg-muted px-3 py-2 text-sm font-semibold text-foreground">
-            {group.label}
-          </h3>
+          <div className="flex items-center gap-2 px-2 pb-1 text-xs text-muted-foreground">
+            <h3 className="flex grow items-center gap-3 font-semibold after:h-px after:grow after:bg-border">{group.label}</h3>
+            {index === 0 && browseHintId && (
+              <span id={browseHintId} className="inline-flex items-center gap-1">
+                <Kbd aria-hidden="true">↓</Kbd>
+                <span aria-hidden="true">Browse</span>
+                <span className="sr-only">Press Down arrow in the search field to browse matching recordings.</span>
+              </span>
+            )}
+          </div>
           <Table>
             <TableBody>
               {group.rows.map(({ entry, time }) => (
                 <HistoryEntryRow
                   actions={actions}
+                  captureTitle={captureTitles.get(entry.outputPath)}
                   entry={entry}
                   key={entry.outputPath}
                   time={time}
                   loadPreviewText={loadPreviewText}
                   previewText={previewTextByPath[entry.outputPath]}
                   onSelect={onSelect}
-                  selectedOutputPath={selectedOutputPath}
+                  selected={entry.outputPath === selectedOutputPath}
+                  passage={matchedPassages.get(entry.outputPath)}
                 />
               ))}
             </TableBody>

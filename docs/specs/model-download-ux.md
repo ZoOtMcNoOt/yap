@@ -75,9 +75,9 @@ Settings should show one compact model section:
 | `downloading` | Cancel | Open folder | `Downloading 42%` with the transfer rate in Mbps |
 | `verifying` | None | Open folder | `Verifying files` |
 | `ready` | Reinstall | Verify, Disable, Remove, Open folder | `Ready` |
-| `corrupted` | Repair | Remove, Open folder | `Files failed verification.` |
+| `corrupted` | Repair | Remove, Open folder | `Files failed verification.` Explain that Repair may download replacements and dictation works offline once ready. |
 | `disabled` | Enable | Remove, Open folder | `Disabled` |
-| `error` | Retry | Remove, Open folder | Last actionable error. |
+| `error` | Retry | Remove, Open folder | Show the recovery action for a failed attempt beside the model. Use the native error code to choose a safe explanation. |
 
 Use existing UI primitives. Do not add a package. Destructive removal uses the existing alert dialog component.
 

@@ -1,6 +1,7 @@
 //! Explicit export of current, permission-checked noncanonical evidence.
 
 use crate::file_actions::export::{export_destination, export_permit, ExportKind};
+use crate::native_file_dialog::{choose_local_file, Action};
 use crate::server_connector::{
     knowledge_connections::{
         ConnectionsClient, ConnectionsError, ConnectionsRequest, ConnectionsResponse,
@@ -10,7 +11,6 @@ use crate::server_connector::{
 use serde::Serialize;
 use std::time::Duration;
 use tauri::Manager;
-use tauri_plugin_dialog::DialogExt;
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "status", rename_all = "camelCase")]
@@ -106,14 +106,16 @@ pub(crate) async fn export_connection_review_package(
     tauri::async_runtime::spawn_blocking(move || {
         let _request_permit = request_permit;
         let _file_permit = file_permit;
-        let selected = app
-            .dialog()
-            .file()
-            .set_parent(&window)
-            .set_title("Export connection review — choose a new file")
-            .set_file_name(format!("connection-review-{}.json", &proposal_id[..12]))
-            .add_filter("Connection review package", &["json"])
-            .blocking_save_file();
+        let selected = choose_local_file(
+            &window,
+            Action::Save {
+                filename: &format!("connection-review-{}.json", &proposal_id[..12]),
+            },
+            "Export connection review — choose a new file",
+            "Connection review package",
+            "json",
+        )
+        .map_err(|_| ConnectionsError::new("destination", true))?;
         let receipt = |result| ReviewExportReceipt {
             authority_revision: revision.clone(),
             proposal_id: proposal_id.clone(),
@@ -123,9 +125,6 @@ pub(crate) async fn export_connection_review_package(
         let Some(selected) = selected else {
             return Ok(receipt(ReviewExport::Cancelled));
         };
-        let selected = selected
-            .into_path()
-            .map_err(|_| ConnectionsError::new("destination", true))?;
         let destination = export_destination(
             &selected,
             &crate::paths::app_data_dir(),

@@ -2,9 +2,11 @@ import type { Page } from "@playwright/test";
 
 export async function installQueuedServerBridge(
   page: Page,
-  serverState: "disabled" | "not_set" | "offline",
+  serverState: "disabled" | "not_set" | "offline" | "retrying" | "ready" | "access_denied" | "sign_in_required",
   options: {
     configuredServerUrl?: string;
+    batchJobs?: boolean;
+    localLanguages?: string[];
     fallbackVerifyFails?: boolean;
     localModelStatus?: "missing" | "ready";
     localServerOffer?: boolean;
@@ -13,6 +15,7 @@ export async function installQueuedServerBridge(
     primaryLanguageCheckFails?: boolean;
     suggestedLanguage?: string;
     connectionRecovery?: "delayed" | "retry";
+    retryAtMs?: number;
     serverRefreshNeverSettles?: boolean;
     rejectedImport?: boolean;
   } = {},
@@ -20,6 +23,8 @@ export async function installQueuedServerBridge(
   await page.addInitScript(
     ({
       configuredServerUrl,
+      batchJobs,
+      localLanguages,
       fallbackVerifyFails,
       localModelStatus,
       state,
@@ -29,6 +34,7 @@ export async function installQueuedServerBridge(
       primaryLanguageCheckFails,
       suggestedLanguage,
       connectionRecovery,
+      retryAtMs,
       serverRefreshNeverSettles,
       rejectedImport,
     }) => {
@@ -39,6 +45,7 @@ export async function installQueuedServerBridge(
       const shortcutCalls: Array<{ args: unknown; command: string }> = [];
       let localServerAvailable = localServerOffer;
       const health = Promise.withResolvers<void>();
+      let languageCheck: PromiseWithResolvers<void> | undefined;
       let serverAvailable = false;
       Object.assign(globalThis, {
         __queuedServerBoundaryTest: {
@@ -52,7 +59,10 @@ export async function installQueuedServerBridge(
           setLocalServerAvailable: (available: boolean) => {
             localServerAvailable = available;
           },
-          setLanguageCheckFails: (fails: boolean) => {
+          holdLanguageCheck() { languageCheck = Promise.withResolvers<void>(); },
+          finishLanguageCheck(fails: boolean) {
+            languageCheck?.resolve();
+            languageCheck = undefined;
             primaryLanguageCheckFails = fails;
           },
           shortcutCalls,
@@ -63,8 +73,8 @@ export async function installQueuedServerBridge(
       let serverSnapshot = {
         apiVersion: null as string | null,
         capabilities: {
-          batchJobs: false,
-          jobStatus: false,
+          batchJobs,
+          jobStatus: batchJobs,
           liveStreaming: false,
           transcriptCorrection: false,
           archivistIngestions: false,
@@ -79,15 +89,15 @@ export async function installQueuedServerBridge(
         authorityRevision: String(authorityRevision),
         checkedAtMs: state === "offline" ? 1 : null,
         errorCode: state === "offline" ? "CONNECTION_FAILED" : null,
-        retryAtMs: null,
+        retryAtMs: retryAtMs ?? null,
         state: state as string,
       };
       let serverSettingsState = {
         authentication: null,
         baseUrl:
           configuredServerUrl ??
-          (state === "offline" ? "https://server.example" : null),
-        enabled: state === "offline",
+          (state === "disabled" || state === "not_set" ? null : "https://server.example"),
+        enabled: state !== "disabled" && state !== "not_set",
         schemaVersion: 2,
       };
       const queuedJob = {
@@ -141,7 +151,7 @@ export async function installQueuedServerBridge(
       // only path to a confirmed language is the local dictation catalog.
       let primaryLanguageStatus = primaryLanguageUnconfirmed
         ? {
-            capabilityCatalog: null,
+            capabilityCatalog: state === "ready" ? languageCatalog : null,
             confirmedLanguageAvailable: null,
             confirmedLanguageBcp47: null,
             lastKnownCapabilities: null,
@@ -221,11 +231,12 @@ export async function installQueuedServerBridge(
               throw new Error("simulated local verification failure");
             }
             if (command === "primary_language_status") {
+              if (languageCheck) await languageCheck.promise;
               if (primaryLanguageCheckFails) {
                 throw new Error("Language settings could not be read.");
               }
-              if (connectionRecovery && serverSnapshot.state !== "ready") {
-                return { ...primaryLanguageStatus, capabilityCatalog: null };
+              if (connectionRecovery) {
+                return { ...primaryLanguageStatus, capabilityCatalog: serverSnapshot.state === "ready" ? languageCatalog : null };
               }
               return primaryLanguageStatus;
             }
@@ -257,14 +268,14 @@ export async function installQueuedServerBridge(
               return primaryLanguageStatus;
             }
             if (command === "local_dictation_languages") {
-              return ["en-US", "en-GB", "de-DE", "fr-FR", "es-ES"];
+              return localLanguages;
             }
             if (command === "live_language_routing_status")
               return liveLanguageRoutingStatus;
             if (command === "refresh_server_connection" && connectionRecovery) {
               if (connectionRecovery === "delayed") await health.promise;
               if (!serverAvailable) return serverSnapshot;
-              serverSnapshot = { ...serverSnapshot, state: "ready", errorCode: null,
+              serverSnapshot = { ...serverSnapshot, state: "ready", errorCode: null, retryAtMs: null,
                 capabilities: { ...serverSnapshot.capabilities, batchJobs: true, jobStatus: true } };
             }
             if (
@@ -386,6 +397,8 @@ export async function installQueuedServerBridge(
     },
     {
       configuredServerUrl: options.configuredServerUrl,
+      batchJobs: options.batchJobs ?? serverState === "ready",
+      localLanguages: options.localLanguages ?? ["en-US", "en-GB", "de-DE", "fr-FR", "es-ES"],
       fallbackVerifyFails: options.fallbackVerifyFails ?? false,
       localModelStatus: options.localModelStatus ?? "ready",
       localServerOffer: options.localServerOffer ?? false,
@@ -395,6 +408,7 @@ export async function installQueuedServerBridge(
       primaryLanguageCheckFails: options.primaryLanguageCheckFails ?? false,
       suggestedLanguage: options.suggestedLanguage ?? "en-US",
       connectionRecovery: options.connectionRecovery,
+      retryAtMs: options.retryAtMs,
       rejectedImport: options.rejectedImport,
       serverRefreshNeverSettles: options.serverRefreshNeverSettles ?? false,
       state: serverState,

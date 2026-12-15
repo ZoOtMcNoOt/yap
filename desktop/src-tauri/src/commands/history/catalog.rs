@@ -7,7 +7,7 @@ use crate::{
 
 use super::{
     HistoryCatalog, HistoryCatalogSession, HistoryOrigin, NativeHistoryIdentity,
-    MAX_HISTORY_SESSIONS, RECOVERY_WINDOW_MS,
+    MAX_HISTORY_SESSIONS,
 };
 
 pub(super) fn resolve_current_native_identity(
@@ -62,7 +62,7 @@ pub(super) fn collect_history_catalog(
                 .unwrap_or_else(|| session.name.clone());
             HistoryCatalogSession {
                 capture_commit_path: None,
-                created_at_ms: session.expires_at_ms.saturating_sub(RECOVERY_WINDOW_MS),
+                created_at_ms: session.artifact_time_ms.unwrap_or(0),
                 name: session.name,
                 origin: HistoryOrigin::Live,
                 recording_id: None,

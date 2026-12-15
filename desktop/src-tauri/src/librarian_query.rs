@@ -266,7 +266,7 @@ pub(crate) async fn start_librarian_query(
 ) -> Result<LibrarianQueryJobView, String> {
     crate::authorization::ensure_main(&window)?;
     let request = LibrarianRequest::new(search_text, maximum_results, expected_generation_sha256)
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.user_message())?;
     let lease = connector.librarian_connection_lease()?.ok_or_else(|| {
         "Knowledge queries require a connected organization server with Librarian enabled."
             .to_string()
@@ -277,7 +277,7 @@ pub(crate) async fn start_librarian_query(
         .client()
         .submit(&request)
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.user_message())?;
     let request_id = view.request_id.clone();
     let commit = connector
         .with_current_librarian_lease(&lease, || submission.commit(request, lease.clone(), view))
@@ -312,7 +312,7 @@ pub(crate) async fn librarian_query_status(
         .client()
         .status(&request_id)
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.user_message())?;
     connector.with_current_librarian_lease(&owned.lease, || owner.update(&owned, view))?
 }
 
@@ -330,7 +330,7 @@ pub(crate) async fn cancel_librarian_query(
         .client()
         .cancel(&request_id)
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.user_message())?;
     connector.with_current_librarian_lease(&owned.lease, || owner.update(&owned, view))?
 }
 

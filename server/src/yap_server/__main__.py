@@ -385,6 +385,7 @@ def main() -> None:
         serve(
             settings,
             request_authenticator=request_authenticator,
+            purpose_authorization=authorization_runtime.purpose_authorization,
             knowledge_connections_service=knowledge_connections_service,
             knowledge_publication_service=knowledge_publication_service,
             terminology_service=terminology_service,

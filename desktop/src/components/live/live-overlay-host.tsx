@@ -20,6 +20,7 @@ const previewEventName = "yap-live-overlay-preview";
 const previewLiveView: LiveOverlayView = {
   captureMode: "pushToTalk",
   hasFinalText: false,
+  revealed: false,
   status: "idle",
   visibility: "enabled",
 };
@@ -80,7 +81,7 @@ export function LiveOverlayHost() {
 
   return (
     <LiveOverlay
-      onOpenScratch={() => void showMainWorkspace("home")}
+      onOpenHome={noticeId => showMainWorkspace("home", noticeId)}
       onOpenTransform={() => void showMainWorkspace("correct")}
       onRetry={() => void startToggleSession(previewMode, setView)}
       onStart={() => {
@@ -103,6 +104,8 @@ function startToggleSession(previewMode: boolean, setView: Dispatch<SetStateActi
     setView((current) => ({
       ...current,
       activeCaptureMode: "toggle",
+      delivery: null,
+      error: null,
       level: 0.56,
       status: "listening",
     }));
@@ -122,6 +125,7 @@ function previewLiveViewFromSearch(): LiveOverlayView {
     activeCaptureMode: oneOf(params.get("activeCaptureMode"), liveCaptureModes),
     error: params.get("error") ?? undefined,
     hasFinalText: params.get("hasFinalText") === "true",
+    revealed: false,
     level: numberParam(params.get("level")),
     status: oneOf(params.get("status"), liveStatuses) ?? previewLiveView.status,
     visibility: oneOf(params.get("visibility"), liveVisibilities) ?? previewLiveView.visibility,

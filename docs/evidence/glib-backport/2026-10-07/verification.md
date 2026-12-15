@@ -45,3 +45,9 @@ These checks do not qualify Linux production builds. GitHub security alert
 lists returned Forbidden; authenticated browser inspection is unavailable
 in this session. CodeQL analysis success does not establish that its alert
 list is empty. Actual GitHub alert closure remains unverified.
+
+## Tauri 2.13 compatibility check, December 2
+
+The installer rejected the proposed JavaScript API 2.13.0 alongside Rust Tauri 2.12.7 on Windows, macOS and Linux. Updating Rust Tauri to 2.13.0 in a disposable checkout first conflicted with Yap’s direct Linux GTK 0.18 requirement. Updating both `gtk` and `gdkx11` to 0.19 then exposed the WebDriver plugin’s GTK 0.18 requirement. Cargo rejects the two `gtk-sys` versions because both link the same native `gtk-3` library. The released WebDriver 1.5.1 and 2.0.0-next.0 manifests still require the older stack. [Proposed update and installer checks](https://github.com/ZoOtMcNoOt/yap/pull/320) · [Tauri release](https://github.com/tauri-apps/tauri/releases/tag/tauri-v2.13.0) · [WebDriver manifest](https://github.com/webdriverio/desktop-mobile/blob/664a90a1eedd9a706b3964cff3a78ba1aa2b7484/packages/tauri-plugin-webdriver/Cargo.toml) · [Upstream compatibility issue](https://github.com/webdriverio/desktop-mobile/issues/1182)
+
+When a compatible plugin is available, resolve the whole locked desktop graph, confirm the upstream GLib iterator repair with the regression above, regenerate the shipped inventory and notices, and exercise the three stock installers and native WebDriver. Until then the qualified GLib backport remains part of the supported desktop build.

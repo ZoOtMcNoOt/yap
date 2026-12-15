@@ -125,26 +125,41 @@ for the shared-system refresh and the remaining native/Wispr research boundaries
 
 ## Colors
 
-The palette uses cool neutral surfaces and purple actions. Mint belongs to voice
-activity; glass belongs to compact floating controls. Reading surfaces stay opaque.
+The desktop follows the system color preference. Reading and source-detail
+surfaces are opaque. Purple identifies actions, selected passages and keyboard
+focus. Mint identifies voice activity. The floating Find toolbar and dictation
+island can use glass. Reduced transparency gives both an opaque surface, and
+reduced motion stops their transitions.
 
-- **Ink (`#20242C`):** Primary text, transcript text, and important labels.
-- **Canvas (`#EEF0F4`):** App background. It should feel soft without turning
-  into a decorative landing page.
-- **Surface (`#FCFCFE`):** Primary panels, cards, transcript editor, and sheets.
-- **Primary Purple (`#5143A0`):** Main actions, selected tasks, and focus.
-- **Accent Lavender (`#E9E5F7`):** Review affordances and occasional emphasis;
-  never compete with the primary action.
-- **Warning and Danger:** Reserved for setup, auth, or failed transcription.
+| Role | Light | Dark |
+| --- | --- | --- |
+| Workspace canvas | `#EEF0F4` | `#141820` |
+| Transcript and source card | `#FCFCFE` | `#20252F` |
+| Popup and notification | `#FFFFFF` | `#292F3B` |
+| Text and secondary text | `#20242C` / `#626977` | `#E9EAF1` / `#ADB6C6` |
+| Primary action fill and text | `#5143A0` / `#FFFFFF` | `#C2B3FF` / `#211737` |
+| Find match fill and text | `#E9E5F7` / `#443687` | `#3C3455` / `#E5DBFF` |
+| Keyboard focus | `#5143A0` | `#E5DBFF` |
+| Failure text and destructive fill | `#B91C1C` | `#FFACAE` |
 
-The [original speech-and-wave mark](desktop/public/yap-mark.svg) is the canonical
-logo source. Desktop installer and browser icons are rasterized from it with the
-locked Tauri CLI; see [icon regeneration](desktop/src-tauri/icons/README.md).
+Rendered transcript text measured 15.18:1 in light and 12.80:1 in dark. The
+Find match text measured 8.01:1 and 8.77:1. Filled destructive actions use
+white text in light and deep red `#2C1017` in dark. Use the solid focus token
+on destructive confirmations. Dark text selection uses the primary fill at
+98% opacity so WebKit preserves its contrast against selected text. [Appearance comparison](docs/evidence/design-refresh/2026-12-02/product-flows.md#system-appearance-for-reading)
+
+The new Yap mark has two voice contours that settle into lines of type. The
+violet launcher tile uses white and mint. The macOS menu bar uses the same
+silhouette as a monochrome template. On the first-run screen, a folded audio
+file and a microphone distinguish importing a recording and dictating locally.
+Each icon has an accompanying action label. [Vector master](desktop/public/yap-mark.svg) · [Icon regeneration](desktop/src-tauri/icons/README.md)
 
 ## Typography
 
-Use the system sans-serif stack for the app shell and operational UI. Inter is
-used when installed; Yap does not fetch a font at runtime. A serif display treatment is
+Use the system sans-serif stack for the shell and transcript body. Inter is
+used when installed. Recording titles use the bundled Katagami Sans 1.9.1
+with system glyph fallbacks. Library times use locally available Berkeley Mono
+or the system monospace face. All typography works offline. A serif display treatment is
 allowed only for the large drop hero headline, where it gives the product a
 friendlier editorial moment without spreading into controls or dense surfaces.
 
@@ -181,11 +196,9 @@ The primary layout is a clear workbench with one obvious action at a time.
   draft; conflicts show the latest saved term before an explicit resolution.
   Delete uses confirmation; closing or switching Settings does not resubmit work.
 
-Use an 8px rhythm. The Tauri window enforces a minimum of 1122×740 (default
-1122×760; see `desktop/src-tauri/tauri.conf.json`). Layout targets that floor.
-Responsive single-column at mobile widths (e.g. 360px) is not a current target
-unless `minWidth` is lowered later. Nothing in the main flow should require
-horizontal scrolling at the enforced minimum size.
+Use an 8px rhythm. The desktop window opens at 960 × 700 and supports resizing
+to 640 × 480. Keep task actions visible or vertically reachable at that minimum.
+Reading, search and setup should fit without horizontal scrolling. [Window configuration](desktop/src-tauri/tauri.conf.json)
 
 ## Motion & Stability
 
@@ -234,9 +247,10 @@ Do not mix sharp and heavily rounded components in the same view.
 
 **Drop Zone**
 
-The drop zone is the first-run hero. It should include a clear icon, one direct
-heading, supported formats in small text, and a privacy/local badge. During drag,
-the whole surface should visibly respond.
+First run asks for a language, then offers recording import, on-device dictation
+and the recording library. Put the action for each task beside its requirements.
+The drop zone belongs to Transcribe. Explain the configured recording route
+beside the picker and visibly respond when a file is dragged onto it.
 
 **File Cards**
 
@@ -267,7 +281,7 @@ details behind disclosure unless an error requires them.
 - Do make the transcript or next user action the visual center.
 - Do say "Private on this device" or "Org server" instead of exposing
   implementation details.
-- Do keep the app usable at the Tauri minimum size (1122×740) with no overlapping controls.
+- Do check keyboard focus and overlapping controls at the 640 × 480 desktop minimum.
 - Do use icons for actions like remove, reveal, copy, settings, and export.
 - Don't lead with model IDs, Python paths, auth mechanisms, or RTX jargon.
 - Don't make the app look like a dashboard when it is a file-to-transcript tool.

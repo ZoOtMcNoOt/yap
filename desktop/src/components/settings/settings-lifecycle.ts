@@ -133,7 +133,7 @@ export function projectFallbackLifecycle(
   switch (fallbackModel.status) {
     case "missing":
       return {
-        detail: "Local fallback is not installed.",
+        detail: "Local dictation does not require a server or account.",
         primaryAction: createAction("install", installDisabled),
         secondaryActions: secondaryActions("missing"),
         value: "Not installed",
@@ -147,20 +147,19 @@ export function projectFallbackLifecycle(
       };
     case "verifying":
       return {
-        detail: "Verifying files.",
         secondaryActions: secondaryActions("verifying"),
         value: "Verifying files",
       };
     case "ready":
       return {
-        detail: "Ready.",
+        detail: "Local dictation does not require a server or account.",
         primaryAction: createAction("reinstall", installDisabled),
         secondaryActions: secondaryActions("ready"),
         value: "Ready",
       };
     case "corrupted":
       return {
-        detail: "Files failed verification.",
+        detail: "Repair may download replacement files. Once repaired, dictation works offline.",
         primaryAction: createAction("repair", installDisabled),
         secondaryActions: secondaryActions("corrupted"),
         value: "Files failed verification.",
@@ -174,7 +173,7 @@ export function projectFallbackLifecycle(
       };
     case "error":
       return {
-        detail: fallbackModel.message ?? "Local fallback needs attention.",
+        detail: "Retry may download model files. Once ready, dictation works offline.",
         primaryAction: createAction("retry", installDisabled),
         secondaryActions: secondaryActions("error"),
         value: "Needs attention",

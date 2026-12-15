@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
+use crate::native_file_dialog::{choose_local_file, Action};
 use serde::Serialize;
-use tauri_plugin_dialog::DialogExt;
 
 use super::TranscriptExportError;
 use crate::transcript_correction::{
@@ -28,7 +28,6 @@ pub(crate) enum AcceptedCorrectionExport {
 
 #[tauri::command]
 pub(crate) async fn export_accepted_transcript_correction(
-    app: tauri::AppHandle,
     window: tauri::WebviewWindow,
     output_path: String,
     revision: u64,
@@ -50,20 +49,19 @@ pub(crate) async fn export_accepted_transcript_correction(
             &accepted_revision_sha256,
         )
         .map_err(TranscriptExportError::source)?;
-        let selected = app
-            .dialog()
-            .file()
-            .set_parent(&window)
-            .set_title("Export saved correction — choose a new file")
-            .set_file_name(format!("transcript-corrected-r{revision}.txt"))
-            .add_filter("UTF-8 corrected transcript text", &["txt"])
-            .blocking_save_file();
+        let selected = choose_local_file(
+            &window,
+            Action::Save {
+                filename: &format!("transcript-corrected-r{revision}.txt"),
+            },
+            "Export saved correction — choose a new file",
+            "UTF-8 corrected transcript text",
+            "txt",
+        )
+        .map_err(|_| "Choose a local destination for the saved correction.".to_string())?;
         let Some(selected) = selected else {
             return Ok(AcceptedCorrectionExport::Cancelled);
         };
-        let selected = selected
-            .into_path()
-            .map_err(|_| "Choose a local destination for the saved correction.".to_string())?;
         export_selected_accepted_correction(
             &accepted,
             &selected,

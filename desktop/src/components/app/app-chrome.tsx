@@ -35,7 +35,7 @@ export function AppChrome() {
         </Button>
         <Button
           aria-label="Close"
-          className="h-full w-11 rounded-none text-muted-foreground hover:bg-destructive hover:text-white active:scale-100"
+          className="h-full w-11 rounded-none text-muted-foreground hover:bg-destructive hover:text-destructive-foreground active:scale-100"
           onClick={() => void runWindowAction("close")}
           size="icon"
           type="button"

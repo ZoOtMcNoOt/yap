@@ -21,7 +21,7 @@ use windows::Win32::Foundation::HANDLE;
 #[cfg(windows)]
 use windows::Win32::Storage::FileSystem::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION};
 
-use crate::audio::coordinator::{BoundedReceiver, BoundedSink, SinkDegradeResult};
+use crate::audio::coordinator::{BoundedReceiver, BoundedSink, SinkDegradeResult, SinkDropCount};
 use crate::audio::frame::{AudioGap, GapCause, PreparedFrame, TrackConfigurationRevision};
 use crate::audio::preprocess::f32_to_i16_le_bytes;
 use crate::audio::session::{
@@ -121,12 +121,11 @@ pub(crate) use publication_io::{publish_no_replace, remove_owned_staging};
 
 mod journal_io;
 
-pub(crate) use journal_io::parse_journal_for_session;
 #[cfg(test)]
 use journal_io::{parse_journal_append_log, read_journal_snapshot};
+pub(crate) use journal_io::{parse_journal_for_session, write_wav_header};
 use journal_io::{
     read_journal_append_log, serialize_journal_record, write_journal_record, write_json_file_open,
-    write_wav_header,
 };
 
 mod integrity;
@@ -142,8 +141,9 @@ mod scan;
 
 pub use scan::scan_recordings;
 pub(crate) use scan::{
-    is_regular_artifact, open_regular_artifact, read_recovered_partial_capture,
-    recover_partial_wav_with_identity, recoverable_complete_sidecar_is_owned,
+    is_regular_artifact, open_regular_artifact, read_committed_capture,
+    read_recovered_partial_capture, recover_partial_wav_with_identity,
+    recoverable_complete_sidecar_is_owned,
 };
 
 mod artifact_admission;

@@ -195,6 +195,8 @@ class NemotronNemoClient:
                     raise ProviderCapacityUnavailable(
                         "resident Nemotron NeMo admission is full"
                     )
+                if status == 503 and payload == {"error": "runtime-unavailable"}:
+                    raise ProviderServiceUnavailable("resident Nemotron NeMo is unavailable")
                 if status != 200 or not isinstance(payload, dict):
                     raise WorkerExecutionError(
                         "resident Nemotron NeMo transcription failed"
@@ -280,6 +282,7 @@ class NemotronNemoClient:
                 error,
                 (
                     ProviderCapacityUnavailable,
+                    ProviderServiceUnavailable,
                     WorkerCancellationAcknowledged,
                     WorkerContainmentError,
                 ),

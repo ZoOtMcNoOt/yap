@@ -491,6 +491,13 @@ class NemotronNemoServiceTests(unittest.TestCase):
                     shutdown=threading.Event(),
                 )
                 self.assertEqual(result, {"schemaVersion": 1, "jobId": "job-1"})
+                application.request_shutdown()
+                with self.assertRaises(ProviderServiceUnavailable):
+                    client.transcribe(
+                        request,
+                        cancellation=threading.Event(),
+                        shutdown=threading.Event(),
+                    )
                 self.assertEqual(len(engine.requests), 1)
             finally:
                 client.close()

@@ -38,6 +38,45 @@ fn canonical_transcript_read_and_preview_consume_the_validated_handle() {
 }
 
 #[test]
+fn transcript_reads_require_the_selected_sessions_own_intact_capture() {
+    let dir = temp_test_dir("selected-capture");
+    // Older sessions can have valid IDs outside the current writer's generated format.
+    let session = SessionId::new("Meeting_42").unwrap();
+    let mut recording = StreamingRecording::create(&dir, session.clone()).unwrap();
+    recording.append_pcm16(&[1, 2]).unwrap();
+    crate::live::recordings::save_finalized_capture_to_dir_for_test(
+        &dir,
+        "selected recording",
+        recording.finalize().unwrap(),
+    )
+    .unwrap();
+    let transcript = dir.join("live-Meeting_42.txt").display().to_string();
+    let preview = || read_text_preview_at_from_dir(transcript.clone(), 8, &dir);
+    let read = || read_text_file_at_from_dir(transcript.clone(), &dir);
+    let commit = dir.join("live-Meeting_42.commit.json");
+    let misplaced = dir.join("live-other.commit.json");
+
+    std::fs::rename(&commit, &misplaced).unwrap();
+    assert!(preview().is_err());
+    assert!(read().is_err());
+    let catalog = crate::audio::recording::scan_recordings(&dir).unwrap();
+    assert!(catalog.complete.is_empty());
+    assert_eq!(catalog.damaged[0].session_id.as_str(), "other");
+
+    std::fs::rename(&misplaced, &commit).unwrap();
+    assert_eq!(preview().unwrap(), "selected");
+    assert_eq!(read().unwrap(), "selected recording\n");
+
+    let audio = dir.join("live-Meeting_42.wav");
+    let mut bytes = std::fs::read(&audio).unwrap();
+    *bytes.last_mut().unwrap() ^= 1;
+    std::fs::write(&audio, bytes).unwrap();
+    assert!(preview().is_err());
+    assert!(read().is_err());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn read_text_preview_rejects_uncommitted_multibyte_transcript() {
     let dir = temp_test_dir("preview-multibyte");
     let transcript = dir.join("live-105.txt");

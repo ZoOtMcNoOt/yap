@@ -1,5 +1,8 @@
 mod artifact_io;
 mod chunk;
+mod speaker_flac;
+pub(super) use decode::OriginalFlac;
+pub(super) use speaker_flac::{available_flac, write_flac_playback};
 mod decode;
 mod input_error;
 mod language_label_corrections;
@@ -24,9 +27,9 @@ pub(crate) use language_label_corrections::{
 pub(super) use preparation::prepare_imported_pcm_wav;
 pub(super) use preparation::{
     finalize_imported_client_preflight, load_imported_client_preflight,
-    prepare_imported_client_preflight_with_cancellation,
-    prepare_imported_pcm_wav_with_cancellation, ImportedClientPreflightPreparation,
-    ImportedLidPreparation, ImportedPcmWavPreparation,
+    matches_playable_capture_manifest, prepare_imported_client_preflight_with_cancellation,
+    prepare_imported_pcm_wav_with_cancellation, stored_capture_source_bytes,
+    ImportedClientPreflightPreparation, ImportedLidPreparation, ImportedPcmWavPreparation,
 };
 pub(super) use result::{
     discover_published_remote_result_bundle, publish_remote_result,

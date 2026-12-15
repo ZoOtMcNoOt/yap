@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn write_wav_header(file: &mut File, data_bytes: u64) -> Result<(), String> {
+pub(crate) fn write_wav_header(file: &mut File, data_bytes: u64) -> Result<(), String> {
     let data_bytes = u32::try_from(data_bytes)
         .map_err(|_| "Live recording exceeds the WAV 32-bit data-length limit".to_string())?;
     let riff_bytes = 36u32

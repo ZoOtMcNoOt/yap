@@ -20,6 +20,7 @@ fn live_view(final_text: Option<&str>, partial_text: Option<&str>) -> live::stat
         final_text: final_text.map(str::to_string),
         transcription_degraded: false,
         error: None,
+        delivery: None,
     }
 }
 

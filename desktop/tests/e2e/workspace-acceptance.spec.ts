@@ -125,7 +125,7 @@ for (const viewport of [{ width: 1122, height: 740 }, { width: 1440, height: 900
     await page.emulateMedia({ reducedMotion: "reduce" });
     await installWorkspaceAcceptanceBridge(page);
     await page.goto("/");
-    await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Recording library" })).toBeVisible();
     await page.getByRole("button", { name: "Review recording restored.mp3" }).click();
     const review = page.getByRole("dialog", { name: "restored.mp3", exact: true });
     await expect(review.locator("pre")).toHaveText(journeyTranscript);
@@ -229,10 +229,21 @@ for (const identityProblem of ["unavailable", "delayed"] as const) {
       await settings.getByRole("button", { name: "Save", exact: true }).click();
       await expect(settings.getByText("Signed in", { exact: true })).toBeVisible();
     }
+    if (identityProblem === "unavailable") {
+      await page.evaluate(() => (globalThis as unknown as {
+        __workspaceAcceptance: { delayIdentity: () => void };
+      }).__workspaceAcceptance.delayIdentity());
+      await settings.getByRole("button", { name: "Retry sign-in status" }).click();
+      await expect(settings.getByText("Checking sign-in status…", { exact: true })).toBeVisible();
+      await url.focus();
+    }
     await page.evaluate(() => (globalThis as unknown as {
       __workspaceAcceptance: { restoreIdentity: () => void };
     }).__workspaceAcceptance.restoreIdentity());
     if (identityProblem === "unavailable") {
+      // The delayed failure must not move focus back from an edited field.
+      await expect(settings.getByRole("button", { name: "Retry sign-in status" })).toBeVisible();
+      await expect(url).toBeFocused();
       await settings.getByRole("button", { name: "Retry sign-in status" }).click();
     }
     await expect(settings.getByText("Signed in", { exact: true })).toBeVisible();
@@ -278,6 +289,54 @@ test("organization registration can be saved without an enabled sign-in provider
   expect(commands).not.toContain("refresh_server_connection");
 });
 
+for (const [identityProblem, reason] of [["savedWithoutProvider", "Provider unavailable"], ["changedAccount", "Work account changed"], ["savedUnavailableProvider", "Status unavailable"]] as const) {
+  test(`forgetting a saved sign-in applies to the displayed registration when ${reason}`, async ({ page }) => {
+    await page.setViewportSize({ width: 640, height: 480 });
+    await installWorkspaceAcceptanceBridge(page, { identityProblem });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    await settings.getByRole("button", { name: "System", exact: true }).click();
+    await settings.getByRole("button", { name: "Organization server", exact: true }).click();
+    const forget = settings.getByRole("button", { name: "Forget sign-in on this device" });
+    await expect(settings.getByText(reason, { exact: true })).toBeVisible();
+    await expect(forget).toBeEnabled();
+    if (identityProblem === "savedUnavailableProvider") {
+      await expect(settings.getByText("Approved native sign-in provider is unavailable.")).toBeVisible();
+      const retry = settings.getByRole("button", { name: "Retry sign-in status" });
+      await retry.focus();
+      const before = (await calls(page)).length;
+      await page.keyboard.press("Enter");
+      await expect.poll(async () => (await calls(page)).slice(before).map(call => call.command)).toEqual(["server_identity_status"]);
+      await expect(retry).toBeFocused();
+    }
+    const tenant = settings.getByLabel("Microsoft Entra tenant ID");
+    const original = await tenant.inputValue();
+    await tenant.fill("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    await expect(forget).toHaveCount(0);
+    await expect(settings.getByRole("button", { name: "Sign out", exact: true })).toBeDisabled();
+    await tenant.fill(original);
+    await forget.focus();
+    await page.keyboard.press("Enter");
+    await expect(settings.getByText("Forgot the saved sign-in on this device.")).toBeVisible();
+    await expect(forget).toHaveCount(0);
+    await expect(settings.getByRole("button", { name: "Sign in", exact: true })).toBeEnabled({ enabled: identityProblem !== "savedWithoutProvider" });
+    const next = identityProblem === "savedWithoutProvider"
+      ? settings.getByRole("group", { name: "Organization sign-in" })
+      : settings.getByRole("button", { name: "Sign in", exact: true });
+    await expect(next).toBeFocused();
+    expect((await calls(page)).filter(call => call.command === "sign_out_of_server")).toEqual([{
+      command: "sign_out_of_server",
+      args: { savedSignIn: { generation: 7, settings: {
+        schemaVersion: 2, enabled: true, baseUrl: "https://work.example", authentication: {
+          tenantId: original, clientId: "22222222-2222-2222-2222-222222222222",
+          apiScope: "api://33333333-3333-3333-3333-333333333333/access_as_user",
+        },
+      } } },
+    }]);
+  });
+}
+
 test("a user can sign out during a provider outage", async ({ page }) => {
   await installWorkspaceAcceptanceBridge(page, { identityProblem: "unavailable" });
   await page.goto("/");
@@ -293,6 +352,7 @@ test("a user can sign out during a provider outage", async ({ page }) => {
 });
 
 test("account controls recover after an unavailable status read and reflect each sign-out result", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 480 });
   await installWorkspaceAcceptanceBridge(page, { identityProblem: "unavailable", retainFirstSignOut: true });
   await page.goto("/");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
@@ -305,19 +365,31 @@ test("account controls recover after an unavailable status read and reflect each
   await settings.getByLabel("Yap API access scope").fill("api://33333333-3333-3333-3333-333333333333/access_as_user");
   const signIn = settings.getByRole("button", { name: "Sign in", exact: true });
   const signOut = settings.getByRole("button", { name: "Sign out", exact: true });
-  await signIn.click();
+  await settings.getByLabel("Server URL").fill("");
+  await expect(signIn).toBeDisabled();
+  await settings.getByLabel("Server URL").fill("https://identity.example");
+  await signIn.focus();
+  await page.keyboard.press("Enter");
+  expect((await calls(page)).find((entry) => entry.command === "sign_in_to_server")?.args).toMatchObject({
+    settings: { baseUrl: "https://identity.example", authentication: { apiScope: "api://33333333-3333-3333-3333-333333333333/access_as_user" } },
+  });
   await expect(settings.getByText("Signed in", { exact: true })).toBeVisible();
   await expect(settings.getByRole("alert")).toHaveCount(0);
-  await signOut.click();
+  await expect(signOut).toBeFocused();
+  await page.keyboard.press("Enter");
   await expect(settings.getByText("The account is still signed in.", { exact: true })).toBeVisible();
+  await expect(signOut).toBeFocused();
   await expect(signIn).toBeDisabled();
-  await signOut.click();
+  await page.keyboard.press("Enter");
   await expect(settings.getByText("Signed out.", { exact: true })).toBeVisible();
-  await expect(signIn).toBeEnabled();
+  await expect(signIn).toBeFocused();
   await expect(signOut).toBeDisabled();
   expect((await calls(page)).map((entry) => entry.command).filter((command) =>
     ["set_server_settings", "sign_in_to_server", "sign_out_of_server"].includes(command)
   )).toEqual(["set_server_settings", "sign_in_to_server", "sign_out_of_server", "sign_out_of_server"]);
+  await settings.getByRole("button", { name: "Close settings", exact: true }).click();
+  await expect(settings).toBeHidden();
+  await expect(page.getByRole("button", { name: "Settings", exact: true })).toBeFocused();
 });
 
 test("server settings load/save/check failures have explicit retries and retain the typed URL", async ({ page }) => {
@@ -370,19 +442,38 @@ test("a native workspace action dismisses review and retains its correction sour
   await expect(page.getByText("restored.mp3", { exact: true }).first()).toBeVisible();
 });
 
+async function maintenanceTitle(page: Page, hour: 10 | 11) {
+  return page.evaluate(hour => {
+    const at = new Date(Date.UTC(2026, 9, 2, hour));
+    const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" });
+    return `${time.format(at)} · Recording`;
+  }, hour);
+}
+
 test("partial recovery failures retain the artifact and retry the native identity", async ({ page }) => {
   await installWorkspaceAcceptanceBridge(page, { maintenance: true });
   await page.goto("/");
-  await page.getByRole("button", { name: "Actions for live-partial-1" }).click();
+  const partialTitle = await maintenanceTitle(page, 11);
+  const search = page.getByRole("textbox", { name: "Search past transcripts" });
+  const actionsMenu = page.getByRole("button", { name: `Actions for ${partialTitle}` });
+  await search.fill("Recording");
+  await search.press("ArrowDown");
+  await expect(actionsMenu).toBeFocused();
+  await actionsMenu.press("ArrowDown");
   await page.getByRole("menuitem", { name: "Recover", exact: true }).click();
   await expect(page.getByText("Error: Recovery interrupted. Try again.", { exact: true })).toBeVisible();
   await page.evaluate(makeHistoryCacheReadOnly);
-  await page.getByRole("button", { name: "Actions for live-partial-1" }).click();
+  await page.getByRole("button", { name: `Actions for ${partialTitle}` }).click();
   await page.getByRole("menuitem", { name: "Recover", exact: true }).click();
   await expect(page.getByText("Partial recording recovered", { exact: true })).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await page.getByRole("button", { name: "Open recovered recording live-partial-1" }).click();
-  await page.getByRole("button", { name: "Actions for live-partial-1" }).click();
+  const recoveredRecording = page.getByRole("button", { name: `Open recovered recording ${partialTitle}` });
+  await search.press("ArrowDown");
+  await expect(recoveredRecording).toBeFocused();
+  await recoveredRecording.press("ArrowDown");
+  await expect(page.getByRole("button", { name: `Review recording ${await maintenanceTitle(page, 10)}` })).toBeFocused();
+  await recoveredRecording.click();
+  await page.getByRole("button", { name: `Actions for ${partialTitle}` }).click();
   await expect(page.getByRole("menuitem")).toHaveText(["Open recovered recording", "Export recovered WAV…", "Hide", "Delete"]);
   await page.getByRole("menuitem", { name: "Export recovered WAV…" }).click();
   await expect(page.getByText("Recovered WAV exported", { exact: true })).toBeVisible();
@@ -399,26 +490,27 @@ for (const name of ["live-partial-1", "live-saved-1"]) {
   test(`deleting ${name} requires confirmation and retains the row after native refusal`, async ({ page }) => {
     await installWorkspaceAcceptanceBridge(page, { maintenance: true });
     await page.goto("/");
+    const title = await maintenanceTitle(page, name === "live-partial-1" ? 11 : 10);
     async function askDelete() {
-      await page.getByRole("button", { name: `Actions for ${name}` }).click();
+      await page.getByRole("button", { name: `Actions for ${title}` }).click();
       await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
     }
     await askDelete();
     await page.getByRole("alertdialog").getByRole("button", { name: "Cancel", exact: true }).click();
-    await expect(page.getByRole("button", { name: `Actions for ${name}` })).toBeFocused();
+    await expect(page.getByRole("button", { name: `Actions for ${title}` })).toBeFocused();
     expect((await calls(page)).filter((entry) => entry.command.startsWith("delete_"))).toHaveLength(0);
     await askDelete();
     await page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
     await expect(page.getByText("Error: Native identity changed. Refresh and try again.", { exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: `Actions for ${name}` })).toBeVisible();
+    await expect(page.getByRole("button", { name: `Actions for ${title}` })).toBeVisible();
     await holdHistoryRefresh(page);
     await page.evaluate(makeHistoryCacheReadOnly);
     await askDelete();
     await page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
-    await expect(page.getByRole("button", { name: `Actions for ${name}` })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: `Actions for ${title}` })).toHaveCount(0);
     expect(await page.getByText("Transcript history removal could not be saved.", { exact: true }).count()).toBe(0);
     await finishHistoryRefresh(page);
-    await expect(page.getByRole("button", { name: `Actions for ${name}` })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: `Actions for ${title}` })).toHaveCount(0);
   });
 }
 
@@ -431,17 +523,18 @@ test("failed native hiding retains the row until an acknowledged retry", async (
   });
   await page.goto("/");
   await expect(page.getByRole("button", { name: "Review recording Old interview" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Actions for live-partial-1" })).toBeVisible();
+  const partialTitle = await maintenanceTitle(page, 11);
+  await expect(page.getByRole("button", { name: `Actions for ${partialTitle}` })).toBeVisible();
   await holdHistoryRefresh(page);
   for (let attempt = 0; attempt < 2; attempt++) {
-    await page.getByRole("button", { name: "Actions for live-partial-1" }).click();
+    await page.getByRole("button", { name: `Actions for ${partialTitle}` }).click();
     await page.getByRole("menuitem", { name: "Hide", exact: true }).click();
-    if (attempt === 0) await expect(page.getByRole("button", { name: "Actions for live-partial-1" })).toBeVisible();
+    if (attempt === 0) await expect(page.getByRole("button", { name: `Actions for ${partialTitle}` })).toBeVisible();
   }
-  await expect(page.getByRole("button", { name: "Actions for live-partial-1" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: `Actions for ${partialTitle}` })).toHaveCount(0);
   expect((await calls(page)).filter((entry) => entry.command === "history_hide_native")).toHaveLength(2);
   await finishHistoryRefresh(page);
-  await expect(page.getByRole("button", { name: "Actions for live-partial-1" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: `Actions for ${partialTitle}` })).toHaveCount(0);
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("yap.transcriptHistory.v1") ?? "[]"));
   expect(stored).toMatchObject([{ name: "Old interview", outputPath: "interview.txt" }]);
 });
@@ -458,7 +551,7 @@ test("keyboard review/navigation and modal focus remain usable through repeated 
   await page.keyboard.press("Enter");
   await page.getByRole("button", { name: "Choose a transcript", exact: true }).focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("heading", { name: "Welcome back", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Recording library", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Settings", exact: true }).focus();
   await page.keyboard.press("Enter");
   for (const key of ["Tab", "Shift+Tab"]) {
@@ -472,7 +565,7 @@ test("keyboard review/navigation and modal focus remain usable through repeated 
 });
 
 test("local model install failure/retry/cancel and ready projection stay independent of server access", async ({ page }) => {
-  await installWorkspaceAcceptanceBridge(page, { serverState: "access_denied", modelLifecycle: true });
+  await installWorkspaceAcceptanceBridge(page, { serverState: "access_denied", modelLifecycle: "missing" });
   await page.goto("/");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const settings = page.getByRole("dialog", { name: "Settings", exact: true });
@@ -489,6 +582,105 @@ test("local model install failure/retry/cancel and ready projection stay indepen
   await expect(page.getByRole("button", { name: "Local ready", exact: true })).toBeVisible();
   expect((await calls(page)).filter((entry) => entry.command === "fallback_model_install")).toHaveLength(3);
   expect((await calls(page)).some((entry) => entry.command === "sign_in_to_server")).toBe(false);
+});
+
+test("a damaged local model keeps repair guidance with the retry and leaves saved transcripts readable", async ({ page }) => {
+  await installWorkspaceAcceptanceBridge(page, { serverState: "offline", modelLifecycle: "damaged" });
+  await page.goto("/");
+  const settings = page.getByRole("button", { name: "Settings", exact: true });
+  await settings.click();
+  const model = page.getByRole("group", { name: "On-device dictation" });
+  const repair = model.getByRole("button", { name: "Repair", exact: true });
+  await expect(repair).toHaveAccessibleDescription(/may download replacement files/);
+  expect((await calls(page)).some(call => call.command === "fallback_model_install")).toBe(false);
+
+  await repair.focus();
+  await repair.press("Enter");
+  const error = model.getByRole("alert");
+  await expect(error).toHaveText(/Couldn’t download or save the model files/);
+  await expect(repair).toHaveAccessibleDescription(await error.innerText());
+  await expect(page.locator("body")).not.toContainText(/private\/model-cache|\[object Object\]/);
+  await expect(repair).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(error).toHaveCount(0);
+  await model.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(repair).toBeEnabled();
+  await expect(error).toHaveCount(0);
+
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Review recording restored.mp3" }).click();
+  await expect(page.getByRole("dialog", { name: "restored.mp3" }).locator("pre")).toHaveText(journeyTranscript);
+  await page.keyboard.press("Escape");
+  await settings.click();
+  await repair.click();
+  await expect(model.getByText("Ready", { exact: true })).toBeVisible();
+  await expect(model.getByRole("button", { name: "Verify", exact: true })).toBeEnabled();
+  await expect(error).toHaveCount(0);
+  expect((await calls(page)).filter(call => call.command === "fallback_model_install")).toHaveLength(3);
+});
+
+for (const leave of ["tab to another setting", "close and reopen Settings"] as const) {
+  test(`a late repair failure keeps keyboard focus when users ${leave}`, async ({ page }) => {
+    await installWorkspaceAcceptanceBridge(page, { modelLifecycle: "damaged", holdRepair: true });
+    await page.goto("/");
+    const settings = page.getByRole("button", { name: "Settings", exact: true });
+    await settings.click();
+    const model = page.getByRole("group", { name: "On-device dictation" });
+    const repair = model.getByRole("button", { name: "Repair", exact: true });
+    await repair.focus();
+    await page.keyboard.press("Enter");
+    await expect(repair).toBeDisabled();
+    await expect(model).toBeFocused();
+
+    if (leave === "close and reopen Settings") {
+      await page.keyboard.press("Escape");
+      await expect(settings).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(model).toBeVisible();
+    } else {
+      await page.keyboard.press("Tab");
+      await expect(model.getByRole("button", { name: "Open folder" })).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(page.getByRole("button", { name: "Organization server" })).toBeFocused();
+    }
+    const focusBeforeFailure = await page.evaluateHandle(() => document.activeElement);
+    await page.evaluate(() => (globalThis as unknown as { __workspaceAcceptance: { releaseRepair: () => void } }).__workspaceAcceptance.releaseRepair());
+    await expect(model.getByRole("alert")).toBeVisible();
+    await expect(repair).toBeEnabled();
+    expect(await focusBeforeFailure.evaluate(element => element === document.activeElement)).toBe(true);
+  });
+}
+
+test("a failed reinstall preserves the working model and a later repair overrides an older health read", async ({ page }) => {
+  await installWorkspaceAcceptanceBridge(page, { modelLifecycle: "installed" });
+  await page.goto("/");
+  const settings = page.getByRole("button", { name: "Settings", exact: true });
+  await settings.click();
+  await page.getByRole("button", { name: "System", exact: true }).click();
+  const model = page.getByRole("group", { name: "On-device dictation" });
+  const reinstall = model.getByRole("button", { name: "Reinstall", exact: true });
+  const error = model.getByRole("alert");
+  await reinstall.click();
+  await expect(reinstall).toBeEnabled();
+  await expect(model.getByText("Ready", { exact: true })).toBeVisible();
+  await expect(error).toContainText("Reinstall failed. Couldn’t download or save");
+  expect((await calls(page)).find(call => call.command === "fallback_model_install")?.args).toEqual({ force: true });
+  await page.keyboard.press("Escape");
+
+  type ModelProbe = { __workspaceAcceptance: {
+    holdNextModelRead(): void; modelReadPending(): boolean; releaseModelRead(): void; damageModel(): void;
+  } };
+  await page.evaluate(() => (globalThis as unknown as ModelProbe).__workspaceAcceptance.holdNextModelRead());
+  await settings.click();
+  await expect.poll(() => page.evaluate(() => (globalThis as unknown as ModelProbe).__workspaceAcceptance.modelReadPending())).toBe(true);
+  await page.evaluate(() => (globalThis as unknown as ModelProbe).__workspaceAcceptance.damageModel());
+  const repair = model.getByRole("button", { name: "Repair", exact: true });
+  await repair.click();
+  await expect(error).toHaveText(/^(Couldn’t download or save)/);
+  await page.evaluate(() => (globalThis as unknown as ModelProbe).__workspaceAcceptance.releaseModelRead());
+  await expect(model.getByText("Files failed verification.", { exact: true })).toBeVisible();
+  await expect(repair).toBeEnabled();
+  await expect(error).toHaveText(/^(Couldn’t download or save)/);
 });
 
 test("Settings can stop capture while local model startup is pending", async ({ page }) => {
@@ -536,6 +728,26 @@ test("Settings can stop capture while local model startup is pending", async ({ 
     return host.stopCount;
   })).toBe(1);
   await expect(start).toBeEnabled();
+});
+
+test("Settings shows both the capture problem and the saved transcript recovery", async ({ page }) => {
+  await installWorkspaceAcceptanceBridge(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  const error = "The microphone disconnected.";
+  const message = "Transcript saved. Copy it from Home.";
+  await page.evaluate(async ({ error, message }) => {
+    const host = globalThis as unknown as {
+      __TAURI_INTERNALS__: { invoke(command: string): Promise<object> };
+      __recordingJourney: { emitNativeEvent(name: string, payload: unknown): void };
+    };
+    const idle = await host.__TAURI_INTERNALS__.invoke("live_status");
+    host.__recordingJourney.emitNativeEvent("live-session", {
+      ...idle, status: "idle", error, delivery: { status: "copyFromHome", noticeId: "saved-1", message },
+    });
+  }, { error, message });
+  await expect(settings.getByText(`${error} ${message}`, { exact: true })).toBeVisible();
 });
 
 test("dictation can restart without waiting for a microphone rescan", async ({ page }) => {
@@ -659,7 +871,7 @@ test("History skips microphone discovery and Settings can list inputs during a m
   await expect(picker).toHaveText("Saved desk mic");
   expect(choices).toEqual([]);
   await picker.click();
-  await expect(page.getByText(/Couldn’t list microphones.*Audio service unavailable/)).toBeVisible();
+  await expect(page.getByText("Couldn’t list microphones. Check your system audio input, then reopen this list.")).toBeVisible();
   await page.keyboard.press("Escape");
   await picker.click();
   await expect(page.getByRole("option", { name: "USB microphone" })).toBeVisible();

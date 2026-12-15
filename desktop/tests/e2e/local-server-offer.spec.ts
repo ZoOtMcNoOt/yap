@@ -38,7 +38,7 @@ test("no local server means no banner, and the probe was actually asked", async 
   await installQueuedServerBridge(page, "not_set");
   await page.goto("/");
 
-  await expect(page.getByText("Welcome back")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Recording library", exact: true })).toBeVisible();
   await expect(page.getByTestId("local-server-offer")).toHaveCount(0);
   const commands = await page.evaluate(() =>
     (globalThis as unknown as { __queuedServerBoundaryTest: { calls: string[] } })
@@ -128,7 +128,7 @@ test("declining the offer sticks across a relaunch", async ({ page }) => {
   await expect(banner).toHaveCount(0);
 
   await page.reload();
-  await expect(page.getByText("Welcome back")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Recording library", exact: true })).toBeVisible();
   await expect(page.getByTestId("local-server-offer")).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem("yap.localServerOffer.dismissed.v1")))
     .toBe("http://127.0.0.1:18765");
@@ -145,7 +145,7 @@ test("a configured but disabled server suppresses loopback discovery", async ({ 
   });
   await page.goto("/");
 
-  await expect(page.getByText("Welcome back")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Recording library", exact: true })).toBeVisible();
   await expect.poll(async () => page.evaluate(() =>
     (globalThis as unknown as { __queuedServerBoundaryTest: { calls: string[] } })
       .__queuedServerBoundaryTest.calls.filter((command) => command === "server_settings").length

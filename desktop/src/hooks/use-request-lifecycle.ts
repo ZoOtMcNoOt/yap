@@ -44,7 +44,12 @@ export function useRequestLifecycle<
     const requestId = activeRequestRef.current;
     activeRequestRef.current = undefined;
     if (!requestId || cancelPendingRef.current) return;
-    void cancelRequest(requestId).catch(() => undefined);
+    cancelPendingRef.current = true;
+    if (mountedRef.current) setCancelling(true);
+    void cancelRequest(requestId).catch(() => undefined).finally(() => {
+      cancelPendingRef.current = false;
+      if (mountedRef.current) setCancelling(false);
+    });
   }, [cancelRequest]);
 
   useEffect(() => {
@@ -93,14 +98,14 @@ export function useRequestLifecycle<
           }
         } catch (cause) {
           if (!ownsRequest()) return;
-          activeRequestRef.current = undefined;
-          void cancelRequest(requestId).catch(() => undefined);
+          abandonActiveRequest();
+          setView(undefined);
           setError(cause instanceof Error ? cause.message : String(cause));
           return;
         }
       }
     },
-    [cancelRequest, failureMessage, isActive, status],
+    [abandonActiveRequest, failureMessage, isActive, status],
   );
 
   const submit = useCallback(
@@ -122,7 +127,7 @@ export function useRequestLifecycle<
         const next = await start();
         if (epochRef.current !== epoch) {
           if (isActive(next.status))
-            void cancelRequest(next.requestId).catch(() => undefined);
+            await cancelRequest(next.requestId).catch(() => undefined);
           return;
         }
         setView(next);
@@ -149,13 +154,15 @@ export function useRequestLifecycle<
     const epoch = epochRef.current;
     cancelPendingRef.current = true;
     setCancelling(true);
+    const ownsRequest = () =>
+      epochRef.current === epoch && activeRequestRef.current === requestId;
     try {
       const next = await cancelRequest(requestId);
-      if (epochRef.current !== epoch) return;
+      if (!ownsRequest()) return;
       setView(next);
       if (!isActive(next.status)) activeRequestRef.current = undefined;
     } catch (cause) {
-      if (epochRef.current === epoch)
+      if (ownsRequest())
         setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       cancelPendingRef.current = false;

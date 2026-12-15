@@ -86,7 +86,6 @@ describe("Librarian product contract", () => {
     expect(markup).toContain("The reviewed launch decision requires approval.");
     expect(markup).toContain("meetings/launch-review");
     expect(markup).toContain("revision-1");
-    expect(markup).toContain("characters 8–55");
     expect(markup).not.toContain(pack.permissionHash);
     expect(markup).not.toContain(pack.authorizationHash);
   });

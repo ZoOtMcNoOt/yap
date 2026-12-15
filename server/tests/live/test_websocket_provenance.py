@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from importlib.metadata import version
+from importlib.metadata import metadata, version
 import json
 from pathlib import Path
 import tomllib
@@ -21,9 +21,10 @@ class LiveWebSocketProvenanceTests(unittest.TestCase):
 
         package = provenance["package"]
         self.assertEqual(package["name"], "websockets")
-        self.assertEqual(package["version"], "16.1.1")
         self.assertEqual(package["license"], "BSD-3-Clause")
-        self.assertEqual(package["requiresPython"], ">=3.10")
+        self.assertEqual(
+            package["requiresPython"], metadata("websockets")["Requires-Python"]
+        )
         self.assertEqual(version("websockets"), package["version"])
         self.assertIn(
             f"{package['name']}=={package['version']}",
@@ -59,7 +60,7 @@ class LiveWebSocketProvenanceTests(unittest.TestCase):
 
         self.assertEqual(
             provenance["package"]["verifiedMetadataSource"],
-            "https://pypi.org/pypi/websockets/16.1.1/json",
+            f"https://pypi.org/pypi/websockets/{provenance['package']['version']}/json",
         )
         self.assertEqual(
             provenance["boundary"],
