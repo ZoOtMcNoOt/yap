@@ -152,8 +152,8 @@ function Press-FocusedEnter($Button) {
   Focus-HistoryControl $Button
   [Windows.Forms.SendKeys]::SendWait("{ENTER}")
 }
-function Open-HistoryDialog([string]$Label, [string]$ExpectedTitle) {
-  Press-Button $Label
+function Open-HistoryDialog([string]$Label, [string]$ExpectedTitle, $Root = $workspace) {
+  Press-Button $Label -Root $Root
   Wait-HistoryDialog $Label $ExpectedTitle
 }
 function Wait-HistoryDialog([string]$Label, [string]$ExpectedTitle, $Reader, [string]$PriorMessage) {
@@ -260,7 +260,9 @@ function Complete-HistoryDialog([IntPtr]$Dialog, [string]$Action) {
   }
 }
 
-function Test-HistoryExport([string]$Label, [string]$Title, [string]$Filename, [byte[]]$Expected, [string]$KeepDirectory) {
+function Test-HistoryExport([string]$Label, [string]$Title, [string]$Filename, [byte[]]$Expected, [string]$KeepDirectory,
+                            $Root = $workspace, [switch]$ExactTitle) {
+  if (-not $ExactTitle) { $Title = "$Title $([char]0x2014) choose a new file" }
   $directory = if ($KeepDirectory) { Get-Item -LiteralPath $KeepDirectory } else {
     [IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ("Yap History " + [Guid]::NewGuid())))
   }
@@ -268,10 +270,10 @@ function Test-HistoryExport([string]$Label, [string]$Title, [string]$Filename, [
   $existingCount = $directory.GetFileSystemInfos().Count
   try {
     foreach ($action in "Cancel", "Save") {
-      $picker = Open-HistoryDialog $Label "$Title $([char]0x2014) choose a new file"
+      $picker = Open-HistoryDialog $Label $Title -Root $Root
       Set-PickerFilename $picker $destination
       Complete-HistoryDialog $picker $action
-      $null = Wait-Control $Label ([Windows.Automation.ControlType]::Button)
+      $null = Wait-Control $Label ([Windows.Automation.ControlType]::Button) $Root
       if ($action -eq "Cancel") {
         if ($directory.GetFileSystemInfos().Count -ne $existingCount -or [IO.File]::Exists($destination)) { throw "Cancelling export changed the destination." }
         Write-Host "Cancelled the selected Windows destination and returned to the review."
@@ -763,6 +765,10 @@ if (-not $matched) {
   throw "History verification timed out. Open action=$foundAction, visible transcript region=$foundRegion, text length=$observedLength, expected length=$($expected.Length)."
 }
 
+if ($Recover -eq "earlier") {
+  $sourceWav = Join-Path $ProfileDirectory "live-recordings/$recording.wav"
+  Test-HistoryExport "Save WAV copy$([char]0x2026)" "Save a copy of the recording" "dictation-copy.wav" ([IO.File]::ReadAllBytes($sourceWav)) -Root $container -ExactTitle
+}
 Test-ReaderCopy $container $recordingTitle $reference
 Write-Host "Installed Windows History displayed and copied the complete saved transcript."
 Test-HistoryExport "Export original transcript for $recordingTitle" "Export original transcript" "transcript-export.txt" ([IO.File]::ReadAllBytes($ReferenceFile))

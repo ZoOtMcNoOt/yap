@@ -143,7 +143,7 @@ pub use scan::scan_recordings;
 pub(crate) use scan::{
     is_regular_artifact, open_regular_artifact, read_committed_capture,
     read_recovered_partial_capture, recover_partial_wav_with_identity,
-    recoverable_complete_sidecar_is_owned,
+    recoverable_complete_sidecar_is_owned, saved_wav_manifest,
 };
 
 mod artifact_admission;

@@ -5,7 +5,7 @@ import { installRecordingJourneyBridge } from "./recording-journey-bridge";
 export async function installWorkspaceAcceptanceBridge(page: Page, options: {
   serverState?: "ready" | "offline" | "disabled" | "sign_in_required" | "access_denied";
   historyBlocked?: boolean;
-  maintenance?: boolean;
+  maintenance?: "transcript" | "audioOnly";
   settingsFailOnce?: boolean;
   identityProblem?: "unavailable" | "delayed" | "noProvider" | "savedWithoutProvider" | "changedAccount" | "savedUnavailableProvider";
   retainFirstSignOut?: boolean;
@@ -60,7 +60,9 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
         sessionId: "saved-1", name: "live-saved-1", origin: "live",
         createdAtMs: Date.parse("2026-10-02T10:00:00Z"),
         sourcePath: "C:\\Yap\\live-recordings\\live-saved-1.wav",
-        outputPath: "C:\\Yap\\live-recordings\\live-saved-1.txt",
+        outputPath: options.maintenance === "audioOnly"
+          ? "C:\\Yap\\live-recordings\\live-saved-1.wav"
+          : "C:\\Yap\\live-recordings\\live-saved-1.txt",
         captureCommitPath: "C:\\Yap\\live-recordings\\live-saved-1.commit.json",
         recoveryState: null, warning: null as string | null,
       },
@@ -185,6 +187,7 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
         sessions.splice(sessions.findIndex((entry) => entry.sessionId === identity.sessionId), 1);
         return;
       }
+      if (command === "export_saved_recording") return "recording-copy.wav";
       if (command === "export_recovered_recording") return "recovered-export.wav";
       if (command === "recover_live_session") {
         if (recoveryFails) { recoveryFails = false; throw new Error("Recovery interrupted. Try again."); }
