@@ -192,9 +192,43 @@ export function assertExactPnpmStoreBindings(workflow, workflowPath) {
   }
 }
 
+function assertRequiredChecks(steps, workflowPath, jobName) {
+  for (const step of steps) {
+    assert.ok(
+      step["continue-on-error"] === undefined || step["continue-on-error"] === false,
+      `${workflowPath} ${jobName} must not tolerate a failed check before saving caches`,
+    );
+  }
+}
+
+function assertUvCachePolicy(steps, jobName, workflowPath) {
+  const setups = steps.filter((step) => step.uses === reviewedActions.setupUv);
+  const ci = workflowPath === ".github/workflows/ci.yml";
+  const writer = ci && (jobName === "server" || jobName === "mock-oidc");
+  const label = `${workflowPath} ${jobName} setup-uv cache`;
+  const reader = ci && jobName === "rust-connectors";
+  if (!writer && !reader) {
+    for (const setup of setups) {
+      assert.equal(setup.with?.["enable-cache"], false, `${label} must be disabled`);
+    }
+    return;
+  }
+
+  // The action runs its save hook on success. Its default would also save on PRs.
+  if (writer) assertRequiredChecks(steps, workflowPath, jobName);
+  assert.equal(setups.length, 1, `${label} requires exactly one setup step`);
+  assert.deepEqual(setups[0].with, {
+    version: "0.13.11",
+    "enable-cache": true,
+    "cache-dependency-glob": "server/uv.lock",
+    "save-cache": writer ? "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}" : false,
+  }, `${label} must use the reviewed lock and save policy`);
+}
+
 export function assertTrustedMainOnlyCacheSaves(workflow, workflowPath) {
   for (const [jobName, job] of Object.entries(workflow.jobs ?? {})) {
     const steps = job.steps ?? [];
+    assertUvCachePolicy(steps, jobName, workflowPath);
     const restores = steps
       .map((step, index) => ({ index, step }))
       .filter(({ step }) => step.uses === reviewedActions.cacheRestore);
@@ -220,13 +254,7 @@ export function assertTrustedMainOnlyCacheSaves(workflow, workflowPath) {
       `${workflowPath} ${jobName} must save each restored dependency cache exactly once`,
     );
     const firstSaveIndex = Math.min(...saves.map(({ index }) => index));
-    for (const precedingStep of steps.slice(0, firstSaveIndex)) {
-      assert.ok(
-        precedingStep["continue-on-error"] === undefined
-          || precedingStep["continue-on-error"] === false,
-        `${workflowPath} ${jobName} must not tolerate a failed check before saving caches`,
-      );
-    }
+    assertRequiredChecks(steps.slice(0, firstSaveIndex), workflowPath, jobName);
     for (const followingStep of steps.slice(firstSaveIndex + 1)) {
       assert.equal(
         followingStep.uses,

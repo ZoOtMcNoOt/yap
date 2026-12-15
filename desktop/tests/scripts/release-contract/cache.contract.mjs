@@ -220,6 +220,41 @@ test("only successful trusted main CI pushes may save restored dependency caches
   }
 });
 
+test("setup-uv cannot save on pull requests or from connector workers", async () => {
+  const path = ".github/workflows/ci.yml";
+  const ci = await readWorkflow(path);
+  for (const jobName of ["server", "mock-oidc", "rust-connectors"]) {
+    const job = ci.jobs[jobName];
+    const setup = job.steps.find((step) => step.uses === reviewedActions.setupUv);
+    for (const value of [undefined, "auto", true, "${{ github.event_name == 'push' }}"]) {
+      const unsafe = structuredClone(setup);
+      if (value === undefined) delete unsafe.with["save-cache"];
+      else unsafe.with["save-cache"] = value;
+      assert.throws(
+        () => assertTrustedMainOnlyCacheSaves({ jobs: { [jobName]: { steps: [unsafe] } } }, path),
+        /setup-uv cache/,
+      );
+    }
+  }
+});
+
+test("only successful server and mock OIDC jobs may populate the uv cache", async () => {
+  const path = ".github/workflows/ci.yml";
+  const ci = await readWorkflow(path);
+  const setup = ci.jobs.server.steps.find((step) => step.uses === reviewedActions.setupUv);
+  for (const name of ["rust-connectors", "other"]) {
+    assert.throws(
+      () => assertTrustedMainOnlyCacheSaves({ jobs: { [name]: { steps: [setup] } } }, path),
+      /setup-uv cache/,
+    );
+  }
+  const steps = [setup, { run: "uv sync --locked", "continue-on-error": true }];
+  assert.throws(
+    () => assertTrustedMainOnlyCacheSaves({ jobs: { server: { steps } } }, path),
+    /must not tolerate a failed check/,
+  );
+});
+
 test("cache policy rejects dynamic pnpm paths and truthy condition wrappers", () => {
   const dynamicPnpmPath = "${{ steps.resolve-store.outputs.path }}";
   assert.throws(
