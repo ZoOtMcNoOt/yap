@@ -189,7 +189,7 @@ test("pnpm cache policy rejects cache-home writes through GITHUB_ENV", async () 
 test("pnpm cache policy rejects pnpm setup version drift", async () => {
   const ci = await readWorkflow(".github/workflows/ci.yml");
   const unsafe = structuredClone(ci);
-  const setup = unsafe.jobs.frontend.steps.find(
+  const setup = unsafe.jobs["native-wdio"].steps.find(
     (step) => step.uses === reviewedActions.setupPnpm,
   );
   setup.with.version = "11.6.0";
