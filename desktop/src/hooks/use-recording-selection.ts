@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
+import type { OriginalWordSource } from "@/components/playback/use-original-word-seek";
 import { historyCatalogEntryKey } from "@/history-catalog";
 import type { TranscriptHistoryEntry } from "@/history-model";
 import { useRegisteredPlayback } from "@/hooks/use-registered-playback";
@@ -37,7 +38,7 @@ export function useRecordingSelection({
   const [selectedHistoryOutput, setSelectedHistoryOutput] = useState<string>();
   const [historyReview, setHistoryReview] = useState<
     { key: string; authorityRevision: string } & (
-      { workspace: "home"; searchQuery?: string } | { workspace: "correct"; opener: HTMLButtonElement; focus?: "playback" }
+      { workspace: "home"; searchQuery?: string } | { workspace: "correct"; opener: HTMLButtonElement; focus?: "playback" | OriginalWordSource }
     )
   >();
 
@@ -65,7 +66,11 @@ export function useRecordingSelection({
     !reviewEntry || historyReview.key !== historyCatalogEntryKey(reviewEntry) || historyReview.authorityRevision !== authorityRevision
   );
   const historyReviewOpen = Boolean(historyReview && reviewEntry && !sourceChanged && historyReview.workspace === reviewWorkspace);
-  const { historyPlaybackAdmissions, playbackUnavailable } = useRegisteredPlayback(queue, history, historyReviewOpen ? reviewEntry : undefined);
+  const wordSource = historyReview?.workspace === "correct" && typeof historyReview.focus === "object"
+    ? historyReview.focus : undefined;
+  const { historyPlaybackAdmissions, playbackUnavailable } = useRegisteredPlayback(
+    queue, history, historyReviewOpen && !wordSource ? reviewEntry : undefined,
+  );
   const reviewItem = reviewEntry
     ? withHistoryPlaybackAdmission(historyJob(reviewEntry), reviewEntry, historyPlaybackAdmissions)
     : undefined;
@@ -121,7 +126,7 @@ export function useRecordingSelection({
     setHistoryReview({ workspace: "home", key: historyCatalogEntryKey(entry), authorityRevision, searchQuery });
   }, [authorityRevision]);
 
-  function readOriginalFromCorrection(opener: HTMLButtonElement, focus?: "playback") {
+  function readOriginalFromCorrection(opener: HTMLButtonElement, focus?: "playback" | OriginalWordSource) {
     if (displayedHistoryEntry) {
       setHistoryReview({ workspace: "correct", opener, focus, key: historyCatalogEntryKey(displayedHistoryEntry), authorityRevision });
     }
@@ -135,8 +140,8 @@ export function useRecordingSelection({
     historyReviewOpen,
     reviewSearchQuery: historyReview?.workspace === "home" ? historyReview.searchQuery : undefined,
     readOriginalFromCorrection,
-    originalPlaybackRequest: historyReviewOpen && historyReview?.workspace === "correct" && historyReview.focus === "playback"
-      ? playbackUnavailable ? "unavailable" as const : "requested" as const
+    originalPlaybackRequest: historyReviewOpen && historyReview?.workspace === "correct" && historyReview.focus
+      ? wordSource ?? (playbackUnavailable ? "unavailable" as const : "requested" as const)
       : undefined,
     originalReaderOpener: historyReview?.workspace === "correct" ? historyReview.opener : undefined,
     reviewItem,

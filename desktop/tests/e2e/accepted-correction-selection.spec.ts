@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { serveSpeakerWav, verifiedSpeakerUrl } from "../fixtures/speaker-playback";
 import { installCorrectionJourneyBridge, correctedPlanningText, originalPlanningText } from "./correction-journey-bridge";
 
 const planningPath = "C:\\Yap\\remote-jobs\\planning\\transcript.txt";
@@ -89,8 +90,8 @@ async function installSelectionBridge(page: Page, text = latestText, original?: 
   }, { planningPath, latestText: text, original });
 }
 
-async function openPlanning(page: Page) {
-  await page.getByRole("button", { name: "Review recording planning.mp3", exact: true }).click();
+async function openPlanning(page: Page, name = "planning.mp3") {
+  await page.getByRole("button", { name: `Review recording ${name}`, exact: true }).click();
   await page.getByRole("button", { name: "Review corrections", exact: true }).click();
   await expect(page.getByRole("combobox", { name: "Accepted revision", exact: true })).toHaveValue("2");
   await expect(page.locator("pre").nth(1)).toHaveText(latestText);
@@ -686,4 +687,128 @@ test("removing the reviewed original from History closes the reader without open
   await page.evaluate(() => (window as unknown as { removeReviewedOriginal: () => void }).removeReviewedOriginal());
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Review transcript corrections" })).toBeVisible();
+});
+
+async function openOriginalWords(page: Page, cancelFirst = false) {
+  const original = "Meet Friday. Meet Friday.";
+  await installSelectionBridge(page, latestText, original + "\n");
+  await serveSpeakerWav(page);
+  await page.addInitScript(({ verified, original, cancelFirst }) => {
+    const host = globalThis as unknown as { __TAURI_INTERNALS__: { invoke: (command: string, args?: unknown) => Promise<unknown> } };
+    const base = host.__TAURI_INTERNALS__.invoke;
+    host.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      if (command === "history_catalog") {
+        const catalog = await base(command, args) as { sessions: { name: string; sourcePath: string; resultSummary: { timingStatus: string } }[] };
+        const entry = catalog.sessions[0];
+        entry.name = "planning.wav";
+        entry.sourcePath = entry.sourcePath.replace(".mp3", ".wav");
+        entry.resultSummary.timingStatus = "available";
+        return catalog;
+      }
+      const state = (globalThis as unknown as { __acceptedSelection: {
+        calls: unknown[]; denyWord?: boolean; delayWord?: boolean; finishWord?: () => void;
+      } }).__acceptedSelection;
+      if (command === "history_choose_original_playback") {
+        state.calls.push({ command, args });
+        if (cancelFirst) {
+          cancelFirst = false;
+          return { status: "cancelled" };
+        }
+        return { status: "ready", timeline: {
+          sourceResultSha256: "a".repeat(64), verifiedPlaybackPath: verified, durationSamples: 64000,
+        } };
+      }
+      if (command === "history_original_word_position") {
+        state.calls.push({ command, args });
+        if (state.delayWord) await new Promise<void>(resolve => { state.finishWord = resolve; });
+        if (state.denyWord) return null;
+        const { wordIndex } = args as { wordIndex: number };
+        const startSample = [0, 3200, 8000, 12800][wordIndex];
+        return {
+          sourceResultSha256: "a".repeat(64), verifiedPlaybackPath: verified, durationSamples: 64000,
+          wordIndex, word: original.split(" ")[wordIndex], startSample, endSample: startSample + 1600,
+        };
+      }
+      return base(command, args);
+    };
+  }, { verified: verifiedSpeakerUrl, original, cancelFirst });
+  await page.goto("/");
+  await openPlanning(page, "planning.wav");
+  await selector(page).selectOption("1");
+  await page.getByText("Word timings for revision 1", { exact: true }).click();
+  await expect(page.getByText(/could not all be matched uniquely/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Export word timings" })).toHaveCount(0);
+  const opener = page.getByRole("button", { name: "Find in original recording" });
+  await opener.click();
+  const dialog = page.getByRole("dialog");
+  const media = dialog.locator("audio");
+  const choose = dialog.getByRole("button", { name: "Choose original recording" });
+  await expect(media).toHaveCount(0);
+  if (cancelFirst) {
+    await choose.press("Enter");
+    await expect(choose).toBeFocused();
+    await expect(media).toHaveCount(0);
+  }
+  await choose.click();
+  await expect(media).toHaveAttribute("src", verifiedSpeakerUrl);
+  const find = dialog.getByRole("searchbox", { name: "Find in transcript" });
+  await find.fill("riday");
+  const go = dialog.getByRole("button", { name: "Go to audio" });
+  await expect(go).toBeVisible();
+  return { opener, dialog, media, find, go };
+}
+
+test("original word playback cues only the selected occurrence and returns to the same correction", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 480 });
+  const { opener, dialog, media, find, go } = await openOriginalWords(page, true);
+  await find.press("Enter");
+  await go.press("Enter");
+  await expect(dialog.getByText(/Positioned at “Friday\.” .*0:00\.8/)).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByRole("button", { name: /^Play recording/ })).toBeFocused();
+  expect(await media.evaluate((el: HTMLAudioElement) => [el.currentTime, el.paused])).toEqual([0.8, true]);
+  const requests = await calls(page);
+  const common = { identity: { sessionId: "planning", origin: "remote", outputPath: planningPath },
+    sourceResultSha256: "a".repeat(64) };
+  expect(requests.filter(c => c.command === "history_choose_original_playback").map(r => r.args)).toEqual([common, common]);
+  expect(requests.filter(c => c.command === "history_original_word_position").map(r => r.args)).toEqual([
+    { ...common, playbackPath: verifiedSpeakerUrl, wordIndex: 3 },
+  ]);
+  await page.keyboard.press("Escape");
+  await expect(opener).toBeFocused();
+  await expect(selector(page)).toHaveValue("1");
+});
+
+async function finishWordCheck(page: Page) {
+  await page.evaluate(() => (globalThis as unknown as { __acceptedSelection: { finishWord: () => void } }).__acceptedSelection.finishWord());
+}
+
+test("manual transport wins over a pending original word playback request", async ({ page }) => {
+  const { dialog, media, go } = await openOriginalWords(page);
+  await setState(page, { delayWord: true });
+  await go.press("Enter");
+  await expect(dialog.getByText("Checking the original recording…")).toBeVisible();
+  await go.press("Enter");
+  const slider = dialog.getByRole("slider");
+  await slider.press("Home");
+  await finishWordCheck(page);
+  await expect(slider).toBeFocused();
+  expect(await media.evaluate((el: HTMLAudioElement) => [el.currentTime, el.paused])).toEqual([0, true]);
+  expect((await calls(page)).filter(c => c.command === "history_original_word_position")).toHaveLength(1);
+});
+
+test("original word playback drops a late seek and removes stale media without hiding the text", async ({ page }) => {
+  const { dialog, media, find, go } = await openOriginalWords(page);
+  await setState(page, { delayWord: true });
+  await go.click();
+  await expect(dialog.getByText("Checking the original recording…")).toBeVisible();
+  await find.press("Enter");
+  await finishWordCheck(page);
+  await expect(dialog.getByText("Checking the original recording…")).toHaveCount(0);
+  expect(await media.evaluate((el: HTMLAudioElement) => [el.currentTime, el.paused])).toEqual([0, true]);
+  await setState(page, { delayWord: false, denyWord: true });
+  await go.click();
+  await expect(dialog.getByText(/Playback is no longer available/)).toBeVisible();
+  await expect(media).toHaveCount(0);
+  await expect(go).toHaveCount(0);
+  await expect(dialog.locator("pre")).toHaveText("Meet Friday. Meet Friday.");
 });

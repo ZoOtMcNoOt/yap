@@ -13,6 +13,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref 
 import { TranscriptReading, type TranscriptFindVisit } from "@/components/transcript-reading";
 import { RecordingPlayer } from "@/components/playback/recording-player";
 import { useOriginalRecordingPicker } from "@/components/playback/use-original-recording-picker";
+import { useOriginalWordSeek, type OriginalPlaybackRequest } from "@/components/playback/use-original-word-seek";
 import { useSpeakerTurnSeek } from "@/components/playback/use-speaker-turn-seek";
 import { recordingActivityDescription, recordingActivityLabel, recordingRetryTime } from "@/components/playback/recording-status";
 import { TranscriptResultSummaryLine } from "@/components/transcript-result-summary";
@@ -87,6 +88,7 @@ export function TranscriptPanel({
   onCorrect,
   originalPlaybackRequest,
   onPlayReady,
+  onOriginalPositioned,
   onExport,
   onExportTimed,
   speakerFailure,
@@ -114,7 +116,8 @@ export function TranscriptPanel({
   knowledgeStaging?: ReturnType<typeof useArchivistIngestion>;
   languageLabelReview?: ReactNode;
   onCopy: (item: RecordingJobView) => void;
-  originalPlaybackRequest?: "requested" | "unavailable";
+  originalPlaybackRequest?: OriginalPlaybackRequest;
+  onOriginalPositioned?: () => void;
   onPlayReady?: (button: HTMLButtonElement | null) => void;
   onCorrect?: () => void;
   onExport?: (item: RecordingJobView) => void;
@@ -159,10 +162,19 @@ export function TranscriptPanel({
   const [readyAudio, setReadyAudio] = useState<HTMLAudioElement | null>(null);
   const seekSource = speakerPage && transcriptText.state === "ready" && speakerTranscript?.status === "ready"
     && speakerTranscript.identity.outputPath === item?.outputPath ? speakerTranscript : undefined;
-  const pickerSource = modal && !item?.playbackPath && seekSource?.canChoosePlaybackFile ? seekSource : undefined;
+  const original = typeof originalPlaybackRequest === "object" ? originalPlaybackRequest : undefined;
+  const pickerSource = original ?? (modal && !item?.playbackPath && seekSource?.canChoosePlaybackFile ? seekSource : undefined);
   const picker = useOriginalRecordingPicker(pickerSource);
   const picked = picker.state.status === "ready" ? picker.state : undefined;
   const playbackPath = picked?.timeline.verifiedPlaybackPath ?? item?.playbackPath;
+  const wordNotice = useRef<HTMLParagraphElement>(null);
+  const wordSeek = useOriginalWordSeek(
+    original, picked?.timeline, !textError && transcriptText.state === "ready" ? transcriptText.text : undefined,
+    readyAudio, picker.lose, () => {
+      onOriginalPositioned?.();
+      wordNotice.current?.scrollIntoView({ block: "start" });
+    },
+  );
   const turnSeek = useSpeakerTurnSeek(readyAudio, seekSource, playbackPath, speakerPageIndex, picked?.timeline, picker.lose);
   const isMac = navigator.platform.startsWith("Mac");
   const stagingStatusRef = useRef<HTMLParagraphElement>(null);
@@ -377,17 +389,24 @@ export function TranscriptPanel({
         role={modal ? "region" : undefined}
         tabIndex={modal ? 0 : undefined}
       >
-        {originalPlaybackRequest && !playbackPath && (
+        {originalPlaybackRequest && !original && !playbackPath && (
           <p role="status" className="border-b px-5 py-3 text-sm text-muted-foreground sm:px-8">
             {originalPlaybackRequest === "unavailable" ? "Original recording unavailable." : "Opening original recording…"}
+          </p>
+        )}
+        {original && picked && !textError && transcriptText.state !== "empty" && (
+          <p ref={wordNotice} role="status" className="wrap-anywhere border-b px-5 py-2 text-sm text-muted-foreground sm:px-8">
+            {wordSeek.notice}
           </p>
         )}
         {pickerSource && picker.state.status !== "ready" ? (
           <section aria-label="Recording playback" className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 border-b bg-muted/40 px-5 py-4 sm:px-8">
             <div className="min-w-0 flex-1 basis-64">
-              <h3 className="text-sm font-semibold">Listen to speaker turns</h3>
+              <h3 className="text-sm font-semibold">{original ? "Listen to original words" : "Listen to speaker turns"}</h3>
               <p className="mt-1 text-sm text-muted-foreground" role="status" tabIndex={-1}>
-                {recordingPickerMessage(pickerSource.playbackFileFormat)[picker.state.status]}
+                {original && picker.state.status === "unavailable" ? "Word playback is unavailable for this saved transcript."
+                  : original && picker.state.status === "idle" ? "Choose the original WAV to listen from a word you find. Your correction stays unchanged."
+                  : recordingPickerMessage(seekSource?.playbackFileFormat)[picker.state.status]}
               </p>
             </div>
             {picker.state.status !== "unavailable" && (
@@ -413,7 +432,7 @@ export function TranscriptPanel({
             onPickedUnavailable={picker.lose}
             onPlayReady={onPlayReady}
             onReadyAudio={setReadyAudio}
-            onManualSeek={turnSeek.cancelPendingSeek}
+            onManualTransport={original ? wordSeek.cancel : turnSeek.cancelPendingSeek}
             verifiedPlaybackPath={turnSeek.verifiedPlaybackPath}
             onSaveAudio={onSaveAudio}
             onOpen={onOpen}
@@ -451,6 +470,7 @@ export function TranscriptPanel({
                   isMac={isMac}
                   onShowSpeakerPage={setSpeakerPageIndex}
                   searchQuery={searchQuery}
+                  onSeekOriginal={wordSeek.seek}
                   singleSpeaker={speakerProjection?.mode === "plain"}
                   speakerTurns={speakerTurns}
                   text={transcriptText.text}

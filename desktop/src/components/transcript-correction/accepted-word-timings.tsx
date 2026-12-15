@@ -10,12 +10,13 @@ function clock(ms: number) {
   return `${formatElapsed(Math.floor(ms / 1000))}.${String(ms % 1000).padStart(3, "0")}`;
 }
 
-export function AcceptedWordTimings({ path, revision, acceptedRevisionSha256, exportBusy, onRefresh, onExport, onListenToOriginal }: {
+export function AcceptedWordTimings({ path, revision, acceptedRevisionSha256, exportBusy, onRefresh, onExport, onListenToOriginal, onFindOriginalWord }: {
   path: string;
   revision: PublishedTranscriptCorrection;
   acceptedRevisionSha256: string;
   exportBusy: boolean;
   onListenToOriginal?: (opener: HTMLButtonElement) => void;
+  onFindOriginalWord?: (opener: HTMLButtonElement, sourceResultSha256: string) => void;
   onRefresh?: () => Promise<void>;
   onExport: (button: HTMLButtonElement) => void;
 }) {
@@ -82,6 +83,11 @@ export function AcceptedWordTimings({ path, revision, acceptedRevisionSha256, ex
         </div>}
         {timing?.status === "noSourceWords" && <p className="mt-2">This transcript has no saved word-level timing evidence.</p>}
         {timing?.status === "noUniqueMatch" && <p className="mt-2">This revision’s words could not all be matched uniquely to the timed original.</p>}
+        {timing && timing.status !== "noSourceWords" && onFindOriginalWord && (
+          <Button className="mt-2" type="button" variant="outline" onClick={event => onFindOriginalWord(event.currentTarget, revision.sourceRevisionSha256)}>
+            Find in original recording
+          </Button>
+        )}
         {timing && onListenToOriginal && (
           <Button className="mt-2" type="button" variant="outline" onClick={event => onListenToOriginal(event.currentTarget)}>
             Listen to original recording

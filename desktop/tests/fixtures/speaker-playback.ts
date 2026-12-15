@@ -14,7 +14,7 @@ type SpeakerPlaybackFixture = {
   requests: string[];
 };
 
-async function serveSpeakerWav(page: Page) {
+export async function serveSpeakerWav(page: Page) {
   // Keep the reported media endpoint half a millisecond beyond the verified sample bound.
   const wav = Buffer.from(makeTestToneWav({ durationMs: 4000.5 }));
   await page.route("http://127.0.0.1:43123/**", async route => {
@@ -112,7 +112,7 @@ export async function installSpeakerPicker(page: Page, format: "wav" | "flac" = 
         return { ...detail, playbackFileFormat: format, canChoosePlaybackFile: detail.sessionId === "restored-1" };
       }
       const input = args as { identity?: { sessionId: string }; sourceResultSha256?: string; playbackPath: string };
-      if (cmd === "history_choose_speaker_playback") {
+      if (cmd === "history_choose_original_playback") {
         state.prompts.push(args);
         const token = state.prompts.length.toString(16).padStart(64, "0");
         if (state.finish) return { status: "retryable" };

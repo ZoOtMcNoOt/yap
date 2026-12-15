@@ -50,7 +50,7 @@ export function TranscriptReviewDialog({
   languageLabelReview?: ReactNode;
   searchQuery?: string;
   findVisit?: ComponentProps<typeof TranscriptPanel>["findVisit"];
-  originalPlaybackRequest?: "requested" | "unavailable";
+  originalPlaybackRequest?: ComponentProps<typeof TranscriptPanel>["originalPlaybackRequest"];
   returnFocusTo?: HTMLButtonElement;
   onCopy: (item: RecordingJobView) => void;
   onCorrect?: () => void;
@@ -109,6 +109,7 @@ export function TranscriptReviewDialog({
             onCopy={onCopy}
             onCorrect={onCorrect}
             originalPlaybackRequest={originalPlaybackRequest}
+            onOriginalPositioned={() => readyPlay.current?.focus()}
             onPlayReady={originalPlaybackRequest ? onPlayReady : undefined}
             onExport={onExport}
             onExportTimed={onExportTimed}

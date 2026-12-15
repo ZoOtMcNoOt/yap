@@ -37,7 +37,7 @@ import { isAudioOnlySavedRecording, isRecoverableTranscriptHistoryEntry, savedLi
 import { isRecordingFinished } from "@/lib/recording-job";
 import { workspaceCopy } from "@/lib/workspace";
 import { fireAndReport } from "@/lib/fire-and-report";
-import { historyCatalogEntryKey } from "@/history-catalog";
+import { historyCatalogEntryKey, nativeHistoryIdentity } from "@/history-catalog";
 import type { TranscriptFindPlace } from "@/components/transcript-reading";
 import { cn } from "@/lib/utils";
 import { serverCanRouteImportedRecording } from "@/server";
@@ -433,6 +433,13 @@ export default function App() {
           onListenToOriginal={displayedHistoryEntry && !displayedHistoryEntry.warning
             && displayedHistoryEntry.sourcePath !== displayedHistoryEntry.outputPath && savedLiveSessionActionIdentity(displayedHistoryEntry)
             ? opener => readOriginalFromCorrection(opener, "playback") : undefined}
+          onFindOriginalWord={displayedHistoryEntry?.origin === "remote" && !displayedHistoryEntry.warning
+            && displayedHistoryEntry.resultSummary?.timingStatus === "available"
+            && !displayedHistoryEntry.speakerTranscriptAvailable && /[.]wav$/i.test(displayedHistoryEntry.sourcePath)
+            ? (opener, sourceResultSha256) => {
+              const identity = nativeHistoryIdentity(displayedHistoryEntry);
+              if (identity) readOriginalFromCorrection(opener, { identity, sourceResultSha256 });
+            } : undefined}
           onReadOriginal={displayedHistoryEntry ? readOriginalFromCorrection : undefined}
           onOpenSettings={() => openWorkspace("details", "server")}
           originalText={selectedItem?.outputPath ? transcriptText[selectedItem.outputPath] : undefined}

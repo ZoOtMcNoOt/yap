@@ -27,7 +27,7 @@ type RecordingPlayerProps = {
   onReveal: (path: string) => void;
   onPlayReady?: (button: HTMLButtonElement | null) => void;
   onReadyAudio?: (element: HTMLAudioElement | null) => void;
-  onManualSeek?: () => void;
+  onManualTransport?: () => void;
   pickedPlaybackPath?: string;
   focusPlayButton?: boolean;
   onPickedUnavailable?: (path: string, audio: HTMLAudioElement) => void;
@@ -59,7 +59,7 @@ export function RecordingPlayer({
 }
 
 function RecordingTransport({
-  item, onOpen, onSaveAudio, onReveal, onReadyAudio, onPlayReady, onManualSeek, onInteract, onFocusChange, recordingPath,
+  item, onOpen, onSaveAudio, onReveal, onReadyAudio, onPlayReady, onManualTransport, onInteract, onFocusChange, recordingPath,
   pickedPlaybackPath, focusPlayButton, onPickedUnavailable, variant = "panel",
 }: RecordingPlayerProps & { onInteract: () => void; onFocusChange: (focused: boolean) => void; recordingPath?: string }) {
   const displayedSecondRef = useRef(0);
@@ -139,7 +139,7 @@ function RecordingTransport({
     if (!duration || !Number.isFinite(duration)) return;
 
     onInteract();
-    onManualSeek?.();
+    onManualTransport?.();
     const nextSeconds = Math.max(0, Math.min(duration, ratio * duration));
     if (audio) audio.currentTime = nextSeconds;
     setProgressSeconds(nextSeconds);
@@ -174,6 +174,7 @@ function RecordingTransport({
 
   function togglePlayback() {
     onInteract();
+    onManualTransport?.();
     const audio = audioRef.current;
     if (!audio) {
       setFailed(true);

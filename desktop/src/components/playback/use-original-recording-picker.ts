@@ -2,21 +2,21 @@ import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
 import { isVerifiedSpeakerPlaybackPath, releaseRecordingPlaybackPath } from "@/lib/playback-admission";
-import type { SpeakerPlaybackTimeline, SpeakerTranscriptDetailState } from "@/lib/speaker-transcript";
+import type { OriginalWordSource } from "./use-original-word-seek";
+import type { SpeakerPlaybackTimeline } from "@/lib/speaker-transcript";
 
-type SpeakerSource = Extract<SpeakerTranscriptDetailState, { status: "ready" }>;
 type PickerReply = { status: "ready"; timeline: SpeakerPlaybackTimeline }
   | { status: "cancelled" | "mismatch" | "retryable" | "unavailable" };
 type PickerState = { status: "ready"; timeline: SpeakerPlaybackTimeline; focusTransport: boolean }
   | { status: "lost"; focusChooser: boolean }
   | { status: "idle" | "pending" | "mismatch" | "unavailable" | "retryable" };
-type Review = { source: SpeakerSource; pending: boolean; owned?: string };
+type Review = { source: OriginalWordSource; pending: boolean; owned?: string };
 
 function release(path: string) {
   void releaseRecordingPlaybackPath(path).catch(() => undefined);
 }
 
-export function useOriginalRecordingPicker(source: SpeakerSource | undefined) {
+export function useOriginalRecordingPicker(source: OriginalWordSource | undefined) {
   const review = useRef<Review | undefined>(undefined);
   const chooseButton = useRef<HTMLButtonElement>(null);
   const [state, setState] = useState<PickerState>({ status: "idle" });
@@ -46,7 +46,7 @@ export function useOriginalRecordingPicker(source: SpeakerSource | undefined) {
     const hadFocus = document.activeElement === button;
     let reply: PickerReply;
     try {
-      reply = await invoke<PickerReply>("history_choose_speaker_playback", {
+      reply = await invoke<PickerReply>("history_choose_original_playback", {
         identity: owner.source.identity, sourceResultSha256: owner.source.sourceResultSha256,
       });
     } catch {

@@ -19,10 +19,11 @@ function MatchArrow({ down = false }: { down?: boolean }) {
 export type TranscriptFindPlace = { text: string; draft?: string; libraryQuery?: string; occurrence: number };
 export type TranscriptFindVisit = { initial?: TranscriptFindPlace; current: RefObject<TranscriptFindPlace | undefined> };
 
-export function TranscriptReading({ children, findVisit, isMac, searchQuery, singleSpeaker, speakerTurns, onShowSpeakerPage, text }: {
+export function TranscriptReading({ children, findVisit, isMac, searchQuery, singleSpeaker, speakerTurns, onShowSpeakerPage, onSeekOriginal, text }: {
   children?: (match?: SpeakerTurnMatch) => ReactNode;
   speakerTurns?: SpeakerTranscriptTurn[];
   onShowSpeakerPage: (index: number) => void;
+  onSeekOriginal?: (offset: number, button: HTMLButtonElement) => Promise<void>;
   findVisit?: TranscriptFindVisit;
   isMac: boolean;
   searchQuery?: string;
@@ -129,6 +130,12 @@ export function TranscriptReading({ children, findVisit, isMac, searchQuery, sin
             value={draft ?? (match ? query : "")}
           />
         </label>
+        {match && onSeekOriginal && (
+          <Button key={match.start} className="shrink-0" size="xs" type="button" variant="secondary"
+            onClick={event => void onSeekOriginal(match.start, event.currentTarget)}>
+            Go to audio
+          </Button>
+        )}
         {match && children && (
           <Button className="shrink-0" size="xs" type="button" variant="secondary" onClick={() => {
             if (showTurns) {

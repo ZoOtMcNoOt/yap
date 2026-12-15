@@ -208,9 +208,14 @@ fn cancellation_between_import_commit_and_projection_cannot_restore_authority() 
     fs::remove_dir_all(dir).unwrap();
 }
 
-#[test]
-fn completed_remote_catalog_revalidates_the_immutable_result_before_history_projection() {
-    let dir = temp_dir("completed-remote-catalog");
+const CATALOG_SERVER_ID: &str = "job-0123456789abcdef0123456789abcdef";
+
+fn pending_catalog_import(
+    dir: &Path,
+) -> (
+    JobLedger,
+    crate::server_connector::batch::CreateRecordingJobRequest,
+) {
     let database = dir.join("jobs.sqlite3");
     let source_path = dir.join("meeting.wav");
     let remote_jobs = dir.join("remote-jobs");
@@ -267,7 +272,6 @@ fn completed_remote_catalog_revalidates_the_immutable_result_before_history_proj
     ledger
         .attach_prepared_remote_job("job-completed-catalog", &durable, 1_720_000_000_100)
         .unwrap();
-    let server_job_id = "job-0123456789abcdef0123456789abcdef";
     ledger
         .begin_remote_create_attempt(
             "job-completed-catalog",
@@ -278,7 +282,7 @@ fn completed_remote_catalog_revalidates_the_immutable_result_before_history_proj
     ledger
         .record_server_job_id(
             "job-completed-catalog",
-            server_job_id,
+            CATALOG_SERVER_ID,
             "http://127.0.0.1:18765",
             1_720_000_000_200,
         )
@@ -301,6 +305,161 @@ fn completed_remote_catalog_revalidates_the_immutable_result_before_history_proj
     ledger
         .begin_remote_result_saving("job-completed-catalog", 1_720_000_000_500)
         .unwrap();
+    (ledger, request)
+}
+
+#[test]
+fn original_words_require_the_admitted_wav_and_current_batch_result() {
+    let dir = tempfile::tempdir().unwrap();
+    let remote_jobs = dir.path().join("remote-jobs");
+    let source = dir.path().join("meeting.wav");
+    let (ledger, request) = pending_catalog_import(dir.path());
+    let session = request.metadata.session_id.as_str();
+    let result = serde_json::from_value(serde_json::json!({
+        "sessionId": session,
+        "revision": 1,
+        "authority": "server_authoritative",
+        "createdAtUtc": "2026-07-14T21:00:02Z",
+        "captureManifestSha256": request.capture_manifest.sha256,
+        "previousResultSha256": null,
+        "status": "complete",
+        "language": {"languageBcp47": "en-US", "confidence": null},
+        "transcript": "Meet Friday.",
+        "alignment": {"status":"available","reason":null,"componentRevision":"cohere-attention-en-v1"},
+        "alignedWords": [
+            {"wordIndex":0,"text":"Meet","startMs":0,"endMs":4,"turnId":null,"attribution":{"kind":"unknown"},"confidence":null},
+            {"wordIndex":1,"text":"Friday.","startMs":4,"endMs":10,"turnId":null,"attribution":{"kind":"unknown"},"confidence":null}
+        ],
+        "modelProvenance": [{
+            "modelId":"CohereLabs/cohere-transcribe-03-2026",
+            "revision":"b1eacc2686a3d08ceaae5f24a88b1d519620bc09",
+            "calibrationRevision":"asr-not-applicable"
+        }]
+    })).unwrap();
+    let output =
+        remote::publish_remote_result("job-completed-catalog", &remote_jobs, &result, None)
+            .unwrap();
+    ledger
+        .finalize_remote_result(
+            "job-completed-catalog",
+            &output,
+            1_722_592_000_000,
+            1_720_000_000_600,
+            RecordingJobStatus::Complete,
+        )
+        .unwrap();
+    let jobs = RecordingJobs::from_ledger(ledger, dir.path());
+    let digest = remote::read_published_remote_result_bundle(&output, &remote_jobs)
+        .unwrap()
+        .result_sha256;
+    let media = MediaOwner::new();
+    let admission = media.admit(&source, 0).unwrap();
+    let position = |url: &str, index| {
+        jobs.original_word_position(
+            session,
+            output.to_str().unwrap(),
+            &digest,
+            url,
+            index,
+            &media,
+        )
+    };
+    // A generic admission must never stand in for a deliberate choice.
+    assert!(position(&admission.url, 0).is_none());
+    assert!(media.release(&admission.url));
+    use super::super::SpeakerPlaybackChoice;
+    let binding = crate::media_protocol::SpeakerPlaybackBinding {
+        session_id: session.to_owned(),
+        output_path: output.to_str().unwrap().to_owned(),
+        result_sha256: digest.clone(),
+    };
+    assert_eq!(
+        jobs.choose_original_playback(binding.clone(), |_| Ok(None), &media),
+        SpeakerPlaybackChoice::Cancelled
+    );
+    let choose = |path: &Path| {
+        jobs.choose_original_playback(
+            binding.clone(),
+            |extension| {
+                assert_eq!(extension, "wav");
+                Ok(Some(path.to_owned()))
+            },
+            &media,
+        )
+    };
+    let relocated = dir.path().join("relocated.wav");
+    fs::copy(&source, &relocated).unwrap();
+    let SpeakerPlaybackChoice::Ready { timeline } = choose(&relocated) else {
+        panic!("Could not verify the selected audio")
+    };
+    let verified = &timeline.verified_playback_path;
+    let first = position(verified, 0).unwrap();
+    assert_eq!(first.word, "Meet");
+    assert_eq!(first.start_sample, 0);
+    assert_eq!(&first.verified_playback_path, verified);
+    let last = position(verified, 1).unwrap();
+    assert_eq!(last.word, "Friday.");
+    assert_eq!(
+        (last.start_sample, last.end_sample, last.duration_samples),
+        (64, 157, 157)
+    );
+    assert!(position(verified, 2).is_none());
+    assert!(jobs
+        .original_word_position(
+            session,
+            output.to_str().unwrap(),
+            &"0".repeat(64),
+            verified,
+            1,
+            &media
+        )
+        .is_none());
+    assert!(jobs
+        .original_word_position(
+            "s-other",
+            output.to_str().unwrap(),
+            &digest,
+            verified,
+            1,
+            &media
+        )
+        .is_none());
+    for file in [
+        output.with_file_name("result.json"),
+        remote_jobs.join("job-completed-catalog/capture-manifest.json"),
+    ] {
+        let bytes = fs::read(&file).unwrap();
+        fs::write(&file, b"{}").unwrap();
+        assert!(position(verified, 1).is_none());
+        fs::write(&file, bytes).unwrap();
+        assert!(position(verified, 1).is_some());
+    }
+    assert!(media.release(verified));
+    assert!(position(verified, 1).is_none());
+    let mut audio = fs::read(&source).unwrap();
+    *audio.last_mut().unwrap() ^= 1;
+    #[cfg(unix)]
+    {
+        let SpeakerPlaybackChoice::Ready { timeline } = choose(&source) else {
+            panic!("Could not verify the original audio")
+        };
+        fs::write(&source, &audio).unwrap();
+        assert!(position(&timeline.verified_playback_path, 1).is_none());
+        assert!(media.release(&timeline.verified_playback_path));
+    }
+    fs::write(&source, audio).unwrap();
+    assert_eq!(choose(&source), SpeakerPlaybackChoice::Mismatch);
+    assert_eq!(media.active_admission_count_for_test(), 0);
+}
+
+#[test]
+fn completed_remote_catalog_revalidates_the_immutable_result_before_history_projection() {
+    let dir = temp_dir("completed-remote-catalog");
+    let database = dir.join("jobs.sqlite3");
+    let source_path = dir.join("meeting.wav");
+    let remote_jobs = dir.join("remote-jobs");
+    let (ledger, request) = pending_catalog_import(&dir);
+    let server_job_id = CATALOG_SERVER_ID;
     let runtime_lock_sha256 = "d".repeat(64);
     let mut result = crate::server_connector::batch::TranscriptResultRevision {
         session_id: request.metadata.session_id.to_string(),
@@ -471,18 +630,18 @@ fn completed_remote_catalog_revalidates_the_immutable_result_before_history_proj
             .can_choose_playback_file
     );
     assert_eq!(
-        jobs.choose_speaker_playback(binding.clone(), |_| Ok(None), &media),
+        jobs.choose_original_playback(binding.clone(), |_| Ok(None), &media),
         SpeakerPlaybackChoice::Cancelled
     );
     assert_eq!(
-        jobs.choose_speaker_playback(binding.clone(), |_| Err(()), &media),
+        jobs.choose_original_playback(binding.clone(), |_| Err(()), &media),
         SpeakerPlaybackChoice::Retryable
     );
     let capture = remote_jobs.join("job-completed-catalog/capture-manifest.json");
     let saved_capture = fs::read(&capture).unwrap();
     fs::write(&capture, b"{}").unwrap();
     assert_eq!(
-        jobs.choose_speaker_playback(
+        jobs.choose_original_playback(
             binding.clone(),
             |_| panic!("unverified capture opened picker"),
             &media
@@ -492,7 +651,7 @@ fn completed_remote_catalog_revalidates_the_immutable_result_before_history_proj
     fs::write(capture, saved_capture).unwrap();
     let renamed = dir.join("found original.wav");
     assert_eq!(
-        jobs.choose_speaker_playback(binding.clone(), |_| Ok(Some(renamed.clone())), &media),
+        jobs.choose_original_playback(binding.clone(), |_| Ok(Some(renamed.clone())), &media),
         SpeakerPlaybackChoice::Retryable
     );
     assert_eq!(media.active_admission_count_for_test(), 0);
@@ -501,13 +660,13 @@ fn completed_remote_catalog_revalidates_the_immutable_result_before_history_proj
     wrong[56] ^= 1; // Change just the encoder tag.
     fs::write(&renamed, wrong).unwrap();
     assert_eq!(
-        jobs.choose_speaker_playback(binding.clone(), |_| Ok(Some(renamed.clone())), &media),
+        jobs.choose_original_playback(binding.clone(), |_| Ok(Some(renamed.clone())), &media),
         SpeakerPlaybackChoice::Mismatch
     );
     assert_eq!(media.active_admission_count_for_test(), 0);
     fs::write(&renamed, original).unwrap();
     let SpeakerPlaybackChoice::Ready { timeline: chosen } =
-        jobs.choose_speaker_playback(binding.clone(), |_| Ok(Some(renamed.clone())), &media)
+        jobs.choose_original_playback(binding.clone(), |_| Ok(Some(renamed.clone())), &media)
     else {
         panic!("renamed identical original was rejected")
     };
@@ -530,13 +689,13 @@ fn completed_remote_catalog_revalidates_the_immutable_result_before_history_proj
         ..binding.clone()
     };
     assert_eq!(
-        jobs.choose_speaker_playback(stale, |_| panic!("stale result opened chooser"), &media),
+        jobs.choose_original_playback(stale, |_| panic!("stale result opened chooser"), &media),
         SpeakerPlaybackChoice::Unavailable
     );
     let result_path = output.parent().unwrap().join("result.json");
     let saved_result = fs::read(&result_path).unwrap();
     assert_eq!(
-        jobs.choose_speaker_playback(
+        jobs.choose_original_playback(
             binding,
             |_| {
                 fs::write(&result_path, b"{}").unwrap();
