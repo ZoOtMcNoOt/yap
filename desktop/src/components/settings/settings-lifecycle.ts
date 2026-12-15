@@ -152,7 +152,7 @@ export function projectFallbackLifecycle(
       };
     case "ready":
       return {
-        detail: "Local dictation does not require a server or account.",
+        detail: "Model files are ready. Local dictation does not require a server or account. If you stop while the model loads, find the recording on Home and choose Actions → Transcribe on this device…",
         primaryAction: createAction("reinstall", installDisabled),
         secondaryActions: secondaryActions("ready"),
         value: "Ready",

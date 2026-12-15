@@ -722,6 +722,9 @@ test("a damaged local model keeps repair guidance with the retry and leaves save
   await settings.click();
   await repair.click();
   await expect(model.getByText("Ready", { exact: true })).toBeVisible();
+  await expect(model.getByRole("button", { name: "Reinstall", exact: true })).toHaveAccessibleDescription(
+    /files are ready.*while the model loads.*Home.*Actions.*Transcribe on this device/,
+  );
   await expect(model.getByRole("button", { name: "Verify", exact: true })).toBeEnabled();
   await expect(error).toHaveCount(0);
   expect((await calls(page)).filter(call => call.command === "fallback_model_install")).toHaveLength(3);
