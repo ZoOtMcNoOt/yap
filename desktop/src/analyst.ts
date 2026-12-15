@@ -18,6 +18,7 @@ export type AnalystAnswer = Readonly<{
   answerSha256: string;
   citationSha256: string;
   evidenceSha256: string;
+  generationSha256: string;
 }>;
 
 export type AnalystAnswerJobView = Readonly<{

@@ -302,3 +302,18 @@ At 640 × 480 the reviewer opened the second result with Enter, explored its nei
 The graph shows four relationships at a time. Paging across 16 links, inspecting the last and switching to List and back used only the original discovery and neighborhood reads. Selecting opposite links showed the correct metadata declaration and character range independently. A default-window check caught crossed lines caused by intrinsic SVG sizing. The path origins now meet within one pixel at 960 × 700. At 640 × 480 the source actions and **Back to connection** fit after selection.
 
 [Source handoff](../../../../desktop/tests/e2e/connection-source.spec.ts) · [Graph and list](../../../../desktop/tests/e2e/connections.spec.ts). These are Chromium checks with a simulated native bridge. Repeat on installed clients with deployment identities and approved content. The independent Git review and publication check remains open.
+
+## Explore an answer citation
+
+On December 15, 2026, the Analyst checked the generation of its evidence before returning an answer, but the desktop received only the evidence and citation fingerprints. Opening a connection by topic alone could show a newer decision. The [numbered passages](#reading-the-source-of-an-answer) now offer the [same action as search results](#follow-a-reviewed-source-into-connections). Each answer includes the generation that supplied its passages.
+
+At 640 × 480 in Chromium, a reader edited their question and completed a search at a different generation. Enter on the second answer citation requested only its own concept and generation. **Back to answer** restored focus, the submitted question and the pending edit. With Connections unavailable, the reader could still read the citations. Changing accounts during a read cancelled the request and cleared the passage, draft and return action for both entry points.
+
+The unmodified executable and resources extracted from the Debian debug package ran under WebKitGTK in a private display. An explicit synthetic sign-in connected a fresh profile to a loopback fixture. The test used a deterministic answer model and admission double with the Python answer and Connections services, PostgreSQL evidence verification and result audits. The package SHA-256 was `ed091b1e72482ac5d357193a59ef106d1056fdd33e42a5837cc3aeb23118fe98`.
+
+1. Ask about the approved roadmap, edit the draft, and press Enter on **Explore connections** beside the first citation. The server returned four visible relationships and excluded four hidden neighbors and the proposed relationship.
+2. Inspect **Public Decision supports VoiceOS** and **VoiceOS derives from Public Decision**. Their proofs named `decisions/public.md` and `projects/voiceos.md`, respectively.
+3. Choose **Back to answer**. The original button regained keyboard focus and the edited draft remained.
+4. Activate a different generation and open the original citation again. The server returned HTTP 409 and the client asked the reader to refresh topics.
+
+[Browser scenarios](../../../../desktop/tests/e2e/connection-source.spec.ts) · [Native validation](../../../../desktop/src-tauri/src/server_connector/analyst/tests.rs) · [PostgreSQL audit](../../../../server/tests/agents/test_analyst_postgres.py) · [Graph fixture](../../../../server/tests/knowledge/knowledge_connections_fixtures.py). Repeat with installed builds, approved inference, organization identities and independent review before production qualification.

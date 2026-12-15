@@ -3831,7 +3831,8 @@
           "citations",
           "answerSha256",
           "citationSha256",
-          "evidenceSha256"
+          "evidenceSha256",
+          "generationSha256"
         ],
         "properties": {
           "schemaVersion": {
@@ -3855,6 +3856,9 @@
             "$ref": "#/components/schemas/Sha256"
           },
           "citationSha256": {
+            "$ref": "#/components/schemas/Sha256"
+          },
+          "generationSha256": {
             "$ref": "#/components/schemas/Sha256"
           },
           "evidenceSha256": {

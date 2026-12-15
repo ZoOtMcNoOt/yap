@@ -33,6 +33,7 @@ const completeView: AnalystAnswerJobView = {
     answerSha256: "b".repeat(64),
     citationSha256: "c".repeat(64),
     evidenceSha256: "d".repeat(64),
+    generationSha256: "e".repeat(64),
   },
 };
 
@@ -83,5 +84,6 @@ describe("Analyst product contract", () => {
     expect(markup).not.toContain(completeView.citedAnswer!.answerSha256);
     expect(markup).not.toContain(completeView.citedAnswer!.citationSha256);
     expect(markup).not.toContain(completeView.citedAnswer!.evidenceSha256);
+    expect(markup).not.toContain(completeView.citedAnswer!.generationSha256);
   });
 });

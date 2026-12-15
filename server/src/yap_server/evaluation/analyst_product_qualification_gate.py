@@ -431,6 +431,7 @@ def _parse_answer(value: object) -> AnalystAnswer:
         "answerSha256",
         "citationSha256",
         "evidenceSha256",
+        "generationSha256",
     }:
         raise ValueError("Analyst product answer fields differ")
     citations = value["citations"]
@@ -444,6 +445,7 @@ def _parse_answer(value: object) -> AnalystAnswer:
         answer_sha256=value["answerSha256"],
         citation_sha256=value["citationSha256"],
         evidence_sha256=value["evidenceSha256"],
+        generation_sha256=value["generationSha256"],
     )
 
 

@@ -1,22 +1,19 @@
-import { Graph } from "@phosphor-icons/react/Graph";
 import { Question } from "@phosphor-icons/react/Question";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { SourceCitation } from "@/components/knowledge/source-citation";
+import { SourceCitation, type SourceExploration } from "@/components/knowledge/source-citation";
 import { Card, CardContent } from "@/components/ui/card";
 import type { LibrarianEvidenceItem, LibrarianEvidencePack } from "@/librarian";
 
 export function LibrarianEvidenceResults({
   onCreateLearningPrompt,
-  onExploreSource,
-  connectionsPending,
+  exploration,
   pack,
   studentAvailable = false,
 }: {
   onCreateLearningPrompt?: (item: LibrarianEvidenceItem) => void;
-  connectionsPending?: boolean;
-  onExploreSource?: (item: LibrarianEvidenceItem, trigger: HTMLButtonElement) => void;
+  exploration?: SourceExploration;
   pack: LibrarianEvidencePack;
   studentAvailable?: boolean;
 }) {
@@ -34,22 +31,7 @@ export function LibrarianEvidenceResults({
           key={`${item.conceptId}:${item.sourceRevision}:${item.charStart}:${item.charEnd}`}
         >
           <CardContent className="p-4">
-            <SourceCitation citation={item} copyable index={index}>
-              {onExploreSource ? (
-                <Button
-                  aria-label={`Explore connections for Source ${index + 1}`}
-                  className="w-fit aria-disabled:opacity-50"
-                  aria-disabled={connectionsPending || undefined}
-                  onClick={(event) => {
-                    if (!connectionsPending) onExploreSource(item, event.currentTarget);
-                  }}
-                  size="sm"
-                  type="button"
-                  variant="outline"
-                >
-                  <Graph /> Explore connections
-                </Button>
-              ) : null}
+            <SourceCitation citation={item} copyable index={index} exploration={exploration}>
               {item.conceptId.startsWith("meetings/") && onCreateLearningPrompt ? (
                 <div className="flex flex-wrap items-center gap-2">
                   <Button

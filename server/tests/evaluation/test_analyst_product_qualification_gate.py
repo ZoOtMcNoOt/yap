@@ -40,6 +40,7 @@ def _answer() -> AnalystAnswer:
         answer_sha256=hashlib.sha256(item.text.encode()).hexdigest(),
         citation_sha256=analyst_citation_sha256((item,)),
         evidence_sha256="b" * 64,
+        generation_sha256="c" * 64,
     )
 
 
@@ -105,6 +106,10 @@ class AnalystProductQualificationGateTests(unittest.TestCase):
         self.assertEqual(parsed.answer, answer)
         with self.assertRaisesRegex(ValueError, "fields"):
             gate._parse_product_view(dict(complete, canonical=False))
+        missing = answer.to_wire()
+        del missing["generationSha256"]
+        with self.assertRaisesRegex(ValueError, "fields"):
+            gate._parse_product_view(dict(complete, citedAnswer=missing))
         forged = answer.to_wire()
         forged["answerSha256"] = "d" * 64
         with self.assertRaisesRegex(ValueError, "analyst answer"):

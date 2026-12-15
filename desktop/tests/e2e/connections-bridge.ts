@@ -11,6 +11,7 @@ export async function installConnectionsBridge(
     empty?: boolean;
     unavailable?: boolean;
     search?: boolean;
+    ask?: boolean;
   } = {},
 ) {
   await installWorkspaceAcceptanceBridge(page);
@@ -99,7 +100,7 @@ export async function installConnectionsBridge(
           jobStatus: false,
           transcriptCorrection: false,
           librarianQueries: Boolean(options.search),
-          analystAnswers: false,
+          analystAnswers: Boolean(options.ask),
           coordinatorBundles: false,
           auditorReports: false,
           personalTerminology: false,
@@ -146,11 +147,39 @@ export async function installConnectionsBridge(
           capabilities: {
             ...snapshot.capabilities,
             librarianQueries: Boolean(options.search),
+            analystAnswers: Boolean(options.ask),
             knowledgeConnections: !options.unavailable,
           },
         };
       }
-      if (options.search && command === "start_librarian_query") {
+      if (
+        (options.search && command === "start_librarian_query") ||
+        (options.ask && command === "start_analyst_answer")
+      ) {
+        const items = nodes.slice(0, 2).map((node) => ({
+          conceptId: node.conceptId,
+          contentSha256: node.contentSha256,
+          sourceRevision: node.sourceRevision,
+          charStart: 0,
+          charEnd: node.title.length,
+          text: node.title,
+        }));
+        if (command === "start_analyst_answer") {
+          return {
+            schemaVersion: 1,
+            requestId: "answer-1",
+            status: "complete",
+            citedAnswer: {
+              schemaVersion: 1,
+              answer: items.map((item) => item.text).join("\n\n"),
+              citations: items,
+              generationSha256: "f".repeat(64),
+              answerSha256: "b".repeat(64),
+              citationSha256: "c".repeat(64),
+              evidenceSha256: "e".repeat(64),
+            },
+          };
+        }
         return {
           schemaVersion: 1,
           requestId: "query-1",
@@ -160,14 +189,7 @@ export async function installConnectionsBridge(
             operation: "search",
             evidenceSha256: "e".repeat(64),
             outputBudgetExhausted: false,
-            items: nodes.slice(0, 2).map((node) => ({
-              conceptId: node.conceptId,
-              contentSha256: node.contentSha256,
-              sourceRevision: node.sourceRevision,
-              charStart: 0,
-              charEnd: node.title.length,
-              text: node.title,
-            })),
+            items,
           },
         };
       }
@@ -244,6 +266,7 @@ export async function installConnectionsBridge(
           kind: "neighborhood",
           value: {
             ...common,
+            generationSha256: options.ask ? "f".repeat(64) : generation,
             conceptId: request.conceptId,
             nodes: nodes.filter((node) => ids.has(node.conceptId)),
             relationships: edges,

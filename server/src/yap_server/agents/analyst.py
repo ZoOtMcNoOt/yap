@@ -99,6 +99,7 @@ class AnalystAnswer:
     answer_sha256: str
     citation_sha256: str
     evidence_sha256: str
+    generation_sha256: str
 
     def __post_init__(self) -> None:
         if (
@@ -115,6 +116,7 @@ class AnalystAnswer:
             or not _valid_sha256(self.answer_sha256)
             or not _valid_sha256(self.citation_sha256)
             or not _valid_sha256(self.evidence_sha256)
+            or not _valid_sha256(self.generation_sha256)
             or self.answer_sha256 != _text_sha256(self.answer)
             or self.citation_sha256 != analyst_citation_sha256(self.citations)
         ):
@@ -128,6 +130,7 @@ class AnalystAnswer:
             "answerSha256": self.answer_sha256,
             "citationSha256": self.citation_sha256,
             "evidenceSha256": self.evidence_sha256,
+            "generationSha256": self.generation_sha256,
         }
 
 
@@ -243,6 +246,7 @@ def build_analyst_answer(
         answer_sha256=_text_sha256(answer_text),
         citation_sha256=analyst_citation_sha256(citations),
         evidence_sha256=evidence.evidence_sha256,
+        generation_sha256=evidence.generation_sha256,
     )
     validate_analyst_answer(request, evidence, answer)
     return answer
@@ -277,6 +281,7 @@ def validate_analyst_answer(
     if (
         not isinstance(answer, AnalystAnswer)
         or answer.evidence_sha256 != evidence.evidence_sha256
+        or answer.generation_sha256 != evidence.generation_sha256
         or not answer.citations
         or any(item not in evidence.items for item in answer.citations)
         or len({_citation_identity(item) for item in answer.citations})

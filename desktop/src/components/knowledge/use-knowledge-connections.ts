@@ -70,11 +70,11 @@ export function useKnowledgeConnections(
   async function run(
     request: ConnectionsRequest,
     nextTrail: ConnectionNode[] = [],
-    fromSearch = false,
+    fromSource = false,
   ) {
     // A source action starts the read in the same click that opens the tab.
     // Keep every response behind the active tab and current native owner.
-    if (!owned || !available || (!active && !fromSearch) || running.current) return;
+    if (!owned || !available || (!active && !fromSource) || running.current) return;
     const id = crypto.randomUUID();
     const started = epoch.current;
     running.current = { id, epoch: started };
@@ -98,7 +98,7 @@ export function useKnowledgeConnections(
       } else if (receipt.response.kind === "neighborhood") {
         const neighborhood = receipt.response.value;
         setGraph(neighborhood);
-        // A cited search result gives us an ID and generation. Only the
+        // A citation gives us an ID and generation. Only the
         // authorized neighborhood supplies its title and node metadata.
         setTrail(
           nextTrail.length

@@ -69,6 +69,7 @@ pub(crate) struct AnalystAnswer {
     pub(crate) answer_sha256: String,
     pub(crate) citation_sha256: String,
     pub(crate) evidence_sha256: String,
+    pub(crate) generation_sha256: String,
 }
 
 impl AnalystAnswer {
@@ -82,6 +83,7 @@ impl AnalystAnswer {
             || !valid_sha256(&self.answer_sha256)
             || !valid_sha256(&self.citation_sha256)
             || !valid_sha256(&self.evidence_sha256)
+            || !valid_sha256(&self.generation_sha256)
         {
             return false;
         }
@@ -166,9 +168,13 @@ impl AnalystAnswerJobView {
     }
 
     pub(crate) fn matches_request(&self, request: &AnalystRequest) -> bool {
-        self.cited_answer
-            .as_ref()
-            .is_none_or(|answer| answer.citations.len() <= request.maximum_results as usize)
+        self.cited_answer.as_ref().is_none_or(|answer| {
+            answer.citations.len() <= request.maximum_results as usize
+                && request
+                    .expected_generation_sha256
+                    .as_ref()
+                    .is_none_or(|expected| expected == &answer.generation_sha256)
+        })
     }
 
     #[cfg(test)]

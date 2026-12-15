@@ -1,17 +1,26 @@
+import { Graph } from "@phosphor-icons/react/Graph";
 import type { ReactNode } from "react";
 
 import { CopyReviewValue } from "@/components/knowledge/copy-proposal-reference";
+import { Button } from "@/components/ui/button";
 import type { LibrarianEvidenceItem } from "@/librarian";
+
+export type SourceExploration = {
+  pending: boolean;
+  open: (conceptId: string, trigger: HTMLButtonElement) => void;
+};
 
 export function SourceCitation({
   citation,
   index,
   children,
+  exploration,
   copyable = false,
 }: {
   citation: LibrarianEvidenceItem;
   index: number;
   children?: ReactNode;
+  exploration?: SourceExploration;
   copyable?: boolean;
 }) {
   const name =
@@ -60,6 +69,21 @@ export function SourceCitation({
           value={citationLine}
         />
       )}
+      {exploration ? (
+        <Button
+          aria-label={`Explore connections for Source ${index + 1}`}
+          className="w-fit aria-disabled:opacity-50"
+          aria-disabled={exploration.pending || undefined}
+          onClick={(event) => {
+            if (!exploration.pending) exploration.open(citation.conceptId, event.currentTarget);
+          }}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          <Graph /> Explore connections
+        </Button>
+      ) : null}
       {children}
     </div>
   );
