@@ -72,7 +72,7 @@ export function SavedDictationDialog({ name, sessionId, onClose, trigger }: {
         <DialogHeader>
           <DialogTitle>{text ? "Transcript preview" : "Transcribe on this device"}</DialogTitle>
           <DialogDescription className="wrap-anywhere">
-            {name}{source && ` · ${source.language}`}
+            {source ? `${name} · ${source.language}` : name}
           </DialogDescription>
         </DialogHeader>
         <p className="text-sm text-muted-foreground">
