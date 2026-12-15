@@ -10,6 +10,7 @@ overrides:
   "@puppeteer/browsers": 3.3.0
   "brace-expansion@1": 1.1.22
   "brace-expansion@2": 2.1.8
+  "css-what@6": 8.1.0
   "glob@10": 14.0.7
   "minimatch@10": 11.0.10
   "mocha@10": 11.8.0

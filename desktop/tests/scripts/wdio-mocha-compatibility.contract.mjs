@@ -16,6 +16,15 @@ test("WebdriverIO can load the Tauri service and launcher from the locked packag
   assert.equal(typeof launcher, "function");
 });
 
+test("WebdriverIO's Cheerio selectors can populate and filter shadow markup", () => {
+  const { load } = createRequire(import.meta.resolve("webdriverio"))("cheerio");
+  const $ = load('<main data-wdio-shadow-id="a"><span>Title</span></main><aside data-wdio-shadow-id="b"></aside>');
+  assert.equal($("[data-wdio-shadow-id]").length, 2);
+  $('[data-wdio-shadow-id="a"]').append('<template shadowrootmode="open"><button>Save</button></template>');
+  $("body > :not(main), main > span").remove();
+  assert.equal($("body").html(), '<main data-wdio-shadow-id="a"><template shadowrootmode="open"><button>Save</button></template></main>');
+});
+
 test("the standalone Tauri launcher can reserve distinct loopback ports for a restart", async () => {
   const launcherRequire = createRequire(import.meta.resolve("@wdio/tauri-service"));
   const { PortManager } = launcherRequire("@wdio/native-core");
