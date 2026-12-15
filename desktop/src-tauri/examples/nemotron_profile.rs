@@ -44,9 +44,11 @@ fn main() {
             std::process::exit(1);
         });
         let (engine, load_ms) = model.get_or_insert_with(load_recognizer);
-        if index > 0 {
+        let reset_us = (index > 0).then(|| {
+            let started = Instant::now();
             engine.reset();
-        }
+            started.elapsed().as_micros()
+        });
         let result = decode_clip(engine, &wav.samples);
         if batch {
             println!(
@@ -54,6 +56,9 @@ fn main() {
                 serde_json::json!({
                     "input": path,
                     "samples": wav.samples.len(),
+                    "load_ms": (index == 0).then_some(*load_ms),
+                    "reset_us": reset_us,
+                    "first_text_ms": result.first_text_ms,
                     "decode_ms": result.decode_ms,
                     "partial_chunk_samples": result.partial_chunk_samples,
                     "partial_chunk_us": result.partial_chunk_us,
@@ -169,7 +174,7 @@ fn print_profile(
 
     if let Some(reference) = reference {
         let wer = word_error_rate(reference, &text) * 100.0;
-        println!("wer={wer:.2}");
+        println!("punctuation_sensitive_wer_percent={wer:.2}");
     }
 
     println!("transcript={}", text.trim());
