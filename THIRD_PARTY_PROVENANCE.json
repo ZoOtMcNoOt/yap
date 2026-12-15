@@ -45,7 +45,7 @@
         },
         {
           "path": "desktop/src/components/live/live-overlay-views.tsx",
-          "sha256": "2ec8cee5ff7fe761ffcb7725af8dba037774e4f07dee5ac01650bfb20eeab5ec",
+          "sha256": "2946f0d8cbef502d2ff05b0370588e55b98529639b206a12a541bfed8481299a",
           "derivedFrom": "Sources/RecordingOverlay.swift"
         },
         {

@@ -144,8 +144,12 @@ reduced motion stops their transitions.
 
 Rendered transcript text measured 15.18:1 in light and 12.80:1 in dark. The
 Find match text measured 8.01:1 and 8.77:1. Filled destructive actions use
-white text in light and deep red `#2C1017` in dark. Use the solid focus token
-on destructive confirmations. Dark text selection uses the primary fill at
+white text in light and deep red `#2C1017` in dark. Buttons and form fields use a
+two-pixel keyboard outline in the focus color, with a one-pixel gap from the
+control. In forced colors the outline uses the
+system Highlight color. [Keyboard focus measurements](docs/evidence/design-refresh/2026-12-02/product-flows.md#keyboard-focus-in-settings)
+
+Dark text selection uses the primary fill at
 98% opacity so WebKit preserves its contrast against selected text. [Appearance comparison](docs/evidence/design-refresh/2026-12-02/product-flows.md#system-appearance-for-reading)
 
 The new Yap mark has two voice contours that settle into lines of type. The

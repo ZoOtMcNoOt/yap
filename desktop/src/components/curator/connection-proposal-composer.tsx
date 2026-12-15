@@ -14,7 +14,7 @@ import { Spinner } from "@/components/ui/spinner";
 import type { LibrarianEvidencePack } from "@/librarian";
 
 const selectClass =
-  "h-10 w-full min-w-0 rounded-lg border border-input bg-card px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-60";
+  "h-10 w-full min-w-0 rounded-lg border border-input bg-card px-3 text-sm outline-none focus-visible:control-focus disabled:opacity-60";
 
 export function ConnectionProposalComposer({
   available,
@@ -201,7 +201,7 @@ export function ConnectionProposalComposer({
           <textarea
             aria-describedby="connection-rationale-help"
             autoComplete="off"
-            className="min-h-[112px] w-full resize-y rounded-lg border border-input bg-card px-4 py-3 text-base outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-60"
+            className="min-h-[112px] w-full resize-y rounded-lg border border-input bg-card px-4 py-3 text-base outline-none placeholder:text-muted-foreground focus-visible:control-focus disabled:opacity-60"
             disabled={curator.active}
             id="connection-rationale"
             maxLength={2_000}

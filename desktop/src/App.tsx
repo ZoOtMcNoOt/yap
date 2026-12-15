@@ -3,6 +3,7 @@ import { useHistoryCalendar } from "@/hooks/use-history-calendar";
 import type { TimedExportFormat } from "@/speaker-transcript-export";
 import { isTauri } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { toast } from "sonner";
 
 import { AppChrome } from "@/components/app/app-chrome";
@@ -378,9 +379,12 @@ export default function App() {
           onReveal={(path) => void revealPath(path)}
           onSelect={(id) => {
             retryFocus.current = null;
-            selectQueueItem(id);
             if (queue.some((item) => item.id === id && item.status === "failed")) {
-              requestAnimationFrame(() => queueFailureRef.current?.focus());
+              // Focus the newly mounted alert before the user can move elsewhere.
+              flushSync(() => selectQueueItem(id));
+              queueFailureRef.current?.focus();
+            } else {
+              selectQueueItem(id);
             }
           }}
           queue={queue}

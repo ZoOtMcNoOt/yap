@@ -35,7 +35,7 @@ export function AuditorReportComposer({ available, authorityRevision }: { availa
           <textarea
             aria-describedby="auditor-focus-help"
             autoComplete="off"
-            className="min-h-[112px] w-full resize-y rounded-lg border border-input bg-card px-4 py-3 text-base text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-60"
+            className="min-h-[112px] w-full resize-y rounded-lg border border-input bg-card px-4 py-3 text-base text-foreground outline-none placeholder:text-muted-foreground focus-visible:control-focus disabled:cursor-not-allowed disabled:opacity-60"
             disabled={auditor.active}
             id="auditor-focus"
             maxLength={1_024}
