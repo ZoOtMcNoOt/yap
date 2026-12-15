@@ -36,7 +36,7 @@ In **Home → Review**, open a speaker’s timestamp to move the player to that 
 
 In **Correct**, Scribe can suggest edits to a connected recording. **Save revision** keeps the edit alongside the original ASR transcript. History opens the latest accepted version. Choose an earlier revision to read, copy or export it offline. Yap checks the selected source and revision again after you choose a destination. [Revision selection, damaged files and recovery](docs/specs/accepted-correction-history.md)
 
-In **Knowledge**, search approved sources, ask a question, explore connections or review conflicts. A saved proposal shows its direction, rationale and two cited excerpts with their source revisions. Reviewers export it for independent Git review. An authorized curator can then stage approved sources, prepare embeddings, publish a generation or restore a retained one. Drafts and pending work survive a change of tab. [Review packages](docs/specs/connection-review-package.md) · [Rebuild](docs/specs/knowledge-rebuild.md)
+In **Knowledge**, search approved sources, ask a question, explore connections or review conflicts. From a reviewed search result, choose **Explore connections** to follow a link and check its source. **Back to search results** returns to that passage. A saved proposal shows its direction, rationale and two cited excerpts with their source revisions. Reviewers export it for independent Git review. An authorized curator can then stage approved sources, prepare embeddings, publish a generation or restore a retained one. Drafts and pending work survive a change of tab. [Review packages](docs/specs/connection-review-package.md) · [Rebuild](docs/specs/knowledge-rebuild.md)
 
 | Role | User-facing outcome |
 | --- | --- |

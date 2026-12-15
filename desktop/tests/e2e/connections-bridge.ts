@@ -5,7 +5,13 @@ import { installWorkspaceAcceptanceBridge } from "./workspace-acceptance-bridge"
 // and native parsing have separate tests; this fixture invokes no model.
 export async function installConnectionsBridge(
   page: Page,
-  options: { large?: boolean; empty?: boolean; unavailable?: boolean } = {},
+  options: {
+    large?: boolean;
+    reciprocal?: boolean;
+    empty?: boolean;
+    unavailable?: boolean;
+    search?: boolean;
+  } = {},
 ) {
   await installWorkspaceAcceptanceBridge(page);
   await page.addInitScript((options) => {
@@ -64,6 +70,14 @@ export async function installConnectionsBridge(
         charEnd: index === 0 ? null : 42,
       },
     }));
+    if (options.reciprocal) {
+      relationships.push({
+        ...relationships[1],
+        relationshipId: "f".repeat(64),
+        targetConceptId: nodes[1].conceptId,
+        type: "depends_on",
+      });
+    }
     let checkedAt = 1;
     function recheck() {
       (
@@ -84,7 +98,7 @@ export async function installConnectionsBridge(
           liveStreaming: false,
           jobStatus: false,
           transcriptCorrection: false,
-          librarianQueries: false,
+          librarianQueries: Boolean(options.search),
           analystAnswers: false,
           coordinatorBundles: false,
           auditorReports: false,
@@ -131,8 +145,29 @@ export async function installConnectionsBridge(
           authorityRevision: authority,
           capabilities: {
             ...snapshot.capabilities,
-            librarianQueries: false,
+            librarianQueries: Boolean(options.search),
             knowledgeConnections: !options.unavailable,
+          },
+        };
+      }
+      if (options.search && command === "start_librarian_query") {
+        return {
+          schemaVersion: 1,
+          requestId: "query-1",
+          status: "complete",
+          evidencePack: {
+            ...common,
+            operation: "search",
+            evidenceSha256: "e".repeat(64),
+            outputBudgetExhausted: false,
+            items: nodes.slice(0, 2).map((node) => ({
+              conceptId: node.conceptId,
+              contentSha256: node.contentSha256,
+              sourceRevision: node.sourceRevision,
+              charStart: 0,
+              charEnd: node.title.length,
+              text: node.title,
+            })),
           },
         };
       }

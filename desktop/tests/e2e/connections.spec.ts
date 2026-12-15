@@ -36,7 +36,7 @@ test("model-free graph, list, source details and neighbor navigation remain keyb
   await enter(page);
   await browse(page);
   const neighbor = page.getByRole("button", {
-    name: "Inspect connections with Voice-first interface",
+    name: "Voice-first interface supports Yap",
     exact: true,
   });
   await neighbor.focus();
@@ -106,7 +106,7 @@ for (const width of [360, 720, 1440])
     await browse(page);
     await page
       .getByRole("button", {
-        name: "Inspect connections with Voice-first interface",
+        name: "Voice-first interface supports Yap",
         exact: true,
       })
       .click();
@@ -263,4 +263,81 @@ test("an authority change cancels the old graph read before a new browse can com
   }).__connections.calls);
   expect(calls.filter(call => call.command === "cancel_knowledge_connections")).toHaveLength(1);
   expect(calls.filter(call => call.command === "knowledge_connections").map(call => call.args.authorityRevision)).toEqual(["1", "1", "2", "2"]);
+});
+
+test("opposite links to one topic have independent keyboard targets and source proof", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 480 });
+  await installConnectionsBridge(page, { reciprocal: true });
+  await enter(page);
+  await browse(page);
+  const graph = page.getByTestId("knowledge-topic-graph");
+  const details = page.getByRole("complementary", { name: "Connection source details" });
+  const outgoing = graph.getByRole("button", { name: "Yap depends on Voice-first interface" });
+  const incoming = graph.getByRole("button", { name: "Voice-first interface supports Yap" });
+  await expect(outgoing).toBeVisible();
+  await outgoing.focus();
+  await page.keyboard.press("Enter");
+  await expect(details).toContainText("projects/yap.md");
+  await expect(details).toContainText("characters 12–42");
+  await expect(outgoing).toHaveAttribute("aria-pressed", "true");
+  const back = details.getByRole("button", { name: "Back to connection" });
+  await expect(back).toBeInViewport({ ratio: 1 });
+  await back.click();
+  await expect(outgoing).toBeFocused();
+  await incoming.click();
+  await expect(details).toContainText("decisions/interface.md");
+  await expect(details).toContainText("Confirmed by a person");
+  await expect(outgoing).toHaveAttribute("aria-pressed", "false");
+  await expect(incoming).toHaveAttribute("aria-pressed", "true");
+  await expect(details).not.toContainText("projects/yap.md");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(640);
+  await control(page, "changeAuthority");
+  await expect(details).toHaveCount(0);
+});
+
+test("a full neighborhood is navigable in small groups without another server read", async ({ page }) => {
+  await installConnectionsBridge(page, { large: true });
+  await enter(page);
+  await browse(page);
+  const graph = page.getByTestId("knowledge-topic-graph");
+  const next = graph.getByRole("button", { name: "Next connections" });
+  await expect(graph).toContainText("1–4 of 16");
+  await next.click();
+  await next.click();
+  await next.click();
+  await expect(graph).toContainText("13–16 of 16");
+  await graph.getByText("Reviewed topic 15 with a long descriptive title").click();
+  await expect(page.getByText("projects/yap.md", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "List", exact: true }).click();
+  await expect(page.getByRole("list", { name: "Reviewed connections" }).getByRole("button", { pressed: true })).toContainText("Reviewed topic 15");
+  await page.getByRole("button", { name: "Graph", exact: true }).click();
+  await expect(graph.getByRole("button", { pressed: true })).toContainText("Reviewed topic 15");
+  await graph.getByRole("button", { name: "Previous connections" }).click();
+  await expect(graph).toContainText("9–12 of 16");
+  await expect(page.getByText("projects/yap.md", { exact: true })).toHaveCount(0);
+  expect(await page.evaluate(() => (globalThis as unknown as { __connections: { calls: unknown[] } }).__connections.calls.length)).toBe(2);
+});
+
+test("link paths meet the topic at the default window size and respect live motion changes", async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 700 });
+  await installConnectionsBridge(page, { reciprocal: true });
+  await enter(page);
+  await browse(page);
+  const graph = page.getByTestId("knowledge-topic-graph");
+  const origins = await graph.locator("svg > path[vector-effect]").evaluateAll((paths) =>
+    paths.map((path) => {
+      const line = path as SVGPathElement;
+      return line.getPointAtLength(0).matrixTransform(line.getScreenCTM()!).y;
+    }),
+  );
+  expect(origins).toHaveLength(4);
+  expect(Math.max(...origins) - Math.min(...origins)).toBeLessThan(1);
+  const link = graph.getByRole("button", { name: "Yap depends on Voice-first interface" });
+  await link.scrollIntoViewIfNeeded();
+  const before = await link.boundingBox();
+  await link.hover();
+  expect(await link.boundingBox()).toEqual(before);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await link.click();
+  await expect(graph.locator('[data-selected="true"] path[vector-effect]')).toHaveCSS("animation-name", "none");
 });

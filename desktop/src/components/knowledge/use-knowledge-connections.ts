@@ -70,8 +70,11 @@ export function useKnowledgeConnections(
   async function run(
     request: ConnectionsRequest,
     nextTrail: ConnectionNode[] = [],
+    fromSearch = false,
   ) {
-    if (!current || running.current) return;
+    // A source action starts the read in the same click that opens the tab.
+    // Keep every response behind the active tab and current native owner.
+    if (!owned || !available || (!active && !fromSearch) || running.current) return;
     const id = crypto.randomUUID();
     const started = epoch.current;
     running.current = { id, epoch: started };
@@ -93,8 +96,17 @@ export function useKnowledgeConnections(
         setTopics(receipt.response.value);
         setTrail([]);
       } else if (receipt.response.kind === "neighborhood") {
-        setGraph(receipt.response.value);
-        setTrail(nextTrail.slice(-8));
+        const neighborhood = receipt.response.value;
+        setGraph(neighborhood);
+        // A cited search result gives us an ID and generation. Only the
+        // authorized neighborhood supplies its title and node metadata.
+        setTrail(
+          nextTrail.length
+            ? nextTrail.slice(-8)
+            : neighborhood.nodes.filter(
+                (node) => node.conceptId === neighborhood.conceptId,
+              ),
+        );
       }
     } catch (failure) {
       if (started !== epoch.current) return;
@@ -107,6 +119,9 @@ export function useKnowledgeConnections(
         setPending(false);
       }
     }
+  }
+  function openSource(conceptId: string, generationSha256: string) {
+    return run({ action: "read", conceptId, generationSha256 }, [], true);
   }
   function browse(reset = false) {
     if (reset) {
@@ -167,6 +182,7 @@ export function useKnowledgeConnections(
     error,
     pending,
     checkingAuthority: awaitingAuthority,
+    openSource: available && owned ? openSource : undefined,
     browse,
     explore,
     back,

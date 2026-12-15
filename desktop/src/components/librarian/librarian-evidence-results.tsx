@@ -1,3 +1,4 @@
+import { Graph } from "@phosphor-icons/react/Graph";
 import { Question } from "@phosphor-icons/react/Question";
 
 import { Badge } from "@/components/ui/badge";
@@ -8,10 +9,14 @@ import type { LibrarianEvidenceItem, LibrarianEvidencePack } from "@/librarian";
 
 export function LibrarianEvidenceResults({
   onCreateLearningPrompt,
+  onExploreSource,
+  connectionsPending,
   pack,
   studentAvailable = false,
 }: {
   onCreateLearningPrompt?: (item: LibrarianEvidenceItem) => void;
+  connectionsPending?: boolean;
+  onExploreSource?: (item: LibrarianEvidenceItem, trigger: HTMLButtonElement) => void;
   pack: LibrarianEvidencePack;
   studentAvailable?: boolean;
 }) {
@@ -30,6 +35,21 @@ export function LibrarianEvidenceResults({
         >
           <CardContent className="p-4">
             <SourceCitation citation={item} copyable index={index}>
+              {onExploreSource ? (
+                <Button
+                  aria-label={`Explore connections for Source ${index + 1}`}
+                  className="w-fit aria-disabled:opacity-50"
+                  aria-disabled={connectionsPending || undefined}
+                  onClick={(event) => {
+                    if (!connectionsPending) onExploreSource(item, event.currentTarget);
+                  }}
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                >
+                  <Graph /> Explore connections
+                </Button>
+              ) : null}
               {item.conceptId.startsWith("meetings/") && onCreateLearningPrompt ? (
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
