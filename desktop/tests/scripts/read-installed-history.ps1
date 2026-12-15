@@ -136,14 +136,14 @@ function Focus-HistoryControl($Control) {
   }
   $Control.SetFocus()
   $timer = [Diagnostics.Stopwatch]::StartNew()
+  # A single UIA snapshot can catch WebView2 transferring focus as a dialog opens.
+  $previouslyFocused = $false
   do {
-    if ($Control.Current.HasKeyboardFocus) {
-      $focused = [Windows.Automation.AutomationElement]::FocusedElement
-      if ($focused -and [Windows.Automation.Automation]::Compare($Control, $focused)) {
-        if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { break }
-        return
-      }
-    }
+    $focused = [Windows.Automation.AutomationElement]::FocusedElement
+    $ownsFocus = $focused -and $Control.Current.HasKeyboardFocus -and [Windows.Automation.Automation]::Compare($Control, $focused)
+    if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { break }
+    if ($previouslyFocused -and $ownsFocus) { return }
+    $previouslyFocused = $ownsFocus
     Start-Sleep -Milliseconds 100
   } while ($timer.Elapsed.TotalSeconds -lt 5)
   throw "The foreground workspace did not give '$($Control.Current.Name)' desktop keyboard focus."
