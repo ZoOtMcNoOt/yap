@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 import threading
 import time
 
 from tests.asr_route_fixtures import TEST_ASR_CATALOG_REVISION, test_asr_route
 
+from yap_server.auth import PrincipalKey
 from yap_server.jobs.contract_values import MAX_JOB_PCM_BYTES
 from yap_server.pools.batch_asr import (
     BatchAsrJob,
@@ -142,6 +144,78 @@ class BatchAsrPoolTests(unittest.TestCase):
                         input_sha256=AUDIO_SHA256,
                         route=test_asr_route(),
                     )
+
+    def test_accepted_supervised_jobs_enter_the_owner_queue_in_commit_order(self):
+        route = test_asr_route()
+        owner = PrincipalKey("tenant", "one-owner")
+        order = []
+        first_waiter_ready = threading.Event()
+        release_first_waiter = threading.Event()
+
+        class Lease:
+            def __init__(self, _, job_id, *_args):
+                self.job_id = job_id
+                self.unconfirmed_dispatch = threading.Event()
+
+            def admitted(self, *, activate=False):
+                if activate:
+                    order.append(self.job_id)
+                return True
+
+            def release(self):
+                pass
+
+            def close(self):
+                pass
+
+        worker = BlockingWorker()
+        worker.release.set()
+        pool = BatchAsrPool(
+            worker,
+            route_resolver=test_asr_route,
+            asr_catalog_revision=TEST_ASR_CATALOG_REVISION,
+            max_workers=1,
+            max_queued=1,
+            cohere_admission_socket=Path("/unused"),
+        )
+        run_supervised = pool._run_supervised
+
+        def delayed_waiter(job_id, *args):
+            if job_id == "job-first":
+                first_waiter_ready.set()
+                if not release_first_waiter.wait(3):
+                    raise TimeoutError("first waiter was not released")
+            return run_supervised(job_id, *args)
+
+        def submit(job_id):
+            job = BatchAsrJob(
+                job_id,
+                Path("unused.wav"),
+                Path("unused.json"),
+                language="en",
+                input_sha256=AUDIO_SHA256,
+                route=route,
+            )
+            reservation = pool.reserve_owned(job_id, owner, route, 320)
+            return reservation.start(lambda _cancel: job)
+
+        try:
+            with (
+                patch(
+                    "yap_server.pools.batch_pool.CohereLease.reserve", side_effect=Lease
+                ),
+                patch.object(pool, "_run_supervised", side_effect=delayed_waiter),
+            ):
+                first = submit("job-first")
+                self.assertTrue(first_waiter_ready.wait(3))
+                second = submit("job-second")
+                second.result(3)
+                self.assertEqual(order, ["job-first", "job-second"])
+                release_first_waiter.set()
+                first.result(3)
+        finally:
+            release_first_waiter.set()
+            pool.shutdown()
 
     def test_pool_bounds_running_and_queued_work(self) -> None:
         worker = BlockingWorker()

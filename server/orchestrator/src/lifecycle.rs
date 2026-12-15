@@ -19,11 +19,13 @@ const RESTART_BACKOFFS: [Duration; MAXIMUM_RESTARTS_PER_WINDOW] = [
 pub enum ProviderService {
     RapidAutomation,
     ComplexOrchestration,
+    CohereBatch,
 }
 
 impl ProviderService {
     pub fn parse(value: &str) -> Result<Self, OrchestratorError> {
         match value {
+            "cohere-batch" => Ok(Self::CohereBatch),
             "rapid-automation" => Ok(Self::RapidAutomation),
             "complex-orchestration" => Ok(Self::ComplexOrchestration),
             _ => Err(OrchestratorError::new(
@@ -34,6 +36,7 @@ impl ProviderService {
 
     pub fn as_str(&self) -> &'static str {
         match self {
+            Self::CohereBatch => "cohere-batch",
             Self::RapidAutomation => "rapid-automation",
             Self::ComplexOrchestration => "complex-orchestration",
         }

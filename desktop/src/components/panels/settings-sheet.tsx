@@ -49,6 +49,7 @@ export type SettingsSheetProps = {
   fallbackModel: FallbackModelView | null;
   fallbackInstallError?: string;
   liveBusy: boolean;
+  microphoneCheckPending: boolean;
   liveStartPending: boolean;
   languageDetector: AcousticLanguageDetectorControl;
   liveLanguageRouting: LiveLanguageRoutingControl;
@@ -93,6 +94,7 @@ export function SettingsSheet({
   fallbackInstallError,
   fallbackModel,
   liveBusy,
+  microphoneCheckPending,
   liveStartPending,
   languageDetector,
   liveLanguageRouting,
@@ -213,6 +215,7 @@ export function SettingsSheet({
                   <GeneralSettingsSection
                     liveActive={liveActive}
                     liveBusy={liveBusy}
+                    microphoneCheckPending={microphoneCheckPending}
                     liveLanguageRouting={liveLanguageRouting}
                     liveOverlayAction={liveOverlayAction}
                     liveSettingsError={liveSettingsError}

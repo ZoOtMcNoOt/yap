@@ -207,21 +207,29 @@ func openMatchingPassage(_ recording: String) throws {
             find(app, role: kAXButtonRole, label: row) != nil &&
             find(app, role: kAXButtonRole, label: otherRow) != nil
     }
-    for code: CGKeyCode in [35, 31, 15, 17, 15, 0, 34, 17] { try key(code) } // portrait
-    try waitFor("filtered portrait result \(row) to take keyboard focus; \(readerDiagnostics())") {
-        guard let search = find(app, role: kAXTextFieldRole, label: "Search past transcripts"),
-              attribute(search, kAXValueAttribute) as? String == "portrait",
-              find(app, role: kAXButtonRole, label: otherRow) == nil,
-              let button = find(app, role: kAXButtonRole, label: row, enabledOnly: true) else { return false }
-        if attribute(button, kAXFocusedAttribute) as? Bool == true { return true }
-        _ = AXUIElementSetAttributeValue(button, kAXFocusedAttribute as CFString, kCFBooleanTrue)
-        return false
+    let firstRow = "Review recording tone-mono-vorbis.webm"
+    for code: CGKeyCode in [17, 4, 14] { try key(code) } // the
+    try waitFor("the two original transcripts matching 'the' with Library search focused") {
+        guard let search = find(app, role: kAXTextFieldRole, label: "Search past transcripts") else { return false }
+        return attribute(search, kAXValueAttribute) as? String == "the" &&
+            attribute(search, kAXFocusedAttribute) as? Bool == true &&
+            find(app, role: kAXButtonRole, label: firstRow, enabledOnly: true) != nil &&
+            find(app, role: kAXButtonRole, label: row, enabledOnly: true) != nil &&
+            find(app, role: kAXButtonRole, label: otherRow) == nil &&
+            find(app, role: kAXButtonRole, label: "Review recording markers.flac") == nil
+    }
+    for expected in [firstRow, row] {
+        try key(125) // Down
+        try waitFor("Down to focus '\(expected)' in the Library; \(readerDiagnostics())") {
+            guard let button = find(app, role: kAXButtonRole, label: expected, enabledOnly: true) else { return false }
+            return attribute(button, kAXFocusedAttribute) as? Bool == true && readerField() == nil
+        }
     }
     try key(36)
     try waitFor("reader for \(recording); \(readerDiagnostics())") {
         find(app, role: kAXButtonRole, label: "Open transcript for \(recording)") != nil && readerField() != nil
     }
-    try waitForReaderMatch("portrait", position: "1 of 1")
+    try waitForReaderMatch("the", position: "1 of 1")
     try focusReaderFind()
     try key(34) // I
     try key(17) // T
@@ -528,10 +536,10 @@ default:
                 guard let button = find(app, role: kAXButtonRole, label: "Review recording \(recordingTitle)"),
                       let search = find(app, role: kAXTextFieldRole, label: "Search past transcripts") else { return false }
                 return attribute(button, kAXFocusedAttribute) as? Bool == true &&
-                    attribute(search, kAXValueAttribute) as? String == "portrait"
+                    attribute(search, kAXValueAttribute) as? String == "the"
             }
             try clickButton("Clear search")
-            progress("Installed History opened the matching passage, navigated reader matches, and restored the filtered result's focus.")
+            progress("Two Down keys focused distinct filtered recordings. Enter opened the second, Copy matched the saved source, and Escape restored the selected result.")
         }
         if both {
             let profile = URL(fileURLWithPath: CommandLine.arguments[9])

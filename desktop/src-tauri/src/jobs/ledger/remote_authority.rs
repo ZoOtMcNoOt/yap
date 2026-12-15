@@ -85,7 +85,15 @@ impl JobLedger {
         job_id: &str,
     ) -> Result<(String, String), JobLedgerError> {
         let connection = self.lock()?;
-        let (authority, authentication, version): (Option<String>, Option<String>, i64) = connection
+        read_remote_authority(&connection, job_id)
+    }
+}
+
+pub(super) fn read_remote_authority(
+    connection: &rusqlite::Connection,
+    job_id: &str,
+) -> Result<(String, String), JobLedgerError> {
+    let (authority, authentication, version): (Option<String>, Option<String>, i64) = connection
             .query_row(
                 "SELECT remote_authority_binding, remote_authentication_binding, remote_authority_version FROM recording_jobs WHERE job_id = ?1",
                 [job_id],
@@ -93,27 +101,26 @@ impl JobLedger {
             )
             .optional()?
             .ok_or_else(|| JobLedgerError::NotFound(job_id.into()))?;
-        if version != 2 {
+    if version != 2 {
+        return Err(JobLedgerError::InvalidRecord(
+            "legacy remote authority without authentication binding is quarantined",
+        ));
+    }
+    let (authority, authentication) = match (authority, authentication) {
+        (Some(authority), Some(authentication)) => (authority, authentication),
+        (None, None) => {
             return Err(JobLedgerError::InvalidRecord(
-                "legacy remote authority without authentication binding is quarantined",
+                "remote work has no server authority binding",
             ));
         }
-        let (authority, authentication) = match (authority, authentication) {
-            (Some(authority), Some(authentication)) => (authority, authentication),
-            (None, None) => {
-                return Err(JobLedgerError::InvalidRecord(
-                    "remote work has no server authority binding",
-                ));
-            }
-            _ => {
-                return Err(JobLedgerError::InvalidRecord(
-                    "remote authority binding is incomplete",
-                ));
-            }
-        };
-        validate_remote_authority(&authority, &authentication)?;
-        Ok((authority, authentication))
-    }
+        _ => {
+            return Err(JobLedgerError::InvalidRecord(
+                "remote authority binding is incomplete",
+            ));
+        }
+    };
+    validate_remote_authority(&authority, &authentication)?;
+    Ok((authority, authentication))
 }
 
 pub(super) fn validate_remote_authority(

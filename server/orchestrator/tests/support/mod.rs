@@ -50,6 +50,7 @@ pub fn ready_snapshot(service: ProviderService, process_generation: u64) -> Serv
     let profile_sha256 = match service {
         ProviderService::RapidAutomation => RAPID_PROFILE_SHA256,
         ProviderService::ComplexOrchestration => COMPLEX_PROFILE_SHA256,
+        ProviderService::CohereBatch => panic!("expected an agent fixture route"),
     };
     ServiceSnapshot {
         schema_version: 2,

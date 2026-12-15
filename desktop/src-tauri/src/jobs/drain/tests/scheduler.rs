@@ -338,7 +338,7 @@ fn automatic_remote_retries_are_typed_and_bounded() {
             (
                 None,
                 "REMOTE_STATE_INVALID",
-                "The private-server job state is incompatible. Retry the recording to start a new server job.",
+                "The organization server could not continue this recording. Retry transcription to try again.",
             )
         );
 }
