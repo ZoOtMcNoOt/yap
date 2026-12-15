@@ -251,7 +251,35 @@ identify the serving lock.
 Send TERM to the supervisor to stop. Rust first signals the batch launcher so
 it can retire its container, private proxy and readiness client. The existing
 bounded process-group fallback handles a launcher that fails to exit. The
-batch worker still owns request reconciliation and transcription admission.
+recording server still owns authenticated jobs, uploaded audio and result publication.
+
+To enable owner-fair recording admission, set `YAP_COHERE_BATCH_ADMISSION_SOCKET`
+to the same absolute Unix socket path for this supervisor and the recording
+server. Give their common service account a private directory with mode
+`0700`. Rust creates the socket with mode `0600`. Set the recording server’s
+`YAP_COHERE_VLLM_ENDPOINT` to the same numeric loopback address and port
+as the supervised listener. On startup the server requests a fresh private
+receipt. The generation’s checker reads the pinned version, authenticated model
+list and idle metrics inside its own container. The server checks the endpoint,
+version and model against its own configuration and requires an idle provider
+before it reconciles saved jobs. The server reserves each job using its saved tenant,
+subject and PCM byte count, including on explicit retry and restart. It submits
+the recording only after Rust admits that job and supplies its connected
+provider socket. Only that socket carries the transcription request.
+
+The Linux service account must be able to inspect its own forwarding process
+in `/proc` and obtain its accepted socket with `pidfd_getfd`. Local kernel and
+service sandbox policies govern this access. If the supervisor cannot verify
+the connection, it withholds the socket before the client sends credentials
+or audio. Run the two-owner rehearsal below under the intended service policy
+before enabling this route on a deployment node.
+
+Cancelling queued work returns its reservation. If a transcription request
+has begun and the provider disconnects without a terminal response, its slot
+and bytes stay reserved in that generation. The owner can see the failed
+cleanup receipt and other admitted jobs can finish. Retire the provider using
+its supervised lifecycle, then reopen the recording server after its startup
+idle check succeeds to reconcile the stored cancellation intent.
 
 The Linux CLI fixture used the approved serving lock and the production
 checker on separate local sockets. A missing or changed lock prevented the
@@ -271,3 +299,23 @@ recovery files. On the integrated tree `e4969d3e`, 56 orchestrator tests and
 80 Python model, operator and owner-retry checks passed. Deployment qualification
 still requires the approved weights, ARM64 GPU image and a real batch request
 under the intended workload.
+
+
+The named CLI fixture can replay two owners submitting recordings through the
+job service, the Rust queue and the generation-owned provider connection. Run
+the following from the repository root on Linux with the locked server Python
+environment active and a kernel that permits the supervisor to inspect its
+forwarder’s connected socket. The fixture hosts its own deterministic loopback
+provider. It needs neither model weights nor a GPU.
+
+```bash
+PYTHONPATH=server/src:server python server/orchestrator/tests/fixtures/cohere_lifecycle.py \
+  --recording-owners server/orchestrator/target/release/yap-provider-supervisor \
+  server/cohere-vllm-serving.lock.json
+```
+
+Eight recordings from Alice hold the provider slots. Alice queues two more,
+Bob queues one, and Alice cancels her last recording. The first completed POST
+must admit Bob’s recording before Alice’s remaining request. The test verifies
+Bob’s published transcript, the absence of a POST for the cancelled recording
+and the supervisor’s existing restart and shutdown checks.

@@ -593,6 +593,12 @@ run_private_container_with_loopback_proxy() {
     return 1
   fi
 
+  # Bind the operator's eventual data socket to this generation's checked
+  # forwarding process. Send its identity before the in-container R signal.
+  if [ -n "${YAP_COHERE_BATCH_ADMISSION_SOCKET:-}" ] && [ "${#_yap_wait_readiness[@]}" -gt 0 ]; then
+    printf 'P%s\n' "$_yap_proxy_pid" >&"${_yap_wait_readiness[1]}"
+  fi
+
   local container_exit=0 helper_directory
   helper_directory="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
   exec {_yap_wait_control}> >(

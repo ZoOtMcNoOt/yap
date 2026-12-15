@@ -87,6 +87,7 @@ export function HistoryEntryPreview({
       ref={buttonRef}
       aria-describedby={label !== entry.name ? previewId : undefined}
       aria-label={`Review recording ${name}`}
+      data-history-result
       className="group h-auto w-full min-w-0 justify-start rounded-sm p-0 text-left font-medium hover:bg-transparent active:scale-100"
       onClick={(event) => {
         event.stopPropagation();
@@ -97,9 +98,9 @@ export function HistoryEntryPreview({
       variant="ghost"
     >
       <span className="flex min-w-0 flex-col gap-1">
-        <span className={`recording-title block w-full text-left text-[15px] font-semibold group-hover:underline group-focus-visible:underline ${wrapTitle ? "whitespace-normal wrap-anywhere" : "truncate"}`}>{name}</span>
+        <span className={`recording-title block w-full text-left text-[15px] font-semibold group-hover:underline group-focus-visible:underline @max-sm/library:whitespace-normal @max-sm/library:wrap-anywhere ${wrapTitle ? "whitespace-normal wrap-anywhere" : "truncate"}`}>{name}</span>
         {label !== entry.name && (
-          <span id={previewId} className="line-clamp-2 wrap-anywhere whitespace-normal text-left font-normal text-muted-foreground">
+          <span id={previewId} className={`line-clamp-2 wrap-anywhere whitespace-normal text-left font-normal text-muted-foreground ${match ? "@max-sm/library:line-clamp-3" : ""}`}>
             {match ? (
               <>
                 {label.slice(0, match.start)}
@@ -109,7 +110,7 @@ export function HistoryEntryPreview({
             ) : label}
           </span>
         )}
-        <TranscriptResultSummaryLine summary={entry.resultSummary} />
+        <TranscriptResultSummaryLine className="whitespace-normal wrap-anywhere" summary={entry.resultSummary} />
       </span>
     </Button>
   );

@@ -163,6 +163,7 @@ func primaryClick(at center: CGPoint, label: String) throws {
         throw ReviewFailure("Could not click \(label)")
     }
     for event in [down, up] {
+        event.flags = []
         event.setIntegerValueField(.mouseEventClickState, value: 1)
         event.post(tap: .cghidEventTap)
     }
@@ -427,9 +428,22 @@ func verifyMenuExtraReturn() throws {
 
     trayObservation("before Hide pid=\(pid) originalWindowID=\(originalID) \(observe().detail)")
     try key(4, .maskCommand)
-    try wait("the Library workspace to hide") {
-        attribute(app, kAXHiddenAttribute) as? Bool == true && attribute(app, kAXFrontmostAttribute) as? Bool == false &&
+    // Command-H can remove the window before AppKit finishes switching applications.
+    // Deliver the single click only after both foreground observers agree on the new owner.
+    func hideCompleted() -> Bool {
+        guard let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+              frontPID != pid, let front = elementAttribute(system, kAXFocusedApplicationAttribute) else { return false }
+        var owner: pid_t = -1
+        return AXUIElementGetPid(front, &owner) == .success && owner == frontPID &&
+            attribute(app, kAXHiddenAttribute) as? Bool == true && attribute(app, kAXFrontmostAttribute) as? Bool == false &&
             onscreenWorkspaceIDs()?.contains(originalID) == false
+    }
+    let hideDeadline = ProcessInfo.processInfo.systemUptime + 22
+    while !hideCompleted() {
+        guard ProcessInfo.processInfo.systemUptime < hideDeadline else {
+            throw ReviewFailure("The Library did not finish hiding: \(observe().detail)")
+        }
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
     }
 
     var center: CGPoint?
@@ -460,7 +474,7 @@ func verifyMenuExtraReturn() throws {
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
     } while ProcessInfo.processInfo.systemUptime < deadline
     guard let center else { throw ReviewFailure("Could not target the installed menu extra: \(observation)") }
-    guard attribute(app, kAXHiddenAttribute) as? Bool == true else { throw ReviewFailure("Yap reappeared before the menu-bar click") }
+    guard hideCompleted() else { throw ReviewFailure("The foreground changed before the menu-bar click") }
     guard CGPreflightPostEventAccess() else { throw ReviewFailure("The runner cannot post the menu-bar click") }
     trayObservation("hidden, before click: \(observe().detail)")
     try primaryClick(at: center, label: "Yap menu extra")
@@ -503,6 +517,14 @@ try wait("installed Yap application to launch") {
 }
 switch action {
 case "press": try press(value)
+case "keyboardSignIn":
+    try activateByKeyboard(value)
+    try wait("keyboard focus to return to the enabled Sign out button") {
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+              let focused = focusedElement(), let button = find("Sign out", roles: [kAXButtonRole]),
+              attribute(button, kAXEnabledAttribute) as? Bool == true else { return false }
+        return CFEqual(focused, button)
+    }
 case "openReceipt":
     let checksumVisible = { find("Copy checksum", roles: [kAXButtonRole]) != nil }
     try wait(value) {

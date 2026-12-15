@@ -61,8 +61,13 @@ def main() -> None:
                 env.pop(key, None)
             data_dir = "Library/Application Support" if sys.platform == "darwin" else ".local/share"
             profile = home / data_dir / config["identifier"]
+        audio_config = None
         if args.recover and sys.platform == "linux":
             env.update(NO_AT_BRIDGE="0", GTK_MODULES="gail:atk-bridge")
+            if args.recover == "earlier" and not Path("/dev/snd").exists():
+                audio_config = Path(directory) / "asound.conf"
+                audio_config.write_text("")
+                env["ALSA_CONFIG_PATH"] = str(audio_config)
         log = profile / "logs/yap.log"
         previous_starts = log.read_text().count(" app start") if log.exists() else 0
         check_idle_overlay = sys.platform == "linux" and not args.recover and previous_starts == 0
@@ -122,7 +127,8 @@ def main() -> None:
                         check=True, timeout=history_timeout,
                     )
                 else:
-                    verify_debian_history(process.pid, reference, destination, revisions, backups, profile, args.recover == "both")
+                    verify_debian_history(process.pid, reference, destination, revisions, backups, profile,
+                                          args.recover == "both", audio_config)
                 if destination.read_bytes() != reference.read_bytes():
                     raise RuntimeError("The exported file differs from the original saved transcript")
                 subtitle = Path(directory).resolve() / "Subtitle exports/transcript.vtt"
@@ -239,8 +245,38 @@ def verify_debian_passage(review: str) -> None:
     print("Installed Debian History opened the searched passage, moved between matches by keyboard and restored the original filter and focus.", flush=True)
 
 
+def verify_debian_microphone(audio_config: Path) -> None:
+    import pyatspi
+    from desktop_accessibility import descendants, has_text, wait_for
+
+    def button(name, focused=False):
+        return wait_for(name, lambda n: n.getRoleName() == "button" and n.name == name
+                        and n.getState().contains(pyatspi.STATE_ENABLED)
+                        and (not focused or n.getState().contains(pyatspi.STATE_FOCUSED)))
+
+    def key(name):
+        subprocess.run(["xdotool", "key", name], check=True, timeout=5)
+
+    for name in ("Settings", "General"):
+        if not button(name).queryAction().doAction(0):
+            raise RuntimeError(f"Could not open {name}")
+    if not button("Check").queryComponent().grabFocus():
+        raise RuntimeError("Could not focus the microphone check")
+    button("Check", focused=True)
+    key("Return")
+    wait_for("missing microphone input", lambda n: has_text(n, "No microphone input detected"))
+    button("Check again", focused=True)
+    audio_config.write_text("pcm.default { type null }\n")
+    key("Return")
+    wait_for("selected virtual input", lambda n: n.name == "Microphone"
+             and any(has_text(child, "default") for child in descendants(n)))
+    button("Check", focused=True)
+    key("Escape")
+    print("The installed microphone check kept keyboard focus from no input through retry with an ALSA null input.")
+
+
 def verify_debian_history(pid: int, reference: Path, destination: Path, revisions: Path,
-                        backups: Path, profile: Path, recover_both: bool) -> None:
+                        backups: Path, profile: Path, recover_both: bool, audio_config: Path | None) -> None:
     import pyatspi
     from desktop_accessibility import descendants, has_text, saved_dictation_title, wait_for
 
@@ -250,11 +286,13 @@ def verify_debian_history(pid: int, reference: Path, destination: Path, revision
     def is_button(node, label):
         return node.getRoleName() == "button" and node.name == label
 
-    search = wait_for("History search", lambda n: n.getRoleName() == "entry" and n.name == "Search past transcripts")
     subprocess.run(
         ["xdotool", "search", "--onlyvisible", "--pid", str(pid), "--name", "^Yap$", "windowfocus", "--sync"],
         check=True, timeout=5,
     )
+    if audio_config is not None:
+        verify_debian_microphone(audio_config)
+    search = wait_for("History search", lambda n: n.getRoleName() == "entry" and n.name == "Search past transcripts")
     if not search.queryComponent().grabFocus():
         raise RuntimeError("Could not focus the History search field")
     subprocess.run(["xdotool", "key", "asciitilde"], check=True, timeout=5)
