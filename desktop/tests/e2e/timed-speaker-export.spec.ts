@@ -9,9 +9,9 @@ function meetingPassages(length: number) {
   return Array.from({ length }, (_, index) => `Meeting passage ${index + 1}.`);
 }
 
-async function install(page: Page, passages?: string[]) {
+async function install(page: Page, passages?: string[], overlappingTurn?: number) {
   await installRecordingJourneyBridge(page, "complete");
-  await page.addInitScript((passages) => {
+  await page.addInitScript(({ passages, overlappingTurn }) => {
     const host = globalThis as unknown as {
       waitForSpeakerDetails?: () => Promise<void>;
       __TAURI_INTERNALS__: {
@@ -64,7 +64,8 @@ async function install(page: Page, passages?: string[]) {
             turnId: `turn-${String(index + 1).padStart(6, "0")}`,
             speakerId: `speaker-${1 + index % 2}`,
             startMs: index * 1000,
-            endMs: (index + 1) * 1000,
+            endMs: (index + 1) * 1000 + (index + 1 === overlappingTurn ? 250 : 0),
+            overlapGroupId: index + 1 === overlappingTurn || index === overlappingTurn ? "overlap-000001" : undefined,
             text,
           })) : [
             {
@@ -73,15 +74,15 @@ async function install(page: Page, passages?: string[]) {
               startMs: 17,
               endMs: 1900,
               text: state.detailHash === "a".repeat(64) ? "Café — 日本語" : "Refreshed speaker turn",
-              overlapGroupId: "overlap-1",
+              overlapGroupId: "overlap-000001",
             },
             {
               turnId: "turn-000002",
               speakerId: null,
-              startMs: 800,
+              startMs: state.detailHash === "a".repeat(64) ? 800 : 1200,
               endMs: 2010,
               text: "Unknown speaker",
-              overlapGroupId: "overlap-1",
+              overlapGroupId: "overlap-000001",
             },
           ],
         };
@@ -114,7 +115,7 @@ async function install(page: Page, passages?: string[]) {
             : identity.sourceResultSha256,
       };
     };
-  }, passages);
+  }, { passages, overlappingTurn });
 }
 async function mode(page: Page, value: string) {
   await page.evaluate((value) => {
@@ -183,15 +184,22 @@ test("a repeated transcript match opens its exact speaker turn on a later page",
 
 test("turning a speaker transcript page resumes reading at its first turn", async ({ page }) => {
   await page.setViewportSize({ width: 640, height: 480 });
-  await install(page, meetingPassages(400));
+  await install(page, meetingPassages(400), 200);
   await page.goto("/");
   const dialog = await review(page);
   const next = dialog.getByRole("button", { name: "Next", exact: true });
   const previous = dialog.getByRole("button", { name: "Previous", exact: true });
 
+  const overlap = dialog.getByText("Overlap 3:20–3:20.25", { exact: true });
+  await expect(overlap).toHaveCount(1);
+  await expect(overlap.locator("..")).toContainText("Meeting passage 200.");
+  await expect(overlap.locator("..")).toContainText("3:19–3:20.25");
   await next.focus();
   await page.keyboard.press("Enter");
   const secondPageStart = dialog.getByText("Meeting passage 201.", { exact: true });
+  await expect(overlap).toHaveCount(1);
+  await expect(overlap.locator("..")).toContainText("Meeting passage 201.");
+  await expect(overlap).toBeInViewport({ ratio: 1 });
   await expect(secondPageStart).toBeInViewport({ ratio: 1 });
   const search = dialog.getByRole("search", { name: "Transcript search" });
   await expect.poll(async () => {
@@ -254,11 +262,18 @@ test("shows the original transcript while speaker details load, then exports the
   ).toBeVisible();
 });
 test("refreshes unreadable speaker timings before an explicit export from the same review", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 480 });
   const dialog = await start(page);
+  const overlap = dialog.getByText("Overlap 0:00.8–0:01.9", { exact: true });
+  await expect(overlap).toHaveCount(2);
+  await expect(overlap.first().locator("..")).toContainText("Café — 日本語");
+  await expect(overlap.last().locator("..")).toContainText("Unknown speaker");
+  await expect(dialog.getByText(/overlap-000001/)).toHaveCount(0);
   await mode(page, "failed");
   await exportButton(page).click();
   const refresh = dialog.getByRole("button", { name: "Refresh speaker transcript" });
   await expect(refresh).toBeVisible();
+  await expect(overlap).toHaveCount(0);
   await expect(dialog.getByText("Café — 日本語", { exact: true })).toHaveCount(0);
   await expect(dialog.getByText(journeyTranscript, { exact: true })).toBeVisible();
   await expect(exportButton(page)).toBeFocused();
@@ -278,6 +293,8 @@ test("refreshes unreadable speaker timings before an explicit export from the sa
   });
   await refresh.click();
   await expect(dialog.getByText("Refreshed speaker turn", { exact: true })).toBeVisible();
+  await expect(overlap).toHaveCount(0);
+  await expect(dialog.getByText("Overlap 0:01.2–0:01.9", { exact: true })).toHaveCount(2);
   await expect(exportButton(page)).toBeEnabled();
   await expect(dialog.getByRole("alert")).toHaveCount(0);
   const exports = () => page.evaluate(() =>

@@ -8,7 +8,7 @@ import { FileText } from "@phosphor-icons/react/FileText";
 import { Books } from "@phosphor-icons/react/Books";
 import { Question as HelpCircle } from "@phosphor-icons/react/Question";
 import { ArrowCounterClockwise as RotateCcw } from "@phosphor-icons/react/ArrowCounterClockwise";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 
 import { TranscriptReading, type TranscriptFindVisit } from "@/components/transcript-reading";
 import { RecordingPlayer } from "@/components/playback/recording-player";
@@ -154,9 +154,10 @@ export function TranscriptPanel({
   const invalidated = speakerTranscript?.status === "invalidated";
   const showTimedActions = isDone && (invalidated || (speakerTranscript?.status === "ready" && onExportTimed));
   const hasSubtitleTurns = invalidated ? speakerTranscript.hadTurns : Boolean(speakerTurns?.length);
-  const speakerProjection = speakerTurns?.length
-    ? projectSpeakerTranscript(speakerTurns, speakerPageIndex)
-    : undefined;
+  const speakerProjection = useMemo(
+    () => speakerTurns?.length ? projectSpeakerTranscript(speakerTurns, speakerPageIndex) : undefined,
+    [speakerTurns, speakerPageIndex],
+  );
   const speakerPage = speakerProjection?.mode === "attributed" ? speakerProjection : undefined;
   const transcriptText = projectTranscriptText(text);
   const [readyAudio, setReadyAudio] = useState<HTMLAudioElement | null>(null);
@@ -500,6 +501,9 @@ export function TranscriptPanel({
                             {"–"}
                             {speakerTurnEndLabel(turn)}
                           </p>
+                          {speakerPage.overlapLabels[index] && (
+                            <p className="mb-1 text-xs tabular-nums text-muted-foreground">{speakerPage.overlapLabels[index]}</p>
+                          )}
                           <p className="whitespace-pre-wrap break-words text-[15px] leading-7 text-foreground">
                             {passage?.turn === turn ? (
                               <>

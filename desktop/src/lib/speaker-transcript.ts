@@ -61,7 +61,51 @@ export function speakerTurnAtPassage(
   return !text.slice(offset).trim() ? found : undefined;
 }
 
+type OverlapGroup = {
+  latestEnd: number;
+  ranges: { startMs: number; endMs: number }[];
+  cursor: number;
+};
+
+function speakerOverlapLabels(turns: SpeakerTranscriptTurn[], page: SpeakerTranscriptTurn[]) {
+  const groups = new Map<string, OverlapGroup>();
+  for (const { overlapGroupId } of page) {
+    if (overlapGroupId) groups.set(overlapGroupId, { latestEnd: 0, ranges: [], cursor: 0 });
+  }
+  if (!groups.size) return [];
+
+  // Native turns are ordered by start time. A group can span pages and contain
+  // gaps in overlap. Each arriving turn overlaps until it or the last active turn ends.
+  for (const { overlapGroupId, startMs, endMs } of turns) {
+    const group = overlapGroupId && groups.get(overlapGroupId);
+    if (!group) continue;
+    if (startMs < group.latestEnd) {
+      const end = Math.min(endMs, group.latestEnd);
+      const last = group.ranges[group.ranges.length - 1];
+      if (last && startMs <= last.endMs) last.endMs = Math.max(last.endMs, end);
+      else group.ranges.push({ startMs, endMs: end });
+    }
+    group.latestEnd = Math.max(group.latestEnd, endMs);
+  }
+
+  return page.map(({ overlapGroupId, startMs, endMs }) => {
+    const group = overlapGroupId && groups.get(overlapGroupId);
+    if (!group) return;
+    const { ranges } = group;
+    while (group.cursor < ranges.length && ranges[group.cursor].endMs <= startMs) group.cursor++;
+    let end = group.cursor;
+    while (end < ranges.length && ranges[end].startMs < endMs) end++;
+    if (end === group.cursor) return;
+
+    const shown = ranges.slice(group.cursor, Math.min(end, group.cursor + 2)).map(range =>
+      `${speakerTimestampLabel(Math.max(startMs, range.startMs))}–${speakerTimestampLabel(Math.min(endMs, range.endMs))}`);
+    const more = end - group.cursor - shown.length;
+    return `Overlap ${shown.join(", ")}${more ? ` and ${more} more` : ""}`;
+  });
+}
+
 export type SpeakerTranscriptPage = {
+  overlapLabels: (string | undefined)[];
   end: number;
   index: number;
   pageCount: number;
@@ -78,7 +122,7 @@ export function projectSpeakerTranscript(
   requestedIndex: number,
 ): SpeakerTranscriptProjection {
   const firstSpeakerId = turns[0]?.speakerId;
-  if (firstSpeakerId && turns.every(({ speakerId }) => speakerId === firstSpeakerId)) {
+  if (firstSpeakerId && turns.every(turn => turn.speakerId === firstSpeakerId && !turn.overlapGroupId)) {
     return { mode: "plain" };
   }
 
@@ -86,13 +130,15 @@ export function projectSpeakerTranscript(
   const index = Math.min(Math.max(0, requestedIndex), pageCount - 1);
   const start = index * speakerTranscriptPageSize;
   const end = Math.min(turns.length, start + speakerTranscriptPageSize);
+  const page = turns.slice(start, end);
   return {
     end,
     index,
     mode: "attributed",
     pageCount,
     start,
-    turns: turns.slice(start, end),
+    turns: page,
+    overlapLabels: speakerOverlapLabels(turns, page),
   };
 }
 
@@ -103,8 +149,8 @@ export function speakerTimestampLabel(milliseconds: number) {
 }
 
 export function speakerTurnEndLabel(turn: SpeakerTranscriptTurn) {
-  // Match the whole-second player clock unless a fractional start or a short turn needs both precise boundaries.
-  return turn.startMs % 1000 !== 0 || turn.endMs - turn.startMs < 1000
+  // Match the whole-second player clock unless rounding would obscure a short turn, fractional start or overlap.
+  return turn.overlapGroupId || turn.startMs % 1000 !== 0 || turn.endMs - turn.startMs < 1000
     ? speakerTimestampLabel(turn.endMs)
     : formatElapsed(Math.floor(turn.endMs / 1000));
 }

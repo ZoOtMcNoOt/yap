@@ -80,6 +80,52 @@ describe("speaker transcript projection", () => {
     expect(speakerTurnAtPassage("Turn 1 other", turns, { start: 0, end: 4 })).toBeUndefined();
   });
 
+  function overlap(index: number, startMs: number, endMs: number) {
+    return { ...turn(index, startMs), endMs, overlapGroupId: "overlap-000001" };
+  }
+
+  it("clips a chain to each turn even when the published speaker label repeats", () => {
+    const turns = [overlap(0, 0, 1000), overlap(1, 700, 1800), overlap(2, 1500, 2200)];
+    expect(projectSpeakerTranscript(turns, 0)).toMatchObject({
+      mode: "attributed",
+      overlapLabels: ["Overlap 0:00.7–0:01", "Overlap 0:00.7–0:01, 0:01.5–0:01.8", "Overlap 0:01.5–0:01.8"],
+    });
+  });
+
+  it("coalesces continuous overlap and clips nested and duplicate turns", () => {
+    const turns = [
+      overlap(0, 0, 1300), overlap(1, 50, 800), overlap(2, 50, 800),
+      overlap(3, 800, 1250), { ...overlap(4, 900, 910), speakerId: null },
+    ];
+    expect(projectSpeakerTranscript(turns, 0)).toMatchObject({
+      overlapLabels: [
+        "Overlap 0:00.05–0:01.25", "Overlap 0:00.05–0:00.8", "Overlap 0:00.05–0:00.8",
+        "Overlap 0:00.8–0:01.25", "Overlap 0:00.9–0:00.91",
+      ],
+    });
+  });
+
+  it("does not infer overlap from touching endpoints, missing or different group IDs", () => {
+    const turns = [
+      overlap(0, 0, 1000), overlap(1, 1000, 2000),
+      { ...overlap(2, 1500, 1600), overlapGroupId: "overlap-000002" },
+      turn(3, 1510), turn(4, 1510),
+    ];
+    expect(projectSpeakerTranscript(turns, 0)).toMatchObject({
+      overlapLabels: [undefined, undefined, undefined, undefined, undefined],
+    });
+  });
+
+  it("bounds a long turn's label while preserving the count and later turns' exact ranges", () => {
+    const turns = [overlap(0, 0, 10000), ...Array.from({ length: 500 }, (_, i) =>
+      overlap(i + 1, i * 20, i * 20 + 10))];
+    const first = projectSpeakerTranscript(turns, 0);
+    const last = projectSpeakerTranscript(turns, 2);
+    if (first.mode !== "attributed" || last.mode !== "attributed") throw new Error("Missing overlap");
+    expect(first.overlapLabels[0]).toBe("Overlap 0:00–0:00.01, 0:00.02–0:00.03 and 498 more");
+    expect(last.overlapLabels.at(-1)).toBe("Overlap 0:09.98–0:09.99");
+  });
+
   it("keeps every attributed page within the fixed DOM bound", () => {
     const turns = Array.from({ length: speakerTranscriptPageSize * 3 + 17 }, (_, index) => turn(index));
     turns[1] = { ...turns[1], speakerId: "speaker-2" };
