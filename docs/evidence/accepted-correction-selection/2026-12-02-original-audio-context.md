@@ -1,5 +1,17 @@
 # Original audio for an untimed correction
 
+## Listen to a saved local dictation
+
+A reviewer checking an accepted edit can use **Listen to original recording** in the expanded **Word timings** disclosure. It opens the ordinary original reader for a complete dictation from the native Library. Once the recording is admitted and ready, Play receives focus. Enter starts the whole recording from the beginning. Escape returns to the same disclosure and accepted revision. If the listener moves to Find while the audio opens, Find keeps focus. New and substituted words remain untimed. [Keyboard and refusal tests](../../../desktop/tests/e2e/accepted-original-playback.spec.ts) · [Native saved-recording admission](../../../desktop/src-tauri/src/recording_access/registry/admission.rs)
+
+Descript keeps a transport below its editable script. Grain places a single player beside the transcript and its comments. We tried two contextual actions using the same reader. From the expanded timing disclosure, opening the reader with its ordinary focus took seven keys to start playback. Focusing the ready Play button took three. Both counts held in Chromium at 360 × 480 and 640 × 480 with reduced motion. [Descript](https://mobbin.com/screens/b5edd307-6e0b-48b9-b6fd-84941c9b1d54) · [Grain](https://mobbin.com/screens/b76e1727-58ba-4abd-94fe-15989949df50)
+
+On installed Debian, two keyboard routes on the same measured 640 × 480 build played a genuine saved local dictation. A fixture-authored first revision changed “old portrait” to “old picture”. The existing **Read original transcript** route took six Shift+Tabs, Enter, four Tabs and Enter. The contextual route took Tab, Enter and Enter. Before the last Enter, the original reader showed Paused at zero. After it, the playback clock advanced to one second. On Escape, each route returned to its own button under revision 1. All six recording and revision files retained their original hashes. [Expanded disclosure](original-recording/matched-opener.png) · [Focused paused player](original-recording/paused.png)
+
+Opening the disclosure reads the accepted revision’s timing result. Audio access uses the ordinary native playback check when the reader opens. In a second disconnected profile, changing one byte of the 113,078-byte WAV after opening the disclosure produced “Original recording unavailable.” The original transcript remained readable and Escape returned to revision 1. The tested package from `8cd4ee54` had SHA-256 `f1f08bff87ab5a3b7da0089e8fe67879126ac6663b4e1a8709746c8728b44444`. The observed executable was `7f3b9b09efdbf93c1b6f6efec1bce79b9a937e0c9bf10c1291f2d4f4e0cd2fb3`. [Reader after refusal](original-recording/refusal.png)
+
+## Listening from a specific passage
+
 A substituted word can have no verified time, even when listeners would like to hear the surrounding passage. In a Chromium prototype, reaching the second speaker’s audio through **Read original transcript**, its timestamp and the player took 27 keyboard actions at 640 × 480. A shortcut from the open timing disclosure took four at both 640 × 480 and 360 × 480. It focused the original passage, kept the real WAV element paused at zero, and played from 801 ms only after Enter on **Play from Speaker 2**. Escape restored the revision’s opener. The bridge supplied simulated native evidence for both source words and speaker turns. That combination is the release gate.
 
 | Current source | What a reviewer can verify |

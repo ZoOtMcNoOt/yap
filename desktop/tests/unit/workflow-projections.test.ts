@@ -25,7 +25,6 @@ import { isWorkspaceView } from "@/lib/workspace";
 import {
   catalogSupportsMode,
   serverCanRouteImportedRecording,
-  serverCanRouteLive,
   type AsrCapabilityCatalog,
 } from "@/server";
 
@@ -76,7 +75,7 @@ describe("client workflow projections", () => {
     expect(serverConnectionLabel("disabled")).toBe("Disabled");
   });
 
-  it("fails closed when projecting server capabilities", () => {
+  it("requires a ready server with job submission and status for recording imports", () => {
     const readyWithoutCapabilities = {
       state: "ready" as const,
       authorityRevision: "1",
@@ -100,24 +99,16 @@ describe("client workflow projections", () => {
     };
 
     expect(serverCanRouteImportedRecording(readyWithoutCapabilities)).toBe(false);
-    expect(serverCanRouteLive(readyWithoutCapabilities)).toBe(false);
     expect(serverCanRouteImportedRecording({
       ...readyWithoutCapabilities,
       capabilities: { ...readyWithoutCapabilities.capabilities, batchJobs: true },
     })).toBe(false);
-    expect(serverCanRouteImportedRecording({
+    const readyForImports = {
       ...readyWithoutCapabilities,
       capabilities: { ...readyWithoutCapabilities.capabilities, batchJobs: true, jobStatus: true },
-    })).toBe(true);
-    expect(serverCanRouteLive({
-      ...readyWithoutCapabilities,
-      capabilities: { ...readyWithoutCapabilities.capabilities, liveStreaming: true },
-    })).toBe(true);
-    expect(serverCanRouteLive({
-      ...readyWithoutCapabilities,
-      state: "offline",
-      capabilities: { ...readyWithoutCapabilities.capabilities, liveStreaming: true },
-    })).toBe(false);
+    };
+    expect(serverCanRouteImportedRecording(readyForImports)).toBe(true);
+    expect(serverCanRouteImportedRecording({ ...readyForImports, state: "offline" })).toBe(false);
   });
 
   it("keeps fixed-language and dynamic-language availability distinct", () => {

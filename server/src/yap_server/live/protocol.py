@@ -67,7 +67,7 @@ class _LiveSession:
     tracks: frozenset[str]
     active_connection_id: str | None
     last_client_sequence: int = 0
-    next_server_sequence: int = 1
+    next_server_sequence: int = 0
     last_audio_event_sequence: int | None = None
     disconnected_at: float | None = None
     event_digests: dict[int, str] = field(default_factory=dict)
@@ -457,15 +457,10 @@ class LiveSessionRegistry:
         session_id: str,
         session: _LiveSession,
     ) -> dict[str, object]:
-        sequence = (
-            0
-            if session.next_server_sequence == 1
-            else self._server_sequence_locked(session)
-        )
         return {
             "schemaVersion": 1,
             "sessionId": session_id,
-            "eventSequence": sequence,
+            "eventSequence": self._server_sequence_locked(session),
             "eventType": "session.accepted",
             "acceptedAtUtc": self._utc_now()
             .astimezone(UTC)

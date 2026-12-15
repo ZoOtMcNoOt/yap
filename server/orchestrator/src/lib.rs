@@ -3,11 +3,16 @@ mod agent_admission_broker;
 mod agent_admission_config;
 mod agent_admission_protocol;
 mod agent_work;
+mod cohere_batch;
 mod config;
 mod endpoint;
 mod error;
 mod lifecycle;
+#[cfg(unix)]
+mod private_admission_socket;
 mod readiness;
+#[cfg(target_os = "linux")]
+mod recording_admission;
 mod service_profile;
 mod state_snapshot;
 mod supervisor;

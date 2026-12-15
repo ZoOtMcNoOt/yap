@@ -1,3 +1,8 @@
+import hashlib
+import json
+import os
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -7,6 +12,76 @@ SERVER_LAUNCH = REPO_ROOT / "infra" / "yap-server-node" / "cohere-vllm-server.sh
 
 
 class CohereVllmServerContractTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "posix", "The private launcher requires Bash on Linux")
+    def test_supervised_start_checks_the_lock_and_staged_model_before_docker(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            model_dir = root / "model"
+            model_dir.mkdir()
+            source = REPO_ROOT / "server" / "cohere-vllm-serving.lock.json"
+            manifest = json.loads(source.read_bytes())
+            sample = b"local synthetic model"
+            manifest["pool"]["artifacts"] = [
+                {
+                    "path": "model.bin",
+                    "size": len(sample),
+                    "sha256": hashlib.sha256(sample).hexdigest(),
+                }
+            ]
+            lock_path = root / "serving.json"
+            lock_path.write_text(json.dumps(manifest))
+            digest = hashlib.sha256(lock_path.read_bytes()).hexdigest()
+            # The first Docker operation is a read of the private network identity.
+            docker = root / "docker"
+            docker.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALLS"\nexit 75\n')
+            docker.chmod(0o700)
+            if os.geteuid() == 0 or os.getegid() == 0:
+                fake_id = root / "id"
+                fake_id.write_text("#!/bin/sh\necho 1000\n")
+                fake_id.chmod(0o700)
+            calls = root / "calls"
+            env = dict(
+                os.environ,
+                PATH=f"{root}:{os.environ['PATH']}",
+                CALLS=str(calls),
+                YAP_CHECKED_HEAD="a" * 40,
+                YAP_COHERE_VLLM_IMAGE="fixture",
+                YAP_COHERE_MODEL_DIR=str(model_dir),
+                YAP_COHERE_VLLM_API_KEY="fixture",
+                YAP_PRIVATE_INFERENCE_NETWORK="fixture",
+                YAP_RUNTIME_OWNER_TOKEN="b" * 64,
+                YAP_PROXY_PROCESS_GROUP_FILE=str(root / "proxy"),
+            )
+
+            def start(sha):
+                return subprocess.run(
+                    [
+                        "bash",
+                        str(SERVER_LAUNCH),
+                        "--verified-serving-lock",
+                        str(lock_path),
+                        sha,
+                        manifest["pool"]["model"]["id"],
+                        manifest["runtime"]["reportedServingVersion"],
+                    ],
+                    env=env,
+                    capture_output=True,
+                    timeout=15,
+                )
+
+            self.assertNotEqual(start(digest).returncode, 0)
+            (model_dir / "model.bin").write_bytes(sample)
+            self.assertNotEqual(start("0" * 64).returncode, 0)
+            self.assertFalse(calls.exists())
+            self.assertEqual(start(digest).returncode, 75)
+            self.assertTrue(calls.read_text().startswith("network inspect "))
+            calls.unlink()
+            (model_dir / "model.bin").write_bytes(b"X" * len(sample))
+            self.assertNotEqual(start(digest).returncode, 0)
+            self.assertFalse(calls.exists())
+
     def test_launches_the_checked_image_on_a_loopback_only_host_port(self) -> None:
         script = SERVER_LAUNCH.read_text(encoding="utf-8")
 

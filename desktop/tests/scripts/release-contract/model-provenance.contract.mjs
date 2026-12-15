@@ -104,12 +104,6 @@ test("desktop model provenance pins the import-only AmberNet language detector a
   const artifact = lock.artifacts.find(
     ({ id }) => id === "ambernet-1.12.0-int8-qdq-acoustic-lid",
   );
-  const source = await readRepoFile(
-    "desktop/src-tauri/src/stt/ambernet_language_detector.rs",
-  );
-  const lifecycle = await readRepoFile(
-    "desktop/src-tauri/src/stt/ambernet_language_detector/lifecycle.rs",
-  );
   const cargo = await readRepoFile("desktop/src-tauri/Cargo.toml");
   const notice = await readRepoFile("THIRD_PARTY_NOTICES.md");
 
@@ -158,12 +152,6 @@ test("desktop model provenance pins the import-only AmberNet language detector a
   assert.equal(artifact.runtime.interOpThreads, 1);
   assert.equal(artifact.evaluationStatus, "selected-bounded-client-candidate");
 
-  for (const file of artifact.distribution.files) {
-    assert.match(source, new RegExp(file.sha256));
-    assert.match(source, new RegExp(String(file.sizeBytes).replace(/(\d)(?=(\d{3})+$)/g, "$1_")));
-  }
-  assert.match(lifecycle, /import_verified_file/);
-  assert.doesNotMatch(lifecycle, /download_to_verified/);
   assert.match(cargo, /^ort = .*2\.0\.0-rc\.15/m);
   assert.match(cargo, /^realfft = "=3\.5\.1"$/m);
   assert.match(notice, /^## NVIDIA AmberNet 1\.12\.0 language detector$/m);

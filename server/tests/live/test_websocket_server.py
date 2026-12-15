@@ -281,12 +281,20 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
             self.assertEqual(connection.subprotocol, LIVE_SUBPROTOCOL)
             _send_json(connection, chunk)
             connection.send(payload)
+
+        with self._connect() as connection:
+            _send_json(connection, start)
+            resumed = _recv_json(connection)
+            self.assertEqual(
+                (resumed["eventType"], resumed["eventSequence"]),
+                ("session.accepted", 1),
+            )
             ping = _ping_event(2)
             _send_json(connection, ping)
             pong = _recv_json(connection)
             self.assertEqual(
                 (pong["eventType"], pong["eventSequence"], pong["nonce"]),
-                ("pong", 1, "ping-1"),
+                ("pong", 2, "ping-1"),
             )
             _send_json(connection, ping)
             with self.assertRaises(TimeoutError):
@@ -295,14 +303,14 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
         with self._connect() as connection:
             _send_json(connection, start)
             accepted = _recv_json(connection)
-            self.assertEqual(accepted["eventSequence"], 2)
+            self.assertEqual(accepted["eventSequence"], 3)
             _send_json(connection, chunk)
             connection.send(payload)
             _send_json(connection, _ping_event(3, nonce="reconnected"))
             pong = _recv_json(connection)
             self.assertEqual(
                 (pong["eventSequence"], pong["nonce"]),
-                (3, "reconnected"),
+                (4, "reconnected"),
             )
 
             conflicting_payload = b"\x02\x00" * 160
@@ -863,6 +871,28 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
             self.assertEqual(
                 _recv_json(new_connection)["eventType"], "session.accepted"
             )
+
+    def test_upgraded_client_gets_going_away_during_application_handoff(self) -> None:
+        self.server.close()
+        entered = threading.Event()
+
+        class HandoffServer(PrivateLiveWebSocketServer):
+            def _handle_connection(self, connection):
+                entered.set()
+                if not connection.server.socket_closed.wait(timeout=3):
+                    raise AssertionError("listener did not stop during handoff")
+                super()._handle_connection(connection)
+
+        self.server = HandoffServer(
+            self.authenticator, port=0, clock=lambda: self.now
+        ).start()
+        with self._connect() as connection:
+            self.assertTrue(entered.wait(timeout=1))
+            self.server.close()
+            with self.assertRaises(ConnectionClosed) as closed:
+                connection.recv(timeout=1)
+            self.assertIsNotNone(closed.exception.rcvd)
+            self.assertEqual(closed.exception.rcvd.code, 1001)
 
     def test_failed_shutdown_retains_registry_and_handler_ownership(self) -> None:
         with self._connect() as connection:
