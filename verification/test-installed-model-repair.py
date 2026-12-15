@@ -203,8 +203,9 @@ def copy_preview(app):
             raise RuntimeError("The preview Copy action left the clipboard unchanged")
         time.sleep(0.1)
     text = copied.decode()
-    print("Preview changed the X11 clipboard.", flush=True)
-    wait_for("preview confirmation", lambda n: n.name == "Transcript copied" or has_text(n, "Transcript copied"))
+    # Chromium checks the visible live message. In installed WebKit, compare
+    # every character, including punctuation, with the accessible preview.
+    wait_for("exact clipboard text in the preview", lambda n: n.name == "Transcript preview" and has_text(n, text))
     press(button("Close"))
     return text
 
