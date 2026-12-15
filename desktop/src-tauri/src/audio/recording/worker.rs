@@ -1,6 +1,7 @@
 use super::*;
 
 pub struct RecordingSinkHandle {
+    asr_dropped_frames: SinkDropCount,
     sink: BoundedSink<RecordingInput>,
     session_id: SessionId,
     state: Mutex<RecordingSinkState>,
@@ -22,17 +23,32 @@ impl RecordingSinkHandle {
         sink: BoundedSink<RecordingInput>,
         receiver: BoundedReceiver<RecordingInput>,
     ) -> Self {
-        Self::spawn_inner(directory, session_id, sink, receiver, None)
+        Self::spawn_inner(
+            directory,
+            session_id,
+            sink,
+            receiver,
+            None,
+            Default::default(),
+        )
     }
 
     pub(crate) fn spawn_reserved(
         reservation: RecordingReservation,
+        asr_dropped_frames: SinkDropCount,
         sink: BoundedSink<RecordingInput>,
         receiver: BoundedReceiver<RecordingInput>,
     ) -> Self {
         let directory = reservation.paths.directory.clone();
         let session_id = reservation.session_id().clone();
-        Self::spawn_inner(directory, session_id, sink, receiver, Some(reservation))
+        Self::spawn_inner(
+            directory,
+            session_id,
+            sink,
+            receiver,
+            Some(reservation),
+            asr_dropped_frames,
+        )
     }
 
     fn spawn_inner(
@@ -41,7 +57,9 @@ impl RecordingSinkHandle {
         sink: BoundedSink<RecordingInput>,
         receiver: BoundedReceiver<RecordingInput>,
         reservation: Option<RecordingReservation>,
+        asr_dropped_frames: SinkDropCount,
     ) -> Self {
+        let worker_asr_drops = asr_dropped_frames.clone();
         let worker_session_id = session_id.clone();
         let worker_sink = sink.clone();
         let worker = std::thread::spawn(move || {
@@ -51,9 +69,13 @@ impl RecordingSinkHandle {
                 receiver,
                 reservation,
                 worker_sink,
+                worker_asr_drops,
             )
         });
-        Self::with_worker(sink, session_id, worker)
+        Self {
+            asr_dropped_frames,
+            ..Self::with_worker(sink, session_id, worker)
+        }
     }
 
     pub(super) fn with_worker(
@@ -62,6 +84,7 @@ impl RecordingSinkHandle {
         worker: JoinHandle<RecordingFinalizeResult>,
     ) -> Self {
         Self {
+            asr_dropped_frames: Default::default(),
             sink,
             session_id,
             state: Mutex::new(RecordingSinkState {
@@ -125,6 +148,7 @@ impl RecordingSinkHandle {
         session_id: SessionId,
     ) -> Self {
         Self {
+            asr_dropped_frames: Default::default(),
             sink,
             session_id,
             state: Mutex::new(RecordingSinkState {
@@ -161,6 +185,9 @@ impl RecordingSinkHandle {
         &self,
         evidence: crate::language::live_evidence::LiveLanguageEvidence,
     ) -> Result<(), String> {
+        if self.asr_dropped_frames.get() != 0 {
+            return Ok(());
+        }
         match self.sink.send_control_with_timeout(
             RecordingInput::LanguageEvidence(evidence),
             std::time::Duration::from_secs(1),
@@ -231,15 +258,17 @@ fn run_recording_worker(
     receiver: BoundedReceiver<RecordingInput>,
     reservation: Option<RecordingReservation>,
     sink: BoundedSink<RecordingInput>,
+    asr_dropped_frames: SinkDropCount,
 ) -> RecordingFinalizeResult {
     let recording = match reservation {
         Some(reservation) => StreamingRecording::create_reserved(reservation),
         None => StreamingRecording::create(&directory, session_id.clone()),
     };
-    let recording = match recording {
+    let mut recording = match recording {
         Ok(recording) => recording,
         Err(error) => return worker_creation_failure(session_id, error),
     };
+    recording.asr_dropped_frames = asr_dropped_frames;
     drain_recording_worker(recording, session_id, receiver, sink)
 }
 

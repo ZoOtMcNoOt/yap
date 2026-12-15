@@ -19,6 +19,8 @@ from yap_server.config.runtime_environment import (
     ASR_WORKER_TIMEOUT_SECONDS_ENV,
     BATCH_ASR_ENABLED_ENV,
     BATCH_JOB_STORAGE_DIR_ENV,
+    COHERE_ASR_RUNTIME_ENV,
+    COHERE_BATCH_ADMISSION_SOCKET_ENV,
     NEMOTRON_MODEL_DIR_ENV,
     NEMOTRON_MODEL_LOCK_ENV,
 )
@@ -262,6 +264,18 @@ def build_batch_runtime(
     if not isinstance(catalog_revision, str):
         raise ValueError("verified ASR capabilities omitted the catalog revision")
     validate_asr_catalog_revision(catalog_revision)
+    admission_socket = None
+    if COHERE_BATCH_ADMISSION_SOCKET_ENV in source:
+        configured = source[COHERE_BATCH_ADMISSION_SOCKET_ENV]
+        admission_socket = Path(configured)
+        if (
+            not admission_socket.is_absolute()
+            or not any(lock.pool_id == "cohere-batch" for lock, _ in configured_pools)
+            or source.get(COHERE_ASR_RUNTIME_ENV, "vllm").strip() != "vllm"
+        ):
+            raise ValueError(
+                "Cohere admission requires a private absolute socket and a verified vLLM pool"
+            )
     storage_lease = StorageRuntimeLease(storage_dir)
     pool: BatchAsrPool | None = None
     service: RecordingJobService | None = None
@@ -302,11 +316,13 @@ def build_batch_runtime(
             max_workers=max_workers,
             max_queued=max_queued,
             max_inflight_pcm_bytes=max_inflight_pcm_bytes,
+            cohere_admission_socket=admission_socket,
         )
         unowned_workers.clear()
         service = RecordingJobService(
             storage_dir,
             processor=pool,
+            reserve_owned=pool.reserve_owned if admission_socket is not None else None,
             supported_languages=route_resolver.supported_languages,
             now=_utc_now,
             startup_worker_cleanup_verified=startup_cleanup_verified,

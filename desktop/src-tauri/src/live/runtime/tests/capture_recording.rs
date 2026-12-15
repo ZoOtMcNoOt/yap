@@ -16,9 +16,13 @@ fn reserved_recording_session_is_canonical_for_worker_frames_gaps_and_commit() {
     let recording_session_id = reservation.session_id().clone();
     let (recording_sink, recording_rx) =
         bounded_sink(SinkKind::Recording, RECORDING_QUEUE_CAPACITY);
-    let recording =
-        RecordingSinkHandle::spawn_reserved(reservation, recording_sink.clone(), recording_rx);
     let (local_asr, local_asr_rx) = bounded_sink(SinkKind::LocalAsr, 8);
+    let recording = RecordingSinkHandle::spawn_reserved(
+        reservation,
+        local_asr.dropped_frame_counter(),
+        recording_sink.clone(),
+        recording_rx,
+    );
     let coordinator = Arc::new(Mutex::new(capture_worker_coordinator(
         recording_session_id.clone(),
         recording_sink,
@@ -148,5 +152,120 @@ fn reserved_recording_session_is_canonical_for_worker_frames_gaps_and_commit() {
         Some("Some microphone audio is missing from this recording.")
     );
 
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn trailing_asr_pressure_preserves_the_entire_recording_and_a_clean_restart() {
+    let directory =
+        std::env::temp_dir().join(format!("yap-runtime-asr-pressure-{}", std::process::id()));
+    std::fs::remove_dir_all(&directory).ok();
+    std::fs::create_dir_all(&directory).unwrap();
+    for drop_last in [true, false] {
+        let reservation = allocate_recording_session(directory.as_path()).unwrap();
+        let session = reservation.session_id().clone();
+        let (sink, rx) = bounded_sink(SinkKind::Recording, RECORDING_QUEUE_CAPACITY);
+        let (asr, asr_rx) = bounded_sink(SinkKind::LocalAsr, 1);
+        let recording = RecordingSinkHandle::spawn_reserved(
+            reservation,
+            asr.dropped_frame_counter(),
+            sink.clone(),
+            rx,
+        );
+        let mut capture = capture_worker_coordinator(session.clone(), sink, asr);
+        let mut observed_samples = 0;
+        for sequence in 0..2 {
+            capture
+                .consume(
+                    &CapturePacket {
+                        source_position_frames: sequence * 160,
+                        channels: 1,
+                        sample_rate_hz: 16_000,
+                        samples: vec![if sequence == 0 { 0.25 } else { -0.5 }; 160],
+                    },
+                    &LossAccumulator::new(),
+                )
+                .unwrap();
+            if !drop_last {
+                observed_samples += asr_rx
+                    .recv_timeout(Duration::from_secs(1))
+                    .unwrap()
+                    .samples
+                    .len() as u64;
+            }
+        }
+        capture.handoff_recording_completion();
+        if drop_last {
+            observed_samples += asr_rx
+                .recv_timeout(Duration::from_secs(1))
+                .unwrap()
+                .samples
+                .len() as u64;
+        }
+        assert_eq!(observed_samples, if drop_last { 160 } else { 320 });
+        recording
+            .append_language_evidence(
+                LiveLanguageEvidence::try_new(
+                    observed_samples,
+                    "en-US".into(),
+                    LiveLanguageMode::FixedPrimary,
+                    LiveLanguageStatus::Complete,
+                    None,
+                    None,
+                    vec![LanguageSpan {
+                        start_sample: 0,
+                        end_sample: observed_samples,
+                        language_bcp47: "en-US".into(),
+                        decision_revision: 1,
+                        disposition: LanguageSpanDisposition::ConfirmedPrimary,
+                        component_revision: None,
+                        decision_evidence: None,
+                    }],
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        let result = recording.finalize().unwrap();
+        assert_eq!(result.status, CaptureStatus::Complete, "{:?}", result.error);
+        let committed = result.committed.as_ref().unwrap();
+        let wav = std::fs::read(directory.as_path().join(&committed.manifest.audio_file)).unwrap();
+        let expected = crate::audio::preprocess::f32_to_i16_le_bytes(
+            &[vec![0.25; 160], vec![-0.5; 160]].concat(),
+        );
+        assert_eq!(&wav[44..], expected);
+        let sidecar: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(
+                directory
+                    .as_path()
+                    .join(&committed.manifest.capture_sidecar_file),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        if drop_last {
+            assert!(sidecar["languageEvidence"].is_null());
+            assert_eq!(sidecar["asrDroppedFrames"], 1);
+        } else {
+            assert_eq!(sidecar["languageEvidence"]["sourceEndSample"], 320);
+            assert!(sidecar.get("asrDroppedFrames").is_none());
+        }
+        crate::live::recordings::save_finalized_capture_to_dir_for_test(
+            directory.as_path(),
+            "recognized words",
+            result,
+        )
+        .unwrap();
+        let catalog =
+            crate::live::recordings::list_session_catalog_from_dir(directory.as_path()).unwrap();
+        let row = catalog
+            .sessions
+            .iter()
+            .find(|row| row.session_id == session.as_str())
+            .unwrap();
+        assert_eq!(
+            row.warning.as_deref(),
+            drop_last.then_some("Live transcript may be incomplete. Audio was saved.")
+        );
+    }
     std::fs::remove_dir_all(directory).unwrap();
 }

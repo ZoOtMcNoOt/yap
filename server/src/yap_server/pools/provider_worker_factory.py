@@ -9,6 +9,7 @@ from yap_server.config.runtime_environment import (
     ASR_WORKER_IMAGE_ENV,
     CHECKED_HEAD_ENV,
     COHERE_ASR_RUNTIME_ENV,
+    COHERE_BATCH_ADMISSION_SOCKET_ENV,
     COHERE_VLLM_API_KEY_ENV,
     COHERE_VLLM_ENDPOINT_ENV,
     DOCKER_BINARY_ENV,
@@ -236,15 +237,18 @@ def _build_cohere_vllm_plan(
             f"{COHERE_VLLM_API_KEY_ENV} is required for the Cohere vLLM runtime"
         )
     verify_model_artifacts(lock, model_dir)
+    admission_socket = source.get(COHERE_BATCH_ADMISSION_SOCKET_ENV)
     client = VllmTranscriptionClient(
+        admission_socket=Path(admission_socket)
+        if admission_socket is not None
+        else None,
         endpoint=endpoint,
         api_key=api_key,
         timeout_seconds=timeout_seconds,
     )
     worker = CohereVllmBatchWorker(lock=lock, client=client)
     try:
-        worker.verify_ready()
-        worker.verify_startup_idle()
+        client.verify_ready(lock, require_idle=True)
     except BaseException:
         worker.close()
         raise

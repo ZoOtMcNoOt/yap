@@ -348,6 +348,14 @@ try wait("installed Yap application to launch") {
 }
 switch action {
 case "press": try press(value)
+case "keyboardSignIn":
+    try activateByKeyboard(value)
+    try wait("keyboard focus to return to the enabled Sign out button") {
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+              let focused = focusedElement(), let button = find("Sign out", roles: [kAXButtonRole]),
+              attribute(button, kAXEnabledAttribute) as? Bool == true else { return false }
+        return CFEqual(focused, button)
+    }
 case "openReceipt":
     let checksumVisible = { find("Copy checksum", roles: [kAXButtonRole]) != nil }
     try wait(value) {

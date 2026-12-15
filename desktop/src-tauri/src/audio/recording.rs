@@ -21,7 +21,7 @@ use windows::Win32::Foundation::HANDLE;
 #[cfg(windows)]
 use windows::Win32::Storage::FileSystem::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION};
 
-use crate::audio::coordinator::{BoundedReceiver, BoundedSink, SinkDegradeResult};
+use crate::audio::coordinator::{BoundedReceiver, BoundedSink, SinkDegradeResult, SinkDropCount};
 use crate::audio::frame::{AudioGap, GapCause, PreparedFrame, TrackConfigurationRevision};
 use crate::audio::preprocess::f32_to_i16_le_bytes;
 use crate::audio::session::{

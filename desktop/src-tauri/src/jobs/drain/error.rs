@@ -32,7 +32,7 @@ impl DrainStepError {
             detail: detail.into(),
             retry_disposition: RetryDisposition::Terminal,
             code: "REMOTE_STATE_INVALID",
-            user_message: "The private-server job state is incompatible. Retry the recording to start a new server job.",
+            user_message: "The organization server could not continue this recording. Retry transcription to try again.",
         }
     }
 

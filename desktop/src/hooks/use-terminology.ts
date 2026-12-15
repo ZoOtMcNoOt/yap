@@ -268,7 +268,8 @@ export function useTerminology(
     setDraft(null);
     setLatest(null);
     setConflict(false);
-    setError("");
+    // A revoked scope still needs an explicit scope change or refresh after Cancel.
+    if (scope) setError("");
     creation.current = null;
   }
 
@@ -410,6 +411,7 @@ export function useTerminology(
   }
 
   return {
+    authorityRevision,
     scopeId,
     scopes,
     scope,

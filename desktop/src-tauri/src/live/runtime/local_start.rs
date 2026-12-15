@@ -95,6 +95,7 @@ impl LiveRuntime {
             .map_err(|message| LiveStartFailure::new(session, message))?;
         let recording_handle = RecordingSinkHandle::spawn_reserved(
             recording_reservation,
+            local_asr.dropped_frame_counter(),
             recording_sink,
             recording_rx,
         );

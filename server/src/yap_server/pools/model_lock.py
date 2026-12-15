@@ -86,11 +86,16 @@ def _sha256(value: Any, field: str) -> str:
     return text
 
 
-def load_model_pool_lock(path: Path) -> ModelPoolLock:
-    payload = _mapping(
-        json.loads(read_regular_text(path, _MAX_MODEL_LOCK_BYTES)),
-        "root",
-    )
+def load_model_pool_lock(
+    path: Path, *, expected_sha256: str | None = None
+) -> ModelPoolLock:
+    text = read_regular_text(path, _MAX_MODEL_LOCK_BYTES)
+    if (
+        expected_sha256 is not None
+        and hashlib.sha256(text.encode("utf-8")).hexdigest() != expected_sha256
+    ):
+        raise ModelArtifactError("serving lock digest differs")
+    payload = _mapping(json.loads(text), "root")
     if payload.get("schemaVersion") != 1:
         raise ValueError("unsupported model-pool lock schema")
 

@@ -1,11 +1,9 @@
-use std::sync::{atomic::Ordering, mpsc};
+use std::sync::{atomic::Ordering, mpsc, Arc};
 use std::time::{Duration, Instant};
 
-#[cfg(test)]
-use std::sync::Arc;
-
 use super::sink_types::{
-    BoundedSink, SinkCompletionGate, SinkDegradeResult, SinkGatePhase, SinkOutcome, SinkSendError,
+    BoundedSink, SinkCompletionGate, SinkDegradeResult, SinkDropCount, SinkGatePhase, SinkOutcome,
+    SinkSendError,
 };
 
 impl<T> BoundedSink<T> {
@@ -189,6 +187,10 @@ impl<T> BoundedSink<T> {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .phase = SinkGatePhase::Published;
+    }
+
+    pub(crate) fn dropped_frame_counter(&self) -> SinkDropCount {
+        SinkDropCount(Arc::clone(&self.state.dropped_frames))
     }
 
     pub fn outcome(&self) -> SinkOutcome {

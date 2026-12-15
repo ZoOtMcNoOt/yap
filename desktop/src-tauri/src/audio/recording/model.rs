@@ -59,6 +59,7 @@ impl CaptureCommitManifest {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommittedCapture {
     pub(crate) has_capture_gaps: bool,
+    pub(crate) has_asr_drops: bool,
     pub manifest: CaptureCommitManifest,
     pub directory: PathBuf,
 }

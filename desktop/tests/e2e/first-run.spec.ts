@@ -236,7 +236,9 @@ for (const width of [360, 640]) {
   });
 }
 
-test("installed model routes directly to microphone controls without requesting capture", async ({ page }) => {
+test("first run opens microphone controls without capture and recovers from a denied Check by keyboard", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 480 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await installQueuedServerBridge(page, "not_set", { primaryLanguageUnconfirmed: true });
   await page.goto("/");
   const welcome = page.getByRole("dialog");
@@ -244,8 +246,65 @@ test("installed model routes directly to microphone controls without requesting 
   await welcome.getByRole("button", { name: "Set up microphone" }).click();
   const microphone = page.getByRole("group", { name: "Microphone", exact: true });
   await expect(microphone).toBeFocused();
-  await expect(microphone.getByRole("button", { name: "Check" })).toBeEnabled();
   await expectNoImplicitSetup(page);
+
+  let checks = 0;
+  let finish!: (value: object) => void;
+  await page.exposeFunction("checkInput", () => {
+    checks++;
+    return new Promise<object>(resolve => { finish = resolve; });
+  });
+  await page.evaluate(() => {
+    const host = globalThis as unknown as {
+      __TAURI_INTERNALS__: { invoke(command: string, args?: unknown): Promise<unknown> };
+      checkInput(): Promise<object>;
+    };
+    const invoke = host.__TAURI_INTERNALS__.invoke;
+    host.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      if (command !== "preflight_input_device") return invoke(command, args);
+      const view = await invoke("live_status") as object;
+      return { ...view, ...await host.checkInput() };
+    };
+  });
+
+  const check = microphone.getByRole("button");
+  const status = microphone.getByRole("status");
+  await page.keyboard.press("Tab");
+  await expect(microphone.getByRole("combobox")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(check).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(status).toContainText("Checking microphone");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => checks).toBe(1);
+  finish({ status: "blocked", route: "blocked", error: "Microphone permission denied: private device diagnostics." });
+  await expect(status).toContainText("Microphone access denied");
+  await expect(check).toHaveAccessibleName("Check again");
+  await expect(check).toHaveAccessibleDescription(/microphone access for Yap/);
+  await expect(check).toBeFocused();
+  await expect(page.getByText(/private device diagnostics/)).toHaveCount(0);
+
+  await page.keyboard.press("Enter");
+  await expect.poll(() => checks).toBe(2);
+  await page.keyboard.press("Tab");
+  const movedTo = await page.locator(":focus").elementHandle();
+  expect(await movedTo?.evaluate(node => node !== document.body && node.getAttribute("aria-describedby") !== "settings-microphone-detail")).toBe(true);
+  finish({ status: "blocked", route: "blocked", error: "No input detected." });
+  await expect(status).toContainText("No microphone input detected");
+  await expect(status).not.toContainText("access denied");
+  expect(await movedTo?.evaluate(node => document.activeElement === node)).toBe(true);
+  for (let i = 0; i < 8 && !await check.evaluate(node => document.activeElement === node); i++) {
+    await page.keyboard.press("Shift+Tab");
+  }
+  await expect(check).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => checks).toBe(3);
+  finish({ status: "idle", route: "none", inputDeviceLabel: "Desk microphone", error: null });
+  await expect(status).toContainText("Desk microphone");
+  await expect(status).not.toContainText("No microphone input detected");
+  await expect(check).toBeFocused();
+  expect(await nativeCalls(page)).not.toContain("start_live_session");
+  expect(await serverCalls(page)).toEqual([]);
 });
 
 test("access denial directs the user to their organization server without signing in", async ({ page }) => {

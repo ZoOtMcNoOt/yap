@@ -10,6 +10,7 @@ use crate::jobs::{
 
 use super::{
     records::{optional_sqlite_integer, sqlite_integer},
+    remote_authority::read_remote_authority,
     retention::prune_terminal_history,
     row_mapping::query_job,
     JobLedger,
@@ -18,7 +19,7 @@ use super::{
 const REMOTE_STAGE_RETRY_MESSAGE: &str =
     "Yap is retrying the failed ASR stage against the already uploaded recording.";
 
-struct BoundServerRetryState {
+struct PreparedServerRetryState {
     capture_manifest_sha256: String,
     server_base_url: Option<String>,
     server_job_id: Option<String>,
@@ -26,11 +27,25 @@ struct BoundServerRetryState {
     create_attempt_base_url: Option<String>,
 }
 
-struct PreparedServerRetryState {
-    server_base_url: Option<String>,
-    server_job_id: Option<String>,
-    cancellation_acknowledged_at_ms: Option<i64>,
-    create_attempt_base_url: Option<String>,
+fn prepared_retry_state(
+    connection: &rusqlite::Connection,
+    job_id: &str,
+) -> Result<Option<PreparedServerRetryState>, JobLedgerError> {
+    Ok(connection
+            .query_row(
+                "SELECT capture_manifest_sha256, server_base_url, server_job_id, server_cancellation_acknowledged_at_ms, create_attempt_base_url FROM prepared_remote_jobs WHERE job_id = ?1",
+                [job_id],
+                |row| {
+                    Ok(PreparedServerRetryState {
+                        capture_manifest_sha256: row.get(0)?,
+                        server_base_url: row.get(1)?,
+                        server_job_id: row.get(2)?,
+                        cancellation_acknowledged_at_ms: row.get(3)?,
+                        create_attempt_base_url: row.get(4)?,
+                    })
+                },
+            )
+            .optional()?)
 }
 
 impl JobLedger {
@@ -245,22 +260,8 @@ impl JobLedger {
             });
         }
 
-        let binding: Option<BoundServerRetryState> = transaction
-            .query_row(
-                "SELECT capture_manifest_sha256, server_base_url, server_job_id, server_cancellation_acknowledged_at_ms, create_attempt_base_url FROM prepared_remote_jobs WHERE job_id = ?1",
-                [job_id],
-                |row| {
-                    Ok(BoundServerRetryState {
-                        capture_manifest_sha256: row.get(0)?,
-                        server_base_url: row.get(1)?,
-                        server_job_id: row.get(2)?,
-                        cancellation_acknowledged_at_ms: row.get(3)?,
-                        create_attempt_base_url: row.get(4)?,
-                    })
-                },
-            )
-            .optional()?;
-        let Some(BoundServerRetryState {
+        let binding = prepared_retry_state(&transaction, job_id)?;
+        let Some(PreparedServerRetryState {
             capture_manifest_sha256: prepared_capture_sha256,
             server_base_url: Some(server_base_url),
             server_job_id: Some(server_job_id),
@@ -371,20 +372,7 @@ impl JobLedger {
 
             let transaction =
                 connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let prepared_remote: Option<PreparedServerRetryState> = transaction
-                .query_row(
-                    "SELECT server_base_url, server_job_id, server_cancellation_acknowledged_at_ms, create_attempt_base_url FROM prepared_remote_jobs WHERE job_id = ?1",
-                    [job_id],
-                    |row| {
-                        Ok(PreparedServerRetryState {
-                            server_base_url: row.get(0)?,
-                            server_job_id: row.get(1)?,
-                            cancellation_acknowledged_at_ms: row.get(2)?,
-                            create_attempt_base_url: row.get(3)?,
-                        })
-                    },
-                )
-                .optional()?;
+            let prepared_remote = prepared_retry_state(&transaction, job_id)?;
             if prepared_remote.is_some() && final_status != RecordingJobStatus::QueuedServer {
                 return Err(JobLedgerError::InvalidRecord(
                     "prepared server work requires an identity-preserving server retry",
@@ -397,6 +385,7 @@ impl JobLedger {
                 final_status
             };
             if let Some(PreparedServerRetryState {
+                capture_manifest_sha256,
                 server_base_url,
                 server_job_id,
                 cancellation_acknowledged_at_ms,
@@ -409,9 +398,35 @@ impl JobLedger {
                             "bound server work must use durable stage retry",
                         ));
                     }
-                    (None, None)
-                        if cancellation_acknowledged_at_ms.is_none()
-                            && create_attempt_base_url.is_none() => {}
+                    (None, None) if cancellation_acknowledged_at_ms.is_none() => {
+                        if let Some(origin) = create_attempt_base_url {
+                            let bound_origin = current
+                                .asr_catalog_binding
+                                .as_ref()
+                                .map(|binding| binding.origin());
+                            if current.status != RecordingJobStatus::Failed
+                                || current.cancellation_requested
+                                || bound_origin != Some(origin.as_str())
+                                || current.capture_manifest_sha256.as_ref()
+                                    != Some(&capture_manifest_sha256)
+                            {
+                                return Err(JobLedgerError::InvalidRecord(
+                                    "pending server creation does not match the failed recording",
+                                ));
+                            }
+                            read_remote_authority(&transaction, job_id)?;
+                            let intact: bool = transaction.query_row(
+                                "SELECT EXISTS(SELECT 1 FROM job_chunks WHERE job_id = ?1) AND NOT EXISTS(SELECT 1 FROM job_chunks WHERE job_id = ?1 AND (upload_offset != 0 OR acknowledged_object_id IS NOT NULL OR acknowledged_at_ms IS NOT NULL))",
+                                [job_id],
+                                |row| row.get(0),
+                            )?;
+                            if !intact {
+                                return Err(JobLedgerError::InvalidRecord(
+                                    "pending server creation requires its unacknowledged chunks",
+                                ));
+                            }
+                        }
+                    }
                     _ => {
                         return Err(JobLedgerError::InvalidRecord(
                             "prepared server work has an inconsistent retry binding",
