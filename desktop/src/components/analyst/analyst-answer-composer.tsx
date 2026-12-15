@@ -1,7 +1,8 @@
 import { Repeat } from "@phosphor-icons/react/Repeat";
 
 import { AnalystAnswerResult } from "@/components/analyst/analyst-answer-result";
-import { useAnalystAnswer } from "@/components/analyst/use-analyst-answer";
+import type { SourceExploration } from "@/components/knowledge/source-citation";
+import type { useAnalystAnswer } from "@/components/analyst/use-analyst-answer";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { RequestCancelButton } from "@/components/ui/request-cancel-button";
@@ -32,9 +33,15 @@ function SubmittedQuestion({ question }: { question: string }) {
   );
 }
 
-export function AnalystAnswerComposer({ available, authorityRevision }: { available: boolean; authorityRevision: string }) {
-  const analyst = useAnalystAnswer({ available, authorityRevision });
-
+export function AnalystAnswerComposer({
+  available,
+  analyst,
+  exploration,
+}: {
+  available: boolean;
+  analyst: ReturnType<typeof useAnalystAnswer>;
+  exploration?: SourceExploration;
+}) {
   return (
     <Card className="border-primary/25 bg-[var(--surface-transcript)] py-0 shadow-none">
       <CardHeader className="p-4 pb-2">
@@ -113,7 +120,7 @@ export function AnalystAnswerComposer({ available, authorityRevision }: { availa
           </Alert>
         ) : null}
 
-        {analyst.answer ? <AnalystAnswerResult answer={analyst.answer} /> : null}
+        {analyst.answer ? <AnalystAnswerResult answer={analyst.answer} exploration={exploration} /> : null}
       </CardContent>
     </Card>
   );

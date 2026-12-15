@@ -108,6 +108,7 @@ export async function installKnowledgeJourneyBridge(
                     answer: items.map(item => item.text).join("\n\n"),
                     citations: items,
                     answerSha256: "f".repeat(64),
+                    generationSha256: generation,
                     citationSha256: "b".repeat(64),
                     evidenceSha256: "e".repeat(64),
                   }

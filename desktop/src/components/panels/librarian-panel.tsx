@@ -11,6 +11,8 @@ import { Repeat } from "@phosphor-icons/react/Repeat";
 import { Tabs } from "radix-ui";
 import { useEffect, useState } from "react";
 
+import { useAnalystAnswer } from "@/components/analyst/use-analyst-answer";
+import type { SourceExploration } from "@/components/knowledge/source-citation";
 import { AnalystAnswerComposer } from "@/components/analyst/analyst-answer-composer";
 import { CoordinatorBundleComposer } from "@/components/coordinator/coordinator-bundle-composer";
 import { AuditorReportComposer } from "@/components/auditor/auditor-report-composer";
@@ -30,6 +32,8 @@ import {
 } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import type { LibrarianEvidenceItem } from "@/librarian";
+
+type SourceTask = "search" | "ask";
 
 export function LibrarianPanel({
   analystAvailable = false,
@@ -59,12 +63,36 @@ export function LibrarianPanel({
   const [proposalHandoff, setProposalHandoff] = useState<ProposalHandoff>();
   const connections = useKnowledgeConnections(task === "connections", serverSnapshot);
   const connectionsAvailable = connections.available;
-  const [sourceTrigger, setSourceTrigger] = useState<HTMLButtonElement>();
+  const analyst = useAnalystAnswer({
+    available: analystAvailable,
+    authorityRevision: serverSnapshot.authorityRevision,
+  });
+  const [source, setSource] = useState<{
+    task: SourceTask;
+    trigger: HTMLButtonElement;
+  }>();
+  const canReturn = task === "connections" && connectionsAvailable &&
+    Boolean(source?.task === "ask" ? analyst.answer : query.evidence);
   useEffect(() => {
-    if (task !== "connections" || !connectionsAvailable || !query.evidence) {
-      setSourceTrigger(undefined);
-    }
-  }, [task, connectionsAvailable, query.evidence]);
+    if (!canReturn) setSource(undefined);
+  }, [canReturn]);
+
+  function explorationFor(origin: SourceTask): SourceExploration | undefined {
+    const generation = origin === "ask"
+      ? analyst.answer?.generationSha256
+      : query.evidence?.generationSha256;
+    const open = connections.openSource;
+    if (!generation || !open) return;
+    return {
+      pending: connections.pending,
+      open(conceptId, trigger) {
+        setSource({ task: origin, trigger });
+        setTask("connections");
+        void open(conceptId, generation);
+      },
+    };
+  }
+
   useEffect(
     () => setProposalHandoff(undefined),
     [serverSnapshot.authorityRevision],
@@ -160,11 +188,14 @@ export function LibrarianPanel({
           >
             <ConnectionsPanel
               control={connections}
-              onReturnToSearch={
-                sourceTrigger && query.evidence && connectionsAvailable
-                  ? () => {
-                      setTask("search");
-                      requestAnimationFrame(() => sourceTrigger.focus());
+              sourceReturn={
+                source && canReturn
+                  ? {
+                      label: source.task === "ask" ? "Back to answer" : "Back to search results",
+                      restore() {
+                        setTask(source.task);
+                        requestAnimationFrame(() => source.trigger.focus());
+                      },
                     }
                   : undefined
               }
@@ -190,7 +221,8 @@ export function LibrarianPanel({
           >
             <AnalystAnswerComposer
               available={analystAvailable}
-              authorityRevision={serverSnapshot.authorityRevision}
+              analyst={analyst}
+              exploration={explorationFor("ask")}
             />
           </Tabs.Content>
           <Tabs.Content
@@ -330,17 +362,7 @@ export function LibrarianPanel({
             {query.evidence ? (
               <LibrarianEvidenceResults
                 onCreateLearningPrompt={setStudentSource}
-                connectionsPending={connections.pending}
-                onExploreSource={
-                  connections.openSource
-                    ? (item, trigger) => {
-                        if (!query.evidence) return;
-                        setSourceTrigger(trigger);
-                        setTask("connections");
-                        void connections.openSource?.(item.conceptId, query.evidence.generationSha256);
-                      }
-                    : undefined
-                }
+                exploration={explorationFor("search")}
                 pack={query.evidence}
                 studentAvailable={studentAvailable}
               />

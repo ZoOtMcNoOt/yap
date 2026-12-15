@@ -207,6 +207,7 @@ def _answer(evidence: LibrarianEvidencePack) -> AnalystAnswer:
         answer_sha256=hashlib.sha256(answer.encode("utf-8")).hexdigest(),
         citation_sha256=analyst_citation_sha256(citations),
         evidence_sha256=evidence.evidence_sha256,
+        generation_sha256=evidence.generation_sha256,
     )
 
 
@@ -672,6 +673,7 @@ class AnalystResultAuditTests(unittest.TestCase):
             answer_sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
             citation_sha256=analyst_citation_sha256((foreign,)),
             evidence_sha256=evidence.evidence_sha256,
+            generation_sha256=evidence.generation_sha256,
         )
         auditor = PostgresAnalystResultAuditor(
             lambda: (_ for _ in ()).throw(AssertionError("database opened")),

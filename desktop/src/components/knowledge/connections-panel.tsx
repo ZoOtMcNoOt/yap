@@ -18,11 +18,11 @@ const authorityLabels = {
 
 export function ConnectionsPanel({
   control,
-  onReturnToSearch,
+  sourceReturn,
   onReviewProposals,
 }: {
   control: ReturnType<typeof useKnowledgeConnections>;
-  onReturnToSearch?: () => void;
+  sourceReturn?: { label: string; restore: () => void };
   onReviewProposals?: () => void;
 }) {
   const [view, setView] = useState<"graph" | "list">("graph");
@@ -33,7 +33,7 @@ export function ConnectionsPanel({
   useEffect(() => {
     if (!graph) return;
     // A fast response can arrive before the browser blurs the source
-    // button in the hidden search tab. Leave other visible controls alone.
+    // button in the hidden source tab. Leave other visible controls alone.
     const focused = document.activeElement;
     if (focused === document.body || !focused?.getClientRects().length) {
       topicHeading.current?.focus();
@@ -86,21 +86,21 @@ export function ConnectionsPanel({
       );
     }
   }
-  const returnToSearch = onReturnToSearch ? (
+  const returnToSource = sourceReturn ? (
     <Button
       variant="ghost"
       size="sm"
       className="w-fit"
-      onClick={onReturnToSearch}
+      onClick={sourceReturn.restore}
       type="button"
     >
-      <ArrowUUpLeft /> Back to search results
+      <ArrowUUpLeft /> {sourceReturn.label}
     </Button>
   ) : null;
   return (
     <section className="grid min-w-0 gap-5" aria-label="Knowledge connections">
-      {!graph ? returnToSearch : null}
-      {!graph && !onReturnToSearch ? (
+      {!graph ? returnToSource : null}
+      {!graph && !sourceReturn ? (
         <div>
           <h3 className="text-xl font-semibold tracking-tight">
             Follow an idea.
@@ -120,7 +120,7 @@ export function ConnectionsPanel({
         </p>
       ) : null}
       <form
-        className={onReturnToSearch && !control.topics && !control.error
+        className={sourceReturn && !control.topics && !control.error
           ? "hidden"
           : "flex min-w-0 flex-wrap items-end gap-2"}
         onSubmit={(event) => {
@@ -265,7 +265,7 @@ export function ConnectionsPanel({
             aria-label="Exploration path"
             className="flex min-w-0 flex-wrap items-center gap-1 text-sm"
           >
-            {returnToSearch ?? (
+            {returnToSource ?? (
               <Button
                 type="button"
                 size="sm"

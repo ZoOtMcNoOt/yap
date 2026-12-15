@@ -183,6 +183,8 @@ class AnalystPostgresTests(unittest.TestCase):
             self.assertEqual(row[3], view.answer.evidence_sha256)
             self.assertEqual(row[4], view.answer.answer_sha256)
             self.assertEqual(row[5], view.answer.citation_sha256)
+            self.assertEqual(row[6], compiled.generation_sha256)
+            self.assertEqual(view.answer.to_wire()["generationSha256"], row[6])
             self.assertEqual(
                 row[9:17],
                 (

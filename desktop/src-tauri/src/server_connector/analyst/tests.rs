@@ -32,6 +32,7 @@ fn complete_view() -> serde_json::Value {
             }],
             "answerSha256": "c1a307f1754d0900800485eac54c4742a844b0dfad81ccc98bd5c1de2563cb3e",
             "citationSha256": "3e0225c50f8b2f7f1ab6e63b03573d0307552595c60127d67813629ce9191088",
+            "generationSha256": sha('a'),
             "evidenceSha256": sha('d')
         }
     })
@@ -69,6 +70,23 @@ fn answer_requires_exact_server_derived_text_citations_and_hashes() {
     let mut malformed = value;
     malformed["citedAnswer"]["citations"][0]["text"] = serde_json::json!("different");
     assert!(decode_job_view(serde_json::to_vec(&malformed).unwrap()).is_err());
+}
+
+#[test]
+fn answer_requires_a_valid_generation_and_respects_the_requested_version() {
+    let mut value = complete_view();
+    value["citedAnswer"]["generationSha256"] = serde_json::json!(sha('b'));
+    let view = decode_job_view(serde_json::to_vec(&value).unwrap()).unwrap();
+    assert!(!view.matches_request(&request()));
+    let unpinned = AnalystRequest::new("What was approved?".into(), 3, None).unwrap();
+    assert!(view.matches_request(&unpinned));
+    value["citedAnswer"]["generationSha256"] = serde_json::json!(sha('A'));
+    assert!(decode_job_view(serde_json::to_vec(&value).unwrap()).is_err());
+    value["citedAnswer"]
+        .as_object_mut()
+        .unwrap()
+        .remove("generationSha256");
+    assert!(decode_job_view(serde_json::to_vec(&value).unwrap()).is_err());
 }
 
 #[test]

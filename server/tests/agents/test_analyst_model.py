@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 import hashlib
 import json
 import threading
@@ -141,6 +142,15 @@ class AnalystModelTests(unittest.TestCase):
         self.assertEqual(
             answer.to_wire()["evidenceSha256"], _evidence().evidence_sha256
         )
+        self.assertEqual(
+            answer.to_wire()["generationSha256"], _evidence().generation_sha256
+        )
+        with self.assertRaisesRegex(ValueError, "evidence"):
+            validate_analyst_answer(
+                request, _evidence(), replace(answer, generation_sha256="f" * 64)
+            )
+        with self.assertRaisesRegex(ValueError, "analyst answer"):
+            replace(answer, generation_sha256="A" * 64)
         for indexes in ((-1,), (True,), (0, 0)):
             with self.subTest(indexes=indexes):
                 with self.assertRaisesRegex(ValueError, "answer contract"):
@@ -160,6 +170,7 @@ class AnalystModelTests(unittest.TestCase):
             answer_sha256=hashlib.sha256(reversed_text.encode()).hexdigest(),
             citation_sha256=analyst_citation_sha256(reversed_citations),
             evidence_sha256=_evidence().evidence_sha256,
+            generation_sha256=_evidence().generation_sha256,
         )
         with self.assertRaisesRegex(ValueError, "evidence"):
             validate_analyst_answer(request, _evidence(), reversed_answer)
