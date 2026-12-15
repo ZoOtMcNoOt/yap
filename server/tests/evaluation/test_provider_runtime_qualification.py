@@ -10,7 +10,12 @@ import unittest
 from unittest.mock import patch
 
 from yap_server.evaluation.duration_tracks import LoadedDurationTrack
-from yap_server.evaluation.provider_runtime_observations import QualificationRequest
+from yap_server.evaluation.provider_runtime_observations import (
+    QualificationRequest,
+    QualificationWorker,
+    RuntimeWave,
+    _completed_observation,
+)
 from yap_server.evaluation.provider_runtime_qualification import (
     VllmQualificationMetricsObserver,
     run_provider_load_case,
@@ -244,10 +249,29 @@ class ProviderRuntimeQualificationTests(unittest.TestCase):
     def test_resource_lifecycle_records_but_does_not_gate_lexical_variance(
         self,
     ) -> None:
+        def publish_wave(
+            worker: QualificationWorker,
+            requests: tuple[QualificationRequest, ...],
+            *,
+            timeout_seconds: float,
+        ) -> RuntimeWave:
+            # This test measures lexical policy across the full profile, without timing I/O.
+            observations = []
+            for request in requests:
+                result = worker.run(request.job, threading.Event())
+                observations.append(_completed_observation(request, result, latency_ms=0))
+            return RuntimeWave(wall_ms=0, observations=tuple(observations))
+
         plan = load_runtime_evaluation_plan(
             SERVER_ROOT / "asr-evaluation-plan.json"
         )
-        with tempfile.TemporaryDirectory() as directory:
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch(
+                "yap_server.evaluation.provider_runtime_observations.run_concurrent_wave",
+                new=publish_wave,
+            ),
+        ):
             qualification = run_provider_load_case(
                 _Worker(
                     lambda job_id: (
@@ -265,6 +289,7 @@ class ProviderRuntimeQualificationTests(unittest.TestCase):
                 qualification_scope="resource-lifecycle",
             )
             evidence = qualification.public_evidence()
+            self.assertEqual(sum(1 for _ in Path(directory).glob("*.json")), 1600)
 
         self.assertTrue(qualification.passed)
         self.assertEqual(evidence["qualificationScope"], "resource-lifecycle")
