@@ -88,10 +88,11 @@ mod artifact_io;
 use artifact_io::{
     file_identity, file_link_count, has_owned_partial_lineage, open_no_follow,
     open_regular_artifact_for_update, open_regular_path, read_open_file, same_file_identity,
-    session_from_orphan_wav_artifact, session_from_private_artifact, validate_recoverable_wav,
+    session_from_orphan_wav_artifact, session_from_private_artifact,
 };
 pub(crate) use artifact_io::{
     read_and_hash_regular_artifact, read_regular_artifact, sha256_regular_artifact,
+    validate_recoverable_wav,
 };
 
 mod faults;

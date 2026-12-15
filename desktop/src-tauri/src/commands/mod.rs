@@ -2,6 +2,7 @@
 mod build_identity;
 mod history;
 mod live;
+mod replay;
 mod setup;
 
 pub(crate) fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
@@ -18,6 +19,7 @@ pub(crate) fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
         .manage(crate::media_protocol::MediaOwner::new())
         .manage(crate::live::hotkey_commands::HotkeyEnrollmentGate::default())
         .manage(history::HistoryCatalogOwner::open_default())
+        .manage(replay::ReplayOwner::default())
         .manage(recording_jobs)
         .manage(remote_job_drain)
         .manage(crate::analyst_answer::AnalystAnswerOwner::new())
@@ -37,6 +39,9 @@ pub(crate) fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
         crate::language_preferences::live_routing::desktop::live_language_routing_status,
         crate::language_preferences::live_routing::desktop::set_live_language_routing,
         history::history_catalog,
+        replay::prepare_saved_dictation,
+        replay::transcribe_saved_dictation,
+        replay::cancel_saved_dictation,
         history::history_speaker_transcript,
         history::history_speaker_playback_timeline,
         history::history_choose_speaker_playback,

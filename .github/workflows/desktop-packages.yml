@@ -235,6 +235,7 @@ jobs:
             model_check repair
             docker network disconnect bridge "$container"
             model_check relaunch
+            model_check preview
             docker exec "$container" runuser -u yap-smoke -- python3 verification/package-profile.py verify "$profile"
           fi
       - &review-installer

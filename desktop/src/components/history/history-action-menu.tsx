@@ -6,8 +6,10 @@ import { FileText } from "@phosphor-icons/react/FileText";
 import { FolderOpen } from "@phosphor-icons/react/FolderOpen";
 import { DotsThree as MoreHorizontal } from "@phosphor-icons/react/DotsThree";
 import { Trash as Trash2 } from "@phosphor-icons/react/Trash";
+import { TextT } from "@phosphor-icons/react/TextT";
 import { memo, useRef, useState } from "react";
 
+import { SavedDictationDialog } from "./saved-dictation-dialog";
 import type { HistoryEntryActions } from "@/components/history/history-panel-contract";
 import {
   AlertDialog,
@@ -53,6 +55,8 @@ export const HistoryActionMenu = memo(function HistoryActionMenu({
   name: string;
 }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [replayTrigger, setReplayTrigger] = useState<HTMLElement>();
+  const saved = savedLiveSessionActionIdentity(entry);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const canDelete = canDeleteTranscriptHistoryEntry(entry);
@@ -83,7 +87,7 @@ export const HistoryActionMenu = memo(function HistoryActionMenu({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" onClick={(event) => event.stopPropagation()} onCloseAutoFocus={(event) => {
-          if (confirmDelete) event.preventDefault();
+          if (confirmDelete || replayTrigger) event.preventDefault();
         }}>
           <DropdownMenuLabel>{recoverable ? "Partial" : audioOnly ? "Recording" : "Transcript"}</DropdownMenuLabel>
           {recoverable ? (
@@ -145,10 +149,16 @@ export const HistoryActionMenu = memo(function HistoryActionMenu({
                   <FileText />
                   {audioOnly ? "Open recording" : "Open file"}
                 </DropdownMenuItem>
-                {savedLiveSessionActionIdentity(entry) && (
+                {saved && (
                   <DropdownMenuItem onSelect={() => void saveRecordingCopy(entry)}>
                     <Export />
                     Save WAV copy…
+                  </DropdownMenuItem>
+                )}
+                {saved && (audioOnly || entry.warning) && (
+                  <DropdownMenuItem onSelect={() => setReplayTrigger(menuTrigger.current ?? undefined)}>
+                    <TextT />
+                    Transcribe on this device…
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem onSelect={() => actions.onReveal(entry)}>
@@ -178,6 +188,16 @@ export const HistoryActionMenu = memo(function HistoryActionMenu({
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
+
+      {replayTrigger && saved && (
+        <SavedDictationDialog
+          key={saved.sessionId}
+          name={name}
+          sessionId={saved.sessionId}
+          trigger={replayTrigger}
+          onClose={() => setReplayTrigger(undefined)}
+        />
+      )}
 
       <AlertDialog onOpenChange={setConfirmDelete} open={confirmDelete}>
         <AlertDialogContent onClick={(event) => event.stopPropagation()} onCloseAutoFocus={(event) => {

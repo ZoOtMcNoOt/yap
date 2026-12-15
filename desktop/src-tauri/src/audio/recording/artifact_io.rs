@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn validate_recoverable_wav(
+pub(crate) fn validate_recoverable_wav(
     file: &mut File,
     label: &str,
 ) -> Result<(u64, bool), String> {

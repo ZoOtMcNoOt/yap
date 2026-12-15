@@ -11,6 +11,7 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
   retainFirstSignOut?: boolean;
   modelLifecycle?: "missing" | "damaged" | "installed";
   holdRepair?: boolean;
+  replay?: "pending" | "modelMissing";
 } = {}) {
   await installRecordingJourneyBridge(page, "complete");
   await page.addInitScript((options) => {
@@ -43,6 +44,7 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
     let releaseRepair: (() => void) | undefined;
     const repairGate = options.holdRepair ? new Promise<void>(resolve => { releaseRepair = resolve; }) : null;
     let finishCancelledRepair: (() => void) | undefined;
+    let releaseReplay: (() => void) | undefined;
     let installs = 0;
     let releaseHistory: (() => void) | undefined;
     let historyRead: (() => void) | undefined;
@@ -187,6 +189,13 @@ export async function installWorkspaceAcceptanceBridge(page: Page, options: {
         sessions.splice(sessions.findIndex((entry) => entry.sessionId === identity.sessionId), 1);
         return;
       }
+      if (command === "prepare_saved_dictation") return { language: "en-US", fingerprint: "source-1" };
+      if (command === "transcribe_saved_dictation") {
+        if (options.replay === "modelMissing") throw "Enable on-device dictation in Settings and try again.";
+        if (options.replay === "pending") await new Promise<void>(resolve => { releaseReplay = resolve; });
+        return "Words recovered from the selected recording.";
+      }
+      if (command === "cancel_saved_dictation") { releaseReplay?.(); return; }
       if (command === "export_saved_recording") return "recording-copy.wav";
       if (command === "export_recovered_recording") return "recovered-export.wav";
       if (command === "recover_live_session") {

@@ -554,6 +554,12 @@ impl<T> SharedWarmupLease<T>
 where
     T: Send + 'static,
 {
+    pub(super) fn value_mut(&mut self) -> &mut T {
+        self.value
+            .as_mut()
+            .expect("an uncommitted warmup lease owns its model")
+    }
+
     pub(super) fn commit(mut self) -> T {
         self.value
             .take()
