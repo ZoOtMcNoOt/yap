@@ -188,7 +188,7 @@ describe("client workflow projections", () => {
     expect(verifying.primaryAction).toBeUndefined();
 
     expect(projectFallbackLifecycle({ ...baseFallbackModel, status: "ready" }, { commandPending: false, liveStatus: "idle" })).toMatchObject({
-      detail: "Local dictation does not require a server or account.",
+      detail: "Model files are ready. Local dictation does not require a server or account. If you stop while the model loads, find the recording on Home and choose Actions → Transcribe on this device…",
       value: "Ready",
       primaryAction: { id: "reinstall", disabled: false, label: "Reinstall" },
       secondaryActions: [

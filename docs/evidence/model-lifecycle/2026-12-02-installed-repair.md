@@ -61,3 +61,13 @@ These are background load durations from WebDriver-enabled builds. Ready still d
 The [Debian installer check](../../../verification/test-installed-model-repair.py) watches for a new load after repairing damaged bytes, on offline relaunch and after re-enabling the model. It also verifies the four hashes and saved clipboard text. The disposable package profile uses `en-GB`, a supported non-default primary language. The previous `en-AU` fixture could verify preference retention but prevented local recognition. No product locales changed.
 
 The relaunch phase of that script also ran locally against the instrumented Linux binary with AT-SPI and Xvfb. Offline launch and re-enabling took 20.82 and 14.05 seconds to load the bundle. All four digests matched. Copy returned the exact saved text, and independent checks found the recording files, primary language, server settings and sign-out state unchanged. During concurrent Rust work two attempts missed the 15-second saved-recording lookup. A separate accessibility trace first observed the expected control at 15.45 seconds. The isolated run passed with the original timeout. The stock installer and interrupted network transfer require separate checks.
+
+## What Ready means
+
+The [model catalog](../../../desktop/src-tauri/src/stt/nemotron.rs) reports Ready when the model files pass the installation check and local dictation is enabled. Loading the recognizer can take longer. In [two Linux trials](../offline-dictation/stop-to-saved-transcript.md#first-shortcut-after-repair), stopping during that interval left a recording without text.
+
+Settings now explains that the files are ready for offline use. If a short dictation saves only audio, open **Home**, find the recording and choose **Actions → Transcribe on this device…**. Check the language before starting. [The temporary preview](../offline-dictation/saved-audio-preview.md) leaves the original files alone.
+
+The [VEED settings example](../ui-completion/2026-10-02-design-references.md) puts a short explanation beside the controls it describes. Yap uses the existing model detail there so the same guidance is available as the accessible description of **Reinstall**. The explanation retains the assurance that no server or account is needed. A repair error takes precedence.
+
+On December 15, the [Chromium recovery check](../../../desktop/tests/e2e/workspace-acceptance.spec.ts) first found only the general offline description after a successful retry. With the update, a 640 × 480 run showed the guidance on three lines above all five controls and exposed it as the accessible description of Reinstall. The test simulated model state and an offline server. It does not measure startup latency.
