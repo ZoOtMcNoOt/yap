@@ -3,11 +3,15 @@
 import argparse
 import hashlib
 import json
+import os
+import re
 import resource
 import signal
 import socket
 import subprocess
+import tempfile
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import pyatspi
@@ -140,28 +144,94 @@ def check(phase, app, events):
     print(f"{phase}: Settings reported Ready, all four digests matched, saved text copied.", flush=True)
 
 
+@contextmanager
+def installed_app(env=None):
+    with subprocess.Popen(["/usr/bin/yap-desktop"], env=env) as app:
+        try:
+            yield app
+        finally:
+            if app.poll() is None:
+                app.terminate()
+                try:
+                    app.wait(timeout=8)
+                except subprocess.TimeoutExpired:
+                    app.kill()
+
+
 def run_installed(phase):
-    # The package launch check has already created this profile. Ignore all
-    # earlier runs, including the process interrupted during token repair.
+    # Ignore earlier launches, including the process interrupted during repair.
     log = Path.home() / ".local/share/com.mcnatg1.yap/logs/yap.log"
     with log.open("rb") as events:
         events.seek(0, 2)
-        with subprocess.Popen(["/usr/bin/yap-desktop"]) as app:
-            try:
-                return check(phase, app, events)
-            finally:
-                if app.poll() is None:
-                    app.terminate()
-                    try:
-                        app.wait(timeout=8)
-                    except subprocess.TimeoutExpired:
-                        app.kill()
+        with installed_app() as app:
+            return check(phase, app, events)
+
+
+def activate(control):
+    if not control.queryComponent().grabFocus():
+        raise RuntimeError(f"Could not focus {control.name}")
+    subprocess.run(["xdotool", "key", "Return"], check=True, timeout=5)
+
+
+def copy_preview(app):
+    recording = wait_for("saved audio", lambda n: n.getRoleName() == "button" and n.name.startswith("Open recording "), timeout=45)
+    title = recording.name.removeprefix("Open recording ")
+    subprocess.run(["xdotool", "search", "--onlyvisible", "--pid", str(app.pid), "--name", "^Yap$", "windowfocus", "--sync"],
+                   check=True, timeout=5)
+    activate(wait_for("recording actions", lambda n: n.name == f"Actions for {title}"))
+    wait_for("local transcription", lambda n: n.name == "Transcribe on this device…")
+    subprocess.run(["xdotool", "key", "t", "Return"], check=True, timeout=5)
+    wait_for("selected recording and language", lambda n: has_text(n, f"{title} · en-GB"))
+    activate(button("Transcribe"))
+    activate(button("Copy transcript", timeout=75))
+    wait_for("copy confirmation", lambda node: has_text(node, "Transcript copied"))
+    text = subprocess.check_output(["xclip", "-selection", "clipboard", "-out"], timeout=5).decode()
+    press(button("Close"))
+    return text
+
+
+def check_preview():
+    from gi.repository import Atspi
+    Atspi.set_timeout(20000, 20000)
+    if {name for _, name in socket.if_nameindex()} != {"lo"}:
+        raise RuntimeError("Saved dictation must be checked offline")
+    here = Path(__file__).parent.resolve()
+    fixture = here / "fixtures/package-profile/local-dictation"
+    speech = json.loads((here.parent / "server/model-pools.lock.json").read_bytes())["fixture"]
+    stem = "live-s-package-dictation"
+    files = {f"{stem}.{suffix}": (fixture / f"{stem}.{suffix}").read_bytes()
+             for suffix in ("commit.json", "capture.json")}
+    files[f"{stem}.wav"] = (here.parent / speech["path"]).read_bytes()
+    # Reuse the repaired model and saved language in an isolated audio-only catalog.
+    profile = Path.home() / ".local/share/com.mcnatg1.yap"
+    with tempfile.TemporaryDirectory() as directory:
+        data = Path(directory)
+        language = "primary-language.json"
+        (data / language).write_bytes((profile / language).read_bytes())
+        recordings = data / "live-recordings"
+        recordings.mkdir()
+        for name, contents in files.items():
+            (recordings / name).write_bytes(contents)
+        env = dict(os.environ, YAP_APP_DATA_DIR=directory, YAP_MODELS_DIR=str(profile / "models"))
+        with installed_app(env) as app:
+            text = copy_preview(app)
+        if {p.name: p.read_bytes() for p in recordings.iterdir()} != files:
+            raise RuntimeError("Preview changed the saved recording")
+
+    def words(value):
+        return re.findall(r"[a-z']+", value.lower())
+
+    if words(text) != words(speech["goldenTranscript"]):
+        raise RuntimeError("Clipboard differs from the reference words")
+    print(f"Offline recovery copied {len(words(text))} reference words and preserved all three saved files.", flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("phase", choices=("damage", "repair", "relaunch"))
+    parser.add_argument("phase", choices=("damage", "repair", "relaunch", "preview"))
     phase = parser.parse_args().phase
+    if phase == "preview":
+        return check_preview()
     if phase == "repair":
         stage = run_installed("interrupt")
         run_installed("repair")
