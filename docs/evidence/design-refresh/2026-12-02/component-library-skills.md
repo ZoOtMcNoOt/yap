@@ -95,6 +95,8 @@ The publisher’s public tree contains one skill file. It covers catalog discove
 | Appearance and accessibility | Use shared color tokens, legible small icons and keyboard-visible focus. Inspect selected and focused states in the actual product, with the user’s motion preference. |
 | Wiring | Drive the selected passage, count and controls from the current text and query. Check that the reader returns the user to the source recording when it closes. |
 
+The **Audio player** example documents a keyboard seek slider with elapsed and total time announced together, five-second arrow steps and a named Retry control on load failure. Yap’s recording player provides those same cues. Its Page keys move 30 seconds through longer recordings; the publisher example defaults to ten. [Audio player keyboard guide](https://uistacks.dev/components/audio-player) · [Yap recording player](../../../../desktop/src/components/playback/recording-player.tsx)
+
 The public interface exposes five MCP operations. `search_components` searches the catalog, `get_component`, `get_block` and `get_template` retrieve entries of the corresponding type, and `install_command` supplies the registry command. [Agent guide](https://uistacks.dev/docs/ai) · [MCP](https://uistacks.dev/mcp)
 
 ## Sources with partial or different material

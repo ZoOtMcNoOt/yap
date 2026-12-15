@@ -1,6 +1,6 @@
 import type { TranscriptReviewFailure } from "@/hooks/use-transcript-file-actions";
 import type { TimedExportFormat } from "@/speaker-transcript-export";
-import type { ComponentProps, ReactNode } from "react";
+import { useCallback, useRef, type ComponentProps, type ReactNode } from "react";
 
 import { TranscriptPanel } from "@/components/panels/transcript-panel";
 import {
@@ -23,6 +23,7 @@ export function TranscriptReviewDialog({
   searchQuery,
   findVisit,
   returnFocusTo,
+  originalPlaybackRequest,
   onCopy,
   onCorrect,
   onExport,
@@ -48,6 +49,7 @@ export function TranscriptReviewDialog({
   languageLabelReview?: ReactNode;
   searchQuery?: string;
   findVisit?: ComponentProps<typeof TranscriptPanel>["findVisit"];
+  originalPlaybackRequest?: "requested" | "unavailable";
   returnFocusTo?: HTMLButtonElement;
   onCopy: (item: RecordingJobView) => void;
   onCorrect?: () => void;
@@ -66,10 +68,22 @@ export function TranscriptReviewDialog({
   text?: string;
   textError?: string;
 }) {
+  const dialog = useRef<HTMLDivElement>(null);
+  const readyPlay = useRef<HTMLButtonElement | null>(null);
+  const onPlayReady = useCallback((button: HTMLButtonElement | null) => {
+    readyPlay.current = button;
+    if (button && dialog.current === document.activeElement) button.focus();
+  }, []);
+
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent
+        ref={dialog}
         returnFocusTo={returnFocusTo}
+        onOpenAutoFocus={originalPlaybackRequest ? event => {
+          event.preventDefault();
+          (readyPlay.current ?? dialog.current)?.focus();
+        } : undefined}
         className="h-[min(720px,calc(100vh-40px))] w-[1120px] !max-w-[calc(100vw-40px)] gap-0 overflow-hidden rounded-2xl border-0 bg-card p-0 shadow-[0_24px_80px_rgba(0,0,0,0.22)] duration-150 data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100 motion-reduce:animate-none"
         onEscapeKeyDown={(event) => {
           const field = event.target;
@@ -92,6 +106,8 @@ export function TranscriptReviewDialog({
             languageLabelReview={languageLabelReview}
             onCopy={onCopy}
             onCorrect={onCorrect}
+            originalPlaybackRequest={originalPlaybackRequest}
+            onPlayReady={originalPlaybackRequest ? onPlayReady : undefined}
             onExport={onExport}
             onExportTimed={onExportTimed}
             speakerFailure={speakerFailure}
