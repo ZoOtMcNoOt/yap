@@ -31,13 +31,19 @@ pub(super) async fn fallback_model_install(
 ) -> Result<stt::nemotron::FallbackModelView, stt::dispatch::SttCommandError> {
     authorization::ensure_main_stt(&window)?;
     let model_mutation = begin_fallback_model_mutation(&live_state, &live_runtime)?;
-    stt::fallback_model::install(
-        app,
+    let view = stt::fallback_model::install(
+        app.clone(),
         install_state.inner().clone(),
         force.unwrap_or(false),
         model_mutation,
     )
-    .await
+    .await?;
+    // The install worker has released its mutation lease, so warmup can
+    // safely open the newly verified files before the first shortcut.
+    if view.status == stt::nemotron::FallbackModelStatus::Ready {
+        live::actions::warm_on_intent(&app, &live_runtime);
+    }
+    Ok(view)
 }
 
 #[tauri::command]
@@ -77,6 +83,7 @@ pub(super) fn fallback_model_remove(
 #[tauri::command]
 pub(super) fn fallback_model_set_enabled(
     window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
     install_state: tauri::State<'_, stt::fallback_model::FallbackModelInstallState>,
     live_state: tauri::State<'_, live::LiveSessionState>,
     live_runtime: tauri::State<'_, LiveRuntime>,
@@ -89,7 +96,11 @@ pub(super) fn fallback_model_set_enabled(
     } else {
         Some(begin_fallback_model_mutation(&live_state, &live_runtime)?)
     };
-    stt::fallback_model::set_enabled(install_state.inner(), enabled)
+    let view = stt::fallback_model::set_enabled(install_state.inner(), enabled)?;
+    if view.status == stt::nemotron::FallbackModelStatus::Ready {
+        live::actions::warm_on_intent(&app, &live_runtime);
+    }
+    Ok(view)
 }
 
 #[tauri::command]

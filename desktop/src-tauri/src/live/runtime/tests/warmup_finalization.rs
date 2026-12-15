@@ -814,6 +814,8 @@ fn model_mutation_drop_clears_a_late_warmup_that_already_completed() {
 fn model_mutation_lease_rejects_new_start_work_without_waiting() {
     let runtime = LiveRuntime::new();
     let _mutation = runtime.begin_model_mutation().unwrap();
+    assert!(!runtime.request_warm().unwrap());
+    assert!(runtime.model_warmup.is_empty_for_test());
     let intent = runtime.capture_start_intent();
     let ran = Arc::new(AtomicBool::new(false));
     let ran_in_start = Arc::clone(&ran);
