@@ -130,26 +130,23 @@ function Press-Button([string]$Label, [switch]$Expand, $Root = $workspace) {
   }
   Press-FocusedEnter $button
 }
-function Focus-HistoryControl($Control, [switch]$RequireDesktopFocus) {
-  if ($RequireDesktopFocus -and [HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) {
+function Focus-HistoryControl($Control) {
+  if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) {
     throw "The installed workspace lost foreground before focusing '$($Control.Current.Name)'."
   }
   $Control.SetFocus()
   $timer = [Diagnostics.Stopwatch]::StartNew()
   do {
-    $ownsFocus = $Control.Current.HasKeyboardFocus
-    if ($ownsFocus -and $RequireDesktopFocus) {
+    if ($Control.Current.HasKeyboardFocus) {
       $focused = [Windows.Automation.AutomationElement]::FocusedElement
-      $ownsFocus = $focused -and [Windows.Automation.Automation]::Compare($Control, $focused)
-    }
-    if ($ownsFocus) {
-      if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { break }
-      return
+      if ($focused -and [Windows.Automation.Automation]::Compare($Control, $focused)) {
+        if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { break }
+        return
+      }
     }
     Start-Sleep -Milliseconds 100
   } while ($timer.Elapsed.TotalSeconds -lt 5)
-  if ($RequireDesktopFocus) { throw "The foreground workspace did not give '$($Control.Current.Name)' desktop keyboard focus." }
-  throw "The installed workspace did not give '$($Control.Current.Name)' keyboard focus."
+  throw "The foreground workspace did not give '$($Control.Current.Name)' desktop keyboard focus."
 }
 function Press-FocusedEnter($Button) {
   Focus-HistoryControl $Button
@@ -348,7 +345,7 @@ function Test-ReaderCopy($Dialog, [string]$Recording, [string]$SourceText) {
   try { $activation = [ReaderCopyActivation]::new($copy) }
   catch { Write-Host "The Windows UI Automation Copy activation observer was unavailable." }
   try {
-    Focus-HistoryControl $copy -RequireDesktopFocus
+    Focus-HistoryControl $copy
     [Windows.Forms.SendKeys]::SendWait("{ENTER}")
 
     $timer = [Diagnostics.Stopwatch]::StartNew()
@@ -438,7 +435,7 @@ function Focus-ReaderFind($Dialog) {
     $button = Find-Control "Close" ([Windows.Automation.ControlType]::Button) $dialog
     if ($button -and $button.Current.IsEnabled -and -not $button.Current.IsOffscreen) { $button }
   }
-  Focus-HistoryControl $close -RequireDesktopFocus
+  Focus-HistoryControl $close
   [Windows.Forms.SendKeys]::SendWait("^f")
   $observed = @{ state = "unavailable" }
   try {
@@ -501,7 +498,7 @@ function Test-TimedOriginal([string]$FixtureDirectory, [switch]$Flac) {
   $dialog = $target.reader
   $format = if ($Flac) { "FLAC" } else { "WAV" }
   $initialMessage = "Choose the original $format to listen from a timestamp."
-  Focus-HistoryControl $target.button -RequireDesktopFocus
+  Focus-HistoryControl $target.button
   [Windows.Forms.SendKeys]::SendWait("{ENTER}")
   $picker = Wait-HistoryDialog $choose $choose $dialog $initialMessage
   if ($Flac) {
@@ -663,11 +660,15 @@ function Test-HistoryFind([string]$Recording) {
   [Windows.Forms.SendKeys]::SendWait("the")
   $rowName = "Review recording $Recording"
   $firstRow = "Review recording tone-mono-vorbis.webm"
-  Wait-FindState "the two original transcripts matching 'the' with Library search focused" {
-    $search.Current.HasKeyboardFocus -and $search.GetCurrentPattern($value).Current.Value -ceq "the" -and
-      (Find-Control $firstRow $button) -and (Find-Control $rowName $button) -and
-      -not (Find-Control "Review recording meeting.wav" $button) -and -not (Find-Control "Review recording markers.flac" $button)
+  $timer = [Diagnostics.Stopwatch]::StartNew()
+  $queryReady = {
+    $search.Current.HasKeyboardFocus -and $search.GetCurrentPattern($value).Current.Value -ceq "the"
   }
+  Wait-FindState "the complete keyboard query in the focused Library search" $queryReady -Timer $timer
+  Wait-FindState "the two original transcripts matching 'the' with Library search focused" {
+    (& $queryReady) -and (Find-Control $firstRow $button) -and (Find-Control $rowName $button) -and
+      -not (Find-Control "Review recording meeting.wav" $button) -and -not (Find-Control "Review recording markers.flac" $button)
+  } -Timer $timer
   foreach ($expected in $firstRow, $rowName) {
     if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus before Down." }
     [Windows.Forms.SendKeys]::SendWait("{DOWN}")
@@ -837,7 +838,7 @@ foreach ($number in 2, 1) {
     if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The correction review lost foreground before locating the revision selector." }
     $selector = Wait-Control "Accepted revision" ([Windows.Automation.ControlType]::ComboBox)
     if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The correction review lost foreground before focusing the revision selector." }
-    Focus-HistoryControl $selector -RequireDesktopFocus
+    Focus-HistoryControl $selector
     $disclosure = $selector.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
     $timer = [Diagnostics.Stopwatch]::StartNew()
     $step = "opening the revision list"
