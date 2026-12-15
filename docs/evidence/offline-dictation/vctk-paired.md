@@ -1,5 +1,7 @@
 # Offline English dictation on paired studio microphones
 
+These results use the original profiler at [a4901713](https://github.com/ZoOtMcNoOt/yap/tree/a4901713). The [repeat with the same PCM scaling as Home](profiler-input-and-threads.md#same-audio-as-home) produced 15 and 11 edits. Use that repeat for comparison with saved dictation.
+
 The same 30 English readings produced **14 word edits on mic1 and 12 on mic2**. Four readings changed normalized wording between channels. Two went from errors to an exact match, one gained an error, and one had different errors at the start. The two channels share each spoken performance and its reference. Each channel has 215 reference words. [References, raw output, source and PCM hashes, and timings](vctk-paired.csv)
 
 | Reader group | Readings | Words per channel | mic1 edits and WER | mic2 edits and WER |
