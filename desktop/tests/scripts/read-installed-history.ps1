@@ -765,6 +765,9 @@ if (-not $matched) {
   throw "History verification timed out. Open action=$foundAction, visible transcript region=$foundRegion, text length=$observedLength, expected length=$($expected.Length)."
 }
 
+# The initial Save WAV action is replaced when the saved player mounts.
+# Wait for this recording's player before taking the UIA handle for Save.
+$null = Wait-Control "Play recording $recordingTitle" ([Windows.Automation.ControlType]::Button) $container
 if ($Recover -eq "earlier") {
   $sourceWav = Join-Path $ProfileDirectory "live-recordings/$recording.wav"
   Test-HistoryExport "Save WAV copy$([char]0x2026)" "Save a copy of the recording" "dictation-copy.wav" ([IO.File]::ReadAllBytes($sourceWav)) -Root $container -ExactTitle
