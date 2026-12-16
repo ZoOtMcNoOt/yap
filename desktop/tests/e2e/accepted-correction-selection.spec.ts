@@ -646,6 +646,8 @@ test("reading the original from an older accepted revision restores its Find pas
     await expect(dialog.locator("mark")).toBeInViewport();
     await expect(dialog.getByRole("button", { name: "Review corrections" })).toHaveCount(0);
     if (occurrence === 2) {
+      await dialog.getByRole("button", { name: "Close", exact: true }).press("Tab");
+      await expect(dialog.getByRole("button", { name: "Copy transcript for planning.mp3" })).toBeFocused();
       await dialog.getByRole("button", { name: "Next match" }).press("Enter");
       await page.keyboard.press("Escape");
     } else await dialog.getByRole("button", { name: "Close", exact: true }).press("Enter");

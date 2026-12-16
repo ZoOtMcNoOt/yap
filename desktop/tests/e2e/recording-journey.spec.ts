@@ -37,7 +37,8 @@ test("History finds canonically equivalent recording names and transcript text",
   await expect(page.getByRole("dialog", { name: filename, exact: true }).locator("pre")).toHaveText(transcript);
 });
 
-test("keyboard review follows each matching passage and returns to the filtered recording", async ({ page }) => {
+test("keyboard review follows each matching passage and returns to the filtered recording", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.setViewportSize({ width: 640, height: 480 });
   const paragraph = "Earlier discussion about the project.\n\n".repeat(32);
   const transcript = "İstanbul. " + paragraph + "At the cafe\u0301.\n\n" + paragraph + "CAFÉ again.";
@@ -65,6 +66,15 @@ test("keyboard review follows each matching passage and returns to the filtered 
   const tools = review.getByRole("group", { name: "Transcript search matches" });
   await expect(tools.getByRole("status")).toHaveText("Match 2 of 2");
   await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
+  await review.getByRole("button", { name: "Close", exact: true }).press("Tab");
+  const copy = review.getByRole("button", { name: "Copy transcript for restored.mp3" });
+  await expect(copy).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => page.evaluate(async () =>
+    (await navigator.clipboard.readText()).replace(/\r\n/g, "\n"),
+  )).toBe(transcript);
+  await expect(copy).toBeFocused();
+  await expect(tools.getByRole("status")).toHaveText("Match 2 of 2");
   await expect(tools).toHaveCSS("backdrop-filter", "none");
   await expect(hit).toHaveCSS("outline-style", "solid");
   await review.getByRole("button", { name: "Previous match" }).click();
