@@ -267,6 +267,7 @@ def search_postgres_knowledge_lexical(
     agent_capabilities: frozenset[str],
     search_text: str,
     maximum_results: int = 10,
+    maximum_output_characters: int | None = None,
     expected_generation_sha256: str | None = None,
 ) -> PostgresKnowledgeSearch:
     with connection.transaction():
@@ -279,9 +280,87 @@ def search_postgres_knowledge_lexical(
             required_capability="knowledge.search.lexical",
             expected_generation_sha256=expected_generation_sha256,
         )
-        return _search_response(
-            query, _lexical_results(connection, query, search_text, maximum_results)
+        results = _lexical_results(connection, query, search_text, maximum_results)
+        # A reviewed recording has one canonical paragraph. Preserve the full
+        # result whenever it fits, including the identity carried by its citation.
+        if maximum_output_characters is not None and len(results) == 1:
+            source = results[0]
+            size = sum(
+                len(value)
+                for value in (
+                    source.concept_id,
+                    source.source_revision,
+                    source.content_sha256,
+                    source.text,
+                )
+            )
+            if size > maximum_output_characters:
+                results = _meeting_passages(
+                    connection, query, source, search_text, maximum_results
+                )
+        return _search_response(query, results)
+
+
+def _meeting_passages(
+    connection: Connection[object],
+    query: AuthorizedKnowledgeQuery,
+    source: PostgresKnowledgeSearchResult,
+    search_text: str,
+    maximum_results: int,
+) -> tuple[PostgresKnowledgeSearchResult, ...]:
+    # Only subdivide an already authorized, link-filtered capture. A curated
+    # document can have the very same concept ID and title.
+    rows = connection.execute(
+        """WITH sentences AS (
+               SELECT sentence,
+                      sum(char_length(sentence) + 1) OVER (ORDER BY ordinal)
+                          - char_length(sentence) - 1 AS offset_in_chunk
+               FROM yap_knowledge_source_admissions a
+               JOIN yap_knowledge_chunks h USING (tenant_id, generation_sha256)
+               CROSS JOIN LATERAL regexp_split_to_table(
+                   h.body, '(?<=[.!?。！？]) '
+               ) WITH ORDINALITY AS parts(sentence, ordinal)
+               WHERE a.tenant_id = %s AND a.generation_sha256 = %s
+                 AND a.source_kind = 'reviewed-capture' AND a.reviewer_id = %s
+                 AND a.source_revision = %s AND h.concept_id = %s
+                 AND h.char_start = %s AND h.char_end = %s
+           ), requested AS (SELECT plainto_tsquery('simple', %s) AS query)
+           SELECT offset_in_chunk, sentence,
+                  ts_rank_cd(to_tsvector('simple', sentence), requested.query)
+           FROM sentences CROSS JOIN requested
+           WHERE to_tsvector('simple', sentence) @@ requested.query
+           ORDER BY 3 DESC, offset_in_chunk
+           LIMIT %s""",
+        (
+            query.tenant_id,
+            query.generation_sha256,
+            query.subject_id,
+            source.source_revision,
+            source.concept_id,
+            source.char_start,
+            source.char_end,
+            search_text,
+            maximum_results,
+        ),
+    ).fetchall()
+    passages = []
+    for offset, sentence, rank in rows:
+        if source.text[offset : offset + len(sentence)] != sentence:
+            raise ValueError("meeting passage differs from authorized text")
+        start = source.char_start + offset
+        passages.append(
+            replace(
+                source,
+                char_start=start,
+                char_end=start + len(sentence),
+                text=sentence,
+                retrieval_score=float(rank),
+                lexical_score=float(rank),
+            )
         )
+    # A query spanning several sentences still requires the whole source
+    # and remains subject to the caller's ordinary evidence budget.
+    return tuple(passages) or (source,)
 
 
 def search_postgres_knowledge_vector(

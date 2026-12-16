@@ -14,13 +14,11 @@ from yap_server.auth import AuthenticatedPrincipal
 from yap_server.knowledge.cancellable_database_operation import (
     run_cancellable_database_operation,
 )
+from yap_server.knowledge.governed_knowledge_tools import search_knowledge_evidence
 from yap_server.knowledge.knowledge_tool_contract import (
     validate_expected_generation,
     validate_integer,
     validate_search_text,
-)
-from yap_server.knowledge.postgres_knowledge_retrieval import (
-    search_postgres_knowledge_lexical,
 )
 from yap_server.private_postgres_connection import PrivatePostgresConnectionFactory
 
@@ -304,48 +302,17 @@ def read_analyst_evidence_in_transaction(
         raise TypeError("analyst request type is invalid")
     if not isinstance(principal, AuthenticatedPrincipal):
         raise TypeError("analyst principal type is invalid")
-    search = search_postgres_knowledge_lexical(
+    response = search_knowledge_evidence(
         connection,
         principal=principal.key,
         purpose=LIBRARIAN_KNOWLEDGE_PURPOSE,
         agent_capabilities=_KNOWLEDGE_CAPABILITIES,
         search_text=request.question,
         maximum_results=request.maximum_results,
+        maximum_output_characters=LIBRARIAN_MAXIMUM_OUTPUT_CHARACTERS,
         expected_generation_sha256=request.expected_generation_sha256,
     )
-    output: list[LibrarianEvidenceItem] = []
-    used = 0
-    exhausted = False
-    for result in search.results:
-        item = LibrarianEvidenceItem(
-            concept_id=result.concept_id,
-            source_revision=result.source_revision,
-            content_sha256=result.content_sha256,
-            char_start=result.char_start,
-            char_end=result.char_end,
-            text=result.text,
-        )
-        size = sum(
-            len(value)
-            for value in (
-                item.concept_id,
-                item.source_revision,
-                item.content_sha256,
-                item.text,
-            )
-        )
-        if used + size > LIBRARIAN_MAXIMUM_OUTPUT_CHARACTERS:
-            exhausted = True
-            break
-        used += size
-        output.append(item)
-    return LibrarianEvidencePack.create(
-        generation_sha256=search.generation_sha256,
-        permission_hash=search.permission_hash,
-        authorization_hash=search.authorization_hash,
-        items=tuple(output),
-        output_budget_exhausted=exhausted,
-    )
+    return LibrarianEvidencePack.from_tool_response(response)
 
 
 def _citation_identity(item: LibrarianEvidenceItem) -> tuple[object, ...]:

@@ -35,6 +35,7 @@ from yap_server.knowledge.knowledge_tool_audit import (
     install_knowledge_tool_audit_schema,
 )
 
+from tests.agents.test_librarian_postgres import _active_generation, _cleanup as _cleanup_meeting
 from tests.knowledge.test_postgres_permission_safe_retrieval import (
     _generation,
     _stage_reviewed_generation,
@@ -260,6 +261,31 @@ class AuditorPostgresTests(unittest.TestCase):
             ],
         )
         self.assertEqual(content_hits, 0)
+
+    def test_meeting_recheck_uses_the_auditor_evidence_budget(self) -> None:
+        sentence = "The café opens on Friday."
+        reader = PostgresAuditorEvidenceReader(_connect)
+        verifier = PostgresAuditorEvidenceVerifier(_connect)
+        for count in (140, 610):
+            transcript = "The working group discussed the schedule. " * count + sentence
+            with self.subTest(characters=len(transcript)):
+                owner, principal, compiled = _active_generation(transcript=transcript)
+                try:
+                    request = AuditorRequest("friday", 1, compiled.generation_sha256)
+                    evidence = reader.read(
+                        request, principal=principal, cancellation=threading.Event()
+                    )
+                    self.assertFalse(evidence.output_budget_exhausted)
+                    self.assertEqual(
+                        [item.text for item in evidence.items],
+                        [transcript if count == 140 else sentence],
+                    )
+                    verifier.verify(
+                        request, evidence, principal=principal, cancellation=threading.Event()
+                    )
+                finally:
+                    with _connect() as cleanup:
+                        _cleanup_meeting(cleanup, owner.tenant_id)
 
     def test_current_verifier_rejects_source_admission_or_generation_drift(
         self,

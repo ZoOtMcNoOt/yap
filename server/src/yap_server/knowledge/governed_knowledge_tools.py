@@ -24,6 +24,7 @@ from .knowledge_tool_contract import (
     TraverseKnowledgeRequest,
 )
 from .postgres_knowledge_retrieval import (
+    PostgresKnowledgeSearchResult,
     list_postgres_knowledge_tree,
     search_postgres_knowledge_lexical,
 )
@@ -121,25 +122,15 @@ class GovernedKnowledgeTools:
         operation: str,
     ) -> KnowledgeToolResponse:
         if isinstance(request, SearchKnowledgeRequest):
-            search = search_postgres_knowledge_lexical(
+            return search_knowledge_evidence(
                 connection,
                 principal=principal,
                 purpose=request.purpose,
                 agent_capabilities=profile.capabilities,
                 search_text=request.search_text,
                 maximum_results=_bounded_results(request.maximum_results, profile),
+                maximum_output_characters=profile.maximum_output_characters,
                 expected_generation_sha256=request.expected_generation_sha256,
-            )
-            items, exhausted = _bounded_search_items(
-                search.results, profile.maximum_output_characters
-            )
-            return KnowledgeToolResponse(
-                operation,
-                search.generation_sha256,
-                search.permission_hash,
-                search.authorization_hash,
-                items,
-                exhausted,
             )
         if isinstance(request, TraverseKnowledgeRequest):
             traversal = traverse_postgres_knowledge_relationships(
@@ -207,28 +198,56 @@ class GovernedKnowledgeTools:
         )
 
 
-def _bounded_search_items(
-    results: tuple[object, ...], maximum_characters: int
-) -> tuple[tuple[KnowledgeToolItem, ...], bool]:
-    items: list[KnowledgeToolItem] = []
-    for result in results:
-        text = str(getattr(result, "text"))
-        items.append(
-            KnowledgeToolItem(
-                citation=KnowledgeToolCitation(
-                    str(getattr(result, "concept_id")),
-                    str(getattr(result, "source_revision")),
-                    str(getattr(result, "content_sha256")),
-                    int(getattr(result, "char_start")),
-                    int(getattr(result, "char_end")),
-                ),
-                text=text,
-                relationship_type=None,
-                target_concept_id=None,
-                relationship_authority=None,
-            )
-        )
-    return _bounded_items(tuple(items), maximum_characters)
+def search_knowledge_evidence(
+    connection: Connection[object],
+    *,
+    principal: PrincipalKey,
+    purpose: str,
+    agent_capabilities: frozenset[str],
+    search_text: str,
+    maximum_results: int,
+    maximum_output_characters: int,
+    expected_generation_sha256: str | None,
+) -> KnowledgeToolResponse:
+    """Use the same bounded lexical projection for the tool and its rechecks."""
+    search = search_postgres_knowledge_lexical(
+        connection,
+        principal=principal,
+        purpose=purpose,
+        agent_capabilities=agent_capabilities,
+        search_text=search_text,
+        maximum_results=maximum_results,
+        maximum_output_characters=maximum_output_characters,
+        expected_generation_sha256=expected_generation_sha256,
+    )
+    items, exhausted = _bounded_items(
+        tuple(_search_item(result) for result in search.results),
+        maximum_output_characters,
+    )
+    return KnowledgeToolResponse(
+        "search",
+        search.generation_sha256,
+        search.permission_hash,
+        search.authorization_hash,
+        items,
+        exhausted,
+    )
+
+
+def _search_item(result: PostgresKnowledgeSearchResult) -> KnowledgeToolItem:
+    return KnowledgeToolItem(
+        citation=KnowledgeToolCitation(
+            result.concept_id,
+            result.source_revision,
+            result.content_sha256,
+            result.char_start,
+            result.char_end,
+        ),
+        text=result.text,
+        relationship_type=None,
+        target_concept_id=None,
+        relationship_authority=None,
+    )
 
 
 def _bounded_items(
@@ -299,4 +318,4 @@ def _duration(started: float) -> int:
     return max(0, round((time.monotonic() - started) * 1_000))
 
 
-__all__ = ["GovernedKnowledgeTools"]
+__all__ = ["GovernedKnowledgeTools", "search_knowledge_evidence"]
