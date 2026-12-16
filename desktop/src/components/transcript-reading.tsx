@@ -48,9 +48,11 @@ export function TranscriptReading({ children, findVisit, isMac, searchQuery, sin
   const query = draft ?? libraryQuery ?? "";
   const passages = findVisit?.citedPassages;
   const [source, setSource] = useState(passages?.selected);
-  const excerpt = passages?.items.find(item => item.source === source)?.text;
+  // A citation temporarily takes over the highlight. Keep the query and its index local to this reader.
+  const excerpt = passages?.items.find(item => item.source === (source ?? passages.selected))?.text;
   const citation = useMemo(() => locateCitation(text, excerpt), [text, excerpt]);
-  const citedMatch = draft === undefined ? citation?.range : undefined;
+  const showingSource = source !== undefined && citation !== undefined;
+  const canResume = showingSource && Boolean(draft?.trim());
   const matches = useMemo(
     () => indexTranscriptMatches(text, normalizeHistorySearchText(query.trim())),
     [query, text],
@@ -59,8 +61,8 @@ export function TranscriptReading({ children, findVisit, isMac, searchQuery, sin
   const [speakerView, setSpeakerView] = useState<{ text: string; query: string; match?: SpeakerTurnMatch }>();
   const activeIndex = Math.min(index, matches.count - 1);
   const searchMatch = useMemo(() => matches.at(activeIndex), [matches, activeIndex]);
-  const match = citedMatch ?? searchMatch;
-  const finding = Boolean(match || draft?.trim());
+  const match = showingSource ? citation.range : searchMatch;
+  const finding = Boolean(match || (!showingSource && draft?.trim()));
   const activeSpeakerView = speakerView?.text === text && speakerView.query === query ? speakerView : undefined;
   const showTurns = Boolean(children && (!finding || activeSpeakerView));
   const findInput = useRef<HTMLInputElement>(null);
@@ -100,10 +102,17 @@ export function TranscriptReading({ children, findVisit, isMac, searchQuery, sin
       (section ?? turns.current)?.scrollIntoView({ block: "start" });
       // A long speaker turn can put the matching words below its heading.
       section?.querySelector("mark")?.scrollIntoView({ block: "nearest" });
-    } else activeMark.current?.scrollIntoView({ block: citedMatch ? "start" : "center" });
-  }, [citedMatch, match, showTurns]);
+    } else activeMark.current?.scrollIntoView({ block: showingSource ? "start" : "center" });
+  }, [showingSource, match, showTurns]);
+
+  function resumeFind() {
+    setSource(undefined);
+    setSpeakerView(undefined);
+    findInput.current?.focus({ preventScroll: true });
+  }
 
   function updateQuery(value: string) {
+    setSource(undefined);
     setDraft(value);
     setIndex(0);
     setSpeakerView(undefined);
@@ -134,7 +143,8 @@ export function TranscriptReading({ children, findVisit, isMac, searchQuery, sin
               if (event.nativeEvent.isComposing) return;
               if (event.key === "Enter") {
                 event.preventDefault();
-                step(event.shiftKey ? -1 : 1);
+                if (canResume) resumeFind();
+                else step(event.shiftKey ? -1 : 1);
               } else if (event.key === "Escape" && event.currentTarget.value) {
                 event.preventDefault();
                 event.stopPropagation();
@@ -167,7 +177,13 @@ export function TranscriptReading({ children, findVisit, isMac, searchQuery, sin
             {showTurns ? "Back to match" : "Speaker turns"}
           </Button>
         )}
-        {finding && !showTurns && !citedMatch && (
+        {canResume && (
+          <Button size="xs" type="button" variant="secondary" onClick={resumeFind}>
+            Resume Find
+            {searchMatch && <span className="sr-only"> at match {activeIndex + 1} of {matches.count}</span>}
+          </Button>
+        )}
+        {finding && !showTurns && !showingSource && (
           <div className="flex shrink-0 items-center gap-1">
             <span className="shrink-0 border-l px-2 tabular-nums text-muted-foreground" role="status">
               {match ? <><span className="sr-only">Match </span>{activeIndex + 1} of {matches.count}</> : "No matches"}
@@ -203,7 +219,7 @@ export function TranscriptReading({ children, findVisit, isMac, searchQuery, sin
         {passages && (passages.items.length > 1 || citation?.range) && (
           <div role="group" aria-label="Cited passages in this recording" className="flex flex-wrap gap-1">
             {passages.items.map(item => {
-              const active = source === item.source && draft === undefined && !showTurns;
+              const active = source === item.source && !showTurns;
               return (
                 <Button
                   key={item.source}
@@ -213,8 +229,6 @@ export function TranscriptReading({ children, findVisit, isMac, searchQuery, sin
                   variant={active ? "default" : "outline"}
                   onClick={() => {
                     setSource(item.source);
-                    setDraft(undefined);
-                    setIndex(0);
                     setSpeakerView(undefined);
                     if (active) activeMark.current?.scrollIntoView({ block: "start" });
                   }}
@@ -226,7 +240,7 @@ export function TranscriptReading({ children, findVisit, isMac, searchQuery, sin
             })}
           </div>
         )}
-        {citation?.notice && draft === undefined && (
+        {showingSource && citation.notice && (
           <span className="px-2 text-muted-foreground" role="status">{citation.notice}</span>
         )}
       </div>
@@ -243,7 +257,7 @@ export function TranscriptReading({ children, findVisit, isMac, searchQuery, sin
             <>
               {text.slice(0, match.start)}
               <mark
-                className={`passage-match passage-match-current${citedMatch ? " scroll-mt-27" : " scroll-mt-14"}`}
+                className={`passage-match passage-match-current${showingSource ? " scroll-mt-27" : " scroll-mt-14"}`}
                 ref={activeMark}
               >{text.slice(match.start, match.end)}</mark>
               {text.slice(match.end)}

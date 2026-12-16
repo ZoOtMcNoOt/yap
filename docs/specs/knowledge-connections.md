@@ -47,7 +47,7 @@ Graph shows up to four directed relationships per page. Each has its own source 
 
 If the originating answer or search cites that meeting more than once, the reader keeps the original source numbers. Only passages from the same generation, concept, source revision and content fingerprint qualify. The selected citation must qualify too. Each jump requires a unique verbatim match in the plain transcript. Offsets in the formatted knowledge document cannot establish the matching occurrence or audio time. When a passage is ambiguous or missing, the reader gives the reason and leaves it unmarked.
 
-Switching passages clears local Find and highlights the selected quote without another server request or automatic playback. Closing the reader returns to the original opener. Back returns to the source that opened Connections.
+Switching passages pauses local Find and highlights the selected quote without another server request or automatic playback. The query stays visible. **Resume Find** or Enter in the search field restores the selected occurrence or the no-match result. Editing the query starts a new search. Clearing it discards the saved position. Closing the reader forgets this search and returns to the original opener. Back returns to the source that opened Connections.
 
 ## Copying a source citation
 
