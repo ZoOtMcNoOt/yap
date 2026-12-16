@@ -2,7 +2,7 @@ import { Question } from "@phosphor-icons/react/Question";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { SourceCitation, type SourceExploration } from "@/components/knowledge/source-citation";
+import { SourceCitation, usePassageOrder, type SourceExploration } from "@/components/knowledge/source-citation";
 import { Card, CardContent } from "@/components/ui/card";
 import type { LibrarianEvidenceItem, LibrarianEvidencePack } from "@/librarian";
 
@@ -17,6 +17,7 @@ export function LibrarianEvidenceResults({
   pack: LibrarianEvidencePack;
   studentAvailable?: boolean;
 }) {
+  const order = usePassageOrder(pack.items);
   return (
     <section aria-label="Permission-safe knowledge evidence" className="grid gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -31,7 +32,7 @@ export function LibrarianEvidenceResults({
           key={`${item.conceptId}:${item.sourceRevision}:${item.charStart}:${item.charEnd}`}
         >
           <CardContent className="p-4">
-            <SourceCitation citation={item} copyable index={index} exploration={exploration}>
+            <SourceCitation citation={item} copyable index={index} order={order[index]} exploration={exploration}>
               {item.conceptId.startsWith("meetings/") && onCreateLearningPrompt ? (
                 <div className="flex flex-wrap items-center gap-2">
                   <Button

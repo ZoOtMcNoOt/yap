@@ -35,6 +35,10 @@ The UI provides topic discovery, bounded graph/list views, keyboard source inspe
 
 ## From a search result or answer to its connections
 
+The source number identifies a result in the order returned by **Ask a question** or **Search sources**. Where several results cite one document, **Passage 1 of 2** gives the position among the returned excerpts from that document. The arrows move focus to the previous or next excerpt in document order. Result order, open details, copy actions and drafts stay intact. This comparison stays on the device.
+
+Only citations in the same response with the same concept, revision and content fingerprint can share these controls. The document must have at least two cited positions with distinct, nonnegative starting offsets the client can represent exactly. Otherwise the excerpts remain separately readable.
+
 **Explore connections** requests the selected citation’s concept ID at the generation of the search result or cited answer. Only an explicit action starts a read. It uses the current native authority and sends no question, query or excerpt. The server rechecks access. The response supplies the topic title and starts the exploration path. A stale generation requires an explicit refresh. **Back to search results** or **Back to answer** restores focus to the source and preserves edits to the draft. An account change clears the handoff. When Connections is unavailable, the citation remains readable without this action.
 
 The server copies the required `citedAnswer.generationSha256` from the verified evidence pack and checks it against that pack. The native client validates the digest and rejects a mismatch when the question specified an expected generation. Deploy the desktop and server together. Both enforce a strict answer schema.

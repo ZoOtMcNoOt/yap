@@ -6,7 +6,7 @@ const quote = "We agreed to publish the reviewed interview on Friday. 🎧";
 
 const later = "The editor will send the final audio. 🎙️";
 
-type Outcome = "match" | "hidden" | "changed" | "revoked" | "citation" | "mismatch" | "search" | "revised" | "stale" | "partial" | "compare" | "compare-search" | "repeated" | "bad-offset" | "changed-offset" | "changed-text" | "missing-copy";
+type Outcome = "match" | "hidden" | "changed" | "revoked" | "citation" | "mismatch" | "search" | "revised" | "stale" | "partial" | "compare" | "compare-search" | "repeated" | "bad-offset" | "changed-offset" | "changed-text" | "missing-copy" | "same-start" | "other-content";
 
 async function openKnowledge(page: Page, outcome: Outcome, transcript = journeyTranscript) {
   await installRecordingJourneyBridge(page, "complete", "interview.mp3", transcript);
@@ -64,6 +64,13 @@ async function openKnowledge(page: Page, outcome: Outcome, transcript = journeyT
           : { ...citation, sourceRevision: "d".repeat(64) },
         { ...citation, charStart: other, charEnd: other + Array.from(later).length, text: later },
       ] : [citation];
+      if (outcome === "same-start" || outcome === "other-content") {
+        const start = outcome === "same-start" ? first : other;
+        citations.push({
+          ...citation, text: later, charStart: start, charEnd: start + Array.from(later).length,
+          contentSha256: outcome === "other-content" ? "c".repeat(64) : citation.contentSha256,
+        });
+      }
       if (command === "start_librarian_query") {
         host.searches.push((args as { searchText: string }).searchText);
         return {
@@ -440,5 +447,59 @@ for (const outcome of ["repeated", "bad-offset", "changed-text", "changed-offset
     await reader.getByRole("button", { name: "Source 2", exact: true }).press("Enter");
     await expect(mark).toBeInViewport();
     expect(await position()).toBe(prefix.length);
+  });
+}
+
+for (const origin of ["compare", "compare-search"] as const) {
+  test(`navigate in document order without changing ranked results in ${origin === "compare" ? "Ask" : "Search"}`, async ({ page }) => {
+    await page.setViewportSize({ width: origin === "compare" ? 640 : 360, height: 480 });
+    // The first result is later in the document. The intervening source
+    // belongs to a different concept (Ask) or revision (Search).
+    await openKnowledge(page, origin, [later, quote].join(" "));
+    if (origin === "compare") await page.getByRole("tab", { name: "Ask a question" }).click();
+    const draft = page.getByRole("textbox", { name: origin === "compare"
+      ? "What do you want to know?" : "What reviewed information are you looking for?" });
+    await draft.fill("interview");
+    await page.getByRole("button", { name: origin === "compare" ? "Ask Analyst" : "Search knowledge" }).click();
+    const source = page.getByRole("button", { name: "Explore connections for Source 3" });
+    await expect(source).toBeVisible();
+    await draft.fill("Next question");
+    const earlier = page.getByRole("button", { name: "Earlier passage, Source 3" });
+    const next = page.getByRole("button", { name: "Later passage, Source 1" });
+    const quotes = page.locator("blockquote:visible");
+    await expect(quotes).toHaveText([quote, quote, later]);
+    await expect(page.getByText(/Passage \d of \d/)).toHaveText(["Passage 2 of 2", "Passage 1 of 2"]);
+    await earlier.press("Enter");
+    await expect(page.getByText("Source 3 · job 1", { exact: true })).toBeFocused();
+    await expect(page.getByText("Source 3 · job 1", { exact: true })).toHaveAccessibleDescription("Passage 1 of 2");
+    await expect(quotes.nth(2)).toBeInViewport({ ratio: 1 });
+    await expect(source).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Tab");
+    await expect(next).toBeFocused();
+    await next.press("Enter");
+    await expect(page.getByText("Source 1 · job 1", { exact: true })).toBeFocused();
+    await expect(quotes.first()).toBeInViewport({ ratio: 1 });
+    await earlier.click();
+    await expect(draft).toHaveValue("Next question");
+    expect(await page.evaluate(() => (window as unknown as { reads: number }).reads)).toBe(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+    await source.press("Enter");
+    await page.getByRole("button", { name: "Open original recording" }).press("Enter");
+    await expect(page.getByRole("dialog").locator("mark")).toHaveText(later);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: origin === "compare" ? "Back to answer" : "Back to search results" }).click();
+    await expect(source).toBeFocused();
+    await expect(draft).toHaveValue("Next question");
+  });
+}
+
+for (const outcome of ["same-start", "other-content"] as const) {
+  test(`cited positions need distinct starts and identical source fingerprints (${outcome})`, async ({ page }) => {
+    await openKnowledge(page, outcome, [quote, later].join(" "));
+    await page.getByRole("textbox", { name: "What reviewed information are you looking for?" }).fill("interview");
+    await page.getByRole("button", { name: "Search knowledge" }).click();
+    await expect(page.locator("blockquote:visible")).toHaveText([quote, later]);
+    await expect(page.getByRole("group", { name: "Cited passages in document order" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Explore connections for Source/ })).toHaveCount(2);
   });
 }
