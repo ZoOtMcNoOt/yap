@@ -134,6 +134,8 @@ pub(crate) struct KnowledgeNeighborhood {
     concept_id: String,
     nodes: Vec<ConnectionNode>,
     relationships: Vec<ConnectionRelationship>,
+    #[serde(skip_serializing)]
+    recording_result_sha256: Option<String>,
     has_more: bool,
 }
 #[derive(Debug, Serialize)]
@@ -144,6 +146,18 @@ pub(crate) enum ConnectionsResponse {
     Discarded(ConnectionProposalDisposition),
     Topics(ConceptPage),
     Neighborhood(KnowledgeNeighborhood),
+}
+
+impl ConnectionsResponse {
+    pub(crate) fn recording_source(&self) -> Option<(&str, &str)> {
+        let Self::Neighborhood(graph) = self else {
+            return None;
+        };
+        Some((
+            graph.concept_id.strip_prefix("meetings/")?,
+            graph.recording_result_sha256.as_deref()?,
+        ))
+    }
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -405,6 +419,22 @@ fn decode(
                 || (graph.has_more && graph.relationships.len() != 16)
             {
                 return Err(invalid());
+            }
+            if let Some(digest) = &graph.recording_result_sha256 {
+                let [meeting] = graph.nodes.as_slice() else {
+                    return Err(invalid());
+                };
+                if !graph.relationships.is_empty()
+                    || meeting.kind != "Meeting"
+                    || !valid_sha256(digest)
+                    || !valid_sha256(&meeting.source_revision)
+                    || meeting.source_path != format!("{concept_id}.md")
+                    || !concept_id
+                        .strip_prefix("meetings/")
+                        .is_some_and(super::archivist::valid_identifier)
+                {
+                    return Err(invalid());
+                }
             }
             let nodes: HashMap<_, _> = graph
                 .nodes

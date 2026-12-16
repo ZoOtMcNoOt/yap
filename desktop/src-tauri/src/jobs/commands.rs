@@ -57,8 +57,16 @@ pub struct PublishedRemoteTranscriptCatalog {
     pub maintenance_warnings: Vec<String>,
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ReviewedRecording {
+    pub(crate) recording_id: String,
+    pub(crate) session_id: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ArchivistIngestionSource {
+    pub(crate) session_id: String,
     pub(crate) server_job_id: String,
     pub(crate) server_base_url: String,
     pub(crate) result_sha256: String,

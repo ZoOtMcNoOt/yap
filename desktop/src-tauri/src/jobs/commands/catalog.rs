@@ -125,6 +125,26 @@ impl SourceBoundPublishedResult {
 }
 
 impl RecordingJobs {
+    pub(crate) fn reviewed_recording(
+        &self,
+        origin: &str,
+        server_job_id: &str,
+        result_sha256: &str,
+    ) -> Option<super::ReviewedRecording> {
+        let recording_id = self
+            .ledger()
+            .recording_for_server_job(origin, server_job_id)
+            .ok()??;
+        let source = self.archivist_ingestion_source(&recording_id).ok()?;
+        (source.server_base_url == origin
+            && source.server_job_id == server_job_id
+            && source.result_sha256 == result_sha256)
+            .then_some(super::ReviewedRecording {
+                recording_id,
+                session_id: source.session_id,
+            })
+    }
+
     pub(crate) fn archivist_ingestion_source(
         &self,
         job_id: &str,
@@ -161,6 +181,7 @@ impl RecordingJobs {
             .server_base_url
             .ok_or_else(|| "The selected server transcript has no server origin.".to_string())?;
         Ok(ArchivistIngestionSource {
+            session_id: published.bundle.result.session_id.clone(),
             server_job_id,
             server_base_url,
             result_sha256: published

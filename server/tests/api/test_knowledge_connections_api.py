@@ -84,6 +84,69 @@ class KnowledgeConnectionsApiTests(HealthServerTestCase):
             principal=principal,
         )
 
+    def test_only_the_owner_can_resolve_an_admitted_meeting_to_its_result(self):
+        from tests.agents.test_archivist_postgres import _capture, _cleanup
+        from yap_server.agents.archivist import ArchivistRequest, PostgresArchivistProcessor
+        from yap_server.knowledge.generation_ledger import (
+            activate_complete_generation,
+            store_generation_embeddings,
+        )
+
+        def connect():
+            return psycopg.connect(DSN)
+
+        def cleanup():
+            with connect() as connection:
+                _cleanup(connection, self.tenant)
+
+        self.addCleanup(cleanup)
+        owner = self.request_authenticator.authenticate("Bearer alice")
+        capture = _capture(owner.key, "meeting-1")
+        staged = PostgresArchivistProcessor(connect).ingest(
+            ArchivistRequest(capture.capture_sha256),
+            principal=owner,
+            cancellation=threading.Event(),
+        )
+        version = staged.generation.generation_sha256
+        concept = "meetings/meeting-1"
+        self.assertEqual(self.graph(concept, version)[0], 409)
+        with connect() as connection:
+            chunks = connection.execute(
+                "SELECT chunk_id FROM yap_knowledge_chunks "
+                "WHERE tenant_id = %s AND generation_sha256 = %s",
+                (self.tenant, version),
+            ).fetchall()
+            store_generation_embeddings(
+                connection,
+                tenant_id=self.tenant,
+                generation_sha256=version,
+                embedding_model_id="synthetic-connection-fixture",
+                embedding_model_revision="fixture-v1",
+                embeddings={key: (1.0,) + (0.0,) * 767 for (key,) in chunks},
+            )
+            activate_complete_generation(
+                connection, tenant_id=self.tenant, generation_sha256=version
+            )
+
+        status, _, graph = self.graph(concept, version)
+        self.assertEqual(status, 200)
+        self.assertEqual(graph["recordingResultSha256"], capture.result_sha256)
+        self.assertEqual(graph["nodes"][0]["sourceRevision"], capture.capture_sha256)
+        self.assertNotIn(capture.owner_id, json.dumps(graph))
+        _, _, page = self.request("/v1/knowledge/concepts", {"search": ""})
+        self.assertNotIn(capture.result_sha256, json.dumps(page))
+        status, _, denied = self.graph(concept, version, principal="bob")
+        self.assertEqual(status, 404)
+        self.assertNotIn(capture.result_sha256, json.dumps(denied))
+
+        with connect() as connection:
+            connection.execute(
+                "UPDATE yap_knowledge_reviewed_captures SET result_sha256 = %s "
+                "WHERE tenant_id = %s AND capture_sha256 = %s",
+                ("f" * 64, self.tenant, capture.capture_sha256),
+            )
+        self.assertEqual(self.graph(concept, version)[0], 503)
+
     def test_capability_browse_graph_and_audit_work_without_model_services(
         self,
     ) -> None:
@@ -98,6 +161,7 @@ class KnowledgeConnectionsApiTests(HealthServerTestCase):
         )
         status, _, graph = self.graph()
         self.assertEqual(status, 200)
+        self.assertNotIn("recordingResultSha256", graph)
         self.assertEqual(len(graph["relationships"]), 2)
         self.assertEqual(graph["generationSha256"], page["generationSha256"])
         self.assertNotIn("secret/", json.dumps(graph))

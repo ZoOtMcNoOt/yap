@@ -439,3 +439,34 @@ fn review_package_preserves_exact_evidence_without_session_or_approval_metadata(
         );
     }
 }
+
+#[test]
+fn only_one_reviewed_meeting_can_identify_a_recording() {
+    let mut wire = graph();
+    wire["recordingResultSha256"] = serde_json::json!("1".repeat(64));
+    assert!(decoded(&wire).is_err());
+    let id = "meetings/job-1";
+    let read = ConnectionsRequest::Read {
+        concept_id: id.into(),
+        generation_sha256: "a".repeat(64),
+    };
+    let parse = |value: &serde_json::Value| decode(&read, &serde_json::to_vec(value).unwrap());
+    wire["conceptId"] = id.into();
+    wire["nodes"] = serde_json::json!([node(id)]);
+    wire["relationships"] = serde_json::json!([]);
+    wire["nodes"][0]["sourceRevision"] = "2".repeat(64).into();
+    assert!(parse(&wire).is_err());
+    wire["nodes"][0]["type"] = "Meeting".into();
+    let response = parse(&wire).unwrap();
+    assert_eq!(
+        response.recording_source(),
+        Some(("job-1", "1".repeat(64).as_str()))
+    );
+    let renderer = serde_json::to_value(response).unwrap();
+    assert!(renderer["value"].get("recordingResultSha256").is_none());
+    wire["nodes"][0]["sourcePath"] = "meetings/job-2.md".into();
+    assert!(parse(&wire).is_err());
+    wire["nodes"][0]["sourcePath"] = "meetings/job-1.md".into();
+    wire["recordingResultSha256"] = "bad".into();
+    assert!(parse(&wire).is_err());
+}

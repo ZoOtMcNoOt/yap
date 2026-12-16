@@ -141,6 +141,7 @@ export default function App() {
     reviewSearchQuery,
     selectHistoryEntry,
     selectQueueItem,
+    recordingForMeeting,
     readOriginalFromCorrection,
     originalReaderOpener,
     originalPlaybackRequest,
@@ -152,7 +153,7 @@ export default function App() {
   } = useRecordingSelection({
     captureTitles,
     history, queue, authorityRevision: settings.serverSnapshot.authorityRevision,
-    reviewWorkspace: !detailsOpen && !helpOpen && (workspaceView === "home" || workspaceView === "correct") ? workspaceView : undefined,
+    reviewWorkspace: !detailsOpen && !helpOpen && (workspaceView === "home" || workspaceView === "correct" || workspaceView === "knowledge") ? workspaceView : undefined,
   });
   const { detail: speakerTranscript, refresh: refreshSpeakerTranscript, invalidate: invalidateSpeakerTranscript } = useHistorySpeakerTranscript(displayedHistoryEntry);
   const speakerExportIdentity = displayedHistoryEntry?.origin === "remote" && displayedHistoryEntry.sessionId && speakerTranscript.status === "ready"
@@ -448,6 +449,7 @@ export default function App() {
 
       {showKnowledge ? (
         <LibrarianPanel
+          recordingForMeeting={recordingForMeeting}
           serverSnapshot={settings.serverSnapshot}
           auditorAvailable={settings.serverSnapshot.state === "ready"
             && settings.serverSnapshot.capabilities.auditorReports}

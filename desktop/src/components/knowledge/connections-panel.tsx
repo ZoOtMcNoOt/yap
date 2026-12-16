@@ -1,3 +1,6 @@
+import { CaretRight } from "@phosphor-icons/react/CaretRight";
+import { FileAudio } from "@phosphor-icons/react/FileAudio";
+import type { RecordingLookup } from "@/knowledge-connections";
 import { ArrowRight } from "@phosphor-icons/react/ArrowRight";
 import { ArrowUUpLeft } from "@phosphor-icons/react/ArrowUUpLeft";
 import { Graph } from "@phosphor-icons/react/Graph";
@@ -17,10 +20,12 @@ const authorityLabels = {
 };
 
 export function ConnectionsPanel({
+  recordingForMeeting,
   control,
   sourceReturn,
   onReviewProposals,
 }: {
+  recordingForMeeting?: RecordingLookup;
   control: ReturnType<typeof useKnowledgeConnections>;
   sourceReturn?: { label: string; restore: () => void };
   onReviewProposals?: () => void;
@@ -40,6 +45,7 @@ export function ConnectionsPanel({
     }
   }, [graph]);
   const root = graph?.nodes.find((node) => node.conceptId === graph.conceptId);
+  const recording = graph?.recording && recordingForMeeting?.(graph.recording);
   const selected = control.selected;
   const source = graph?.nodes.find(
     (node) => node.conceptId === selected?.sourceConceptId,
@@ -276,7 +282,7 @@ export function ConnectionsPanel({
                 <ArrowUUpLeft /> Topics
               </Button>
             )}
-            {control.trail.map((node, index) => (
+            {!recording && control.trail.map((node, index) => (
               <span
                 key={`${node.conceptId}-${index}`}
                 className="flex min-w-0 items-center gap-1"
@@ -306,7 +312,7 @@ export function ConnectionsPanel({
             >
               {root.title}
             </h4>
-            <div
+            {graph.relationships.length ? <div
               role="group"
               aria-label="Connection view"
               className="flex rounded-lg border bg-muted p-1"
@@ -331,7 +337,7 @@ export function ConnectionsPanel({
                 <ListBullets />
                 List
               </Button>
-            </div>
+            </div> : null}
           </div>
           {graph.hasMore ? (
             <p className="text-sm text-muted-foreground">
@@ -339,7 +345,37 @@ export function ConnectionsPanel({
               its own connections.
             </p>
           ) : null}
-          {!graph.relationships.length ? (
+          {recording ? (
+            <section
+              aria-label="Meeting source"
+              className="grid min-w-0 gap-4 rounded-xl border bg-muted/40 p-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex min-w-0 items-center gap-3">
+                  <FileAudio weight="duotone" className="size-8 shrink-0 text-primary" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-muted-foreground">Original recording in History</p>
+                    <p className="mt-1 break-words text-sm font-semibold">{recording.name}</p>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  aria-disabled={disabled}
+                  onClick={async (event) => {
+                    if (disabled) return;
+                    const opener = event.currentTarget;
+                    if (await control.confirmRecording() && opener.isConnected) recording.open(opener);
+                  }}
+                >
+                  Open original recording <ArrowRight />
+                </Button>
+              </div>
+              <div className="grid min-w-0 gap-1 border-t pt-3">
+                <p className="break-all text-sm">{root.sourcePath}</p>
+                <SourceDetails source={root} />
+              </div>
+            </section>
+          ) : !graph.relationships.length ? (
             <p
               role="status"
               className="rounded-lg border border-dashed p-5 text-sm"
@@ -429,21 +465,7 @@ export function ConnectionsPanel({
                     <p className="break-all text-sm font-medium">
                       {selected.citation.sourcePath}
                     </p>
-                    <details className="min-w-0 text-xs text-muted-foreground">
-                      <summary className="cursor-pointer rounded py-1 focus-visible:ring-2 focus-visible:ring-ring">
-                        Source revision and fingerprint
-                      </summary>
-                      <dl className="mt-2 grid gap-2">
-                        <dt>Revision</dt>
-                        <dd className="break-all">
-                          {selected.citation.sourceRevision}
-                        </dd>
-                        <dt>SHA-256</dt>
-                        <dd className="break-all">
-                          {selected.citation.contentSha256}
-                        </dd>
-                      </dl>
-                    </details>
+                    <SourceDetails source={selected.citation} />
                     <div className="flex flex-wrap gap-2">
                       <Button
                         type="button"
@@ -493,11 +515,13 @@ export function ConnectionsPanel({
               </aside>
             </div>
           )}
-          <p className="text-xs leading-5 text-muted-foreground">
-            Only reviewed relationships are shown here. Connection suggestions require
-            human review before publication.
-          </p>
-          {onReviewProposals ? (
+          {!recording ? (
+            <p className="text-xs leading-5 text-muted-foreground">
+              Only reviewed relationships are shown here. Connection suggestions require
+              human review before publication.
+            </p>
+          ) : null}
+          {!recording && onReviewProposals ? (
             <Button
               className="w-fit"
               type="button"
@@ -511,5 +535,26 @@ export function ConnectionsPanel({
         </div>
       ) : null}
     </section>
+  );
+}
+
+function SourceDetails({ source }: { source: { sourceRevision: string; contentSha256: string } }) {
+  return (
+    <details className="group min-w-0 text-xs text-muted-foreground">
+      <summary className="flex cursor-pointer list-none items-center gap-1 rounded py-1 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+        <CaretRight aria-hidden="true" className="size-3 shrink-0 group-open:rotate-90" />
+        Source revision and fingerprint
+      </summary>
+      <dl className="mt-2 grid gap-2">
+        <dt>Revision</dt>
+        <dd className="break-all">
+          {source.sourceRevision}
+        </dd>
+        <dt>SHA-256</dt>
+        <dd className="break-all">
+          {source.contentSha256}
+        </dd>
+      </dl>
+    </details>
   );
 }

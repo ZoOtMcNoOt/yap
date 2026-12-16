@@ -64,7 +64,14 @@ export type ConceptPage = {
   nodes: ConnectionNode[];
   hasMore: boolean;
 };
+export type ReviewedRecording = { recordingId: string; sessionId: string };
+export type RecordingLookup = (source: ReviewedRecording) => {
+  name: string;
+  open(opener: HTMLButtonElement): void;
+} | undefined;
+
 export type KnowledgeNeighborhood = ConceptPage & {
+  recording?: ReviewedRecording;
   conceptId: string;
   relationships: ConnectionRelationship[];
 };
@@ -81,6 +88,7 @@ export type ConnectionsResponse =
   | { kind: "topics"; value: ConceptPage }
   | { kind: "neighborhood"; value: KnowledgeNeighborhood };
 export type ConnectionsReceipt = {
+  recording?: ReviewedRecording;
   authorityRevision: string;
   response: ConnectionsResponse;
 };

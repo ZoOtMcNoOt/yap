@@ -17,6 +17,8 @@ from yap_server.private_postgres_connection import (
     private_postgres_connection_factory,
 )
 
+from .knowledge_source_admission import require_knowledge_source_admission
+from .reviewed_capture_ledger import read_reviewed_capture
 from .knowledge_tool_contract import (
     KnowledgeGenerationStale,
     validate_bounded_text,
@@ -437,6 +439,12 @@ class KnowledgeConnectionsService:
             if concept_id is not None:
                 wire["conceptId"] = concept_id
                 wire["relationships"] = [_edge(edge) for edge in result.relationships]
+                if len(result.nodes) == 1 and result.nodes[0].type == "Meeting":
+                    digest = _owned_recording_digest(
+                        connection, principal, result.generation_sha256, result.nodes[0]
+                    )
+                    if digest is not None:
+                        wire["recordingResultSha256"] = digest
             if (
                 len(
                     json.dumps(wire, ensure_ascii=True, separators=(",", ":")).encode(
@@ -512,6 +520,47 @@ def _hash(value: str) -> str:
     if not valid_sha256(value):
         raise ValueError("knowledge identity is invalid")
     return value
+
+
+def _owned_recording_digest(
+    connection: Connection[object],
+    principal: AuthenticatedPrincipal,
+    generation: str,
+    node: KnowledgeConnectionNode,
+) -> str | None:
+    # A curated document may also be called Meeting. Only a reviewed capture
+    # admitted for this generation can identify the owner's original recording.
+    row = connection.execute(
+        "SELECT source_admission_sha256 FROM yap_knowledge_builds "
+        "WHERE tenant_id = %s AND generation_sha256 = %s",
+        (principal.tenant_id, generation),
+    ).fetchone()
+    if row is None:
+        raise LookupError("knowledge build is unavailable")
+    admission = require_knowledge_source_admission(
+        connection,
+        tenant_id=principal.tenant_id,
+        admission_sha256=row[0],
+        generation_sha256=generation,
+        source_revision=node.source_revision,
+    )
+    if admission.source_kind != "reviewed-capture":
+        return None
+    if admission.reviewer_id != principal.subject_id:
+        raise PermissionError("meeting review belongs to a different owner")
+    capture = read_reviewed_capture(
+        connection, principal=principal.key, capture_sha256=admission.source_identity_sha256
+    )
+    if (
+        capture.capture_sha256 != node.source_revision
+        or capture.review_sha256 != admission.review_authority_sha256
+        or capture.normalized_okf_sha256 != node.content_sha256
+        or node.source_path != admission.source_path
+        or node.concept_id != f"meetings/{capture.job_id}"
+        or node.source_path != f"{node.concept_id}.md"
+    ):
+        raise ValueError("reviewed capture differs from the visible meeting")
+    return capture.result_sha256
 
 
 def _node(node: KnowledgeConnectionNode) -> dict[str, object]:
