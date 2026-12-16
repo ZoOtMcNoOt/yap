@@ -43,6 +43,48 @@ public static class HistoryDesktop {
     return info.focus;
   }
 
+  [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+  [DllImport("user32.dll", SetLastError=true)]
+  private static extern uint SendInput(uint count, [In] Input[] inputs, int size);
+
+  // INPUT contains a union. Its stride must include the larger MOUSEINPUT
+  // member even when sending only keyboard events.
+  [StructLayout(LayoutKind.Sequential)]
+  private struct Input { public uint type; public InputData data; }
+  [StructLayout(LayoutKind.Explicit)]
+  private struct InputData {
+    [FieldOffset(0)] public KeyboardInput keyboard;
+    [FieldOffset(0)] public MouseInput mouse;
+  }
+  [StructLayout(LayoutKind.Sequential)]
+  private struct MouseInput { public int x, y; public uint data, flags, time; public UIntPtr extra; }
+  [StructLayout(LayoutKind.Sequential)]
+  private struct KeyboardInput { public ushort key, scan; public uint flags, time; public UIntPtr extra; }
+
+  public static void PressEnter(IntPtr workspace, IntPtr recipient) {
+    const ushort VK_RETURN = 0x0D;
+    const uint INPUT_KEYBOARD = 1, KEYEVENTF_KEYUP = 2;
+    // A held Enter, Shift, Ctrl, Alt or Windows key changes this gesture.
+    foreach (int key in new int[] { VK_RETURN, 0x10, 0x11, 0x12, 0x5B, 0x5C }) {
+      if (GetAsyncKeyState(key) < 0)
+        throw new InvalidOperationException("Enter or a modifier was already held before the reader action.");
+    }
+    var down = new Input { type = INPUT_KEYBOARD };
+    down.data.keyboard.key = VK_RETURN;
+    var up = down;
+    up.data.keyboard.flags = KEYEVENTF_KEYUP;
+    int size = Marshal.SizeOf(typeof(Input));
+    if (recipient == IntPtr.Zero || GetForegroundWindow() != workspace || KeyboardRecipient(workspace) != recipient)
+      throw new InvalidOperationException("The keyboard recipient changed before Enter.");
+    uint sent = SendInput(2, new Input[] { down, up }, size);
+    if (sent != 2) {
+      int error = Marshal.GetLastWin32Error();
+      // Release a partial keypress without ever repeating the action.
+      if (sent == 1) SendInput(1, new Input[] { up }, size);
+      throw new InvalidOperationException(String.Format("Windows accepted {0} of 2 Enter events (error {1}).", sent, error));
+    }
+  }
+
   public static string[] DescribePickerWindows(IntPtr owner, uint processId, string expectedTitle) {
     var matches = new List<string>();
     var title = new System.Text.StringBuilder(expectedTitle.Length + 2);
@@ -149,7 +191,7 @@ function Press-Button([string]$Label, [switch]$Expand, $Root = $workspace) {
   }
   Press-FocusedEnter $button
 }
-function Focus-HistoryControl($Control) {
+function Focus-HistoryControl($Control, [switch]$PassThru) {
   if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) {
     throw "The installed workspace lost foreground before focusing '$($Control.Current.Name)'."
   }
@@ -165,7 +207,10 @@ function Focus-HistoryControl($Control) {
     $recipient = [HistoryDesktop]::KeyboardRecipient([IntPtr]$WindowHandle)
     if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { break }
     if ($ownsFocus -and $recipient -ne [IntPtr]::Zero) {
-      if ($recipient -eq $previous) { return }
+      if ($recipient -eq $previous) {
+        if ($PassThru) { return $recipient }
+        return
+      }
       $previous = $recipient
     } else {
       if ($ownsFocus) {
@@ -178,8 +223,8 @@ function Focus-HistoryControl($Control) {
   throw "The foreground workspace did not give '$($Control.Current.Name)' desktop keyboard focus (UIA ready=$ownsFocus, native waits=$nativeWaits)."
 }
 function Press-FocusedEnter($Button) {
-  Focus-HistoryControl $Button
-  [Windows.Forms.SendKeys]::SendWait("{ENTER}")
+  $recipient = Focus-HistoryControl $Button -PassThru
+  [HistoryDesktop]::PressEnter([IntPtr]$WindowHandle, $recipient)
 }
 function Open-HistoryDialog([string]$Label, [string]$ExpectedTitle, $Root = $workspace) {
   Press-Button $Label -Root $Root

@@ -2,7 +2,7 @@ import { Quotes } from "@phosphor-icons/react/Quotes";
 
 import type { AnalystAnswer } from "@/analyst";
 import { CopyReviewValue } from "@/components/knowledge/copy-proposal-reference";
-import { SourceCitation, type SourceExploration } from "@/components/knowledge/source-citation";
+import { SourceCitation, usePassageOrder, type SourceExploration } from "@/components/knowledge/source-citation";
 import { Card, CardContent } from "@/components/ui/card";
 
 export function AnalystAnswerResult({
@@ -12,6 +12,7 @@ export function AnalystAnswerResult({
   answer: AnalystAnswer;
   exploration?: SourceExploration;
 }) {
+  const order = usePassageOrder(answer.citations);
   return (
     <Card className="gap-3 border-primary/20 bg-card py-4 shadow-none">
       <div className="flex flex-wrap items-start justify-between gap-2 px-4">
@@ -28,7 +29,7 @@ export function AnalystAnswerResult({
               citation.conceptId, citation.sourceRevision, citation.contentSha256,
               citation.charStart, citation.charEnd,
             ])}>
-              <SourceCitation citation={citation} copyable index={index} exploration={exploration} />
+              <SourceCitation citation={citation} copyable index={index} order={order[index]} exploration={exploration} />
             </li>
           ))}
         </ol>

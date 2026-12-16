@@ -53,6 +53,16 @@ A second simulation ran the embedded C# against a substitute native library. Onl
 
 These simulations establish a gap in the test. They cannot explain which window received the historical keypresses. In hosted runs look for the message “UI Automation acquired focus before the workspace had an enabled keyboard recipient.” Compare it with activation, clipboard sequence and marker state. Keep the startup investigation separate.
 
+### Verify a single Enter press in the installed reader
+
+On December 16 the [first Windows run](https://github.com/ZoOtMcNoOt/yap/actions/runs/49745580324/job/153247445518) copied from the filtered reader and exported the expected WAV. The next Copy timed out with the button focused, no observed invocation and an unchanged clipboard marker. On an [unchanged retry](https://github.com/ZoOtMcNoOt/yap/actions/runs/49745580324/job/153249854472) both copies passed. After selecting revision 1 the focused **Read original transcript** button did not open a visible reader. Both actions used Press-FocusedEnter. Those observations leave the cause of the two timeouts open.
+
+The [Windows verifier](../../../desktop/tests/scripts/read-installed-history.ps1) now checks for a held Enter or modifier and rechecks the foreground workspace and stable keyboard recipient immediately before one [SendInput](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-sendinput) call. Windows must accept both events. If only the key down enters the queue, the driver attempts a release and fails without pressing Enter again. Queue acceptance does not prove that the control activated. The original clipboard, reader, focus and saved-file assertions still decide whether the operation succeeded.
+
+A PowerShell simulation on Linux substituted an input provider that discarded Enter. The old helper returned normally and the new helper reported the rejection. The stable, late, changing and temporarily missing recipient sequences above still requested Enter after 2, 4, 3 and 4 samples. Missing focus, a different control, another foreground application and a disabled control all blocked the press.
+
+A separate native substitute checked the embedded C# and the size and contents of both input records on x64. The stable recipient got one key down and one key up. Replacing that recipient, changing the foreground application, holding Enter or Ctrl, or failing the existing window checks prevented dispatch. Returning zero failed after one call. Returning one failed after the release-only cleanup. These simulated results do not establish how often Windows drops an activation.
+
 ### Opening the accepted revision list on Windows
 
 The [December 15 Windows installer run](https://github.com/ZoOtMcNoOt/yap/actions/runs/49647354916/job/152910351463) exported the text and timings for revision 2. After the driver sent Space, UI Automation still reported keyboard focus on **Accepted revision** with its list collapsed. Revision 2 remained visible and the test stopped before End. This observation does not establish where the key went.
