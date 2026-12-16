@@ -230,7 +230,7 @@ def search_knowledge_evidence(
         search.permission_hash,
         search.authorization_hash,
         items,
-        exhausted,
+        exhausted or any(result.partial for result in search.results),
     )
 
 

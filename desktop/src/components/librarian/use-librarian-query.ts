@@ -33,7 +33,9 @@ export function librarianStatusLine({
     case "cancellation-requested":
       return "Waiting for cancellation acknowledgement…";
     case "complete":
-      return "Permission-safe evidence is ready.";
+      return view.evidencePack?.outputBudgetExhausted
+        ? "Partial results. Check the original source for context."
+        : "Permission-safe evidence is ready.";
     case "evidence-unavailable":
       return "No permission-safe evidence is available for that query.";
     case "cancelled":
@@ -90,6 +92,10 @@ export function useLibrarianQuery({ available, authorityRevision }: { available:
     retry: () => search(submittedSearch),
     retryCurrent,
     run: () => search(searchText),
+    searchQuestion: current && !active ? (question: string) => {
+      if (!searchText) setSearchText(question);
+      return search(question);
+    } : undefined,
     searchText: ownsDraft ? searchText : "",
     setSearchText,
     statusLine: cancelling

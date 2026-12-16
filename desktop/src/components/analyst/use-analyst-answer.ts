@@ -30,7 +30,9 @@ export function analystStatusLine({
     case "complete":
       return "Answer ready.";
     case "evidence-unavailable":
-      return "No sources available to answer this question.";
+      return view.reason === "incomplete-evidence"
+        ? "The available passages are incomplete."
+        : "No sources available to answer this question.";
     case "cancelled":
       return "Question cancelled.";
     case "failed":
@@ -121,6 +123,8 @@ export function useAnalystAnswer({
     canRun: current && validQuestion(question) && !active,
     cancel,
     error,
+    incompleteQuestion: view?.status === "evidence-unavailable" && view.reason === "incomplete-evidence"
+      ? submittedQuestion : undefined,
     previousQuestion,
     question: ownsDraft ? question : "",
     retryCurrent,

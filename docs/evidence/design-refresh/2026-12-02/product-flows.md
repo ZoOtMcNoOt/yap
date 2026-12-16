@@ -383,3 +383,23 @@ A separate loopback PostgreSQL 17.12 run repeated “The working group discussed
 The boundary rule recognizes a period, question mark or exclamation mark followed by a space, including their full-width equivalents. Abbreviations can split early. Long unpunctuated passages and queries that only match across boundaries can still exhaust the evidence budget. Repeat with representative meetings, deployed identity and approved models before qualification.
 
 All 169 governed database cases across 27 modules passed without skips on the [local development database](../../../runbooks/cloud-development.md#local-database-tests). Another 137 agent, tool and gate tests passed without the database.
+
+## Search unpunctuated speech
+
+On December 16, 2026, a 9,155-character reviewed transcript without sentence breaks matched “Friday”. The whole paragraph exceeded the evidence budget. Both Ask and Search initially returned nothing useful.
+
+[Superhuman Docs on Mobbin](https://mobbin.com/screens/b9df34af-5bf2-4f52-a367-1b554e87bb14?utm_source=chatgpt&utm_medium=ai-assistant&utm_source_platform=mcp) keeps the original terms and filters visible when a search yields no results. In Yap the person may already have edited the question or started a separate search. **Search submitted question** sends the submitted terms only when selected. [The desktop test](../../../../desktop/tests/e2e/meeting-source.spec.ts) checks that both drafts survive, one request runs and the owner can follow the result into Connections and the original recording.
+
+The [server check](../../../../server/tests/agents/test_analyst_postgres.py) covers a single over-budget, owner-reviewed meeting paragraph with no sentence split. PostgreSQL proposes a nearby span containing the query terms. Yap locates it exactly once in the authorized text, includes preceding context and takes whole words directly from that text. It retains the existing evidence limit, source identity and Unicode offsets. A repeated span or distant terms that fail the check yield no excerpt. Search flags the evidence as partial. Analyst reports incomplete evidence before requesting a model. A second database connection independently verified the evidence.
+
+A loopback PostgreSQL read searched for “Friday” after 14,000 repetitions of “the working group discussed the schedule ”. The partial result included the last words, “the café will not open on Friday”. The single 504 ms observation includes connection and audit for 574,032 characters during other test activity. It does not predict production latency.
+
+All 170 governed PostgreSQL cases across 27 modules passed without skips. Another 137 agent, tool and gate tests passed without the database.
+
+At 640 × 480, the first WebKitGTK build focused the partial result warning at the bottom of the window. The entire passage was below it. The revised desktop brings the passage into view when it arrives if focus is still on the search status. The compact window showed the warning and the entire 251-character excerpt together.
+
+The Debian debug package (SHA-256 `0865123632c3b6ea0300a8047da938fafe8661cd83578db587848dafc2133764`) used a private display and [synthetic sign-in and recording](#open-the-recording-behind-a-reviewed-meeting). The loopback service refused access before publication, returned 404 to a second account and rejected a stale version with 409. The owner searched for “Friday”. The excerpt at formatted offsets 4,483 through 4,734 (exclusive) kept “the Zürich café will not reopen on Friday”. The original highlighted the same passage. Ctrl+F moved to the first of 260 “schedule” matches. **Cited passage** returned to the excerpt, Copy returned all 9,155 characters and Escape restored focus. Back restored the source control. The edited question and saved files survived.
+
+This trial covers the desktop, HTTP services and PostgreSQL using a test identity and synthetic vectors. It measures neither speech recognition nor model quality. Repeat with representative meetings, real sign-in and installed target desktops. Repeated phrases and mixed sentence lengths can still leave too little evidence to show a passage.
+
+Both 640 × 480 and 960 × 700 completed the keyboard journey in the extracted package. All 105 Chromium scenarios in the Knowledge, Find and recovery run passed. A final run of the 13 meeting scenarios added a delayed response check. A pending search blocked a second submission and completing it left focus in the edited question.

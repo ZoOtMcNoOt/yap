@@ -14,7 +14,7 @@ import { Scales } from "@phosphor-icons/react/Scales";
 import { MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { Repeat } from "@phosphor-icons/react/Repeat";
 import { Tabs } from "radix-ui";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useAnalystAnswer } from "@/components/analyst/use-analyst-answer";
 import type { SourceExploration } from "@/components/knowledge/source-citation";
@@ -58,7 +58,23 @@ export function LibrarianPanel({
     available,
     authorityRevision: serverSnapshot.authorityRevision,
   });
+  const searchStatus = useRef<HTMLDivElement>(null);
   const [task, setTask] = useState("search");
+  const { searchQuestion } = query;
+  function searchSubmittedQuestion(question: string) {
+    if (!searchQuestion) return;
+    void searchQuestion(question);
+    setTask("search");
+    requestAnimationFrame(() => searchStatus.current?.focus());
+  }
+
+  // Show the passage when it arrives unless the user has already moved on.
+  useEffect(() => {
+    const status = searchStatus.current;
+    if (query.evidence && status && document.activeElement === status) {
+      status.scrollIntoView({ block: "start" });
+    }
+  }, [query.evidence]);
   const [proposalHandoff, setProposalHandoff] = useState<ProposalHandoff>();
   const connections = useKnowledgeConnections(task === "connections", serverSnapshot);
   const connectionsAvailable = connections.available;
@@ -209,6 +225,7 @@ export function LibrarianPanel({
               available={analystAvailable}
               analyst={analyst}
               exploration={explorationFor("ask")}
+              onSearchQuestion={searchQuestion ? searchSubmittedQuestion : undefined}
             />
           </Tabs.Content>
           <Tabs.Content
@@ -321,18 +338,25 @@ export function LibrarianPanel({
               </div>
             ) : null}
 
-            {query.active || !query.error ? (
-              <div aria-live="polite" className="flex items-center gap-2 text-sm leading-6 text-muted-foreground">
-                {query.active ? <Spinner aria-hidden="true" /> : null}
-                <p>{query.statusLine}</p>
-              </div>
-            ) : null}
+            <div
+              className="grid scroll-mt-24 gap-2 rounded-md focus-visible:control-focus"
+              onFocus={(event) => event.currentTarget.scrollIntoView({ block: "start" })}
+              ref={searchStatus}
+              tabIndex={-1}
+            >
+              {query.active || !query.error ? (
+                <div aria-live="polite" className="flex items-center gap-2 text-sm leading-6 text-muted-foreground">
+                  {query.active ? <Spinner aria-hidden="true" /> : null}
+                  <p>{query.statusLine}</p>
+                </div>
+              ) : null}
 
-            {query.error ? (
-              <Alert variant="destructive">
-                <AlertDescription>{query.error}</AlertDescription>
-              </Alert>
-            ) : null}
+              {query.error ? (
+                <Alert variant="destructive">
+                  <AlertDescription>{query.error}</AlertDescription>
+                </Alert>
+              ) : null}
+            </div>
 
             {query.evidence ? (
               <LibrarianEvidenceResults
