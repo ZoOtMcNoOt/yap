@@ -32,6 +32,8 @@ class AuditorQualificationGateTests(unittest.TestCase):
             "server/src/yap_server/agents/auditor_result_audit.py",
             "server/src/yap_server/agents/auditor_runtime.py",
             "server/src/yap_server/agents/auditor_service.py",
+            "server/src/yap_server/agents/evidence_review.py",
+            "server/src/yap_server/agents/review_lease.py",
             "server/src/yap_server/evaluation/agent_admission_broker_observation.py",
             "server/src/yap_server/evaluation/agent_service_lifecycle_observation.py",
             "server/src/yap_server/evaluation/auditor_qualification.py",
@@ -45,6 +47,8 @@ class AuditorQualificationGateTests(unittest.TestCase):
             "server/tests/agents/test_auditor_model.py",
             "server/tests/agents/test_auditor_runtime.py",
             "server/tests/agents/test_auditor_service.py",
+            "server/tests/agents/test_coordinator_service.py",
+            "server/tests/agents/test_review_lifecycle.py",
             "server/tests/evaluation/test_auditor_qualification.py",
             "server/tests/evaluation/test_provider_runtime_observations.py",
         }

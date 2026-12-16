@@ -505,7 +505,7 @@ class AuditorServiceTests(unittest.TestCase):
         service, admission, reader, model, auditor, events = self._service()
 
         with patch(
-            "yap_server.agents.auditor_service._remaining_deadline_ms",
+            "yap_server.agents.review_lease._remaining_deadline_ms",
             return_value=None,
         ):
             view = service.audit(

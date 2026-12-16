@@ -24,7 +24,8 @@ from .auditor_result_audit import (
     AuditorRuntimeAuditIdentity,
     PostgresAuditorResultAuditor,
 )
-from .auditor_service import AuditorAdmission, AuditorService
+from .auditor_service import AuditorService
+from .review_lease import ReviewAdmission
 
 
 AUDITOR_RUNTIME = "YAP_AUDITOR_RUNTIME"
@@ -61,7 +62,7 @@ def build_auditor_runtime(
     environ: Mapping[str, str],
     *,
     authenticated_team_mode: bool,
-    admission: AuditorAdmission | None = None,
+    admission: ReviewAdmission | None = None,
 ) -> AuditorRuntime | None:
     mode = environ.get(AUDITOR_RUNTIME)
     configured_paths = [name for name in _CONFIGURATION_PATHS if name in environ]
