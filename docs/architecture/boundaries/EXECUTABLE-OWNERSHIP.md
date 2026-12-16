@@ -267,7 +267,16 @@ owner's state but may not recreate its transition logic.
 
 - **Entry point:** desktop
   `server_connector/authorization/live_websocket.rs`; server
-  `server/live/websocket_server.py` and `server/live/protocol.py`.
+  [WebSocket listener](../../../server/src/yap_server/live/websocket_server.py)
+  and [connection protocol](../../../server/src/yap_server/live/protocol.py).
+- **Audio admission** uses [wire validation](../../../server/src/yap_server/live/events.py)
+  to capture immutable sequence, range and content identities. The
+  [session registry](../../../server/src/yap_server/live/sessions.py) checks
+  the declaration without reserving capacity. It verifies the binary length
+  and hash outside the lock, then rechecks ownership, sequence, conflicts
+  and capacity under the same lock as the commit. The session retains at most
+  128 replay keys and 512 event digests. Only a newly accepted range advances
+  the audio position. Disconnect discards the pending declaration.
 - **Authoritative owner:** the Rust WebSocket actor owns one authorized client
   connection and its bounded command/event queues; the Python live server owns
   loopback listener lifecycle, authenticated admission, connection limits,

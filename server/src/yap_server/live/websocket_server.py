@@ -22,12 +22,9 @@ from yap_server.auth import (
     AuthenticationFailure,
     RequestAuthenticator,
 )
-from yap_server.live.protocol import (
-    LiveConnectionProtocol,
-    LiveProtocolError,
-    LiveSessionRegistry,
-    MAX_BINARY_MESSAGE_BYTES,
-)
+from yap_server.live.events import MAX_BINARY_MESSAGE_BYTES, LiveProtocolError
+from yap_server.live.protocol import LiveConnectionProtocol
+from yap_server.live.sessions import LiveSessionRegistry
 
 
 PRIVATE_LIVE_HOST = "127.0.0.1"

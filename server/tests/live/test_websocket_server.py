@@ -3,7 +3,6 @@ from __future__ import annotations
 from collections.abc import Sequence
 from contextlib import ExitStack
 from http import HTTPStatus
-import hashlib
 import json
 from pathlib import Path
 import socket
@@ -33,17 +32,23 @@ from yap_server.live.websocket_server import (
     PrivateLiveWebSocketServer,
     private_live_port_from_env,
 )
-from yap_server.live.protocol import (
+from yap_server.live.events import (
     MAX_BINARY_MESSAGE_BYTES,
     MAX_JSON_MESSAGE_BYTES,
 )
 
-
-TENANT_ID = "11111111-1111-4111-8111-111111111111"
-SUBJECT_ID = "22222222-2222-4222-8222-222222222222"
-OTHER_SUBJECT_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-CLIENT_ID = "33333333-3333-4333-8333-333333333333"
-AUDIENCE = "44444444-4444-4444-8444-444444444444"
+from tests.live.fixtures import (
+    AUDIENCE,
+    CLIENT_ID,
+    OTHER_SUBJECT_ID,
+    SUBJECT_ID,
+    TENANT_ID,
+    chunk_event,
+    gap_event,
+    make_principal,
+    ping_event,
+    start_event,
+)
 
 
 class _CapturingLogger:
@@ -92,125 +97,6 @@ class _MutableAuthenticator:
         self.block_next_admission_check = True
 
 
-def _principal(
-    *,
-    subject_id: str = SUBJECT_ID,
-    expires_at_unix: int,
-) -> AuthenticatedPrincipal:
-    return AuthenticatedPrincipal(
-        tenant_id=TENANT_ID,
-        subject_id=subject_id,
-        client_id=CLIENT_ID,
-        scopes=frozenset({"access_as_user"}),
-        issued_at_unix=expires_at_unix - 3_600,
-        expires_at_unix=expires_at_unix,
-    )
-
-
-def _start_event(session_id: str = "session-1") -> dict[str, object]:
-    return {
-        "schemaVersion": 1,
-        "sessionId": session_id,
-        "eventSequence": 0,
-        "eventType": "session.start",
-        "metadata": {
-            "sessionId": session_id,
-            "mode": "dictation",
-            "origin": "live_capture",
-            "triggerMode": "toggle",
-            "startedAtUtc": "2026-07-26T12:00:00Z",
-            "utcOffsetMinutesAtStart": 0,
-            "localeHintBcp47": "en-US",
-            "countryCodeHint": "US",
-            "preferredLanguagesBcp47": ["en-US"],
-            "appVersion": "test",
-            "platform": "test",
-            "privacyPolicyVersion": "test-v1",
-            "retentionExpiresAtUtc": "2026-07-27T12:00:00Z",
-        },
-        "tracks": [
-            {
-                "trackId": "track-1",
-                "source": {"kind": "captured", "source": "microphone"},
-                "deviceId": None,
-                "originalSampleRateHz": 16_000,
-                "originalChannels": 1,
-            }
-        ],
-        "route": "server_live",
-    }
-
-
-def _chunk_event(
-    payload: bytes,
-    *,
-    event_sequence: int = 1,
-    session_id: str = "session-1",
-    sequence_start: int = 0,
-    sequence_end: int = 319,
-) -> dict[str, object]:
-    return {
-        "schemaVersion": 1,
-        "sessionId": session_id,
-        "eventSequence": event_sequence,
-        "eventType": "audio.chunk",
-        "replayKey": {
-            "schemaVersion": 1,
-            "sessionId": session_id,
-            "trackId": "track-1",
-            "sequenceStart": sequence_start,
-            "sequenceEnd": sequence_end,
-        },
-        "contentIdentity": {
-            "sha256": hashlib.sha256(payload).hexdigest(),
-            "byteLength": len(payload),
-        },
-        "audioCodec": "pcm_s16le",
-        "sampleRateHz": 16_000,
-        "channels": 1,
-        "binaryFollows": True,
-    }
-
-
-def _ping_event(
-    sequence: int,
-    *,
-    nonce: str = "ping-1",
-    session_id: str = "session-1",
-) -> dict[str, object]:
-    return {
-        "schemaVersion": 1,
-        "sessionId": session_id,
-        "eventSequence": sequence,
-        "eventType": "ping",
-        "nonce": nonce,
-    }
-
-
-def _gap_event(
-    sequence: int,
-    *,
-    track_id: str = "track-1",
-    session_id: str = "session-1",
-) -> dict[str, object]:
-    return {
-        "schemaVersion": 1,
-        "sessionId": session_id,
-        "eventSequence": sequence,
-        "eventType": "audio.gap",
-        "gap": {
-            "sessionId": session_id,
-            "trackId": track_id,
-            "startMs": 10,
-            "durationMs": 20,
-            "sourcePositionFrames": 160,
-            "droppedFrames": 320,
-            "cause": "device_discontinuity",
-            "generation": 0,
-        },
-    }
-
-
 def _send_json(connection: ClientConnection, event: dict[str, object]) -> None:
     connection.send(json.dumps(event, separators=(",", ":"), sort_keys=True))
 
@@ -234,7 +120,7 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
         self.now = int(time.time())
         self.logger = _CapturingLogger()
         self.authenticator = _MutableAuthenticator()
-        self.authenticator.tokens["valid-token"] = _principal(
+        self.authenticator.tokens["valid-token"] = make_principal(
             expires_at_unix=self.now + 3_600
         )
         self.server = PrivateLiveWebSocketServer(
@@ -269,8 +155,8 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
 
     def test_connect_reconnect_replay_order_and_conflict_rejection(self) -> None:
         payload = b"\x01\x00" * 160
-        start = _start_event()
-        chunk = _chunk_event(payload)
+        start = start_event()
+        chunk = chunk_event(payload)
         with self._connect() as connection:
             _send_json(connection, start)
             accepted = _recv_json(connection)
@@ -289,7 +175,7 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
                 (resumed["eventType"], resumed["eventSequence"]),
                 ("session.accepted", 1),
             )
-            ping = _ping_event(2)
+            ping = ping_event(2)
             _send_json(connection, ping)
             pong = _recv_json(connection)
             self.assertEqual(
@@ -306,7 +192,7 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
             self.assertEqual(accepted["eventSequence"], 3)
             _send_json(connection, chunk)
             connection.send(payload)
-            _send_json(connection, _ping_event(3, nonce="reconnected"))
+            _send_json(connection, ping_event(3, nonce="reconnected"))
             pong = _recv_json(connection)
             self.assertEqual(
                 (pong["eventSequence"], pong["nonce"]),
@@ -314,7 +200,7 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
             )
 
             conflicting_payload = b"\x02\x00" * 160
-            conflicting = _chunk_event(
+            conflicting = chunk_event(
                 conflicting_payload,
                 event_sequence=4,
             )
@@ -332,15 +218,15 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
     def test_stale_chunk_is_consumed_as_a_noop(self) -> None:
         payload = b"\x01\x00" * 160
         with self._connect() as connection:
-            _send_json(connection, _start_event("session-stale"))
+            _send_json(connection, start_event("session-stale"))
             _recv_json(connection)
             _send_json(
                 connection,
-                _ping_event(3, nonce="advance", session_id="session-stale"),
+                ping_event(3, nonce="advance", session_id="session-stale"),
             )
             self.assertEqual(_recv_json(connection)["nonce"], "advance")
 
-            stale = _chunk_event(
+            stale = chunk_event(
                 payload,
                 event_sequence=2,
                 session_id="session-stale",
@@ -351,7 +237,7 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
             connection.send(payload)
             _send_json(
                 connection,
-                _ping_event(4, nonce="after-stale", session_id="session-stale"),
+                ping_event(4, nonce="after-stale", session_id="session-stale"),
             )
             self.assertEqual(_recv_json(connection)["nonce"], "after-stale")
 
@@ -374,14 +260,14 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
     def test_same_chunk_identity_replay_does_not_advance_audio_state(self) -> None:
         payload = b"\x01\x00" * 160
         with self._connect() as connection:
-            _send_json(connection, _start_event("session-idempotent"))
+            _send_json(connection, start_event("session-idempotent"))
             _recv_json(connection)
-            first = _chunk_event(
+            first = chunk_event(
                 payload,
                 event_sequence=1,
                 session_id="session-idempotent",
             )
-            duplicate = _chunk_event(
+            duplicate = chunk_event(
                 payload,
                 event_sequence=2,
                 session_id="session-idempotent",
@@ -407,13 +293,13 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
             self.assertEqual(_recv_json(connection)["status"], "failed")
 
     def test_gap_membership_cancellation_and_final_dedupe(self) -> None:
-        start = _start_event("session-cancel")
+        start = start_event("session-cancel")
         with self._connect() as connection:
             _send_json(connection, start)
             _recv_json(connection)
             _send_json(
                 connection,
-                _gap_event(1, session_id="session-cancel"),
+                gap_event(1, session_id="session-cancel"),
             )
             _send_json(
                 connection,
@@ -439,11 +325,11 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
             self.assertEqual(replayed_final, final)
 
         with self._connect() as connection:
-            _send_json(connection, _start_event("session-gap"))
+            _send_json(connection, start_event("session-gap"))
             _recv_json(connection)
             _send_json(
                 connection,
-                _gap_event(
+                gap_event(
                     1,
                     track_id="other-track",
                     session_id="session-gap",
@@ -453,11 +339,11 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
             self.assertEqual(error["error"]["code"], "TRACK_NOT_IN_SESSION")
 
     def test_active_session_and_reconnect_are_bound_to_one_principal(self) -> None:
-        self.authenticator.tokens["other-token"] = _principal(
+        self.authenticator.tokens["other-token"] = make_principal(
             subject_id=OTHER_SUBJECT_ID,
             expires_at_unix=self.now + 3_600,
         )
-        start = _start_event("session-owned")
+        start = start_event("session-owned")
         with self._connect() as owner:
             _send_json(owner, start)
             _recv_json(owner)
@@ -504,9 +390,9 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
             HTTPStatus.UNAUTHORIZED,
         )
 
-        expiring = _principal(expires_at_unix=self.now + 1)
+        expiring = make_principal(expires_at_unix=self.now + 1)
         self.authenticator.tokens["expiring-token"] = expiring
-        start = _start_event("session-expiry")
+        start = start_event("session-expiry")
         with self._connect("expiring-token") as connection:
             _send_json(connection, start)
             _recv_json(connection)
@@ -515,7 +401,7 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
                 connection.recv(timeout=1)
             self.assertEqual(closed.exception.rcvd.code, LIVE_CLOSE_TOKEN_EXPIRED)
 
-        renewed = _principal(expires_at_unix=self.now + 3_600)
+        renewed = make_principal(expires_at_unix=self.now + 3_600)
         self.authenticator.tokens["renewed-token"] = renewed
         with self._connect("renewed-token") as connection:
             _send_json(connection, start)
@@ -534,21 +420,21 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
             self.assertTrue(self.authenticator.admission_check_entered.wait(timeout=1))
             self.authenticator.revoked.add(principal.key)
             self.authenticator.admission_check_release.set()
-            _send_json(connection, _start_event("session-revoked-race"))
+            _send_json(connection, start_event("session-revoked-race"))
             with self.assertRaises(ConnectionClosed) as closed:
                 connection.recv(timeout=1)
             self.assertEqual(closed.exception.rcvd.code, LIVE_CLOSE_ACCESS_REVOKED)
         self.authenticator.revoked.remove(principal.key)
         self.assertEqual(self.server.registry.active_session_count, 0)
 
-        expiring = _principal(expires_at_unix=self.now + 1)
+        expiring = make_principal(expires_at_unix=self.now + 1)
         self.authenticator.tokens["expiring-race-token"] = expiring
         self.authenticator.block_one_admission_check()
         with self._connect("expiring-race-token") as connection:
             self.assertTrue(self.authenticator.admission_check_entered.wait(timeout=1))
             self.now += 2
             self.authenticator.admission_check_release.set()
-            _send_json(connection, _start_event("session-expired-race"))
+            _send_json(connection, start_event("session-expired-race"))
             with self.assertRaises(ConnectionClosed) as closed:
                 connection.recv(timeout=1)
             self.assertEqual(closed.exception.rcvd.code, LIVE_CLOSE_TOKEN_EXPIRED)
@@ -556,7 +442,7 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
 
     def test_finish_is_truthful_about_transport_without_live_asr(self) -> None:
         with self._connect() as connection:
-            _send_json(connection, _start_event("session-finish"))
+            _send_json(connection, start_event("session-finish"))
             _recv_json(connection)
             _send_json(
                 connection,
@@ -598,7 +484,9 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
 
     def test_exact_live_subprotocol_is_required_and_negotiated(self) -> None:
         secret = "valid-subprotocol-secret"
-        self.authenticator.tokens[secret] = _principal(expires_at_unix=self.now + 3_600)
+        self.authenticator.tokens[secret] = make_principal(
+            expires_at_unix=self.now + 3_600
+        )
         with self._connect(secret) as connection:
             self.assertEqual(connection.subprotocol, LIVE_SUBPROTOCOL)
         calls_after_valid_connection = len(self.authenticator.authenticate_calls)
@@ -684,7 +572,7 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
                 HTTPStatus.UNAUTHORIZED,
             )
             with self._connect() as connection:
-                _send_json(connection, _start_event("session-parity"))
+                _send_json(connection, start_event("session-parity"))
                 self.assertEqual(
                     _recv_json(connection)["eventType"],
                     "session.accepted",
@@ -697,7 +585,7 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
 
     def test_message_limits_abort_invalid_sessions_without_retention(self) -> None:
         with self._connect() as connection:
-            _send_json(connection, _start_event("session-json-limit"))
+            _send_json(connection, start_event("session-json-limit"))
             _recv_json(connection)
             oversized = {
                 "schemaVersion": 1,
@@ -715,7 +603,7 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
         self.assertEqual(self.server.registry.active_session_count, 0)
 
         with self._connect() as connection:
-            _send_json(connection, _start_event("session-binary-limit"))
+            _send_json(connection, start_event("session-binary-limit"))
             _recv_json(connection)
             connection.send(b"x" * (MAX_BINARY_MESSAGE_BYTES + 1))
             with self.assertRaises(ConnectionClosed) as closed:
@@ -851,14 +739,14 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
         ).start()
         self.assertEqual(self.server.address, (host, port))
         with self._connect() as connection:
-            _send_json(connection, _start_event())
+            _send_json(connection, start_event())
             self.assertEqual(_recv_json(connection)["eventType"], "session.accepted")
 
     def test_active_session_receives_going_away_and_is_cleared_before_restart(
         self,
     ) -> None:
         with self._connect() as connection:
-            _send_json(connection, _start_event())
+            _send_json(connection, start_event())
             self.assertEqual(_recv_json(connection)["eventType"], "session.accepted")
             self.server.close()
             with self.assertRaises(ConnectionClosed) as closed:
@@ -867,7 +755,7 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
 
         self.server.start()
         with self._connect() as new_connection:
-            _send_json(new_connection, _start_event())
+            _send_json(new_connection, start_event())
             self.assertEqual(
                 _recv_json(new_connection)["eventType"], "session.accepted"
             )
@@ -896,7 +784,7 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
 
     def test_failed_shutdown_retains_registry_and_handler_ownership(self) -> None:
         with self._connect() as connection:
-            _send_json(connection, _start_event())
+            _send_json(connection, start_event())
             self.assertEqual(_recv_json(connection)["eventType"], "session.accepted")
             self.authenticator.block_one_admission_check()
             self.assertTrue(self.authenticator.admission_check_entered.wait(timeout=1))
@@ -918,7 +806,7 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
         self.assertEqual(self.server.active_handler_count, 0)
 
     def test_start_rejects_properties_outside_the_bounded_contract(self) -> None:
-        invalid = _start_event("session-invalid-start")
+        invalid = start_event("session-invalid-start")
         metadata = invalid["metadata"]
         assert isinstance(metadata, dict)
         metadata["unexpectedAuthority"] = "must-not-be-accepted"
