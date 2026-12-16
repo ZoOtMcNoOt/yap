@@ -1126,6 +1126,13 @@ residency, sustained capacity, or a production SLO.
   Librarian pack and current generation in transaction. The model selects only
   whole evidence-item indexes. Server-owned Analyst code derives answer and
   citation identities from the frozen pack.
+- The [Analyst request](../../../server/src/yap_server/agents/analyst_service.py)
+  owns its cancellation signal, deadlines, evidence, provider generation and
+  audit context. Reauthorization precedes model selection. A cancellation
+  observed after that check skips inference. Both rejected evidence and
+  model results pass through the same lease check before completion. A
+  changed provider generation requires cancellation and containment. Only a
+  successful audit can release the answer to the caller.
 - **Persisted state:** the immutable Analyst result-audit ledger records bounded
   identities and terminal outcomes. It does not persist answer or evidence bytes,
   publish a knowledge proposal, or activate a generation.

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import threading
 import time
 from typing import Protocol
@@ -150,6 +150,66 @@ class AnalystJobView:
         return value
 
 
+@dataclass(slots=True)
+class _AnswerRun:
+    """Per-request ownership. The shared service never retains a caller or evidence."""
+
+    request: AnalystRequest
+    principal: AuthenticatedPrincipal
+    cancellation: threading.Event
+    ticket: AgentAdmissionTicket
+    auditor: AnalystResultAuditor
+    started: float
+    worker_cancellation: threading.Event = field(default_factory=threading.Event)
+    librarian_request_id: str | None = None
+    evidence: LibrarianEvidencePack | None = None
+    provider_generation: int | None = None
+    ticket_open: bool = False
+
+    @property
+    def operation_deadline(self) -> float:
+        return self.started + ANALYST_OPERATION_DEADLINE_SECONDS
+
+    def cancelled(self) -> bool:
+        return (
+            self.worker_cancellation.is_set()
+            or self.cancellation.is_set()
+            or time.monotonic() >= self.operation_deadline
+        )
+
+    def cancellation_reason(self) -> str:
+        return _cancellation_reason(self.cancellation, self.operation_deadline)
+
+    def result(
+        self,
+        status: str,
+        reason: str | None,
+        *,
+        answer: AnalystAnswer | None = None,
+    ) -> AnalystJobView:
+        # Only the successful answer is cancellable during publication.
+        # A terminal failure still needs its own bounded audit after cancellation.
+        self.auditor.record(
+            principal=self.principal,
+            request_id=self.ticket.request_id,
+            librarian_request_id=self.librarian_request_id,
+            request=self.request,
+            provider_generation=self.provider_generation,
+            status=status,
+            reason=reason,
+            evidence=self.evidence,
+            answer=answer,
+            duration_milliseconds=max(
+                0, round((time.monotonic() - self.started) * 1_000)
+            ),
+            cancellation=self.worker_cancellation
+            if answer is not None
+            else threading.Event(),
+            deadline=self.started + ANALYST_TERMINAL_AUDIT_DEADLINE_SECONDS,
+        )
+        return AnalystJobView(self.ticket.request_id, status, answer, reason)
+
+
 class AnalystService:
     """Retrieve first, then run one extractive answer selection under Gemma."""
 
@@ -183,630 +243,247 @@ class AnalystService:
             raise TypeError("analyst cancellation type is invalid")
 
         started = time.monotonic()
-        operation_deadline = started + ANALYST_OPERATION_DEADLINE_SECONDS
-        audit_deadline = started + ANALYST_TERMINAL_AUDIT_DEADLINE_SECONDS
-        containment_deadline = started + ANALYST_WORKFLOW_DEADLINE_SECONDS
-        ticket = self._admission.new_ticket()
-        worker_cancellation = threading.Event()
-        if cancellation.is_set():
-            worker_cancellation.set()
-        forwarding_stopped = threading.Event()
+        run = _AnswerRun(
+            request=request,
+            principal=principal,
+            cancellation=cancellation,
+            ticket=self._admission.new_ticket(),
+            auditor=self._result_auditor,
+            started=started,
+        )
+        if run.cancelled():
+            return run.result("cancelled", run.cancellation_reason())
+
+        stopped = threading.Event()
         forwarder = threading.Thread(
             target=_forward_cancellation,
-            args=(cancellation, worker_cancellation, forwarding_stopped),
-            name=f"analyst-cancellation-{ticket.request_id}",
+            args=(cancellation, run.worker_cancellation, stopped),
+            name=f"analyst-cancellation-{run.ticket.request_id}",
             daemon=False,
         )
-        deadline_timer = threading.Timer(
-            max(0.0, operation_deadline - time.monotonic()),
-            worker_cancellation.set,
+        timer = threading.Timer(
+            max(0.0, run.operation_deadline - time.monotonic()),
+            run.worker_cancellation.set,
         )
-        deadline_timer.name = f"analyst-deadline-{ticket.request_id}"
-        deadline_timer.daemon = False
+        timer.name = f"analyst-deadline-{run.ticket.request_id}"
+        timer.daemon = False
         forwarder.start()
-        deadline_timer.start()
-        ticket_open = False
-        librarian_request_id: str | None = None
-        evidence: LibrarianEvidencePack | None = None
-        provider_generation: int | None = None
         try:
-            if worker_cancellation.is_set():
-                return self._result(
-                    ticket,
-                    request,
-                    principal=principal,
-                    started=started,
-                    status="cancelled",
-                    reason=_cancellation_reason(cancellation, operation_deadline),
-                    audit_deadline=audit_deadline,
-                )
-
-            librarian = self._librarian.query(
-                LibrarianRequest(
-                    search_text=request.question,
-                    maximum_results=request.maximum_results,
-                    expected_generation_sha256=request.expected_generation_sha256,
-                ),
-                principal=principal,
-                cancellation=worker_cancellation,
-            )
-            if not isinstance(librarian, LibrarianJobView):
-                raise AnalystContainmentError("analyst librarian result is invalid")
-            librarian_request_id = librarian.request_id
-            if librarian.status != "complete":
-                status, reason = _librarian_failure(librarian)
-                return self._result(
-                    ticket,
-                    request,
-                    principal=principal,
-                    started=started,
-                    status=status,
-                    reason=reason,
-                    librarian_request_id=librarian_request_id,
-                    audit_deadline=audit_deadline,
-                )
-            evidence = librarian.evidence
-            if evidence is None or not evidence.items:
-                raise AnalystContainmentError(
-                    "analyst librarian success omitted evidence"
-                )
-            if evidence.output_budget_exhausted:
-                return self._result(
-                    ticket,
-                    request,
-                    principal=principal,
-                    started=started,
-                    status="evidence-unavailable",
-                    reason="incomplete-evidence",
-                    librarian_request_id=librarian_request_id,
-                    evidence=evidence,
-                    audit_deadline=audit_deadline,
-                )
-            if worker_cancellation.is_set():
-                return self._result(
-                    ticket,
-                    request,
-                    principal=principal,
-                    started=started,
-                    status="cancelled",
-                    reason=_cancellation_reason(cancellation, operation_deadline),
-                    librarian_request_id=librarian_request_id,
-                    evidence=evidence,
-                    audit_deadline=audit_deadline,
-                )
-
-            source_sha256 = analyst_work_sha256(request, evidence)
-            remaining_deadline_ms = _remaining_deadline_ms(operation_deadline)
-            if remaining_deadline_ms is None:
-                return self._result(
-                    ticket,
-                    request,
-                    principal=principal,
-                    started=started,
-                    status="cancelled",
-                    reason="deadline-exceeded",
-                    librarian_request_id=librarian_request_id,
-                    evidence=evidence,
-                    audit_deadline=audit_deadline,
-                )
-            try:
-                admission = self._admission.submit(
-                    ticket,
-                    principal=principal,
-                    work=_ANALYST_WORK,
-                    source_sha256=source_sha256,
-                    remaining_deadline_ms=remaining_deadline_ms,
-                )
-                ticket_open = admission.outcome in {"queued", "admitted"}
-            except BaseException:
-                self._contain_ticket(ticket)
-                raise
-            if admission.outcome not in {"queued", "admitted"}:
-                return self._result(
-                    ticket,
-                    request,
-                    principal=principal,
-                    started=started,
-                    status="failed",
-                    reason=_admission_reason(admission.outcome),
-                    librarian_request_id=librarian_request_id,
-                    evidence=evidence,
-                    audit_deadline=audit_deadline,
-                )
-
-            while admission.outcome == "queued":
-                if worker_cancellation.wait(_ADMISSION_POLL_SECONDS):
-                    view = self._cancelled_view(
-                        ticket,
-                        request,
-                        principal,
-                        started,
-                        librarian_request_id,
-                        evidence,
-                        _cancellation_reason(cancellation, operation_deadline),
-                        provider_generation,
-                        audit_deadline,
-                    )
-                    ticket_open = False
-                    return view
-                admission = self._admission.status(ticket)
-            terminal = self._terminal_admission_view(
-                ticket,
-                request,
-                principal,
-                started,
-                librarian_request_id,
-                evidence,
-                admission,
-                provider_generation,
-                audit_deadline,
-            )
-            if terminal is not None:
-                ticket_open = False
-                return terminal
-            if (
-                admission.outcome != "admitted"
-                or admission.route is not ExecutionRoute.COMPLEX_ORCHESTRATION
-                or isinstance(admission.provider_generation, bool)
-                or not isinstance(admission.provider_generation, int)
-                or admission.provider_generation < 1
-            ):
-                raise AnalystContainmentError(
-                    "analyst admission lease identity is invalid"
-                )
-            provider_generation = admission.provider_generation
-            if worker_cancellation.is_set():
-                view = self._cancelled_view(
-                    ticket,
-                    request,
-                    principal,
-                    started,
-                    librarian_request_id,
-                    evidence,
-                    _cancellation_reason(cancellation, operation_deadline),
-                    provider_generation,
-                    audit_deadline,
-                )
-                ticket_open = False
-                return view
-
-            try:
-                self._evidence_verifier.verify(
-                    request,
-                    evidence,
-                    principal=principal,
-                    cancellation=worker_cancellation,
-                )
-            except KnowledgeToolCancelled:
-                view = self._cancelled_view(
-                    ticket,
-                    request,
-                    principal,
-                    started,
-                    librarian_request_id,
-                    evidence,
-                    _cancellation_reason(cancellation, operation_deadline),
-                    provider_generation,
-                    audit_deadline,
-                )
-                ticket_open = False
-                return view
-            except KnowledgeToolCancellationFailed as error:
-                raise AnalystContainmentError(
-                    "analyst evidence reauthorization was not contained"
-                ) from error
-            except (KnowledgeGenerationStale, LookupError, AnalystEvidenceChanged):
-                failure_reason = "stale-generation"
-            except KnowledgeToolTimedOut:
-                failure_reason = "storage-timeout"
-            except (QueryCanceled, LockNotAvailable):
-                failure_reason = "storage-timeout"
-            except (OSError, PostgresError):
-                failure_reason = "storage-unavailable"
-            else:
-                failure_reason = None
-
-            if failure_reason is not None:
-                current = self._admission.status(ticket)
-                terminal = self._terminal_admission_view(
-                    ticket,
-                    request,
-                    principal,
-                    started,
-                    librarian_request_id,
-                    evidence,
-                    current,
-                    provider_generation,
-                    audit_deadline,
-                )
-                if terminal is not None:
-                    ticket_open = False
-                    return terminal
-                completed = self._admission.complete(ticket)
-                terminal = self._terminal_admission_view(
-                    ticket,
-                    request,
-                    principal,
-                    started,
-                    librarian_request_id,
-                    evidence,
-                    completed,
-                    provider_generation,
-                    audit_deadline,
-                )
-                if terminal is not None:
-                    ticket_open = False
-                    return terminal
-                if completed.outcome != "completed":
-                    raise AnalystContainmentError(
-                        "analyst admission lease did not complete"
-                    )
-                ticket_open = False
-                return self._result(
-                    ticket,
-                    request,
-                    principal=principal,
-                    started=started,
-                    status=(
-                        "evidence-unavailable"
-                        if failure_reason == "stale-generation"
-                        else "failed"
-                    ),
-                    reason=failure_reason,
-                    librarian_request_id=librarian_request_id,
-                    evidence=evidence,
-                    provider_generation=provider_generation,
-                    audit_deadline=audit_deadline,
-                )
-
-            decision: AnalystDecision | None = None
-            failure_reason: str | None = None
-            try:
-                decision = self._model.answer(
-                    request,
-                    evidence,
-                    cancellation=worker_cancellation,
-                )
-                if not isinstance(decision, AnalystDecision):
-                    raise ValueError("analyst model decision type is invalid")
-            except KnowledgeToolCancelled:
-                view = self._cancelled_view(
-                    ticket,
-                    request,
-                    principal,
-                    started,
-                    librarian_request_id,
-                    evidence,
-                    _cancellation_reason(cancellation, operation_deadline),
-                    provider_generation,
-                    audit_deadline,
-                )
-                ticket_open = False
-                return view
-            except ReasoningRetryableError:
-                failure_reason = "runtime-unavailable"
-            except ValueError:
-                failure_reason = "invalid-output"
-            except RuntimeError as error:
-                raise AnalystContainmentError(
-                    "analyst model transport was not contained"
-                ) from error
-
-            current = self._admission.status(ticket)
-            terminal = self._terminal_admission_view(
-                ticket,
-                request,
-                principal,
-                started,
-                librarian_request_id,
-                evidence,
-                current,
-                provider_generation,
-                audit_deadline,
-            )
-            if terminal is not None:
-                ticket_open = False
-                return terminal
-            if (
-                current.outcome != "admitted"
-                or current.route is not ExecutionRoute.COMPLEX_ORCHESTRATION
-                or current.provider_generation != provider_generation
-            ):
-                raise AnalystContainmentError(
-                    "analyst admission changed before completion"
-                )
-            if worker_cancellation.is_set():
-                view = self._cancelled_view(
-                    ticket,
-                    request,
-                    principal,
-                    started,
-                    librarian_request_id,
-                    evidence,
-                    _cancellation_reason(cancellation, operation_deadline),
-                    provider_generation,
-                    audit_deadline,
-                )
-                ticket_open = False
-                return view
-
-            completed = self._admission.complete(ticket)
-            terminal = self._terminal_admission_view(
-                ticket,
-                request,
-                principal,
-                started,
-                librarian_request_id,
-                evidence,
-                completed,
-                provider_generation,
-                audit_deadline,
-            )
-            if terminal is not None:
-                ticket_open = False
-                return terminal
-            if completed.outcome != "completed":
-                raise AnalystContainmentError(
-                    "analyst admission lease did not complete"
-                )
-            ticket_open = False
-
-            if worker_cancellation.is_set() or cancellation.is_set():
-                return self._result(
-                    ticket,
-                    request,
-                    principal=principal,
-                    started=started,
-                    status="cancelled",
-                    reason=_cancellation_reason(cancellation, operation_deadline),
-                    librarian_request_id=librarian_request_id,
-                    evidence=evidence,
-                    provider_generation=provider_generation,
-                    audit_deadline=audit_deadline,
-                )
-            if failure_reason is not None:
-                return self._result(
-                    ticket,
-                    request,
-                    principal=principal,
-                    started=started,
-                    status="failed",
-                    reason=failure_reason,
-                    librarian_request_id=librarian_request_id,
-                    evidence=evidence,
-                    provider_generation=provider_generation,
-                    audit_deadline=audit_deadline,
-                )
-            if decision is None:
-                raise AnalystContainmentError("analyst returned no decision")
-            if decision.outcome == "evidence-unavailable":
-                return self._result(
-                    ticket,
-                    request,
-                    principal=principal,
-                    started=started,
-                    status="evidence-unavailable",
-                    reason="model-evidence-unavailable",
-                    librarian_request_id=librarian_request_id,
-                    evidence=evidence,
-                    provider_generation=provider_generation,
-                    audit_deadline=audit_deadline,
-                )
-
-            answer = build_analyst_answer(request, evidence, decision)
-            if answer is None:
-                raise AnalystContainmentError(
-                    "analyst answer decision produced no answer"
-                )
-            try:
-                return self._result(
-                    ticket,
-                    request,
-                    principal=principal,
-                    started=started,
-                    status="complete",
-                    reason=None,
-                    librarian_request_id=librarian_request_id,
-                    evidence=evidence,
-                    answer=answer,
-                    provider_generation=provider_generation,
-                    response_answer=answer,
-                    audit_cancellation=worker_cancellation,
-                    audit_deadline=audit_deadline,
-                )
-            except (KnowledgeToolCancelled, KnowledgeToolTimedOut):
-                return self._result(
-                    ticket,
-                    request,
-                    principal=principal,
-                    started=started,
-                    status="cancelled",
-                    reason=_cancellation_reason(cancellation, operation_deadline),
-                    librarian_request_id=librarian_request_id,
-                    evidence=evidence,
-                    provider_generation=provider_generation,
-                    audit_deadline=audit_deadline,
-                )
-            except (KnowledgeGenerationStale, LookupError, AnalystEvidenceChanged):
-                return self._result(
-                    ticket,
-                    request,
-                    principal=principal,
-                    started=started,
-                    status="evidence-unavailable",
-                    reason="stale-generation",
-                    librarian_request_id=librarian_request_id,
-                    evidence=evidence,
-                    provider_generation=provider_generation,
-                    audit_deadline=audit_deadline,
-                )
-            except (QueryCanceled, LockNotAvailable):
-                return self._result(
-                    ticket,
-                    request,
-                    principal=principal,
-                    started=started,
-                    status="failed",
-                    reason="storage-timeout",
-                    librarian_request_id=librarian_request_id,
-                    evidence=evidence,
-                    provider_generation=provider_generation,
-                    audit_deadline=audit_deadline,
-                )
-            except (OSError, PostgresError):
-                return self._result(
-                    ticket,
-                    request,
-                    principal=principal,
-                    started=started,
-                    status="failed",
-                    reason="storage-unavailable",
-                    librarian_request_id=librarian_request_id,
-                    evidence=evidence,
-                    provider_generation=provider_generation,
-                    audit_deadline=audit_deadline,
-                )
+            timer.start()
+            return self._retrieve(run)
         except BaseException:
-            if ticket_open:
-                self._contain_ticket(ticket)
+            if run.ticket_open:
+                self._contain_ticket(run.ticket)
             raise
         finally:
-            forwarding_stopped.set()
+            stopped.set()
+            timer.cancel()
             forwarder.join()
-            deadline_timer.cancel()
-            deadline_timer.join()
-            if time.monotonic() > containment_deadline:
-                worker_cancellation.set()
+            if timer.ident is not None:
+                timer.join()
+            if time.monotonic() > started + ANALYST_WORKFLOW_DEADLINE_SECONDS:
+                run.worker_cancellation.set()
 
-    def _result(
-        self,
-        ticket: AgentAdmissionTicket,
-        request: AnalystRequest,
-        *,
-        principal: AuthenticatedPrincipal,
-        started: float,
-        status: str,
-        reason: str | None,
-        librarian_request_id: str | None = None,
-        evidence: LibrarianEvidencePack | None = None,
-        answer: AnalystAnswer | None = None,
-        provider_generation: int | None = None,
-        response_answer: AnalystAnswer | None = None,
-        audit_cancellation: threading.Event | None = None,
-        audit_deadline: float,
-    ) -> AnalystJobView:
-        if audit_cancellation is None:
-            audit_cancellation = threading.Event()
-        self._result_auditor.record(
-            principal=principal,
-            request_id=ticket.request_id,
-            librarian_request_id=librarian_request_id,
-            request=request,
-            provider_generation=provider_generation,
-            status=status,
-            reason=reason,
-            evidence=evidence,
-            answer=answer,
-            duration_milliseconds=max(
-                0,
-                round((time.monotonic() - started) * 1_000),
+    def _retrieve(self, run: _AnswerRun) -> AnalystJobView:
+        if run.cancelled():
+            return run.result("cancelled", run.cancellation_reason())
+        librarian = self._librarian.query(
+            LibrarianRequest(
+                search_text=run.request.question,
+                maximum_results=run.request.maximum_results,
+                expected_generation_sha256=run.request.expected_generation_sha256,
             ),
-            cancellation=audit_cancellation,
-            deadline=audit_deadline,
+            principal=run.principal,
+            cancellation=run.worker_cancellation,
         )
-        return AnalystJobView(ticket.request_id, status, response_answer, reason)
+        if not isinstance(librarian, LibrarianJobView):
+            raise AnalystContainmentError("analyst librarian result is invalid")
+        run.librarian_request_id = librarian.request_id
+        if librarian.status != "complete":
+            return run.result(*_librarian_failure(librarian))
+        evidence = librarian.evidence
+        if evidence is None or not evidence.items:
+            raise AnalystContainmentError("analyst librarian success omitted evidence")
+        run.evidence = evidence
+        if evidence.output_budget_exhausted:
+            return run.result("evidence-unavailable", "incomplete-evidence")
+        if run.cancelled():
+            return run.result("cancelled", run.cancellation_reason())
+        return self._admit(run, evidence)
 
-    def _cancelled_view(
-        self,
-        ticket: AgentAdmissionTicket,
-        request: AnalystRequest,
-        principal: AuthenticatedPrincipal,
-        started: float,
-        librarian_request_id: str,
-        evidence: LibrarianEvidencePack,
-        reason: str,
-        provider_generation: int | None,
-        audit_deadline: float,
+    def _admit(
+        self, run: _AnswerRun, evidence: LibrarianEvidencePack
     ) -> AnalystJobView:
-        cancelled = self._admission.cancel(ticket)
+        source_sha256 = analyst_work_sha256(run.request, evidence)
+        remaining = _remaining_deadline_ms(run.operation_deadline)
+        if remaining is None:
+            return run.result("cancelled", "deadline-exceeded")
+
+        # A lost submit response can still leave a live ticket at the broker.
+        run.ticket_open = True
+        admission = self._admission.submit(
+            run.ticket,
+            principal=run.principal,
+            work=_ANALYST_WORK,
+            source_sha256=source_sha256,
+            remaining_deadline_ms=remaining,
+        )
+        if admission.outcome not in {"queued", "admitted"}:
+            run.ticket_open = False
+            return run.result("failed", _admission_reason(admission.outcome))
+        while admission.outcome == "queued":
+            if run.worker_cancellation.wait(_ADMISSION_POLL_SECONDS):
+                return self._cancel(run)
+            admission = self._admission.status(run.ticket)
+        terminal = self._terminal(run, admission)
+        if terminal is not None:
+            return terminal
+        if not _valid_lease(admission):
+            raise AnalystContainmentError("analyst admission lease identity is invalid")
+        run.provider_generation = admission.provider_generation
+        if run.cancelled():
+            return self._cancel(run)
+        return self._answer_from_evidence(run, evidence)
+
+    def _answer_from_evidence(
+        self, run: _AnswerRun, evidence: LibrarianEvidencePack
+    ) -> AnalystJobView:
+        try:
+            selection = self._verify(run, evidence)
+        except KnowledgeToolCancelled:
+            return self._cancel(run)
+        if selection is None:
+            if run.cancelled():
+                return self._cancel(run)
+            try:
+                selection = self._select(run, evidence)
+            except KnowledgeToolCancelled:
+                return self._cancel(run)
+
+        terminal = self._complete(run)
+        if terminal is not None:
+            return terminal
+        if run.cancelled():
+            return run.result("cancelled", run.cancellation_reason())
+        if isinstance(selection, str):
+            status = (
+                "evidence-unavailable" if selection == "stale-generation" else "failed"
+            )
+            return run.result(status, selection)
+        if selection.outcome == "evidence-unavailable":
+            return run.result("evidence-unavailable", "model-evidence-unavailable")
+        answer = build_analyst_answer(run.request, evidence, selection)
+        if answer is None:
+            raise AnalystContainmentError("analyst answer decision produced no answer")
+        return self._publish(run, answer)
+
+    def _verify(self, run: _AnswerRun, evidence: LibrarianEvidencePack) -> str | None:
+        try:
+            self._evidence_verifier.verify(
+                run.request,
+                evidence,
+                principal=run.principal,
+                cancellation=run.worker_cancellation,
+            )
+        except KnowledgeToolCancellationFailed as error:
+            raise AnalystContainmentError(
+                "analyst evidence reauthorization was not contained"
+            ) from error
+        except (KnowledgeGenerationStale, LookupError, AnalystEvidenceChanged):
+            return "stale-generation"
+        except (KnowledgeToolTimedOut, QueryCanceled, LockNotAvailable):
+            return "storage-timeout"
+        except (OSError, PostgresError):
+            return "storage-unavailable"
+        return None
+
+    def _select(
+        self, run: _AnswerRun, evidence: LibrarianEvidencePack
+    ) -> AnalystDecision | str:
+        try:
+            decision = self._model.answer(
+                run.request, evidence, cancellation=run.worker_cancellation
+            )
+            if not isinstance(decision, AnalystDecision):
+                raise ValueError("analyst model decision type is invalid")
+            return decision
+        except KnowledgeToolCancelled:
+            raise
+        except ReasoningRetryableError:
+            return "runtime-unavailable"
+        except ValueError:
+            return "invalid-output"
+        except RuntimeError as error:
+            raise AnalystContainmentError(
+                "analyst model transport was not contained"
+            ) from error
+
+    def _complete(self, run: _AnswerRun) -> AnalystJobView | None:
+        """Only the provider generation that accepted this work can complete it."""
+        current = self._admission.status(run.ticket)
+        terminal = self._terminal(run, current)
+        if terminal is not None:
+            return terminal
+        if (
+            not _valid_lease(current)
+            or current.provider_generation != run.provider_generation
+        ):
+            raise AnalystContainmentError("analyst admission changed before completion")
+        if run.cancelled():
+            return self._cancel(run)
+        completed = self._admission.complete(run.ticket)
+        terminal = self._terminal(run, completed)
+        if terminal is not None:
+            return terminal
+        if completed.outcome != "completed":
+            raise AnalystContainmentError("analyst admission lease did not complete")
+        run.ticket_open = False
+        return None
+
+    @staticmethod
+    def _publish(run: _AnswerRun, answer: AnalystAnswer) -> AnalystJobView:
+        try:
+            return run.result("complete", None, answer=answer)
+        except (KnowledgeToolCancelled, KnowledgeToolTimedOut):
+            return run.result("cancelled", run.cancellation_reason())
+        except (KnowledgeGenerationStale, LookupError, AnalystEvidenceChanged):
+            return run.result("evidence-unavailable", "stale-generation")
+        except (QueryCanceled, LockNotAvailable):
+            return run.result("failed", "storage-timeout")
+        except (OSError, PostgresError):
+            return run.result("failed", "storage-unavailable")
+
+    def _cancel(self, run: _AnswerRun) -> AnalystJobView:
+        cancelled = self._admission.cancel(run.ticket)
         expected = _expected_cancellation_outcome(cancelled)
         if expected is None:
             raise AnalystContainmentError("analyst cancellation was not admitted")
-        terminal = self._admission.acknowledge_cancellation(ticket)
+        self._acknowledge(run, expected)
+        run.ticket_open = False
+        if expected == "provider-unavailable":
+            return run.result("failed", expected)
+        return run.result("cancelled", run.cancellation_reason())
+
+    def _acknowledge(self, run: _AnswerRun, expected: str) -> None:
+        terminal = self._admission.acknowledge_cancellation(run.ticket)
         if terminal.outcome != expected:
             raise AnalystContainmentError("analyst cancellation was not acknowledged")
-        return self._result(
-            ticket,
-            request,
-            principal=principal,
-            started=started,
-            status=("failed" if expected == "provider-unavailable" else "cancelled"),
-            reason=(
-                "provider-unavailable" if expected == "provider-unavailable" else reason
-            ),
-            librarian_request_id=librarian_request_id,
-            evidence=evidence,
-            provider_generation=provider_generation,
-            audit_deadline=audit_deadline,
-        )
 
-    def _terminal_admission_view(
-        self,
-        ticket: AgentAdmissionTicket,
-        request: AnalystRequest,
-        principal: AuthenticatedPrincipal,
-        started: float,
-        librarian_request_id: str,
-        evidence: LibrarianEvidencePack,
-        admission: AgentAdmission,
-        provider_generation: int | None,
-        audit_deadline: float,
+    def _terminal(
+        self, run: _AnswerRun, admission: AgentAdmission
     ) -> AnalystJobView | None:
+        outcome = _expected_cancellation_outcome(admission)
         if admission.outcome == "cancellation-requested":
-            expected = _expected_cancellation_outcome(admission)
-            if expected is None:
+            if outcome is None:
                 raise AnalystContainmentError(
                     "analyst cancellation response is invalid"
                 )
-            terminal = self._admission.acknowledge_cancellation(ticket)
-            if terminal.outcome != expected:
-                raise AnalystContainmentError(
-                    "analyst cancellation was not acknowledged"
-                )
-            return self._result(
-                ticket,
-                request,
-                principal=principal,
-                started=started,
-                status=(
-                    "failed" if expected == "provider-unavailable" else "cancelled"
-                ),
-                reason=_admission_reason(expected),
-                librarian_request_id=librarian_request_id,
-                evidence=evidence,
-                provider_generation=provider_generation,
-                audit_deadline=audit_deadline,
-            )
-        if admission.outcome not in {
-            "cancelled",
-            "deadline-exceeded",
-            "provider-unavailable",
-        }:
+            self._acknowledge(run, outcome)
+        elif outcome is None:
             return None
-        return self._result(
-            ticket,
-            request,
-            principal=principal,
-            started=started,
-            status=(
-                "failed" if admission.outcome == "provider-unavailable" else "cancelled"
-            ),
-            reason=_admission_reason(admission.outcome),
-            librarian_request_id=librarian_request_id,
-            evidence=evidence,
-            provider_generation=provider_generation,
-            audit_deadline=audit_deadline,
-        )
+        run.ticket_open = False
+        status = "failed" if outcome == "provider-unavailable" else "cancelled"
+        return run.result(status, _admission_reason(outcome))
 
     def _contain_ticket(self, ticket: AgentAdmissionTicket) -> None:
         try:
@@ -829,6 +506,16 @@ class AnalystService:
             contained = False
         if not contained:
             raise AnalystContainmentError("analyst admission could not be contained")
+
+
+def _valid_lease(admission: AgentAdmission) -> bool:
+    return (
+        admission.outcome == "admitted"
+        and admission.route is ExecutionRoute.COMPLEX_ORCHESTRATION
+        and isinstance(admission.provider_generation, int)
+        and not isinstance(admission.provider_generation, bool)
+        and admission.provider_generation > 0
+    )
 
 
 def _librarian_failure(view: LibrarianJobView) -> tuple[str, str]:

@@ -18,10 +18,10 @@ to keep implementation choices local. Give each state transition one owner,
 state its invariant and test it against an independent example or model.
 Measure resource claims on the path that changed.
 
-1. Keep [offline recognition](../../evidence/offline-dictation/recognition-sessions.md) independent of server availability. Check session ownership, exact sample accounting and replay with the pinned model.
-2. Consolidate provider restart decisions in the Rust supervisor. Test the rolling restart budget at its boundaries and verify child cleanup through the real launcher fixture.
-3. Trace server live audio from transport through admission and completion. Exercise disconnects and bounded queues before enabling any remote routing. Preserve explicit user choice and local control.
-4. Separate request orchestration in the server Analyst service from source authorization and evidence checks. Verify that revoked or changed sources cannot yield an answer or citation.
+1. [Offline recognition](../../evidence/offline-dictation/recognition-sessions.md) now separates warm model ownership from per-dictation state. Keep checking language boundaries, replay and exact sample counts as capture changes. Run desktop Clippy with first-party warnings denied on Linux and Windows.
+2. [Provider supervision](../../runbooks/provider-supervisor-service.md#readiness-restart-and-state) now applies one restart budget across launch, startup and readiness loss. Repeat failure and recovery with the approved model on the target node.
+3. [Live admission](../../architecture/boundaries/EXECUTABLE-OWNERSHIP.md#9a-private-authenticated-live-admission) checks replay limits at declaration and commit. Finish still reports unavailable inference. Before enabling remote routing, connect the reviewed streaming model under bounded admission and test interruption, cancellation, capacity and reconnect with explicitly selected audio.
+4. The [Analyst service](../../architecture/boundaries/EXECUTABLE-OWNERSHIP.md#32-analyst-grounded-cited-answer-core) checks cancellation after reauthorization and verifies its provider generation before completion. Apply the same tests for cancellation and provider replacement to Coordinator and Auditor while keeping their evidence rules independent.
 
 | Outcome | Next action | Why it remains open |
 | --- | --- | --- |
