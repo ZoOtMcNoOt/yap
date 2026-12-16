@@ -3,19 +3,19 @@ import { installRecordingJourneyBridge } from "./recording-journey-bridge";
 
 const quote = "We agreed to publish the reviewed interview on Friday. 🎧";
 
-async function meeting(
-  page: Page,
-  outcome: "match" | "hidden" | "changed" | "revoked" | "citation" | "mismatch" | "search" | "revised" | "stale",
-  transcript?: string,
-) {
+type Outcome = "match" | "hidden" | "changed" | "revoked" | "citation" | "mismatch" | "search" | "revised" | "stale" | "partial";
+
+async function openKnowledge(page: Page, outcome: Outcome, transcript?: string) {
   await installRecordingJourneyBridge(page, "complete", "interview.mp3", transcript);
   await page.addInitScript(({ outcome, text }) => {
     const host = window as unknown as {
       __TAURI_INTERNALS__: { invoke(command: string, args?: unknown): Promise<unknown> };
       reads: number;
+      searches: string[];
     };
     const invoke = host.__TAURI_INTERNALS__.invoke;
     host.reads = 0;
+    host.searches = [];
     const node = {
       conceptId: "meetings/job-1", sourcePath: "meetings/job-1.md", type: "Meeting",
       title: "Interview", sourceRevision: "b".repeat(64), contentSha256: "a".repeat(64),
@@ -38,12 +38,16 @@ async function meeting(
         sourceRevision: node.sourceRevision, charStart: 14, charEnd: 14 + Array.from(text).length, text,
       };
       if (command === "start_librarian_query") {
+        host.searches.push((args as { searchText: string }).searchText);
         return {
           schemaVersion: 1, requestId: "search-1", status: "complete",
-          evidencePack: { ...page, operation: "search", evidenceSha256: "e".repeat(64), outputBudgetExhausted: false, items: [citation] },
+          evidencePack: { ...page, operation: "search", evidenceSha256: "e".repeat(64), outputBudgetExhausted: outcome === "partial", items: [citation] },
         };
       }
       if (command === "start_analyst_answer") {
+        if (outcome === "partial") return {
+          schemaVersion: 1, requestId: "answer-1", status: "evidence-unavailable", reason: "incomplete-evidence",
+        };
         return {
           schemaVersion: 1, requestId: "answer-1", status: "complete",
           citedAnswer: {
@@ -74,6 +78,10 @@ async function meeting(
   }, { outcome, text: quote });
   await page.goto("/");
   await page.getByRole("button", { name: "Knowledge", exact: true }).click();
+}
+
+async function meeting(page: Page, outcome: Outcome, transcript?: string) {
+  await openKnowledge(page, outcome, transcript);
   if (outcome === "search") {
     await page.getByRole("textbox", { name: "What reviewed information are you looking for?" }).fill("Friday");
     await page.getByRole("button", { name: "Search knowledge" }).click();
@@ -180,4 +188,69 @@ test("a revised meeting at recheck cannot open the old passage", async ({ page }
   await open.click();
   await expect(page.getByText("Knowledge changed. Refresh topics to explore the current version.")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("incomplete answers offer an explicit search without replacing either draft", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 480 });
+  await openKnowledge(page, "partial", quote);
+  const searches = () => page.evaluate(() => (window as unknown as { searches: string[] }).searches);
+  const search = page.getByRole("textbox", { name: "What reviewed information are you looking for?" });
+  await search.fill("A private draft");
+  const ask = page.getByRole("tab", { name: "Ask a question" });
+  await ask.click();
+  const question = page.getByRole("textbox", { name: "What do you want to know?" });
+  await question.fill("Friday");
+  await page.getByRole("button", { name: "Ask Analyst" }).click();
+  await expect(page.getByText("The available passages are incomplete.")).toBeVisible();
+  await question.fill("Another question");
+  expect(await searches()).toEqual([]);
+  await page.getByRole("button", { name: "Search submitted question" }).press("Enter");
+  const status = page.getByText("Partial results. Check the original source for context.");
+  await expect(status).toBeInViewport();
+  await expect(page.locator("blockquote").filter({ hasText: quote })).toBeInViewport({ ratio: 1 });
+  expect(await searches()).toEqual(["Friday"]);
+  await expect(search).toHaveValue("A private draft");
+  await page.getByRole("button", { name: "Explore connections for Source 1" }).press("Enter");
+  await page.getByRole("button", { name: "Open original recording" }).press("Enter");
+  await expect(page.getByRole("dialog").locator("mark")).toHaveText(quote);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Back to search results" }).click();
+  await expect(search).toHaveValue("A private draft");
+  await ask.click();
+  await expect(question).toHaveValue("Another question");
+  expect(await searches()).toEqual(["Friday"]);
+});
+
+test("a pending search cannot be resubmitted from Ask or move focus back from the draft", async ({ page }) => {
+  await openKnowledge(page, "partial", quote);
+  await page.evaluate(() => {
+    const bridge = (window as unknown as {
+      __TAURI_INTERNALS__: { invoke(command: string, args?: unknown): Promise<unknown> };
+    }).__TAURI_INTERNALS__;
+    const invoke = bridge.invoke;
+    bridge.invoke = async (command, args) => {
+      if (command === "start_librarian_query") {
+        await new Promise(resolve => window.addEventListener("finish-search", resolve, { once: true }));
+      }
+      return invoke(command, args);
+    };
+  });
+  const ask = page.getByRole("tab", { name: "Ask a question" });
+  const question = page.getByRole("textbox", { name: "What do you want to know?" });
+  const handoff = page.getByRole("button", { name: "Search submitted question" });
+  await ask.click();
+  await question.fill("Friday");
+  await page.getByRole("button", { name: "Ask Analyst" }).click();
+  await handoff.click();
+  const search = page.getByRole("textbox", { name: "What reviewed information are you looking for?" });
+  await expect(search).toHaveValue("Friday");
+  await expect(search).toBeDisabled();
+  await ask.click();
+  await expect(handoff).toHaveCount(0);
+  await question.fill("Follow up");
+  await page.evaluate(() => window.dispatchEvent(new Event("finish-search")));
+  await expect(handoff).toBeVisible();
+  await expect(question).toBeFocused();
+  await expect(question).toHaveValue("Follow up");
+  await expect(ask).toHaveAttribute("aria-selected", "true");
 });

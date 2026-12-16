@@ -1,3 +1,4 @@
+import { MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { Repeat } from "@phosphor-icons/react/Repeat";
 
 import { AnalystAnswerResult } from "@/components/analyst/analyst-answer-result";
@@ -37,11 +38,14 @@ export function AnalystAnswerComposer({
   available,
   analyst,
   exploration,
+  onSearchQuestion,
 }: {
   available: boolean;
   analyst: ReturnType<typeof useAnalystAnswer>;
   exploration?: SourceExploration;
+  onSearchQuestion?: (question: string) => void;
 }) {
+  const { incompleteQuestion } = analyst;
   return (
     <Card className="border-primary/25 bg-[var(--surface-transcript)] py-0 shadow-none">
       <CardHeader className="p-4 pb-2">
@@ -113,6 +117,17 @@ export function AnalystAnswerComposer({
           {analyst.active ? <Spinner aria-hidden="true" /> : null}
           {analyst.statusLine}
         </div>
+
+        {incompleteQuestion && onSearchQuestion ? (
+          <Button
+            className="h-auto min-h-9 w-fit max-w-full py-1 whitespace-normal"
+            onClick={() => onSearchQuestion(incompleteQuestion)}
+            type="button"
+            variant="outline"
+          >
+            <MagnifyingGlass aria-hidden="true" /> Search submitted question
+          </Button>
+        ) : null}
 
         {analyst.error ? (
           <Alert variant="destructive">

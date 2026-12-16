@@ -47,6 +47,7 @@ class PostgresKnowledgeSearchResult:
     retrieval_score: float
     lexical_score: float | None
     vector_distance: float | None
+    partial: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -324,13 +325,22 @@ def _meeting_passages(
                  AND a.source_kind = 'reviewed-capture' AND a.reviewer_id = %s
                  AND a.source_revision = %s AND h.concept_id = %s
                  AND h.char_start = %s AND h.char_end = %s
-           ), requested AS (SELECT plainto_tsquery('simple', %s) AS query)
-           SELECT offset_in_chunk, sentence,
-                  ts_rank_cd(to_tsvector('simple', sentence), requested.query)
-           FROM sentences CROSS JOIN requested
-           WHERE to_tsvector('simple', sentence) @@ requested.query
-           ORDER BY 3 DESC, offset_in_chunk
-           LIMIT %s""",
+           ), requested AS (SELECT plainto_tsquery('simple', %s) AS query),
+           ranked AS MATERIALIZED (
+               SELECT offset_in_chunk, sentence, query,
+                      ts_rank_cd(to_tsvector('simple', sentence), query) AS rank,
+                      CASE WHEN char_length(sentence) = %s THEN
+                          ts_headline('simple', sentence, query,
+                              'StartSel="", StopSel="", MaxWords=32, MinWords=20, ShortWord=0')
+                      END AS anchor
+               FROM sentences CROSS JOIN requested
+               WHERE to_tsvector('simple', sentence) @@ query
+               ORDER BY rank DESC, offset_in_chunk
+               LIMIT %s
+           )
+           SELECT offset_in_chunk, sentence, rank,
+                  CASE WHEN to_tsvector('simple', anchor) @@ query THEN anchor END
+           FROM ranked ORDER BY rank DESC, offset_in_chunk""",
         (
             query.tenant_id,
             query.generation_sha256,
@@ -340,13 +350,16 @@ def _meeting_passages(
             source.char_start,
             source.char_end,
             search_text,
+            len(source.text),
             maximum_results,
         ),
     ).fetchall()
     passages = []
-    for offset, sentence, rank in rows:
+    for offset, sentence, rank, anchor in rows:
         if source.text[offset : offset + len(sentence)] != sentence:
             raise ValueError("meeting passage differs from authorized text")
+        if anchor and sentence == source.text:
+            return (_meeting_excerpt(source, anchor),)
         start = source.char_start + offset
         passages.append(
             replace(
@@ -361,6 +374,36 @@ def _meeting_passages(
     # A query spanning several sentences still requires the whole source
     # and remains subject to the caller's ordinary evidence budget.
     return tuple(passages) or (source,)
+
+
+def _meeting_excerpt(
+    source: PostgresKnowledgeSearchResult, anchor: str
+) -> PostgresKnowledgeSearchResult:
+    # A headline may normalize markup. Use it only to locate one verbatim
+    # match, then take the surrounding words from the authorized source.
+    text = source.text
+    offset = text.find(anchor)
+    if offset < 0 or text.find(anchor, offset + 1) >= 0:
+        return source
+    start = text.rfind(" ", 0, offset) + 1
+    end = text.find(" ", offset + len(anchor))
+    if end < 0:
+        end = len(text)
+    # Include preceding context (the PostgreSQL headline often starts at
+    # the first query term), without splitting words or fabricating an ellipsis.
+    if start <= 120:
+        start = 0
+    else:
+        start = text.index(" ", start - 120, start) + 1
+    if start == 0 and end == len(text):
+        return source
+    return replace(
+        source,
+        text=text[start:end],
+        char_start=source.char_start + start,
+        char_end=source.char_start + end,
+        partial=True,
+    )
 
 
 def search_postgres_knowledge_vector(

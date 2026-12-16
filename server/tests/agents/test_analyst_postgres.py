@@ -117,6 +117,26 @@ def _identity() -> AnalystRuntimeAuditIdentity:
     )
 
 
+def _analyst() -> tuple[AnalystService, _RecordingLibrarian, _Admission]:
+    admission = _Admission()
+    librarian = _RecordingLibrarian(
+        LibrarianService(
+            admission=admission,
+            evidence_reader=PostgresLibrarianEvidenceReader(_connect),
+            result_auditor=PostgresLibrarianResultAuditor(_connect),
+        )
+    )
+    auditor = PostgresAnalystResultAuditor(_connect, _identity())
+    service = AnalystService(
+        admission=admission,
+        librarian=librarian,
+        evidence_verifier=PostgresAnalystEvidenceVerifier(_connect),
+        model=_Model(),
+        result_auditor=auditor,
+    )
+    return service, librarian, admission
+
+
 @unittest.skipUnless(POSTGRES_DSN, "YAP_TEST_POSTGRES_DSN is not configured")
 class AnalystPostgresTests(unittest.TestCase):
     def test_exact_librarian_lineage_answer_and_content_free_audit_survive_reconnect(
@@ -125,22 +145,7 @@ class AnalystPostgresTests(unittest.TestCase):
         owner, principal, compiled = _active_generation()
         with psycopg.connect(POSTGRES_DSN) as setup:
             install_analyst_result_audit_schema(setup)
-        admission = _Admission()
-        librarian = _RecordingLibrarian(
-            LibrarianService(
-                admission=admission,
-                evidence_reader=PostgresLibrarianEvidenceReader(_connect),
-                result_auditor=PostgresLibrarianResultAuditor(_connect),
-            )
-        )
-        auditor = PostgresAnalystResultAuditor(_connect, _identity())
-        service = AnalystService(
-            admission=admission,
-            librarian=librarian,
-            evidence_verifier=PostgresAnalystEvidenceVerifier(_connect),
-            model=_Model(),
-            result_auditor=auditor,
-        )
+        service, librarian, _ = _analyst()
         request = AnalystRequest(
             question="crash safe transcript",
             maximum_results=1,
@@ -222,19 +227,8 @@ class AnalystPostgresTests(unittest.TestCase):
         with _connect() as setup:
             install_analyst_result_audit_schema(setup)
         try:
-            admission = _Admission()
+            service, _, _ = _analyst()
             reader = PostgresLibrarianEvidenceReader(_connect)
-            service = AnalystService(
-                admission=admission,
-                librarian=LibrarianService(
-                    admission=admission,
-                    evidence_reader=reader,
-                    result_auditor=PostgresLibrarianResultAuditor(_connect),
-                ),
-                evidence_verifier=PostgresAnalystEvidenceVerifier(_connect),
-                model=_Model(),
-                result_auditor=PostgresAnalystResultAuditor(_connect, _identity()),
-            )
             request = AnalystRequest("friday café", 5, compiled.generation_sha256)
             view = service.answer(
                 request, principal=principal, cancellation=threading.Event()
@@ -265,6 +259,57 @@ class AnalystPostgresTests(unittest.TestCase):
             )
             self.assertEqual(hidden.items, ())
             self.assertFalse(hidden.output_budget_exhausted)
+        finally:
+            with _connect() as cleanup:
+                cleanup.execute(
+                    "DELETE FROM yap_analyst_result_audit WHERE tenant_id = %s",
+                    (owner.tenant_id,),
+                )
+                _cleanup(cleanup, owner.tenant_id)
+
+    def test_unpunctuated_meeting_offers_search_context_without_an_answer(self) -> None:
+        context = "we discussed the summer schedule 🎧 " * 130
+        phrase = "the Zürich café will not reopen on Friday"
+        transcript = context + phrase + " " + context + "final remarks"
+        owner, principal, compiled = _active_generation(transcript=transcript)
+        with _connect() as setup:
+            install_analyst_result_audit_schema(setup)
+        try:
+            service, librarian, admission = _analyst()
+            request = AnalystRequest("friday café", 3, compiled.generation_sha256)
+            result = service.answer(
+                request, principal=principal, cancellation=threading.Event()
+            )
+            self.assertEqual(result.status, "evidence-unavailable")
+            self.assertEqual(result.reason, "incomplete-evidence")
+            self.assertIsNone(result.answer)
+            self.assertNotIn(
+                ExecutionRoute.COMPLEX_ORCHESTRATION, admission._route_by_request.values()
+            )
+            assert librarian.view is not None
+            self.assertEqual(librarian.view.status, "complete")
+            pack = librarian.view.evidence
+            self.assertTrue(pack.output_budget_exhausted)
+            (excerpt,) = pack.items
+            self.assertIn(phrase, excerpt.text)
+            self.assertLess(len(excerpt.text), 500)
+            body = compiled.concepts[0].body
+            self.assertEqual(body[excerpt.char_start : excerpt.char_end], excerpt.text)
+            self.assertEqual(body[excerpt.char_start - 1], " ")
+            self.assertEqual(body[excerpt.char_end], " ")
+            PostgresAnalystEvidenceVerifier(_connect).verify(
+                request, pack, principal=principal, cancellation=threading.Event()
+            )
+            for question in ("friday remarks", "schedule"):
+                unavailable = PostgresLibrarianEvidenceReader(_connect).read(
+                    analyst_librarian_request(
+                        AnalystRequest(question, 3, compiled.generation_sha256)
+                    ),
+                    principal=principal,
+                    cancellation=threading.Event(),
+                )
+                self.assertEqual(unavailable.items, ())
+                self.assertTrue(unavailable.output_budget_exhausted)
         finally:
             with _connect() as cleanup:
                 cleanup.execute(
