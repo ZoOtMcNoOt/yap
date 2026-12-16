@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import permutations, product
 import threading
 import unittest
 
@@ -10,6 +11,7 @@ from yap_server.pools.nemo_stream_scheduler import (
     NemoStreamProtocolError,
     NemoStreamRuntimeFenced,
     NemoStreamScheduler,
+    _batch_transcripts,
 )
 
 
@@ -64,13 +66,16 @@ class _Pipeline:
 
 
 class _Fixture:
-    def __init__(self, *, max_streams: int = 2) -> None:
+    def __init__(
+        self, *, max_streams: int = 2, stream_factory=None, on_release=None
+    ) -> None:
         self.pipeline = _Pipeline()
+        self.on_release = on_release
         self.released: list[int] = []
         self.release_failures: set[int] = set()
         self.scheduler = NemoStreamScheduler(
             pipeline=self.pipeline,
-            stream_factory=self._stream,
+            stream_factory=stream_factory or self._stream,
             release_stream=self._release,
             max_streams=max_streams,
             batch_window_seconds=0.05,
@@ -95,6 +100,8 @@ class _Fixture:
 
     def _release(self, stream_id: int) -> None:
         self.released.append(stream_id)
+        if self.on_release:
+            self.on_release()
         if stream_id in self.release_failures:
             raise RuntimeError("synthetic cleanup failure")
 
@@ -104,6 +111,113 @@ class _Fixture:
 
 
 class NemoStreamSchedulerTests(unittest.TestCase):
+    def test_stream_capacity_must_be_a_positive_whole_number(self):
+        for capacity in (True, 1.5, 0, 65):
+            with self.subTest(capacity=capacity), self.assertRaises(ValueError):
+                fixture = _Fixture(max_streams=capacity)
+                fixture.close()
+
+    def test_only_permutations_of_the_dispatched_streams_can_publish(self):
+        requested = {1, 2, 3}
+        allowed = set(permutations(requested))
+        # Include one foreign stream and batches shorter and longer than requested.
+        for length in range(5):
+            for identities in product(range(1, 5), repeat=length):
+                outputs = [_Output(identity, str(identity)) for identity in identities]
+                with self.subTest(identities=identities):
+                    if identities in allowed:
+                        self.assertEqual(
+                            _batch_transcripts(requested, outputs),
+                            {1: "1", 2: "2", 3: "3"},
+                        )
+                    else:
+                        with self.assertRaises(NemoStreamRuntimeFenced):
+                            _batch_transcripts(requested, outputs)
+
+    def test_extra_or_malformed_output_fences_before_returning_any_text(self):
+        for outputs in (
+            [_Output(1, "a"), _Output(1, "b")],
+            [_Output(True, "a")],
+            [_Output(1.0, "a")],
+            [_Output(1, None)],
+            [_Output(1, b"text")],
+        ):
+            with self.subTest(outputs=outputs):
+                fixture = _Fixture(max_streams=1)
+                fixture.pipeline.transcribe_step = lambda requests, reply=outputs: reply
+                try:
+                    with self.assertRaises(NemoStreamRuntimeFenced):
+                        fixture.scheduler.transcribe(
+                            pcm_bytes=b"first", language="en-US"
+                        )
+                    self.assertEqual(fixture.released, [1])
+                    with self.assertRaises(NemoStreamRuntimeFenced):
+                        fixture.scheduler.transcribe(
+                            pcm_bytes=b"second", language="en-US"
+                        )
+                finally:
+                    fixture.close()
+
+    def test_bad_frame_is_isolated_before_pipeline_dispatch(self):
+        for group in (None, [object()], [_Frame(True, True, "a")], [_Frame(1, 1, "a")]):
+            with self.subTest(group=group):
+
+                def frames(audio, language, stream_id):
+                    if stream_id == 1:
+                        yield group
+                    else:
+                        yield from _Fixture._stream(audio, language, stream_id)
+
+                fixture = _Fixture(max_streams=1, stream_factory=frames)
+                try:
+                    with self.assertRaises(NemoStreamProtocolError):
+                        fixture.scheduler.transcribe(
+                            pcm_bytes=b"first", language="en-US"
+                        )
+                    self.assertEqual(fixture.pipeline.batches, [])
+                    result = fixture.scheduler.transcribe(
+                        pcm_bytes=b"second", language="en-US"
+                    )
+                    self.assertEqual(result.raw_transcript, "second")
+                    self.assertEqual(fixture.released, [1, 2])
+                finally:
+                    fixture.close()
+
+    def test_cancellation_during_framing_skips_inference_and_releases_slot(self):
+        cancelled = threading.Event()
+
+        def frames(audio, language, stream_id):
+            if stream_id == 1:
+                cancelled.set()
+            yield from _Fixture._stream(audio, language, stream_id)
+
+        fixture = _Fixture(max_streams=1, stream_factory=frames)
+        try:
+            with self.assertRaises(NemoStreamCancelled):
+                fixture.scheduler.transcribe(
+                    pcm_bytes=b"first", language="en-US", cancelled=cancelled.is_set
+                )
+            self.assertEqual(fixture.pipeline.batches, [])
+            result = fixture.scheduler.transcribe(pcm_bytes=b"second", language="en-US")
+            self.assertEqual(result.raw_transcript, "second")
+            self.assertEqual(fixture.released, [1, 2])
+        finally:
+            fixture.close()
+
+    def test_cancellation_during_release_suppresses_transcript_without_second_release(
+        self,
+    ):
+        cancelled = threading.Event()
+        fixture = _Fixture(max_streams=1, on_release=cancelled.set)
+        try:
+            with self.assertRaises(NemoStreamCancelled):
+                fixture.scheduler.transcribe(
+                    pcm_bytes=b"first", language="en-US", cancelled=cancelled.is_set
+                )
+            self.assertEqual(fixture.released, [1])
+        finally:
+            fixture.close()
+
     def test_batches_concurrent_streams_without_crossing_results(self) -> None:
         fixture = _Fixture()
         barrier = threading.Barrier(3)
@@ -117,8 +231,7 @@ class NemoStreamSchedulerTests(unittest.TestCase):
             ).raw_transcript
 
         threads = [
-            threading.Thread(target=run, args=(label,))
-            for label in ("alpha", "bravo")
+            threading.Thread(target=run, args=(label,)) for label in ("alpha", "bravo")
         ]
         try:
             for thread in threads:
@@ -225,8 +338,6 @@ class NemoStreamSchedulerTests(unittest.TestCase):
             fixture.close()
 
     def test_framing_failure_is_isolated_and_the_runtime_recovers(self) -> None:
-        fixture = _Fixture(max_streams=1)
-
         def malformed_stream(
             pcm_bytes: bytes,
             _language: str,
@@ -245,15 +356,7 @@ class NemoStreamSchedulerTests(unittest.TestCase):
                     )
                 ]
 
-        fixture.scheduler.close()
-        fixture.scheduler = NemoStreamScheduler(
-            pipeline=fixture.pipeline,
-            stream_factory=malformed_stream,
-            release_stream=fixture._release,
-            max_streams=1,
-            batch_window_seconds=0,
-            shutdown_timeout_seconds=2,
-        )
+        fixture = _Fixture(max_streams=1, stream_factory=malformed_stream)
         try:
             with self.assertRaisesRegex(NemoStreamProtocolError, "framing failed"):
                 fixture.scheduler.transcribe(
