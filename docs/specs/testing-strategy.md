@@ -53,6 +53,20 @@ The Windows device check runs the release client with a fresh profile and a defa
 | Provider-specific behavior | For vLLM, trace separate multipart requests and check that cancellation leaves sibling requests intact. For NeMo, check fixed and automatic locale, word or segment timing, identity and streaming state at c1 and c8. Automatic segmentation can change the transcript. Record text differences for quality review. Retired Triton runs remain historical evidence. [Evaluation matrix](../research/2026-07-17-asr-evaluation-corpus-and-runtime-matrix.md) |
 | Independent accuracy | Qualify a model revision only on natural, rights-reviewed audio with independently established exposure and a blind, adjudicated human reference. The private registry pins the candidate set, case identities, reviews, scoring policy and inference result. The scorer rechecks audio and derives duration from decoded samples. Public benchmarks with unknown exposure and generated duration controls remain regression fixtures. Only aggregate results leave the private cache. [Promotion rules](../research/2026-07-17-asr-evaluation-corpus-and-runtime-matrix.md#metrics-and-fail-closed-promotion-rules) |
 
+The [NeMo scheduler tests](../../server/tests/model_pools/test_nemo_stream_scheduler.py)
+check a batch before any stream receives text. Each output must have a distinct
+integer ID from the dispatched set. Once the counts match, this subset is the
+whole set, so each dispatched stream has exactly one result. An independent
+test enumerates all 341 sequences of length zero through four over three
+expected IDs and one foreign ID. Only the six permutations pass.
+
+A malformed input frame ends its own stream. A malformed shared result stops
+the scheduler until restart. The scheduler removes a stream from the active
+set before release, so recovery cannot release it again. Tests interrupt both
+framing and release. Queue time runs from admission to the first batch dispatch.
+These fixture checks cover finalized recording jobs. Live audio delivery and
+GPU throughput require separate runs.
+
 The original test strategy retains the exact acceptance cells, failure conditions, scoring locks and historical evidence boundaries. [Qualification details](https://github.com/ZoOtMcNoOt/yap/blob/4074a5a3281d32e320c8c3c10e41e3b049ddc56d/docs/specs/testing-strategy.md#maintainability-checkpoint-boundary)
 
 ### Windows installer safety boundary
