@@ -81,7 +81,9 @@ fn lifecycle_tracks_ready_restart_and_exact_counts() {
     assert_eq!(tracker.snapshot().readiness_transition_count, 1);
 
     assert_eq!(
-        tracker.record_unexpected_exit(Duration::from_secs(10)),
+        tracker
+            .record_unexpected_exit(Duration::from_secs(10))
+            .unwrap(),
         RestartDecision::After(Duration::from_secs(1))
     );
     assert_eq!(tracker.snapshot().state, LifecycleState::RestartBackoff);
@@ -97,6 +99,71 @@ fn lifecycle_tracks_ready_restart_and_exact_counts() {
 }
 
 #[test]
+fn each_start_requires_an_initial_or_authorized_restart() {
+    let mut tracker = new_tracker(ProviderService::RapidAutomation);
+    tracker.record_start().unwrap();
+    let first = tracker.snapshot().clone();
+    assert!(tracker.record_start().is_err());
+    assert_eq!(tracker.snapshot(), &first);
+}
+
+#[test]
+fn only_a_started_generation_can_spend_one_restart() {
+    let mut tracker = new_tracker(ProviderService::RapidAutomation);
+    let initial = tracker.snapshot().clone();
+    assert!(tracker.record_unexpected_exit(Duration::ZERO).is_err());
+    assert_eq!(tracker.snapshot(), &initial);
+    tracker.record_start().unwrap();
+    tracker
+        .record_unexpected_exit(Duration::from_secs(1))
+        .unwrap();
+    let after_failure = tracker.snapshot().clone();
+    assert_eq!(after_failure.restart_count, 1);
+    assert!(tracker
+        .record_unexpected_exit(Duration::from_secs(2))
+        .is_err());
+    assert_eq!(tracker.snapshot(), &after_failure);
+    tracker.record_start().unwrap();
+    let restarted = tracker.snapshot().clone();
+    assert!(tracker.record_unexpected_exit(Duration::ZERO).is_err());
+    assert_eq!(tracker.snapshot(), &restarted);
+}
+
+#[test]
+fn restart_decisions_match_a_full_history_at_window_boundaries() {
+    // Compare the bounded queue against a direct count of all previous grants.
+    // Gaps cover coincident exits and both sides of the exact expiry instant.
+    let gaps_ms = [0, 1, 1_000, 29_999, 59_999, 60_000, 60_001];
+    for mut sequence in 0..gaps_ms.len().pow(5) {
+        let mut tracker = new_tracker(ProviderService::ComplexOrchestration);
+        let mut grants = Vec::<u64>::new();
+        let mut now = 0_u64;
+        for _ in 0..5 {
+            now += gaps_ms[sequence % gaps_ms.len()];
+            sequence /= gaps_ms.len();
+            tracker.record_start().unwrap();
+            let recent = grants.iter().filter(|&&t| now - t < 60_000).count();
+            let decision = tracker
+                .record_unexpected_exit(Duration::from_millis(now))
+                .unwrap();
+            if recent == 3 {
+                assert_eq!(decision, RestartDecision::Exhausted);
+                assert_eq!(tracker.snapshot().state, LifecycleState::Failed);
+                assert_eq!(tracker.snapshot().restart_count, grants.len() as u64);
+                break;
+            }
+            assert_eq!(
+                decision,
+                RestartDecision::After(Duration::from_secs(1 << recent))
+            );
+            grants.push(now);
+            assert_eq!(tracker.snapshot().restart_count, grants.len() as u64);
+            assert_eq!(tracker.snapshot().process_generation, grants.len() as u64);
+        }
+    }
+}
+
+#[test]
 fn restart_window_exhausts_and_later_recovers() {
     let mut tracker = new_tracker(ProviderService::ComplexOrchestration);
     tracker.record_start().unwrap();
@@ -104,14 +171,18 @@ fn restart_window_exhausts_and_later_recovers() {
 
     for (observed_at, expected_backoff) in [(1, 1), (2, 2), (3, 4)] {
         assert_eq!(
-            tracker.record_unexpected_exit(Duration::from_secs(observed_at)),
+            tracker
+                .record_unexpected_exit(Duration::from_secs(observed_at))
+                .unwrap(),
             RestartDecision::After(Duration::from_secs(expected_backoff))
         );
         tracker.record_start().unwrap();
         tracker.record_ready().unwrap();
     }
     assert_eq!(
-        tracker.record_unexpected_exit(Duration::from_secs(4)),
+        tracker
+            .record_unexpected_exit(Duration::from_secs(4))
+            .unwrap(),
         RestartDecision::Exhausted
     );
     assert_eq!(tracker.snapshot().state, LifecycleState::Failed);
@@ -122,14 +193,18 @@ fn restart_window_exhausts_and_later_recovers() {
     recovered.record_ready().unwrap();
     for observed_at in [1, 2, 3] {
         assert!(matches!(
-            recovered.record_unexpected_exit(Duration::from_secs(observed_at)),
+            recovered
+                .record_unexpected_exit(Duration::from_secs(observed_at))
+                .unwrap(),
             RestartDecision::After(_)
         ));
         recovered.record_start().unwrap();
         recovered.record_ready().unwrap();
     }
     assert_eq!(
-        recovered.record_unexpected_exit(Duration::from_secs(64)),
+        recovered
+            .record_unexpected_exit(Duration::from_secs(64))
+            .unwrap(),
         RestartDecision::After(Duration::from_secs(1))
     );
 }
@@ -144,10 +219,10 @@ fn stop_state_is_terminal_and_cannot_restart() {
     assert_eq!(tracker.snapshot().state, LifecycleState::Stopped);
     assert!(tracker.record_start().is_err());
     assert!(tracker.record_ready().is_err());
-    assert_eq!(
-        tracker.record_unexpected_exit(Duration::from_secs(1)),
-        RestartDecision::Exhausted
-    );
+    assert!(tracker
+        .record_unexpected_exit(Duration::from_secs(1))
+        .is_err());
+    assert_eq!(tracker.snapshot().state, LifecycleState::Stopped);
 }
 
 #[test]

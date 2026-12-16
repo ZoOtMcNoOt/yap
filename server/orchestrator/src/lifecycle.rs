@@ -113,25 +113,21 @@ impl LifecycleTracker {
     }
 
     pub fn record_start(&mut self) -> Result<(), OrchestratorError> {
-        if !matches!(
-            self.snapshot.state,
-            LifecycleState::Starting | LifecycleState::RestartBackoff
-        ) {
+        let initial = self.snapshot.state == LifecycleState::Starting
+            && self.snapshot.process_generation == 0;
+        if !initial && self.snapshot.state != LifecycleState::RestartBackoff {
             return Err(OrchestratorError::new(
                 "provider service cannot start from its current state",
             ));
         }
-        self.snapshot.state = LifecycleState::Starting;
-        self.snapshot.process_generation = self
+        let generation = self
             .snapshot
             .process_generation
             .checked_add(1)
             .ok_or_else(|| OrchestratorError::new("process generation overflowed"))?;
-        self.snapshot.start_count = self
-            .snapshot
-            .start_count
-            .checked_add(1)
-            .ok_or_else(|| OrchestratorError::new("start count overflowed"))?;
+        self.snapshot.state = LifecycleState::Starting;
+        self.snapshot.process_generation = generation;
+        self.snapshot.start_count = generation;
         Ok(())
     }
 
@@ -142,27 +138,43 @@ impl LifecycleTracker {
                 "provider service readiness was observed outside startup",
             ));
         }
-        self.snapshot.state = LifecycleState::Ready;
         self.snapshot.readiness_transition_count = self
             .snapshot
             .readiness_transition_count
             .checked_add(1)
             .ok_or_else(|| OrchestratorError::new("readiness count overflowed"))?;
+        self.snapshot.state = LifecycleState::Ready;
         self.snapshot.consecutive_failure_count = 0;
         Ok(())
     }
 
-    pub fn record_unexpected_exit(&mut self, observed_at: Duration) -> RestartDecision {
-        if matches!(
-            self.snapshot.state,
-            LifecycleState::Failed | LifecycleState::Stopping | LifecycleState::Stopped
-        ) {
-            return RestartDecision::Exhausted;
+    /// Charge one failed launch or running provider to the rolling restart budget.
+    /// Times are elapsed since supervisor startup, in observation order.
+    pub fn record_unexpected_exit(
+        &mut self,
+        observed_at: Duration,
+    ) -> Result<RestartDecision, OrchestratorError> {
+        if self.snapshot.process_generation == 0
+            || !matches!(
+                self.snapshot.state,
+                LifecycleState::Starting | LifecycleState::Ready
+            )
+        {
+            return Err(OrchestratorError::new(
+                "provider exit has no active generation",
+            ));
+        }
+        if self
+            .restart_observations
+            .back()
+            .is_some_and(|last| observed_at < *last)
+        {
+            return Err(OrchestratorError::new("provider exit time moved backwards"));
         }
         while self
             .restart_observations
             .front()
-            .is_some_and(|earliest| observed_at.saturating_sub(*earliest) >= RESTART_WINDOW)
+            .is_some_and(|earliest| observed_at - *earliest >= RESTART_WINDOW)
         {
             self.restart_observations.pop_front();
         }
@@ -170,13 +182,13 @@ impl LifecycleTracker {
             self.snapshot.consecutive_failure_count.saturating_add(1);
         if self.restart_observations.len() >= MAXIMUM_RESTARTS_PER_WINDOW {
             self.snapshot.state = LifecycleState::Failed;
-            return RestartDecision::Exhausted;
+            return Ok(RestartDecision::Exhausted);
         }
         let backoff = RESTART_BACKOFFS[self.restart_observations.len()];
         self.restart_observations.push_back(observed_at);
         self.snapshot.restart_count = self.snapshot.restart_count.saturating_add(1);
         self.snapshot.state = LifecycleState::RestartBackoff;
-        RestartDecision::After(backoff)
+        Ok(RestartDecision::After(backoff))
     }
 
     pub fn record_stopping(&mut self) -> Result<(), OrchestratorError> {
