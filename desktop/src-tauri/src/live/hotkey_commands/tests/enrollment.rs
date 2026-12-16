@@ -1,10 +1,11 @@
 use std::time::{Duration, Instant};
 
 use crate::live::hotkey_commands::{
-    enrollment::{
-        HotkeyEnrollmentEpoch, HotkeyEnrollmentGate, HotkeyEnrollmentObservation,
-        PhysicalChordSnapshot, HOTKEY_ENROLLMENT_WINDOW,
+    chord::{
+        HotkeyEnrollmentEpoch, HotkeyEnrollmentObservation, PhysicalChordSnapshot,
+        HOTKEY_ENROLLMENT_WINDOW,
     },
+    enrollment::HotkeyEnrollmentGate,
     kind::LiveHotkeyKind,
 };
 
@@ -128,4 +129,21 @@ fn only_one_native_enrollment_gate_can_be_active() {
     drop(lease);
     assert!(!gate.is_active());
     assert!(gate.try_begin().is_ok());
+}
+
+#[test]
+fn declined_confirmation_never_polls_for_keys() {
+    use crate::live::hotkey_commands::enrollment::capture_physical_hotkey;
+    let result =
+        tauri::async_runtime::block_on(capture_physical_hotkey(false, LiveHotkeyKind::Dictation));
+    assert_eq!(result, Ok(None));
+}
+
+#[cfg(not(windows))]
+#[test]
+fn confirmed_physical_recording_reports_an_unsupported_platform() {
+    use crate::live::hotkey_commands::enrollment::capture_physical_hotkey;
+    let result =
+        tauri::async_runtime::block_on(capture_physical_hotkey(true, LiveHotkeyKind::PasteLast));
+    assert!(result.unwrap_err().contains("supported only on Windows"));
 }

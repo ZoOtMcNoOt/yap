@@ -2,7 +2,7 @@ mod paths;
 mod revision;
 mod text;
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 pub(super) use paths::stable_path_string;
 pub(crate) use paths::{
     is_primary_live_transcript_path, is_transcript_path, stable_existing_path_string,

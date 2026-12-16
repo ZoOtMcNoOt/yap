@@ -1,17 +1,14 @@
-use std::{
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc,
-    },
-    time::{Duration, Instant},
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
 };
 
-use crate::live;
+#[cfg(windows)]
+use std::time::{Duration, Instant};
 
+#[cfg(windows)]
+use super::chord::{HotkeyEnrollmentEpoch, HotkeyEnrollmentObservation, PhysicalChordSnapshot};
 use super::kind::LiveHotkeyKind;
-
-pub(super) const HOTKEY_ENROLLMENT_WINDOW: Duration = Duration::from_secs(15);
-const HOTKEY_POLL_INTERVAL: Duration = Duration::from_millis(8);
 
 #[derive(Clone, Default)]
 pub(crate) struct HotkeyEnrollmentGate {
@@ -41,151 +38,6 @@ pub(super) struct HotkeyEnrollmentLease {
 impl Drop for HotkeyEnrollmentLease {
     fn drop(&mut self) {
         self.active.store(false, Ordering::Release);
-    }
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(super) struct PhysicalChordSnapshot {
-    pub(super) ctrl: bool,
-    pub(super) shift: bool,
-    pub(super) alt: bool,
-    pub(super) meta: bool,
-    pub(super) keys: Vec<String>,
-}
-
-impl PhysicalChordSnapshot {
-    fn is_neutral(&self) -> bool {
-        !self.ctrl && !self.shift && !self.alt && !self.meta && self.keys.is_empty()
-    }
-
-    fn modifier_count(&self) -> u32 {
-        [self.ctrl, self.shift, self.alt, self.meta]
-            .into_iter()
-            .filter(|pressed| *pressed)
-            .count() as u32
-    }
-
-    fn normalized_chord(&self, purpose: live::hotkeys::HotkeyPurpose) -> Result<String, String> {
-        if self.keys.len() != 1 {
-            return Err("Press exactly one shortcut key.".into());
-        }
-        let mut parts = Vec::with_capacity(5);
-        if self.ctrl {
-            parts.push("Ctrl".to_string());
-        }
-        if self.shift {
-            parts.push("Shift".to_string());
-        }
-        if self.alt {
-            parts.push("Alt".to_string());
-        }
-        if self.meta {
-            parts.push("Meta".to_string());
-        }
-        parts.push(self.keys[0].clone());
-        live::hotkeys::normalize_hotkey_for(&parts.join("+"), purpose)
-    }
-
-    fn contains_input_outside(&self, candidate: &Self) -> bool {
-        (self.ctrl && !candidate.ctrl)
-            || (self.shift && !candidate.shift)
-            || (self.alt && !candidate.alt)
-            || (self.meta && !candidate.meta)
-            || self.keys.iter().any(|key| {
-                !candidate
-                    .keys
-                    .iter()
-                    .any(|candidate_key| candidate_key == key)
-            })
-    }
-}
-
-#[derive(Debug, Clone)]
-enum HotkeyEnrollmentPhase {
-    AwaitingNeutral,
-    AwaitingChord,
-    AwaitingRelease {
-        candidate: PhysicalChordSnapshot,
-        normalized: String,
-    },
-    Finished,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub(super) enum HotkeyEnrollmentObservation {
-    Pending,
-    Complete(String),
-    Cancelled,
-}
-
-pub(super) struct HotkeyEnrollmentEpoch {
-    kind: LiveHotkeyKind,
-    expires_at: Instant,
-    phase: HotkeyEnrollmentPhase,
-}
-
-impl HotkeyEnrollmentEpoch {
-    pub(super) fn arm(confirmed: bool, kind: LiveHotkeyKind, now: Instant) -> Option<Self> {
-        confirmed.then_some(Self {
-            kind,
-            expires_at: now + HOTKEY_ENROLLMENT_WINDOW,
-            phase: HotkeyEnrollmentPhase::AwaitingNeutral,
-        })
-    }
-
-    pub(super) fn observe(
-        &mut self,
-        now: Instant,
-        snapshot: PhysicalChordSnapshot,
-    ) -> Result<HotkeyEnrollmentObservation, String> {
-        if matches!(self.phase, HotkeyEnrollmentPhase::Finished) {
-            return Err("Shortcut recording epoch was already consumed.".into());
-        }
-        if now >= self.expires_at {
-            self.phase = HotkeyEnrollmentPhase::Finished;
-            return Err("Shortcut recording expired before a chord was completed.".into());
-        }
-
-        match self.phase.clone() {
-            HotkeyEnrollmentPhase::AwaitingNeutral => {
-                if snapshot.is_neutral() {
-                    self.phase = HotkeyEnrollmentPhase::AwaitingChord;
-                }
-                Ok(HotkeyEnrollmentObservation::Pending)
-            }
-            HotkeyEnrollmentPhase::AwaitingChord => {
-                if snapshot.keys.as_slice() == ["Escape"] && snapshot.modifier_count() == 0 {
-                    self.phase = HotkeyEnrollmentPhase::Finished;
-                    return Ok(HotkeyEnrollmentObservation::Cancelled);
-                }
-                if snapshot.modifier_count() < self.kind.required_modifier_count()
-                    || snapshot.keys.is_empty()
-                {
-                    return Ok(HotkeyEnrollmentObservation::Pending);
-                }
-                let normalized = snapshot.normalized_chord(self.kind.purpose())?;
-                self.phase = HotkeyEnrollmentPhase::AwaitingRelease {
-                    candidate: snapshot,
-                    normalized,
-                };
-                Ok(HotkeyEnrollmentObservation::Pending)
-            }
-            HotkeyEnrollmentPhase::AwaitingRelease {
-                candidate,
-                normalized,
-            } => {
-                if snapshot.contains_input_outside(&candidate) {
-                    self.phase = HotkeyEnrollmentPhase::Finished;
-                    return Err("Shortcut changed before the recorded chord was released.".into());
-                }
-                if snapshot.is_neutral() {
-                    self.phase = HotkeyEnrollmentPhase::Finished;
-                    return Ok(HotkeyEnrollmentObservation::Complete(normalized));
-                }
-                Ok(HotkeyEnrollmentObservation::Pending)
-            }
-            HotkeyEnrollmentPhase::Finished => unreachable!(),
-        }
     }
 }
 
@@ -235,19 +87,34 @@ fn physical_chord_snapshot() -> PhysicalChordSnapshot {
 }
 
 #[cfg(windows)]
-pub(super) fn capture_physical_hotkey(
-    mut epoch: HotkeyEnrollmentEpoch,
+pub(super) async fn capture_physical_hotkey(
+    confirmed: bool,
+    kind: LiveHotkeyKind,
 ) -> Result<Option<String>, String> {
-    loop {
-        match epoch.observe(Instant::now(), physical_chord_snapshot())? {
-            HotkeyEnrollmentObservation::Pending => std::thread::sleep(HOTKEY_POLL_INTERVAL),
-            HotkeyEnrollmentObservation::Complete(hotkey) => return Ok(Some(hotkey)),
-            HotkeyEnrollmentObservation::Cancelled => return Ok(None),
+    let Some(mut epoch) = HotkeyEnrollmentEpoch::arm(confirmed, kind, Instant::now()) else {
+        return Ok(None);
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        const POLL_INTERVAL: Duration = Duration::from_millis(8);
+        loop {
+            match epoch.observe(Instant::now(), physical_chord_snapshot())? {
+                HotkeyEnrollmentObservation::Pending => std::thread::sleep(POLL_INTERVAL),
+                HotkeyEnrollmentObservation::Complete(hotkey) => return Ok(Some(hotkey)),
+                HotkeyEnrollmentObservation::Cancelled => return Ok(None),
+            }
         }
-    }
+    })
+    .await
+    .map_err(|error| format!("Shortcut recording worker failed: {error}"))?
 }
 
 #[cfg(not(windows))]
-pub(super) fn capture_physical_hotkey(_: HotkeyEnrollmentEpoch) -> Result<Option<String>, String> {
+pub(super) async fn capture_physical_hotkey(
+    confirmed: bool,
+    _: LiveHotkeyKind,
+) -> Result<Option<String>, String> {
+    if !confirmed {
+        return Ok(None);
+    }
     Err("Physical shortcut recording is currently supported only on Windows.".into())
 }

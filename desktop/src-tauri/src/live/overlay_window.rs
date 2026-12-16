@@ -40,6 +40,7 @@ const EXPANDED_WIDTH: f64 = 180.0;
 const EXPANDED_HEIGHT: f64 = 96.0;
 // `screenHasNotch ? 18 : 12`, and Windows never has a notch. Applied to the
 // bottom two corners only — see `create_visible_region`.
+#[cfg(windows)]
 const CORNER_RADIUS: f64 = 12.0;
 // The window region is a 1-bit clip: GDI regions have no antialiasing, so a
 // region cut along the same curve the CSS paints slices the smooth edge with a
@@ -50,6 +51,7 @@ const CORNER_RADIUS: f64 = 12.0;
 // The cost is a sliver of transparent corner — between the two radii — that
 // still accepts clicks. Two triangles a few pixels on a side, against corners
 // that otherwise look chewed.
+#[cfg(windows)]
 const REGION_CORNER_SLACK: f64 = 4.0;
 const TOP_BEZEL_OFFSET: f64 = 0.0;
 
@@ -751,7 +753,7 @@ fn make_system_window(window: &tauri::WebviewWindow) -> Result<(), String> {
             "composited-changed",
             false,
             glib::closure_local!(@watch surface => move |_screen: gtk::gdk::Screen| {
-                sync_x11_shape(&surface);
+                sync_x11_shape(surface);
             }),
         );
         // The window manager can install its frame after the initial client
