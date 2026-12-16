@@ -154,6 +154,45 @@ class LibrarianPostgresTests(unittest.TestCase):
             ],
         )
 
+    def test_long_meeting_keeps_sentence_boundaries_and_output_limits(self) -> None:
+        repeated = "Repeat the decision!"
+        transcript = (
+            "Lengthy "
+            + "background " * 260
+            + "only. "
+            + (repeated + " ") * 6
+            + "Final item?"
+        )
+        owner, principal, compiled = _active_generation(transcript=transcript)
+        reader = PostgresLibrarianEvidenceReader(_connect)
+
+        def read(query: str):
+            return reader.read(
+                LibrarianRequest(query, 2, compiled.generation_sha256),
+                principal=principal,
+                cancellation=threading.Event(),
+            )
+
+        try:
+            pack = read("decision")
+            first = compiled.concepts[0].body.index(repeated)
+            self.assertEqual([item.text for item in pack.items], [repeated] * 2)
+            self.assertEqual(
+                [item.char_start for item in pack.items],
+                [first, first + len(repeated) + 1],
+            )
+            self.assertFalse(pack.output_budget_exhausted)
+            # Never splice distant words or clip an overlong sentence.
+            for query in ("lengthy", "decision final"):
+                with self.subTest(query=query):
+                    pack = read(query)
+                    self.assertEqual(pack.items, ())
+                    self.assertTrue(pack.output_budget_exhausted)
+            self.assertEqual(read("final").items[0].text, "Final item?")
+        finally:
+            with _connect() as cleanup:
+                _cleanup(cleanup, owner.tenant_id)
+
     def test_stale_generation_and_pre_cancelled_service_results_are_durable(
         self,
     ) -> None:
@@ -333,11 +372,11 @@ class _Admission:
         return AgentAdmission(ticket, self.outcome)
 
 
-def _active_generation():
+def _active_generation(*, transcript: str | None = None):
     suffix = uuid4().hex
     owner = PrincipalKey(f"tenant-{suffix}", f"alice-{suffix}")
     principal = _authenticated(owner)
-    capture = _capture(owner, f"job-{suffix}")
+    capture = _capture(owner, f"job-{suffix}", transcript=transcript)
     compiled = compile_reviewed_capture_generation(capture, principal=principal)
     PostgresArchivistProcessor(_connect).ingest(
         ArchivistRequest(capture.capture_sha256),

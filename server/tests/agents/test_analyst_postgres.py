@@ -25,10 +25,12 @@ from yap_server.agents.analyst_service import AnalystService
 from yap_server.agents.librarian import PostgresLibrarianEvidenceReader
 from yap_server.agents.librarian_result_audit import PostgresLibrarianResultAuditor
 from yap_server.agents.librarian_service import LibrarianService
+from yap_server.auth import PrincipalKey
 from yap_server.knowledge.knowledge_tool_contract import KnowledgeGenerationStale
 
 from tests.agents.test_librarian_postgres import (
     _active_generation,
+    _authenticated,
     _cleanup,
     _connect,
 )
@@ -210,6 +212,66 @@ class AnalystPostgresTests(unittest.TestCase):
                 (owner.tenant_id,),
             )
             _cleanup(reconnected, owner.tenant_id)
+
+    def test_long_reviewed_meeting_cites_exact_matching_passages(self) -> None:
+        first = "The Zürich café will not reopen on Friday."
+        last = "On Friday the café will announce a date."
+        filler = "We discussed 🎧 and the schedule. " * 180
+        transcript = filler + first + " " + filler + last
+        owner, principal, compiled = _active_generation(transcript=transcript)
+        with _connect() as setup:
+            install_analyst_result_audit_schema(setup)
+        try:
+            admission = _Admission()
+            reader = PostgresLibrarianEvidenceReader(_connect)
+            service = AnalystService(
+                admission=admission,
+                librarian=LibrarianService(
+                    admission=admission,
+                    evidence_reader=reader,
+                    result_auditor=PostgresLibrarianResultAuditor(_connect),
+                ),
+                evidence_verifier=PostgresAnalystEvidenceVerifier(_connect),
+                model=_Model(),
+                result_auditor=PostgresAnalystResultAuditor(_connect, _identity()),
+            )
+            request = AnalystRequest("friday café", 5, compiled.generation_sha256)
+            view = service.answer(
+                request, principal=principal, cancellation=threading.Event()
+            )
+            self.assertEqual(view.status, "complete", view.reason)
+            assert view.answer is not None
+            items = view.answer.citations
+            self.assertCountEqual([item.text for item in items], [first, last])
+            concept = compiled.concepts[0]
+            for item in items:
+                self.assertEqual(item.source_revision, compiled.source_revision)
+                self.assertEqual(item.content_sha256, concept.content_sha256)
+                self.assertEqual(item.char_start, concept.body.index(item.text))
+                self.assertEqual(
+                    concept.body[item.char_start : item.char_end], item.text
+                )
+            search = analyst_librarian_request(request)
+            repeated = reader.read(
+                search, principal=principal, cancellation=threading.Event()
+            )
+            self.assertEqual(repeated.items, items)
+            self.assertFalse(repeated.output_budget_exhausted)
+            self.assertEqual(repeated.evidence_sha256, view.answer.evidence_sha256)
+            hidden = reader.read(
+                search,
+                principal=_authenticated(PrincipalKey(owner.tenant_id, "other")),
+                cancellation=threading.Event(),
+            )
+            self.assertEqual(hidden.items, ())
+            self.assertFalse(hidden.output_budget_exhausted)
+        finally:
+            with _connect() as cleanup:
+                cleanup.execute(
+                    "DELETE FROM yap_analyst_result_audit WHERE tenant_id = %s",
+                    (owner.tenant_id,),
+                )
+                _cleanup(cleanup, owner.tenant_id)
 
     def test_current_evidence_verifier_rejects_changed_generation(self) -> None:
         owner, principal, compiled = _active_generation()

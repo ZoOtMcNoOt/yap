@@ -14,7 +14,10 @@ from yap_server.auth import AuthenticatedPrincipal
 from yap_server.knowledge.cancellable_database_operation import (
     run_cancellable_database_operation,
 )
-from yap_server.knowledge.governed_knowledge_tools import GovernedKnowledgeTools
+from yap_server.knowledge.governed_knowledge_tools import (
+    GovernedKnowledgeTools,
+    search_knowledge_evidence,
+)
 from yap_server.knowledge.knowledge_agent_authority import KnowledgeAgentAuthority
 from yap_server.knowledge.knowledge_source_admission import (
     require_knowledge_source_admission,
@@ -27,9 +30,6 @@ from yap_server.knowledge.knowledge_tool_contract import (
     validate_expected_generation,
     validate_integer,
     validate_search_text,
-)
-from yap_server.knowledge.postgres_knowledge_retrieval import (
-    search_postgres_knowledge_lexical,
 )
 from yap_server.private_postgres_connection import PrivatePostgresConnectionFactory
 
@@ -579,13 +579,14 @@ def read_auditor_evidence_in_transaction(
         raise TypeError("auditor request type is invalid")
     if not isinstance(principal, AuthenticatedPrincipal):
         raise TypeError("auditor principal type is invalid")
-    search = search_postgres_knowledge_lexical(
+    search = search_knowledge_evidence(
         connection,
         principal=principal.key,
         purpose=AUDITOR_KNOWLEDGE_PURPOSE,
         agent_capabilities=_KNOWLEDGE_CAPABILITIES,
         search_text=request.focus,
         maximum_results=AUDITOR_MAXIMUM_EVIDENCE_ITEMS,
+        maximum_output_characters=AUDITOR_MAXIMUM_EVIDENCE_CHARACTERS,
         expected_generation_sha256=request.expected_generation_sha256,
     )
     source_admission_sha256 = _source_admission_sha256(
@@ -593,14 +594,9 @@ def read_auditor_evidence_in_transaction(
         tenant_id=principal.tenant_id,
         generation_sha256=search.generation_sha256,
     )
-    items, exhausted = _bounded_search_items(search.results)
-    return AuditorEvidencePack.create(
-        generation_sha256=search.generation_sha256,
+    return _evidence_from_tool_response(
+        search,
         source_admission_sha256=source_admission_sha256,
-        permission_hash=search.permission_hash,
-        authorization_hash=search.authorization_hash,
-        items=items,
-        output_budget_exhausted=exhausted,
     )
 
 
@@ -667,30 +663,6 @@ def _evidence_from_tool_response(
         items=tuple(items),
         output_budget_exhausted=response.output_budget_exhausted,
     )
-
-
-def _bounded_search_items(
-    results: tuple[object, ...],
-) -> tuple[tuple[LibrarianEvidenceItem, ...], bool]:
-    output: list[LibrarianEvidenceItem] = []
-    used = 0
-    exhausted = False
-    for result in results:
-        item = LibrarianEvidenceItem(
-            concept_id=result.concept_id,
-            source_revision=result.source_revision,
-            content_sha256=result.content_sha256,
-            char_start=result.char_start,
-            char_end=result.char_end,
-            text=result.text,
-        )
-        size = _item_character_count(item)
-        if used + size > AUDITOR_MAXIMUM_EVIDENCE_CHARACTERS:
-            exhausted = True
-            break
-        used += size
-        output.append(item)
-    return tuple(output), exhausted
 
 
 def _evidence_value(

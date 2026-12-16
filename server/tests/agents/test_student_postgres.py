@@ -283,12 +283,14 @@ class StudentPostgresTests(unittest.TestCase):
         self.assertEqual(outcomes, [("cancelled",)])
 
 
-def _capture(owner: PrincipalKey, job_id: str):
+def _capture(owner: PrincipalKey, job_id: str, *, transcript: str | None = None):
     job = {
         "sessionId": f"session-{uuid4().hex}",
         "captureManifest": {"sha256": "a" * 64},
     }
     result = _published_result(job)
+    if transcript is not None:
+        result["transcript"] = transcript
     review = KnowledgeSourceReview(
         reviewer=owner,
         job_id=job_id,
