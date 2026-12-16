@@ -235,7 +235,7 @@ export function TranscriptPanel({
                   <span className="hidden sm:inline">
                     {" "}
                     ·{" "}
-                    <KbdGroup className="inline-flex align-middle">
+                    <KbdGroup className="inline-flex align-bottom">
                       <Kbd>{isMac ? "Command" : "Ctrl"}</Kbd>
                       <Kbd>Shift</Kbd>
                       <Kbd>C</Kbd>

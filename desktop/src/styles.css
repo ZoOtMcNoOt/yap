@@ -297,21 +297,6 @@
     outline-offset: 1px;
   }
 
-  .passage-tools {
-    background: var(--popover);
-    box-shadow: 0 2px 8px rgb(32 36 44 / 9%);
-  }
-
-  @supports ((backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px))) {
-    @media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
-      .passage-tools {
-        background: color-mix(in srgb, var(--popover) 90%, transparent);
-        -webkit-backdrop-filter: blur(12px);
-        backdrop-filter: blur(12px);
-      }
-    }
-  }
-
   @media (forced-colors: active) {
     .passage-match {
       background: Mark;

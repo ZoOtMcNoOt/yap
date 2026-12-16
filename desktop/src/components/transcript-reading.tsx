@@ -119,16 +119,16 @@ export function TranscriptReading({ children, findVisit, isMac, searchQuery, sin
     <>
       <div
         aria-label={finding ? "Transcript search matches" : "Transcript search"}
-        className="passage-tools sticky top-2 z-10 mb-4 ml-auto flex w-fit max-w-full flex-wrap items-center gap-1 rounded-xl border px-1.5 py-1 text-xs"
+        className="sticky top-0 z-10 mb-4 flex flex-wrap items-center gap-1 border-b bg-[var(--surface-transcript)] py-1.5 text-xs"
         role={finding ? "group" : "search"}
       >
-        <label className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 focus-within:ring-2 focus-within:ring-ring">
+        <label className="flex min-w-0 flex-[1_1_10rem] has-[input:not(:placeholder-shown)]:basis-28 items-center gap-1.5 rounded-md bg-muted px-2 focus-within:ring-2 focus-within:ring-ring">
           <MagnifyingGlass aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
           <input
             aria-keyshortcuts={isMac ? "Meta+F" : "Control+F"}
             aria-label="Find in transcript"
             autoComplete="off"
-            className="h-8 w-40 min-w-12 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+            className="h-8 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
             onChange={(event) => updateQuery(event.target.value)}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing) return;
@@ -148,6 +148,58 @@ export function TranscriptReading({ children, findVisit, isMac, searchQuery, sin
             value={draft ?? (match ? query : "")}
           />
         </label>
+        {match && onSeekOriginal && (
+          <Button key={match.start} className="shrink-0" size="xs" type="button" variant="secondary"
+            onClick={event => void onSeekOriginal(match.start, event.currentTarget)}>
+            Go to audio
+          </Button>
+        )}
+        {match && children && (
+          <Button className="shrink-0" size="xs" type="button" variant="secondary" onClick={() => {
+            if (showTurns) {
+              setSpeakerView(undefined);
+            } else {
+              const target = speakerTurns && speakerTurnAtPassage(text, speakerTurns, match);
+              if (target) onShowSpeakerPage(target.page);
+              setSpeakerView({ text, query, match: target });
+            }
+          }}>
+            {showTurns ? "Back to match" : "Speaker turns"}
+          </Button>
+        )}
+        {finding && !showTurns && !citedMatch && (
+          <div className="flex shrink-0 items-center gap-1">
+            <span className="shrink-0 border-l px-2 tabular-nums text-muted-foreground" role="status">
+              {match ? <><span className="sr-only">Match </span>{activeIndex + 1} of {matches.count}</> : "No matches"}
+            </span>
+            {matches.count > 1 && (
+              <>
+                <Button
+                  aria-label="Previous match"
+                  className="size-9 motion-reduce:active:scale-100"
+                  onClick={() => step(-1)}
+                  size="icon-sm"
+                  title="Previous match"
+                  type="button"
+                  variant="ghost"
+                >
+                  <MatchArrow />
+                </Button>
+                <Button
+                  aria-label="Next match"
+                  className="size-9 motion-reduce:active:scale-100"
+                  onClick={() => step(1)}
+                  size="icon-sm"
+                  title="Next match"
+                  type="button"
+                  variant="ghost"
+                >
+                  <MatchArrow down />
+                </Button>
+              </>
+            )}
+          </div>
+        )}
         {passages && (passages.items.length > 1 || citation?.range) && (
           <div role="group" aria-label="Cited passages in this recording" className="flex flex-wrap gap-1">
             {passages.items.map(item => {
@@ -177,59 +229,7 @@ export function TranscriptReading({ children, findVisit, isMac, searchQuery, sin
         {citation?.notice && draft === undefined && (
           <span className="px-2 text-muted-foreground" role="status">{citation.notice}</span>
         )}
-        {match && onSeekOriginal && (
-          <Button key={match.start} className="shrink-0" size="xs" type="button" variant="secondary"
-            onClick={event => void onSeekOriginal(match.start, event.currentTarget)}>
-            Go to audio
-          </Button>
-        )}
-        {match && children && (
-          <Button className="shrink-0" size="xs" type="button" variant="secondary" onClick={() => {
-            if (showTurns) {
-              setSpeakerView(undefined);
-            } else {
-              const target = speakerTurns && speakerTurnAtPassage(text, speakerTurns, match);
-              if (target) onShowSpeakerPage(target.page);
-              setSpeakerView({ text, query, match: target });
-            }
-          }}>
-            {showTurns ? "Back to match" : "Speaker turns"}
-            </Button>
-          )}
-          {finding && !showTurns && !citedMatch && (
-            <>
-              <span className="shrink-0 border-l px-2 tabular-nums text-muted-foreground" role="status">
-                {match ? <><span className="sr-only">Match </span>{activeIndex + 1} of {matches.count}</> : "No matches"}
-              </span>
-              {matches.count > 1 && (
-                <>
-                  <Button
-                    aria-label="Previous match"
-                    className="size-9 motion-reduce:active:scale-100"
-                    onClick={() => step(-1)}
-                    size="icon-sm"
-                    title="Previous match"
-                    type="button"
-                    variant="ghost"
-                  >
-                    <MatchArrow />
-                  </Button>
-                  <Button
-                    aria-label="Next match"
-                    className="size-9 motion-reduce:active:scale-100"
-                    onClick={() => step(1)}
-                    size="icon-sm"
-                    title="Next match"
-                    type="button"
-                    variant="ghost"
-                  >
-                    <MatchArrow down />
-                  </Button>
-                </>
-              )}
-            </>
-          )}
-        </div>
+      </div>
       {showTurns ? (
         <div className="scroll-mt-14 [&_section]:scroll-mt-14" ref={turns}>{children?.(activeSpeakerView?.match)}</div>
       ) : (
@@ -243,7 +243,7 @@ export function TranscriptReading({ children, findVisit, isMac, searchQuery, sin
             <>
               {text.slice(0, match.start)}
               <mark
-                className={`passage-match passage-match-current${citedMatch ? " scroll-mt-24" : ""}`}
+                className={`passage-match passage-match-current${citedMatch ? " scroll-mt-27" : " scroll-mt-14"}`}
                 ref={activeMark}
               >{text.slice(match.start, match.end)}</mark>
               {text.slice(match.end)}

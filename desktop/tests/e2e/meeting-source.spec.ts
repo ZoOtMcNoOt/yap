@@ -267,7 +267,8 @@ test("a pending search cannot be resubmitted from Ask or move focus back from th
 for (const origin of ["compare", "compare-search"] as const) {
   test(`compare cited passages in one recording from ${origin === "compare" ? "Ask" : "Search"}`, async ({ page }) => {
     await page.setViewportSize({ width: origin === "compare" ? 640 : 360, height: 480 });
-    const text = [quote, "Some background from the interview. ".repeat(200), later].join("\n");
+    const context = origin === "compare" ? "The time changed.\nThe room stayed the same." : "The time changed.";
+    const text = ["Earlier discussion. ".repeat(200), context, quote, "Some background from the interview. ".repeat(200), later].join("\n");
     await openKnowledge(page, origin, text);
     if (origin === "compare") {
       await page.getByRole("tab", { name: "Ask a question" }).click();
@@ -292,9 +293,24 @@ for (const origin of ["compare", "compare-search"] as const) {
     await expect(mark).toHaveText(quote);
     await expect(mark).toBeInViewport();
     await expect(first).toBeFocused();
+    // Keep the preceding context clear of the pinned search controls.
+    const tools = reader.getByRole("group", { name: "Transcript search matches" });
+    const contextTop = await mark.evaluate((element, context) => {
+      const before = element.previousSibling!;
+      const range = document.createRange();
+      range.setStart(before, before.textContent!.lastIndexOf(context));
+      range.setEndBefore(element);
+      return range.getBoundingClientRect().top;
+    }, context);
+    expect(contextTop).toBeGreaterThan(await tools.evaluate(bar => bar.getBoundingClientRect().bottom));
     await page.keyboard.press("Control+f");
     await page.keyboard.type("background");
     await expect(mark).toHaveText("background");
+    const previous = tools.getByRole("button", { name: "Previous match" });
+    const next = tools.getByRole("button", { name: "Next match" });
+    await expect(previous).toBeInViewport();
+    await expect(next).toBeInViewport();
+    expect((await next.boundingBox())!.y).toBe((await previous.boundingBox())!.y);
     await expect(first).toHaveAttribute("aria-pressed", "false");
     await third.click();
     await expect(mark).toHaveText(later);
