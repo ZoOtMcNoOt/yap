@@ -8716,10 +8716,32 @@
               "$ref": "#/components/schemas/KnowledgeConnectionNode"
             }
           },
-          "recordingResultSha256": {
-            "description": "Immutable transcript digest for the authorized owner's reviewed meeting. Omitted for curated documents and topic lists.",
-            "type": "string",
-            "pattern": "^[a-f0-9]{64}$"
+          "recordingSource": {
+            "description": "Only for the authorized owner's reviewed capture. Omitted for curated documents and topic lists.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "resultSha256",
+              "transcriptSha256",
+              "transcriptCharStart"
+            ],
+            "properties": {
+              "resultSha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "transcriptSha256": {
+                "description": "SHA-256 of the plain UTF-8 transcript including its final LF.",
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "transcriptCharStart": {
+                "description": "Zero-based Unicode code point offset of the transcript in the reviewed document body.",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000000
+              }
+            }
           },
           "relationships": {
             "type": "array",

@@ -443,7 +443,11 @@ fn review_package_preserves_exact_evidence_without_session_or_approval_metadata(
 #[test]
 fn only_one_reviewed_meeting_can_identify_a_recording() {
     let mut wire = graph();
-    wire["recordingResultSha256"] = serde_json::json!("1".repeat(64));
+    wire["recordingSource"] = serde_json::json!({
+        "resultSha256": "1".repeat(64),
+        "transcriptSha256": "2".repeat(64),
+        "transcriptCharStart": 14,
+    });
     assert!(decoded(&wire).is_err());
     let id = "meetings/job-1";
     let read = ConnectionsRequest::Read {
@@ -458,15 +462,34 @@ fn only_one_reviewed_meeting_can_identify_a_recording() {
     assert!(parse(&wire).is_err());
     wire["nodes"][0]["type"] = "Meeting".into();
     let response = parse(&wire).unwrap();
+    let (job, source) = response.recording_source().unwrap();
+    assert_eq!(job, "job-1");
+    assert_eq!(source.result_sha256, "1".repeat(64));
+    let projection = serde_json::to_value(source).unwrap();
     assert_eq!(
-        response.recording_source(),
-        Some(("job-1", "1".repeat(64).as_str()))
+        projection,
+        serde_json::json!({
+            "transcriptSha256": "2".repeat(64),
+            "transcriptCharStart": 14,
+        })
     );
     let renderer = serde_json::to_value(response).unwrap();
-    assert!(renderer["value"].get("recordingResultSha256").is_none());
+    assert!(renderer["value"].get("recordingSource").is_none());
     wire["nodes"][0]["sourcePath"] = "meetings/job-2.md".into();
     assert!(parse(&wire).is_err());
     wire["nodes"][0]["sourcePath"] = "meetings/job-1.md".into();
-    wire["recordingResultSha256"] = "bad".into();
-    assert!(parse(&wire).is_err());
+    for key in ["resultSha256", "transcriptSha256", "transcriptCharStart"] {
+        let mut malformed = wire.clone();
+        malformed["recordingSource"][key] = "bad".into();
+        assert!(parse(&malformed).is_err());
+        malformed["recordingSource"]
+            .as_object_mut()
+            .unwrap()
+            .remove(key);
+        assert!(parse(&malformed).is_err());
+    }
+    for invalid in [-1, 0, 1_000_001] {
+        wire["recordingSource"]["transcriptCharStart"] = invalid.into();
+        assert!(parse(&wire).is_err());
+    }
 }

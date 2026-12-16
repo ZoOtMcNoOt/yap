@@ -45,7 +45,11 @@ Graph shows up to four directed relationships per page. Each has its own source 
 
 **Open original recording** requires an owner-visible reviewed capture and a unique local recording and session match. The app checks the published source and recording again on activation. A curated document with the same path alone cannot enable the action.
 
-If the originating answer or search cites that meeting more than once, the reader keeps the original source numbers. Only passages from the same generation, concept, source revision and content fingerprint qualify. The selected citation must qualify too. Each jump requires a unique verbatim match in the plain transcript. Offsets in the formatted knowledge document cannot establish the matching occurrence or audio time. When a passage is ambiguous or missing, the reader gives the reason and leaves it unmarked.
+If the originating answer or search cites that meeting more than once, the reader keeps the original source numbers. Only passages from the same generation, concept, source revision and content fingerprint qualify. The selected citation must qualify too. A verbatim match alone cannot prove which occurrence was cited.
+
+The owner’s `recordingSource` includes the result digest, the SHA-256 of the plain UTF-8 transcript including its final LF, and the transcript’s starting position in the document body. The result digest stays in native code. Only a verified local recording supplies the other two values to the reader. The second source read must agree with the first.
+
+For every citation the reader verifies the entire opened transcript against that digest, subtracts the start of the transcript from the cited position in Unicode code points, and checks the exact words at that position. If verification fails, the passage stays unmarked with an explanation, even if the opened text contains only one copy of the quote. Find remains available. Text positions never establish audio time.
 
 Switching passages pauses local Find and highlights the selected quote without another server request or automatic playback. The query stays visible. **Resume Find** or Enter in the search field restores the selected occurrence or the no-match result. Editing the query starts a new search. Clearing it discards the saved position. Closing the reader forgets this search and returns to the original opener. Back returns to the source that opened Connections.
 

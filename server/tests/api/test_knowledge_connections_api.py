@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from concurrent.futures import ThreadPoolExecutor
@@ -84,6 +85,19 @@ class KnowledgeConnectionsApiTests(HealthServerTestCase):
             principal=principal,
         )
 
+    def _assert_response_schema(self, result, schema):
+        from tests.contract import contract_schema_support as schema_support
+
+        document = schema_support.load_json(
+            Path(__file__).parents[2] / "openapi" / "openapi.json"
+        )
+        schema_support.assert_schema_subset(
+            result,
+            document["components"]["schemas"][schema],
+            document_name="openapi.json",
+            documents={"openapi.json": document},
+        )
+
     def test_only_the_owner_can_resolve_an_admitted_meeting_to_its_result(self):
         from tests.agents.test_archivist_postgres import _capture, _cleanup
         from yap_server.agents.archivist import ArchivistRequest, PostgresArchivistProcessor
@@ -130,13 +144,24 @@ class KnowledgeConnectionsApiTests(HealthServerTestCase):
 
         status, _, graph = self.graph(concept, version)
         self.assertEqual(status, 200)
-        self.assertEqual(graph["recordingResultSha256"], capture.result_sha256)
+        self._assert_response_schema(graph, "KnowledgeConnections")
+        transcript = capture.normalized_okf.split("# Transcript\n\n", 1)[1]
+        self.assertEqual(
+            graph["recordingSource"],
+            {
+                "resultSha256": capture.result_sha256,
+                "transcriptSha256": hashlib.sha256(transcript.encode()).hexdigest(),
+                "transcriptCharStart": 14,
+            },
+        )
         self.assertEqual(graph["nodes"][0]["sourceRevision"], capture.capture_sha256)
         self.assertNotIn(capture.owner_id, json.dumps(graph))
         _, _, page = self.request("/v1/knowledge/concepts", {"search": ""})
+        self.assertNotIn("recordingSource", page)
         self.assertNotIn(capture.result_sha256, json.dumps(page))
         status, _, denied = self.graph(concept, version, principal="bob")
         self.assertEqual(status, 404)
+        self.assertNotIn("recordingSource", denied)
         self.assertNotIn(capture.result_sha256, json.dumps(denied))
 
         with connect() as connection:
@@ -161,26 +186,13 @@ class KnowledgeConnectionsApiTests(HealthServerTestCase):
         )
         status, _, graph = self.graph()
         self.assertEqual(status, 200)
-        self.assertNotIn("recordingResultSha256", graph)
+        self.assertNotIn("recordingSource", graph)
         self.assertEqual(len(graph["relationships"]), 2)
         self.assertEqual(graph["generationSha256"], page["generationSha256"])
         self.assertNotIn("secret/", json.dumps(graph))
         self.assertNotIn("agent_proposed", json.dumps(graph))
-        from tests.contract import contract_schema_support as schema_support
-
-        document = schema_support.load_json(
-            Path(__file__).parents[2] / "openapi" / "openapi.json"
-        )
-        for result, schema in [
-            (page, "KnowledgeConceptPage"),
-            (graph, "KnowledgeConnections"),
-        ]:
-            schema_support.assert_schema_subset(
-                result,
-                document["components"]["schemas"][schema],
-                document_name="openapi.json",
-                documents={"openapi.json": document},
-            )
+        self._assert_response_schema(page, "KnowledgeConceptPage")
+        self._assert_response_schema(graph, "KnowledgeConnections")
         with psycopg.connect(DSN) as connection:
             rows = connection.execute(
                 "SELECT agent_id, operation, outcome, result_count, generation_sha256 "

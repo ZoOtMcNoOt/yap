@@ -135,7 +135,7 @@ pub(crate) struct KnowledgeNeighborhood {
     nodes: Vec<ConnectionNode>,
     relationships: Vec<ConnectionRelationship>,
     #[serde(skip_serializing)]
-    recording_result_sha256: Option<String>,
+    recording_source: Option<RecordingSource>,
     has_more: bool,
 }
 #[derive(Debug, Serialize)]
@@ -148,14 +148,23 @@ pub(crate) enum ConnectionsResponse {
     Neighborhood(KnowledgeNeighborhood),
 }
 
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct RecordingSource {
+    #[serde(skip_serializing)]
+    pub(crate) result_sha256: String,
+    transcript_sha256: String,
+    transcript_char_start: u32,
+}
+
 impl ConnectionsResponse {
-    pub(crate) fn recording_source(&self) -> Option<(&str, &str)> {
+    pub(crate) fn recording_source(&self) -> Option<(&str, &RecordingSource)> {
         let Self::Neighborhood(graph) = self else {
             return None;
         };
         Some((
             graph.concept_id.strip_prefix("meetings/")?,
-            graph.recording_result_sha256.as_deref()?,
+            graph.recording_source.as_ref()?,
         ))
     }
 }
@@ -420,13 +429,15 @@ fn decode(
             {
                 return Err(invalid());
             }
-            if let Some(digest) = &graph.recording_result_sha256 {
+            if let Some(source) = &graph.recording_source {
                 let [meeting] = graph.nodes.as_slice() else {
                     return Err(invalid());
                 };
                 if !graph.relationships.is_empty()
                     || meeting.kind != "Meeting"
-                    || !valid_sha256(digest)
+                    || !valid_sha256(&source.result_sha256)
+                    || !valid_sha256(&source.transcript_sha256)
+                    || !(1..=1_000_000).contains(&source.transcript_char_start)
                     || !valid_sha256(&meeting.source_revision)
                     || meeting.source_path != format!("{concept_id}.md")
                     || !concept_id

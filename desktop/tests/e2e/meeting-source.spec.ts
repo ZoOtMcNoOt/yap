@@ -1,15 +1,30 @@
+import { createHash } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { installRecordingJourneyBridge } from "./recording-journey-bridge";
+import { installRecordingJourneyBridge, journeyTranscript } from "./recording-journey-bridge";
 
 const quote = "We agreed to publish the reviewed interview on Friday. 🎧";
 
 const later = "The editor will send the final audio. 🎙️";
 
-type Outcome = "match" | "hidden" | "changed" | "revoked" | "citation" | "mismatch" | "search" | "revised" | "stale" | "partial" | "compare" | "compare-search";
+type Outcome = "match" | "hidden" | "changed" | "revoked" | "citation" | "mismatch" | "search" | "revised" | "stale" | "partial" | "compare" | "compare-search" | "repeated" | "bad-offset" | "changed-offset" | "changed-text" | "missing-copy";
 
-async function openKnowledge(page: Page, outcome: Outcome, transcript?: string) {
+async function openKnowledge(page: Page, outcome: Outcome, transcript = journeyTranscript) {
   await installRecordingJourneyBridge(page, "complete", "interview.mp3", transcript);
-  await page.addInitScript(({ outcome, text, later }) => {
+  const reviewed = outcome === "changed-text" ? transcript.replace("Before", "During")
+    : outcome === "missing-copy" ? transcript + quote : transcript;
+  const proof = {
+    transcriptSha256: createHash("sha256").update(reviewed).digest("hex"),
+    transcriptCharStart: 14,
+  };
+  const position = (at: number) => 14 + Array.from(reviewed.slice(0, at)).length;
+  // Fixtures without a proven occurrence deliberately point past the end.
+  const unique = (value: string) => position(reviewed.indexOf(value) === reviewed.lastIndexOf(value)
+    ? reviewed.indexOf(value) : reviewed.length);
+  const repeated = ["repeated", "bad-offset", "changed-offset", "changed-text", "missing-copy"].includes(outcome);
+  const first = repeated ? 14 : unique(quote);
+  const other = unique(later);
+  const second = repeated ? position(reviewed.lastIndexOf(quote)) + (outcome === "bad-offset" ? 1 : 0) : undefined;
+  await page.addInitScript(({ outcome, text, later, proof, first, other, second }) => {
     const host = window as unknown as {
       __TAURI_INTERNALS__: { invoke(command: string, args?: unknown): Promise<unknown> };
       reads: number;
@@ -37,14 +52,17 @@ async function openKnowledge(page: Page, outcome: Outcome, transcript?: string) 
       }
       const citation = {
         conceptId: node.conceptId, contentSha256: outcome === "stale" ? "c".repeat(64) : node.contentSha256,
-        sourceRevision: node.sourceRevision, charStart: 14, charEnd: 14 + Array.from(text).length, text,
+        sourceRevision: node.sourceRevision, charStart: first, charEnd: first + Array.from(text).length, text,
       };
-      const citations = outcome === "compare" || outcome === "compare-search" ? [
+      const citations = second !== undefined ? [
+        citation,
+        { ...citation, charStart: second, charEnd: second + Array.from(text).length },
+      ] : outcome === "compare" || outcome === "compare-search" ? [
         citation,
         outcome === "compare"
           ? { ...citation, conceptId: "meetings/another" }
           : { ...citation, sourceRevision: "d".repeat(64) },
-        { ...citation, charStart: 7000, charEnd: 7000 + Array.from(later).length, text: later },
+        { ...citation, charStart: other, charEnd: other + Array.from(later).length, text: later },
       ] : [citation];
       if (command === "start_librarian_query") {
         host.searches.push((args as { searchText: string }).searchText);
@@ -80,11 +98,15 @@ async function openKnowledge(page: Page, outcome: Outcome, transcript?: string) 
       const missing = outcome === "hidden" || (outcome === "changed" && host.reads === 2);
       return {
         authorityRevision,
-        recording: missing ? undefined : { recordingId: "local-1", sessionId: outcome === "mismatch" ? "another-session" : "restored-1" },
+        recording: missing ? undefined : {
+          recordingId: "local-1", sessionId: outcome === "mismatch" ? "another-session" : "restored-1",
+          ...proof,
+          ...(outcome === "changed-offset" && host.reads === 2 && { transcriptCharStart: 15 }),
+        },
         response: { kind: "neighborhood", value: { ...page, nodes: [current], conceptId: node.conceptId, relationships: [] } },
       };
     };
-  }, { outcome, text: quote, later });
+  }, { outcome, text: quote, later, proof, first, other, second });
   await page.goto("/");
   await page.getByRole("button", { name: "Knowledge", exact: true }).click();
 }
@@ -382,3 +404,41 @@ test("a repeated passage in a multi-source recording never selects an arbitrary 
   await expect(find).toHaveValue("unrelated");
   await expect(reader.getByRole("status")).toHaveText("No matches");
 });
+
+for (const outcome of ["repeated", "bad-offset", "changed-text", "changed-offset", "missing-copy"] as const) {
+  test(`repeated citation uses the reviewed occurrence only with matching evidence (${outcome})`, async ({ page }) => {
+    await page.setViewportSize({ width: 640, height: 480 });
+    const prefix = quote + " Before the break. " + "The 🎧 schedule changed. ".repeat(180);
+    await openKnowledge(page, outcome, outcome === "missing-copy" ? prefix : prefix + quote + "\n");
+    await page.getByRole("tab", { name: "Ask a question" }).click();
+    await page.getByRole("textbox", { name: "What do you want to know?" }).fill("Friday");
+    await page.getByRole("button", { name: "Ask Analyst" }).click();
+    await page.getByRole("button", { name: "Explore connections for Source 2" }).click();
+    await page.getByRole("button", { name: "Open original recording" }).press("Enter");
+    const reader = page.getByRole("dialog");
+    if (outcome === "changed-offset") {
+      await expect(page.getByText("Knowledge changed. Refresh topics to explore the current version.")).toBeVisible();
+      await expect(reader).toHaveCount(0);
+      return;
+    }
+    const mark = reader.locator("mark");
+    if (outcome !== "repeated") {
+      await expect(reader).toContainText(outcome === "missing-copy"
+        ? "Could not verify the cited position." : "This passage appears more than once.");
+      await expect(mark).toHaveCount(0);
+      await reader.getByRole("searchbox").fill("Friday");
+      await expect(mark).toHaveText("Friday");
+      return;
+    }
+    const position = () => mark.evaluate(element => element.previousSibling?.textContent?.length ?? 0);
+    await expect(mark).toHaveText(quote);
+    await expect(mark).toBeInViewport();
+    expect(await position()).toBe(prefix.length);
+    await reader.getByRole("button", { name: "Source 1", exact: true }).press("Enter");
+    await expect(mark).toBeInViewport();
+    expect(await position()).toBe(0);
+    await reader.getByRole("button", { name: "Source 2", exact: true }).press("Enter");
+    await expect(mark).toBeInViewport();
+    expect(await position()).toBe(prefix.length);
+  });
+}

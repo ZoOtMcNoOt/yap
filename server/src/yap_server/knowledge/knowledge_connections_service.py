@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 import json
 import threading
 
@@ -24,7 +25,8 @@ from .knowledge_tool_contract import (
     validate_bounded_text,
     validate_expected_generation,
 )
-from .okf_source import MAX_OKF_DOCUMENT_BYTES
+from .okf_source import MAX_OKF_DOCUMENT_BYTES, parse_okf_document
+from .reviewed_meeting_knowledge import TRANSCRIPT_HEADING
 from .knowledge_tool_audit import record_knowledge_tool_audit
 from .knowledge_proposals import (
     discard_knowledge_proposal,
@@ -440,11 +442,11 @@ class KnowledgeConnectionsService:
                 wire["conceptId"] = concept_id
                 wire["relationships"] = [_edge(edge) for edge in result.relationships]
                 if len(result.nodes) == 1 and result.nodes[0].type == "Meeting":
-                    digest = _owned_recording_digest(
+                    source = _owned_recording_source(
                         connection, principal, result.generation_sha256, result.nodes[0]
                     )
-                    if digest is not None:
-                        wire["recordingResultSha256"] = digest
+                    if source is not None:
+                        wire["recordingSource"] = source
             if (
                 len(
                     json.dumps(wire, ensure_ascii=True, separators=(",", ":")).encode(
@@ -522,12 +524,12 @@ def _hash(value: str) -> str:
     return value
 
 
-def _owned_recording_digest(
+def _owned_recording_source(
     connection: Connection[object],
     principal: AuthenticatedPrincipal,
     generation: str,
     node: KnowledgeConnectionNode,
-) -> str | None:
+) -> dict[str, object] | None:
     # A curated document may also be called Meeting. Only a reviewed capture
     # admitted for this generation can identify the owner's original recording.
     row = connection.execute(
@@ -560,7 +562,17 @@ def _owned_recording_digest(
         or node.source_path != f"{node.concept_id}.md"
     ):
         raise ValueError("reviewed capture differs from the visible meeting")
-    return capture.result_sha256
+    # Citation offsets count Unicode code points in the body. The published
+    # transcript.txt includes the final LF, but not the Markdown heading.
+    _, body = parse_okf_document(Path(node.source_path), capture.normalized_okf)
+    if not body.startswith(TRANSCRIPT_HEADING) or not body.endswith("\n"):
+        raise ValueError("reviewed meeting lacks a canonical transcript")
+    transcript = body[len(TRANSCRIPT_HEADING) :]
+    return {
+        "resultSha256": capture.result_sha256,
+        "transcriptSha256": hashlib.sha256(transcript.encode("utf-8")).hexdigest(),
+        "transcriptCharStart": len(TRANSCRIPT_HEADING),
+    }
 
 
 def _node(node: KnowledgeConnectionNode) -> dict[str, object]:

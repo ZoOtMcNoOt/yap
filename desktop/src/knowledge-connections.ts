@@ -64,10 +64,11 @@ export type ConceptPage = {
   nodes: ConnectionNode[];
   hasMore: boolean;
 };
-export type ReviewedRecording = { recordingId: string; sessionId: string };
-export type RecordingPassages = {
+type TranscriptLocation = { transcriptSha256: string; transcriptCharStart: number };
+export type ReviewedRecording = TranscriptLocation & { recordingId: string; sessionId: string };
+export type RecordingPassages = TranscriptLocation & {
   selected: number;
-  items: readonly { source: number; text: string }[];
+  items: readonly { source: number; text: string; charStart: number }[];
 };
 export type RecordingLookup = (source: ReviewedRecording) => {
   name: string;
