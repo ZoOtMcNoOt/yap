@@ -1,11 +1,9 @@
-use std::time::Instant;
-
 use tauri_plugin_global_shortcut::GlobalShortcutExt;
 
 use crate::{authorization, live};
 
 use super::{
-    enrollment::{capture_physical_hotkey, HotkeyEnrollmentEpoch, HotkeyEnrollmentGate},
+    enrollment::{capture_physical_hotkey, HotkeyEnrollmentGate},
     kind::LiveHotkeyKind,
     registration::{
         apply_successful_hotkey_change, ensure_live_hotkey_idle, replace_hotkey_registration,
@@ -23,13 +21,7 @@ pub(super) async fn record_hotkey(
     ensure_live_hotkey_idle(state.snapshot().status)?;
     let _lease = gate.try_begin()?;
     let confirmed = confirm_hotkey_enrollment(app.clone(), kind).await?;
-    let Some(epoch) = HotkeyEnrollmentEpoch::arm(confirmed, kind, Instant::now()) else {
-        return Ok(state.snapshot());
-    };
-    let captured = tauri::async_runtime::spawn_blocking(move || capture_physical_hotkey(epoch))
-        .await
-        .map_err(|error| format!("Shortcut recording worker failed: {error}"))??;
-    let Some(hotkey) = captured else {
+    let Some(hotkey) = capture_physical_hotkey(confirmed, kind).await? else {
         return Ok(state.snapshot());
     };
     change_hotkey(window, app, state, kind, Some(hotkey))

@@ -4,10 +4,8 @@ use std::{
     path::Path,
 };
 
+#[cfg(windows)]
 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
-const FILE_SHARE_READ: u32 = 0x0000_0001;
-const FILE_SHARE_DELETE: u32 = 0x0000_0004;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct MediaSourceFingerprint {
@@ -277,6 +275,10 @@ fn file_identity(_file: &File) -> Result<FileIdentity, String> {
 #[cfg(windows)]
 fn open_no_follow(path: &Path, allow_path_removal: bool) -> io::Result<File> {
     use std::os::windows::fs::OpenOptionsExt;
+
+    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    const FILE_SHARE_READ: u32 = 0x0000_0001;
+    const FILE_SHARE_DELETE: u32 = 0x0000_0004;
 
     let share_mode = FILE_SHARE_READ
         | if allow_path_removal {

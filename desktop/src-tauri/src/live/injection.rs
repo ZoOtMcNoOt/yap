@@ -1,9 +1,3 @@
-use tauri::Manager;
-
-const CF_UNICODETEXT: u32 = 13;
-const CLIPBOARD_OPEN_ATTEMPTS: usize = 6;
-const CLIPBOARD_RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(10);
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InjectionOutcome {
     Ignored,
@@ -55,10 +49,8 @@ pub(crate) fn normalized_injection_text(text: &str) -> Option<String> {
     (!text.is_empty()).then(|| text.to_string())
 }
 
-pub(crate) fn should_synthesize_paste(
-    foreground_process_id: Option<u32>,
-    current_process_id: u32,
-) -> bool {
+#[cfg(any(windows, test))]
+fn should_synthesize_paste(foreground_process_id: Option<u32>, current_process_id: u32) -> bool {
     matches!(foreground_process_id, Some(process_id) if process_id != 0 && process_id != current_process_id)
 }
 
@@ -82,6 +74,8 @@ pub fn capture_target() -> Option<InjectionTarget> {
 
 #[cfg(target_os = "windows")]
 fn write_clipboard(app: &tauri::AppHandle, text: &str) -> Result<(), String> {
+    use tauri::Manager;
+
     let owner = app
         .get_webview_window(crate::authorization::MAIN_WINDOW_LABEL)
         .ok_or_else(|| "Yap main window is unavailable for clipboard fallback.".to_string())?
@@ -116,6 +110,7 @@ fn write_windows_clipboard(
         },
     };
 
+    const CF_UNICODETEXT: u32 = 13;
     let wide = windows_clipboard_text(text)?;
     let byte_len = wide.len() * std::mem::size_of::<u16>();
 
@@ -156,6 +151,9 @@ fn write_windows_clipboard(
 
 #[cfg(target_os = "windows")]
 fn open_clipboard_with_retry(owner: windows::Win32::Foundation::HWND) -> Result<(), String> {
+    const CLIPBOARD_OPEN_ATTEMPTS: usize = 6;
+    const CLIPBOARD_RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(10);
+
     let mut last_error = None;
     for attempt in 0..CLIPBOARD_OPEN_ATTEMPTS {
         match unsafe { windows::Win32::System::DataExchange::OpenClipboard(Some(owner)) } {

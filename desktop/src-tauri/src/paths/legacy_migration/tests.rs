@@ -4,7 +4,7 @@ mod security;
 
 use super::*;
 use super::{
-    platform::{open_migration_lock, open_regular_file_read, rename_no_replace, DirectoryLease},
+    platform::rename_no_replace,
     recovery::cleanup_after_error_with,
     secure_tree::{copy_tree_verified, trees_equal, validate_regular_tree_with_limits, TreeLimits},
 };

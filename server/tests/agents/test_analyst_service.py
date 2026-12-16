@@ -355,6 +355,79 @@ class AnalystServiceTests(unittest.TestCase):
         self.assertLess(events.index("verify"), events.index("complete"))
         self.assertEqual(auditor.records[-1]["status"], "evidence-unavailable")
 
+    def test_lost_provider_generation_also_contains_rejected_evidence(self):
+        events: list[str] = []
+
+        class ChangedGeneration(_Admission):
+            def status(self, ticket):
+                self.provider_generation += 1
+                return super().status(ticket)
+
+        service, _, _, _, model, auditor, _ = self._service(
+            events=events,
+            admission=ChangedGeneration(events),
+            verifier=_Verifier(events, KnowledgeGenerationStale("source changed")),
+        )
+        with self.assertRaisesRegex(
+            AnalystContainmentError, "changed before completion"
+        ):
+            service.answer(
+                _request(), principal=_principal(), cancellation=threading.Event()
+            )
+        self.assertEqual(model.calls, 0)
+        self.assertNotIn("complete", events)
+        self.assertEqual(events[-2:], ["cancel", "acknowledge-cancellation"])
+        self.assertEqual(auditor.records, [])
+
+    def test_cancellation_during_reauthorization_never_starts_inference(self):
+        events: list[str] = []
+
+        class CancelDuringVerification(_Verifier):
+            def verify(self, request, evidence, *, principal, cancellation):
+                cancellation.set()
+
+        service, _, _, _, model, auditor, _ = self._service(
+            events=events,
+            verifier=CancelDuringVerification(events),
+        )
+        view = service.answer(
+            _request(), principal=_principal(), cancellation=threading.Event()
+        )
+        self.assertEqual(view.status, "cancelled")
+        self.assertIsNone(view.answer)
+        self.assertEqual(model.calls, 0)
+        self.assertEqual(events[-3:], ["cancel", "acknowledge-cancellation", "audit"])
+        self.assertEqual(len(auditor.records), 1)
+        self.assertIsNone(auditor.records[0]["answer"])
+
+    def test_queued_provider_loss_is_acknowledged_before_failure_audit(self):
+        events: list[str] = []
+
+        class LostProvider(_Admission):
+            def status(self, ticket):
+                self.events.append("status")
+                return AgentAdmission(
+                    ticket,
+                    "cancellation-requested",
+                    cancellation_reason="provider-unavailable",
+                )
+
+            def acknowledge_cancellation(self, ticket):
+                self.events.append("acknowledge-cancellation")
+                return AgentAdmission(ticket, "provider-unavailable")
+
+        service, _, _, verifier, model, auditor, _ = self._service(
+            events=events, admission=LostProvider(events, outcome="queued")
+        )
+        view = service.answer(
+            _request(), principal=_principal(), cancellation=threading.Event()
+        )
+        self.assertEqual((view.status, view.reason), ("failed", "provider-unavailable"))
+        self.assertEqual(events[-3:], ["status", "acknowledge-cancellation", "audit"])
+        self.assertEqual((verifier.calls, model.calls), (0, 0))
+        self.assertEqual(len(auditor.records), 1)
+        self.assertIsNone(auditor.records[0]["provider_generation"])
+
     def test_invalid_model_output_is_terminal_and_returns_no_answer(self):
         events: list[str] = []
         model = _Model(events, error=ValueError("invalid"))

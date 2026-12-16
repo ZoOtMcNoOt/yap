@@ -53,7 +53,7 @@ pub(crate) use transcripts::{
 };
 #[cfg(test)]
 use transcripts::{
-    has_valid_transcript_revision, partial_text_path, stable_path_string, transcript_revision_path,
+    has_valid_transcript_revision, partial_text_path, transcript_revision_path,
     write_transcript_revision_with_barrier, TranscriptRevisionPublication,
     TranscriptRevisionPublicationBarrier,
 };

@@ -128,7 +128,7 @@ fn native_model_path(file: &File) -> io::Result<PathBuf> {
 
 #[cfg(target_os = "linux")]
 fn snapshot_file(write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<File> {
-    use std::os::fd::{AsRawFd, FromRawFd};
+    use std::os::fd::FromRawFd;
     // memfd_create returns a new owned descriptor. The kernel seals apply to every opener.
     let fd = unsafe {
         libc::memfd_create(

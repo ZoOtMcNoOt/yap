@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(windows)]
+use crate::live::recordings::transcripts::stable_path_string;
 
 #[cfg(target_os = "windows")]
 #[test]

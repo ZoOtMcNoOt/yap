@@ -1,3 +1,5 @@
+#[cfg(any(windows, test))]
+mod chord;
 mod commands;
 mod enrollment;
 mod kind;

@@ -35,7 +35,7 @@
         },
         {
           "path": "desktop/src-tauri/src/live/overlay_window.rs",
-          "sha256": "e87d3e43ecadd7106f20746c8c59269a44227672cdc52fd739742a8e2185bf9f",
+          "sha256": "25a82467e3b2ff11d6c26925d183436fa907814f5d929954dc32afea8cb02a48",
           "derivedFrom": "Sources/RecordingOverlay.swift"
         },
         {

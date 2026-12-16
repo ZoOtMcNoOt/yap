@@ -1,3 +1,5 @@
+#[cfg(windows)]
+use super::platform::{open_migration_lock, open_regular_file_read, DirectoryLease};
 use super::*;
 
 #[test]
