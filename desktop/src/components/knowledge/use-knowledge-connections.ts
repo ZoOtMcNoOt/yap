@@ -96,6 +96,13 @@ export function useKnowledgeConnections(
         setTrail([]);
       } else if (receipt.response.kind === "neighborhood") {
         const neighborhood = receipt.response.value;
+        if (origin === "recording") {
+          const before = graph?.nodes.find(node => node.conceptId === graph.conceptId);
+          const after = neighborhood.nodes.find(node => node.conceptId === neighborhood.conceptId);
+          if (!before || !after || before.conceptId !== after.conceptId ||
+            before.sourceRevision !== after.sourceRevision || before.contentSha256 !== after.contentSha256)
+            throw { code: "knowledgeChanged" };
+        }
         setGraph({ ...neighborhood, recording: receipt.recording });
         // A citation gives us an ID and generation. Only the
         // authorized neighborhood supplies its title and node metadata.

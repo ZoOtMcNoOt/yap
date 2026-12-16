@@ -7,7 +7,7 @@ import type { LibrarianEvidenceItem } from "@/librarian";
 
 export type SourceExploration = {
   pending: boolean;
-  open: (conceptId: string, trigger: HTMLButtonElement) => void;
+  open: (citation: LibrarianEvidenceItem, trigger: HTMLButtonElement) => void;
 };
 
 export function SourceCitation({
@@ -75,7 +75,7 @@ export function SourceCitation({
           className="w-fit aria-disabled:opacity-50"
           aria-disabled={exploration.pending || undefined}
           onClick={(event) => {
-            if (!exploration.pending) exploration.open(citation.conceptId, event.currentTarget);
+            if (!exploration.pending) exploration.open(citation, event.currentTarget);
           }}
           size="sm"
           type="button"

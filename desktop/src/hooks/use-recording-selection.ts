@@ -39,7 +39,7 @@ export function useRecordingSelection({
   const [selectedHistoryOutput, setSelectedHistoryOutput] = useState<string>();
   const [historyReview, setHistoryReview] = useState<
     { key: string; authorityRevision: string } & (
-      { workspace: "knowledge"; recordingId: string; opener: HTMLButtonElement } |
+      { workspace: "knowledge"; recordingId: string; citedPassage?: string; opener: HTMLButtonElement } |
       { workspace: "home"; searchQuery?: string } | { workspace: "correct"; opener: HTMLButtonElement; focus?: "playback" | OriginalWordSource }
     )
   >();
@@ -136,10 +136,10 @@ export function useRecordingSelection({
     const [entry] = matches;
     return {
       name: entry.name,
-      open(opener) {
+      open(opener, citedPassage) {
         setSelectedId(undefined);
         setSelectedHistoryOutput(entry.outputPath);
-        setHistoryReview({ workspace: "knowledge", opener, recordingId, key: historyCatalogEntryKey(entry), authorityRevision });
+        setHistoryReview({ workspace: "knowledge", opener, recordingId, citedPassage, key: historyCatalogEntryKey(entry), authorityRevision });
       },
     };
   };
@@ -156,6 +156,7 @@ export function useRecordingSelection({
     displayedHistoryEntry,
     historyJob,
     historyReviewOpen,
+    citedPassage: historyReviewOpen && historyReview?.workspace === "knowledge" ? historyReview.citedPassage : undefined,
     reviewSearchQuery: historyReview?.workspace === "home" ? historyReview.searchQuery : undefined,
     recordingForMeeting,
     readOriginalFromCorrection,

@@ -67,7 +67,7 @@ export type ConceptPage = {
 export type ReviewedRecording = { recordingId: string; sessionId: string };
 export type RecordingLookup = (source: ReviewedRecording) => {
   name: string;
-  open(opener: HTMLButtonElement): void;
+  open(opener: HTMLButtonElement, citedPassage?: string): void;
 } | undefined;
 
 export type KnowledgeNeighborhood = ConceptPage & {
