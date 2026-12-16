@@ -337,3 +337,17 @@ On December 15, 2026, Chromium with the same connected fixture gave these measur
 The [browser checks](../../../../desktop/tests/e2e/design-refresh.spec.ts) now test every tab, arrows, End and Home. At each tested desktop size from 640 × 480 up, the full input and submit button fit on initial entry with Search enabled. [Offline recovery](../../../../desktop/tests/e2e/workspace-recovery.spec.ts) separately checks retained drafts and the route to server settings.
 
 The Debian debug package with SHA-256 `30ad3b7d31f8877e9c2b7d641e451a540eed266d7628edb6b462720bebb4cd95` ran from its extracted files in two fresh profiles on a private display. With the window explicitly sized to 640 × 480 and 960 × 700, AT-SPI reported all six names and button bounds inside the window. Right Arrow visited each task, Home returned to Search, and Right Arrow reached Ask. Both windows completed the cited answer and reciprocal link journey above. The default window also refused the changed generation. These runs used WebKitGTK, PostgreSQL and the same synthetic account and model setup. Repeat on installed target devices with assistive technology and deployment accounts.
+
+## Open the recording behind a reviewed meeting
+
+On December 16, 2026, a reviewed private meeting opened as a single topic with no links. The graph identified the reviewed capture. The desktop needed the separate original transcript digest to verify a recording.
+
+In Chromium at 640 × 480, the reader asked a question, edited the draft, followed the citation into Connections and opened the original transcript. Escape returned focus to **Open original recording**. **Back to answer** restored the edited draft and focused the citation. Missing local matches, a session mismatch, a changed binding and a stale generation all kept the reader closed.
+
+The Debian debug package with SHA-256 `72b0be342299279439cb242945fb3e169ed42421d2fda4d826150fe8330a5222` ran from its extracted files at 960 × 700 under WebKitGTK. The loopback test used the repository’s saved recording, a synthetic owner, a test admission broker and synthetic vectors. PostgreSQL stored the reviewed capture and generation. The test activated that generation explicitly.
+
+- The owner could browse one topic and inspect its reviewed source. A second account saw no topics and received HTTP 404 when requesting the meeting by ID. A stale version returned HTTP 409.
+- The same saved recording bound to a different port offered no recording action. At the matching origin, Enter repeated the authorized read and opened the reader. Copy produced the original UTF-8 transcript on an isolated clipboard. Escape returned focus to the meeting action.
+- Removing the active generation before another click produced HTTP 503 and removed the action. The reader stayed closed. The local result, transcript, manifest and corrections stayed byte identical.
+
+The [API tests](../../../../server/tests/api/test_knowledge_connections_api.py) also reject a changed capture. All 166 governed PostgreSQL checks passed without skips. The [browser journeys](../../../../desktop/tests/e2e/meeting-source.spec.ts) use fixture responses. The desktop and server contract changes require a coordinated update. This evidence covers the owner's private meeting. Shared documents, time-aligned excerpts, model quality and deployment identity need separate verification.

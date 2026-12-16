@@ -3,6 +3,7 @@ use crate::server_connector::{
     ServerConnector,
 };
 use std::sync::Mutex;
+use tauri::Manager;
 
 pub(crate) mod review_export;
 
@@ -14,6 +15,8 @@ static CANCELLATION: Mutex<Option<(String, tokio::sync::oneshot::Sender<()>)>> =
 pub(crate) struct AuthorizedConnectionsResponse {
     authority_revision: String,
     response: ConnectionsResponse,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recording: Option<crate::jobs::commands::ReviewedRecording>,
 }
 
 fn request_identity(value: &str) -> Result<String, ConnectionsError> {
@@ -77,10 +80,26 @@ pub(crate) async fn knowledge_connections(
         .expect("knowledge cancellation poisoned") = Some((id.clone(), cancel));
     let _cancellation = RequestCancellation(id);
     let result = execute_cancellable(lease.client(), &request, cancelled).await?;
+    // Keep the server digest in native code. A missing or changed local
+    // publication must never prevent reading the authorized knowledge topic.
+    let recording = if let Some((job, digest)) = result.recording_source() {
+        let (origin, job, digest) = (lease.origin().to_owned(), job.to_owned(), digest.to_owned());
+        tauri::async_runtime::spawn_blocking(move || {
+            window
+                .state::<crate::jobs::commands::RecordingJobs>()
+                .reviewed_recording(&origin, &job, &digest)
+        })
+        .await
+        .ok()
+        .flatten()
+    } else {
+        None
+    };
     connector
         .with_current_knowledge_connections_lease(&lease, || AuthorizedConnectionsResponse {
             authority_revision: revision,
             response: result,
+            recording,
         })
         .map_err(|_| ConnectionsError::new("identityChanged", false))
 }

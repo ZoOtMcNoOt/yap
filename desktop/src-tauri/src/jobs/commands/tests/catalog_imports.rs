@@ -584,6 +584,22 @@ fn completed_remote_catalog_revalidates_the_immutable_result_before_history_proj
         crate::server_connector::hex_sha256(&serde_json::to_vec(&reviewed).unwrap())
     );
     assert_ne!(archivist_source.result_sha256, expected_result_sha256);
+    let digest = &archivist_source.result_sha256;
+    let origin = &archivist_source.server_base_url;
+    let matched = jobs
+        .reviewed_recording(origin, server_job_id, digest)
+        .unwrap();
+    assert_eq!(matched.recording_id, catalog.sessions[0].recording_id);
+    assert_eq!(matched.session_id, catalog.sessions[0].session_id);
+    assert!(jobs
+        .reviewed_recording(origin, server_job_id, &expected_result_sha256)
+        .is_none());
+    assert!(jobs
+        .reviewed_recording(origin, "another-job", digest)
+        .is_none());
+    assert!(jobs
+        .reviewed_recording("http://127.0.0.1:18766", server_job_id, digest)
+        .is_none());
 
     assert_eq!(
         catalog.sessions[0].output_path,
@@ -807,6 +823,9 @@ fn completed_remote_catalog_revalidates_the_immutable_result_before_history_proj
     assert!(jobs
         .archivist_ingestion_source("job-completed-catalog")
         .is_err());
+    assert!(jobs
+        .reviewed_recording(origin, server_job_id, digest)
+        .is_none());
     let restored_status = rusqlite::Connection::open(&database).unwrap();
     restored_status
         .execute(

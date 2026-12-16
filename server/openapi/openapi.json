@@ -8716,6 +8716,11 @@
               "$ref": "#/components/schemas/KnowledgeConnectionNode"
             }
           },
+          "recordingResultSha256": {
+            "description": "Immutable transcript digest for the authorized owner's reviewed meeting. Omitted for curated documents and topic lists.",
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
           "relationships": {
             "type": "array",
             "maxItems": 16,

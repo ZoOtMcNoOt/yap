@@ -84,6 +84,10 @@ pub(crate) struct KnowledgeConnectionsConnectionLease {
 }
 
 impl KnowledgeConnectionsConnectionLease {
+    pub(crate) fn origin(&self) -> &str {
+        &self.base_url
+    }
+
     pub(crate) fn authority_revision(&self) -> String {
         self.generation.to_string()
     }

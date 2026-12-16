@@ -246,6 +246,23 @@ impl JobLedger {
         updated.try_into()
     }
 
+    pub(crate) fn recording_for_server_job(
+        &self,
+        origin: &str,
+        server_job_id: &str,
+    ) -> Result<Option<String>, JobLedgerError> {
+        let connection = self.lock()?;
+        // A duplicate binding is ambiguous even if one recording still exists.
+        Ok(connection
+            .query_row(
+                "SELECT MIN(job_id) FROM prepared_remote_jobs
+             WHERE server_base_url = ?1 AND server_job_id = ?2 HAVING COUNT(*) = 1",
+                params![origin, server_job_id],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
     pub fn get_prepared_remote_job(
         &self,
         job_id: &str,

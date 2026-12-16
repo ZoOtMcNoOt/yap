@@ -177,5 +177,6 @@ The desktop used an isolated display and a loopback identity fixture.
 The HTTP handler, Archivist runner, compiler and PostgreSQL writes ran
 against a synthetic owned job and test broker admission. Native tests also
 rejected stale and malformed connection revisions. This check covers
-staging only. The path from a published citation back to its original
-recording, deployment sign-in and cross-platform qualification remain open.
+staging only. [Opening the original from a published meeting](../design-refresh/2026-12-02/product-flows.md#open-the-recording-behind-a-reviewed-meeting)
+has separate evidence. Deployment sign-in and cross-platform qualification
+remain open.

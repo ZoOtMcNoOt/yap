@@ -419,7 +419,7 @@ fn valid_product_request_id(value: &str) -> bool {
         })
 }
 
-fn valid_identifier(value: &str) -> bool {
+pub(super) fn valid_identifier(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 128
         && value

@@ -1,3 +1,4 @@
+import type { RecordingLookup } from "@/knowledge-connections";
 import { ConnectionProposalComposer } from "@/components/curator/connection-proposal-composer";
 import { useKnowledgeConnections } from "@/components/knowledge/use-knowledge-connections";
 import { ConnectionsPanel } from "@/components/knowledge/connections-panel";
@@ -40,6 +41,7 @@ export function LibrarianPanel({
   curatorAvailable = false,
   studentAvailable = false,
   onOpenSettings,
+  recordingForMeeting,
   serverSnapshot,
 }: {
   analystAvailable?: boolean;
@@ -49,6 +51,7 @@ export function LibrarianPanel({
   curatorAvailable?: boolean;
   studentAvailable?: boolean;
   onOpenSettings?: () => void;
+  recordingForMeeting?: RecordingLookup;
   serverSnapshot: ServerConnectionSnapshot;
 }) {
   const query = useLibrarianQuery({
@@ -166,6 +169,7 @@ export function LibrarianPanel({
           >
             <ConnectionsPanel
               control={connections}
+              recordingForMeeting={recordingForMeeting}
               sourceReturn={
                 source && canReturn
                   ? {

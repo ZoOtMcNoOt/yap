@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import type { OriginalWordSource } from "@/components/playback/use-original-word-seek";
 import { historyCatalogEntryKey } from "@/history-catalog";
+import type { RecordingLookup } from "@/knowledge-connections";
 import type { TranscriptHistoryEntry } from "@/history-model";
 import { useRegisteredPlayback } from "@/hooks/use-registered-playback";
 import { isRecordingFinished, type RecordingJobView } from "@/lib/recording-job";
@@ -30,7 +31,7 @@ export function useRecordingSelection({
 }: {
   history: TranscriptHistoryEntry[];
   queue: RecordingJobView[];
-  reviewWorkspace?: "home" | "correct";
+  reviewWorkspace?: "home" | "correct" | "knowledge";
   captureTitles: ReadonlyMap<string, string>;
   authorityRevision: string;
 }) {
@@ -38,6 +39,7 @@ export function useRecordingSelection({
   const [selectedHistoryOutput, setSelectedHistoryOutput] = useState<string>();
   const [historyReview, setHistoryReview] = useState<
     { key: string; authorityRevision: string } & (
+      { workspace: "knowledge"; recordingId: string; opener: HTMLButtonElement } |
       { workspace: "home"; searchQuery?: string } | { workspace: "correct"; opener: HTMLButtonElement; focus?: "playback" | OriginalWordSource }
     )
   >();
@@ -63,6 +65,7 @@ export function useRecordingSelection({
     : undefined;
   const reviewEntry = historyReview?.workspace === "correct" ? displayedHistoryEntry : selectedHistoryEntry;
   const sourceChanged = historyReview && (
+    (historyReview.workspace === "knowledge" && historyReview.recordingId !== reviewEntry?.recordingId) ||
     !reviewEntry || historyReview.key !== historyCatalogEntryKey(reviewEntry) || historyReview.authorityRevision !== authorityRevision
   );
   const historyReviewOpen = Boolean(historyReview && reviewEntry && !sourceChanged && historyReview.workspace === reviewWorkspace);
@@ -126,6 +129,21 @@ export function useRecordingSelection({
     setHistoryReview({ workspace: "home", key: historyCatalogEntryKey(entry), authorityRevision, searchQuery });
   }, [authorityRevision]);
 
+  const recordingForMeeting: RecordingLookup = ({ recordingId, sessionId }) => {
+    const matches = history.filter(entry => entry.origin === "remote"
+      && entry.recordingId === recordingId && entry.sessionId === sessionId);
+    if (matches.length !== 1) return;
+    const [entry] = matches;
+    return {
+      name: entry.name,
+      open(opener) {
+        setSelectedId(undefined);
+        setSelectedHistoryOutput(entry.outputPath);
+        setHistoryReview({ workspace: "knowledge", opener, recordingId, key: historyCatalogEntryKey(entry), authorityRevision });
+      },
+    };
+  };
+
   function readOriginalFromCorrection(opener: HTMLButtonElement, focus?: "playback" | OriginalWordSource) {
     if (displayedHistoryEntry) {
       setHistoryReview({ workspace: "correct", opener, focus, key: historyCatalogEntryKey(displayedHistoryEntry), authorityRevision });
@@ -139,11 +157,12 @@ export function useRecordingSelection({
     historyJob,
     historyReviewOpen,
     reviewSearchQuery: historyReview?.workspace === "home" ? historyReview.searchQuery : undefined,
+    recordingForMeeting,
     readOriginalFromCorrection,
     originalPlaybackRequest: historyReviewOpen && historyReview?.workspace === "correct" && historyReview.focus
       ? wordSource ?? (playbackUnavailable ? "unavailable" as const : "requested" as const)
       : undefined,
-    originalReaderOpener: historyReview?.workspace === "correct" ? historyReview.opener : undefined,
+    originalReaderOpener: historyReview && "opener" in historyReview ? historyReview.opener : undefined,
     reviewItem,
     reviewEntry,
     selectHistoryEntry,

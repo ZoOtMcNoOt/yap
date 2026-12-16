@@ -57,10 +57,20 @@ missed or stale events instead of being promoted into a second durable owner.
 
 Knowledge request views use the required native connection revision to separate
 draft ownership from result availability. A different account/server clears
-private state; same-owner offline drafting remains possible. The four native
-submission commands and every Connections read check that revision against their
+private state. The same owner can keep drafting offline. Native submissions,
+including meeting staging, and every Connections read check that revision against their
 captured lease before dispatch, while the existing authenticated transport and
 commit guards remain authoritative. See the [ownership evidence](../evidence/connection-owned-knowledge/2026-10-03-verification.md).
+
+A single owner-reviewed meeting can lead back to its original recording.
+After authorizing the requested generation, the server checks its admission
+and the owner's reviewed capture before returning the original result digest.
+A curated document cannot supply this binding. Native code resolves one job
+at the connected origin, verifies the publication and compares its sorted
+JSON digest. The renderer receives a local recording and session ID only for
+a match. Opening the reader repeats the authorized read and requires that
+same recording in visible History. No audio starts automatically.
+See the [recording handoff](../evidence/design-refresh/2026-12-02/product-flows.md#open-the-recording-behind-a-reviewed-meeting).
 
 Curator connection submission derives two exact excerpts from a completed native
 Librarian query, with both current leases and the shared revision required.

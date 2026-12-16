@@ -70,19 +70,18 @@ export function useKnowledgeConnections(
   async function run(
     request: ConnectionsRequest,
     nextTrail: ConnectionNode[] = [],
-    fromSource = false,
+    origin: "navigation" | "citation" | "recording" = "navigation",
   ) {
     // A source action starts the read in the same click that opens the tab.
     // Keep every response behind the active tab and current native owner.
-    if (!owned || !available || (!active && !fromSource) || running.current) return;
+    if (!owned || !available || (!active && origin !== "citation") || running.current) return;
     const id = crypto.randomUUID();
     const started = epoch.current;
     running.current = { id, epoch: started };
     setPending(true);
     setError("");
-    // Clear the previous neighborhood immediately: its source must never be
-    // mistaken for the topic currently loading or left visible after denial.
-    setGraph(null);
+    // Keep the opener mounted during a recheck of this same meeting.
+    if (origin !== "recording") setGraph(null);
     setSelectedEdge(null);
     lastRequest.current = { request, trail: nextTrail };
     try {
@@ -97,7 +96,7 @@ export function useKnowledgeConnections(
         setTrail([]);
       } else if (receipt.response.kind === "neighborhood") {
         const neighborhood = receipt.response.value;
-        setGraph(neighborhood);
+        setGraph({ ...neighborhood, recording: receipt.recording });
         // A citation gives us an ID and generation. Only the
         // authorized neighborhood supplies its title and node metadata.
         setTrail(
@@ -107,11 +106,12 @@ export function useKnowledgeConnections(
                 (node) => node.conceptId === neighborhood.conceptId,
               ),
         );
+        return receipt.recording;
       }
     } catch (failure) {
       if (started !== epoch.current) return;
       const view = connectionsError(failure);
-      if (view.clear) clear();
+      if (origin === "recording" || view.clear) clear();
       setError(view.message);
     } finally {
       if (running.current?.id === id) {
@@ -120,8 +120,18 @@ export function useKnowledgeConnections(
       }
     }
   }
+  async function confirmRecording() {
+    const expected = graph?.recording;
+    if (!graph || !expected) return false;
+    const verified = await run(
+      { action: "read", conceptId: graph.conceptId, generationSha256: graph.generationSha256 },
+      trail,
+      "recording",
+    );
+    return verified?.recordingId === expected.recordingId && verified.sessionId === expected.sessionId;
+  }
   function openSource(conceptId: string, generationSha256: string) {
-    return run({ action: "read", conceptId, generationSha256 }, [], true);
+    return run({ action: "read", conceptId, generationSha256 }, [], "citation");
   }
   function browse(reset = false) {
     if (reset) {
@@ -182,6 +192,7 @@ export function useKnowledgeConnections(
     error,
     pending,
     checkingAuthority: awaitingAuthority,
+    confirmRecording,
     openSource: available && owned ? openSource : undefined,
     browse,
     explore,
