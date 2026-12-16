@@ -1,7 +1,7 @@
 import { CaretRight } from "@phosphor-icons/react/CaretRight";
 import { FileAudio } from "@phosphor-icons/react/FileAudio";
 import type { LibrarianEvidenceItem } from "@/librarian";
-import type { RecordingLookup } from "@/knowledge-connections";
+import type { ConnectionNode, RecordingLookup, RecordingPassages } from "@/knowledge-connections";
 import { ArrowRight } from "@phosphor-icons/react/ArrowRight";
 import { ArrowUUpLeft } from "@phosphor-icons/react/ArrowUUpLeft";
 import { Graph } from "@phosphor-icons/react/Graph";
@@ -20,6 +20,26 @@ const authorityLabels = {
   derived: "Derived from source",
 };
 
+type SourceReturn = {
+  label: string;
+  restore: () => void;
+  generation: string;
+  citation: LibrarianEvidenceItem;
+  citations: readonly LibrarianEvidenceItem[];
+};
+
+function recordingPassages(root: ConnectionNode, result: SourceReturn): RecordingPassages | undefined {
+  const selected = result.citations.indexOf(result.citation) + 1;
+  // Keep the numbers from the original answer or search, even if another
+  // recording appears between two passages from this one.
+  const items = result.citations.flatMap((item, index) =>
+    item.conceptId === root.conceptId && item.sourceRevision === root.sourceRevision &&
+    item.contentSha256 === root.contentSha256 && item.charEnd - item.charStart === Array.from(item.text).length
+      ? [{ source: index + 1, text: item.text }] : []
+  );
+  if (items.some(item => item.source === selected)) return { selected, items };
+}
+
 export function ConnectionsPanel({
   recordingForMeeting,
   control,
@@ -28,7 +48,7 @@ export function ConnectionsPanel({
 }: {
   recordingForMeeting?: RecordingLookup;
   control: ReturnType<typeof useKnowledgeConnections>;
-  sourceReturn?: { label: string; restore: () => void; generation: string; citation: LibrarianEvidenceItem };
+  sourceReturn?: SourceReturn;
   onReviewProposals?: () => void;
 }) {
   const [view, setView] = useState<"graph" | "list">("graph");
@@ -49,11 +69,9 @@ export function ConnectionsPanel({
   }, [graph]);
   const root = graph?.nodes.find((node) => node.conceptId === graph.conceptId);
   const recording = graph?.recording && recordingForMeeting?.(graph.recording);
-  const citation = sourceReturn?.citation;
-  const passage = recording && citation && root && graph && sourceReturn.generation === graph.generationSha256
-    && citation.conceptId === root.conceptId && citation.sourceRevision === root.sourceRevision
-    && citation.contentSha256 === root.contentSha256 && citation.charEnd - citation.charStart === Array.from(citation.text).length
-    ? citation.text : undefined;
+  const passages = recording && root && sourceReturn && sourceReturn.generation === graph?.generationSha256
+    ? recordingPassages(root, sourceReturn) : undefined;
+  const passage = passages && sourceReturn?.citation.text;
   const selected = control.selected;
   const source = graph?.nodes.find(
     (node) => node.conceptId === selected?.sourceConceptId,
@@ -372,7 +390,7 @@ export function ConnectionsPanel({
                   onClick={async (event) => {
                     if (disabled) return;
                     const opener = event.currentTarget;
-                    if (await control.confirmRecording() && opener.isConnected) recording.open(opener, passage);
+                    if (await control.confirmRecording() && opener.isConnected) recording.open(opener, passages);
                   }}
                 >
                   Open original recording <ArrowRight />

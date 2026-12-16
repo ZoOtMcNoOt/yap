@@ -1,3 +1,4 @@
+import type { RecordingPassages } from "@/knowledge-connections";
 import { Quotes } from "@phosphor-icons/react/Quotes";
 import { MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
@@ -18,7 +19,7 @@ function MatchArrow({ down = false }: { down?: boolean }) {
 }
 
 export type TranscriptFindPlace = { text: string; draft?: string; libraryQuery?: string; occurrence: number };
-export type TranscriptFindVisit = { citedPassage?: string; initial?: TranscriptFindPlace; current: RefObject<TranscriptFindPlace | undefined> };
+export type TranscriptFindVisit = { citedPassages?: RecordingPassages; initial?: TranscriptFindPlace; current: RefObject<TranscriptFindPlace | undefined> };
 
 // Citation offsets belong to the formatted knowledge document. Only a unique
 // verbatim excerpt locates the passage in the plain recording transcript.
@@ -45,7 +46,10 @@ export function TranscriptReading({ children, findVisit, isMac, searchQuery, sin
   const [draft, setDraft] = useState<string | undefined>(initial?.draft);
   const libraryQuery = initial?.libraryQuery ?? searchQuery;
   const query = draft ?? libraryQuery ?? "";
-  const citation = useMemo(() => locateCitation(text, findVisit?.citedPassage), [text, findVisit?.citedPassage]);
+  const passages = findVisit?.citedPassages;
+  const [source, setSource] = useState(passages?.selected);
+  const excerpt = passages?.items.find(item => item.source === source)?.text;
+  const citation = useMemo(() => locateCitation(text, excerpt), [text, excerpt]);
   const citedMatch = draft === undefined ? citation?.range : undefined;
   const matches = useMemo(
     () => indexTranscriptMatches(text, normalizeHistorySearchText(query.trim())),
@@ -144,22 +148,31 @@ export function TranscriptReading({ children, findVisit, isMac, searchQuery, sin
             value={draft ?? (match ? query : "")}
           />
         </label>
-        {citation?.range && (
-          <Button
-            aria-pressed={Boolean(citedMatch && !showTurns)}
-            className="shrink-0"
-            size="xs"
-            type="button"
-            variant={citedMatch && !showTurns ? "default" : "outline"}
-            onClick={() => {
-              setDraft(undefined);
-              setIndex(0);
-              setSpeakerView(undefined);
-              if (citedMatch && !showTurns) activeMark.current?.scrollIntoView({ block: "start" });
-            }}
-          >
-            <Quotes aria-hidden="true" /> Cited passage
-          </Button>
+        {passages && (passages.items.length > 1 || citation?.range) && (
+          <div role="group" aria-label="Cited passages in this recording" className="flex flex-wrap gap-1">
+            {passages.items.map(item => {
+              const active = source === item.source && draft === undefined && !showTurns;
+              return (
+                <Button
+                  key={item.source}
+                  aria-pressed={active}
+                  size="xs"
+                  type="button"
+                  variant={active ? "default" : "outline"}
+                  onClick={() => {
+                    setSource(item.source);
+                    setDraft(undefined);
+                    setIndex(0);
+                    setSpeakerView(undefined);
+                    if (active) activeMark.current?.scrollIntoView({ block: "start" });
+                  }}
+                >
+                  <Quotes aria-hidden="true" />
+                  {passages.items.length === 1 ? "Cited passage" : `Source ${item.source}`}
+                </Button>
+              );
+            })}
+          </div>
         )}
         {citation?.notice && draft === undefined && (
           <span className="px-2 text-muted-foreground" role="status">{citation.notice}</span>

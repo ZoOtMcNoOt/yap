@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import type { OriginalWordSource } from "@/components/playback/use-original-word-seek";
 import { historyCatalogEntryKey } from "@/history-catalog";
-import type { RecordingLookup } from "@/knowledge-connections";
+import type { RecordingLookup, RecordingPassages } from "@/knowledge-connections";
 import type { TranscriptHistoryEntry } from "@/history-model";
 import { useRegisteredPlayback } from "@/hooks/use-registered-playback";
 import { isRecordingFinished, type RecordingJobView } from "@/lib/recording-job";
@@ -39,7 +39,7 @@ export function useRecordingSelection({
   const [selectedHistoryOutput, setSelectedHistoryOutput] = useState<string>();
   const [historyReview, setHistoryReview] = useState<
     { key: string; authorityRevision: string } & (
-      { workspace: "knowledge"; recordingId: string; citedPassage?: string; opener: HTMLButtonElement } |
+      { workspace: "knowledge"; recordingId: string; citedPassages?: RecordingPassages; opener: HTMLButtonElement } |
       { workspace: "home"; searchQuery?: string } | { workspace: "correct"; opener: HTMLButtonElement; focus?: "playback" | OriginalWordSource }
     )
   >();
@@ -136,10 +136,10 @@ export function useRecordingSelection({
     const [entry] = matches;
     return {
       name: entry.name,
-      open(opener, citedPassage) {
+      open(opener, citedPassages) {
         setSelectedId(undefined);
         setSelectedHistoryOutput(entry.outputPath);
-        setHistoryReview({ workspace: "knowledge", opener, recordingId, citedPassage, key: historyCatalogEntryKey(entry), authorityRevision });
+        setHistoryReview({ workspace: "knowledge", opener, recordingId, citedPassages, key: historyCatalogEntryKey(entry), authorityRevision });
       },
     };
   };
@@ -156,7 +156,7 @@ export function useRecordingSelection({
     displayedHistoryEntry,
     historyJob,
     historyReviewOpen,
-    citedPassage: historyReviewOpen && historyReview?.workspace === "knowledge" ? historyReview.citedPassage : undefined,
+    citedPassages: historyReviewOpen && historyReview?.workspace === "knowledge" ? historyReview.citedPassages : undefined,
     reviewSearchQuery: historyReview?.workspace === "home" ? historyReview.searchQuery : undefined,
     recordingForMeeting,
     readOriginalFromCorrection,

@@ -3,11 +3,13 @@ import { installRecordingJourneyBridge } from "./recording-journey-bridge";
 
 const quote = "We agreed to publish the reviewed interview on Friday. 🎧";
 
-type Outcome = "match" | "hidden" | "changed" | "revoked" | "citation" | "mismatch" | "search" | "revised" | "stale" | "partial";
+const later = "The editor will send the final audio. 🎙️";
+
+type Outcome = "match" | "hidden" | "changed" | "revoked" | "citation" | "mismatch" | "search" | "revised" | "stale" | "partial" | "compare" | "compare-search";
 
 async function openKnowledge(page: Page, outcome: Outcome, transcript?: string) {
   await installRecordingJourneyBridge(page, "complete", "interview.mp3", transcript);
-  await page.addInitScript(({ outcome, text }) => {
+  await page.addInitScript(({ outcome, text, later }) => {
     const host = window as unknown as {
       __TAURI_INTERNALS__: { invoke(command: string, args?: unknown): Promise<unknown> };
       reads: number;
@@ -37,11 +39,18 @@ async function openKnowledge(page: Page, outcome: Outcome, transcript?: string) 
         conceptId: node.conceptId, contentSha256: outcome === "stale" ? "c".repeat(64) : node.contentSha256,
         sourceRevision: node.sourceRevision, charStart: 14, charEnd: 14 + Array.from(text).length, text,
       };
+      const citations = outcome === "compare" || outcome === "compare-search" ? [
+        citation,
+        outcome === "compare"
+          ? { ...citation, conceptId: "meetings/another" }
+          : { ...citation, sourceRevision: "d".repeat(64) },
+        { ...citation, charStart: 7000, charEnd: 7000 + Array.from(later).length, text: later },
+      ] : [citation];
       if (command === "start_librarian_query") {
         host.searches.push((args as { searchText: string }).searchText);
         return {
           schemaVersion: 1, requestId: "search-1", status: "complete",
-          evidencePack: { ...page, operation: "search", evidenceSha256: "e".repeat(64), outputBudgetExhausted: outcome === "partial", items: [citation] },
+          evidencePack: { ...page, operation: "search", evidenceSha256: "e".repeat(64), outputBudgetExhausted: outcome === "partial", items: citations },
         };
       }
       if (command === "start_analyst_answer") {
@@ -53,7 +62,7 @@ async function openKnowledge(page: Page, outcome: Outcome, transcript?: string) 
           citedAnswer: {
             schemaVersion: 1, answer: text, generationSha256: page.generationSha256,
             answerSha256: "b".repeat(64), citationSha256: "c".repeat(64), evidenceSha256: "e".repeat(64),
-            citations: [citation],
+            citations,
           },
         };
       }
@@ -75,7 +84,7 @@ async function openKnowledge(page: Page, outcome: Outcome, transcript?: string) 
         response: { kind: "neighborhood", value: { ...page, nodes: [current], conceptId: node.conceptId, relationships: [] } },
       };
     };
-  }, { outcome, text: quote });
+  }, { outcome, text: quote, later });
   await page.goto("/");
   await page.getByRole("button", { name: "Knowledge", exact: true }).click();
 }
@@ -253,4 +262,64 @@ test("a pending search cannot be resubmitted from Ask or move focus back from th
   await expect(question).toBeFocused();
   await expect(question).toHaveValue("Follow up");
   await expect(ask).toHaveAttribute("aria-selected", "true");
+});
+
+for (const origin of ["compare", "compare-search"] as const) {
+  test(`compare cited passages in one recording from ${origin === "compare" ? "Ask" : "Search"}`, async ({ page }) => {
+    await page.setViewportSize({ width: origin === "compare" ? 640 : 360, height: 480 });
+    const text = [quote, "Some background from the interview. ".repeat(200), later].join("\n");
+    await openKnowledge(page, origin, text);
+    if (origin === "compare") {
+      await page.getByRole("tab", { name: "Ask a question" }).click();
+      await page.getByRole("textbox", { name: "What do you want to know?" }).fill("interview");
+      await page.getByRole("button", { name: "Ask Analyst" }).click();
+    } else {
+      await page.getByRole("textbox", { name: "What reviewed information are you looking for?" }).fill("interview");
+      await page.getByRole("button", { name: "Search knowledge" }).click();
+    }
+    const source = page.getByRole("button", { name: "Explore connections for Source 3" });
+    await source.click();
+    const open = page.getByRole("button", { name: "Open original recording" });
+    await open.press("Enter");
+    const reader = page.getByRole("dialog");
+    const first = reader.getByRole("button", { name: "Source 1", exact: true });
+    const third = reader.getByRole("button", { name: "Source 3", exact: true });
+    const mark = reader.locator("mark");
+    await expect(mark).toHaveText(later);
+    await expect(third).toHaveAttribute("aria-pressed", "true");
+    await expect(reader.getByRole("button", { name: "Source 2" })).toHaveCount(0);
+    await first.press("Enter");
+    await expect(mark).toHaveText(quote);
+    await expect(mark).toBeInViewport();
+    await expect(first).toBeFocused();
+    await page.keyboard.press("Control+f");
+    await page.keyboard.type("background");
+    await expect(mark).toHaveText("background");
+    await expect(first).toHaveAttribute("aria-pressed", "false");
+    await third.click();
+    await expect(mark).toHaveText(later);
+    await expect(mark).toBeInViewport();
+    await expect(reader.getByRole("region", { name: "Transcript text" })).toHaveText(text);
+    await expect(third).toBeInViewport();
+    expect(await page.evaluate(() => (window as unknown as { reads: number }).reads)).toBe(2);
+    await page.keyboard.press("Escape");
+    await expect(open).toBeFocused();
+    await page.getByRole("button", { name: origin === "compare" ? "Back to answer" : "Back to search results" }).click();
+    await expect(source).toBeFocused();
+  });
+}
+
+test("a repeated passage in a multi-source recording never selects an arbitrary occurrence", async ({ page }) => {
+  await openKnowledge(page, "compare-search", [quote, later, later].join("\n"));
+  await page.getByRole("textbox", { name: "What reviewed information are you looking for?" }).fill("interview");
+  await page.getByRole("button", { name: "Search knowledge" }).click();
+  await page.getByRole("button", { name: "Explore connections for Source 1" }).click();
+  await page.getByRole("button", { name: "Open original recording" }).click();
+  const reader = page.getByRole("dialog");
+  await expect(reader.locator("mark")).toHaveText(quote);
+  await reader.getByRole("button", { name: "Source 3" }).click();
+  await expect(reader).toContainText("This passage appears more than once.");
+  await expect(reader.locator("mark")).toHaveCount(0);
+  await reader.getByRole("button", { name: "Source 1" }).click();
+  await expect(reader.locator("mark")).toHaveText(quote);
 });

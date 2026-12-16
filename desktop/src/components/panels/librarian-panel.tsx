@@ -86,6 +86,7 @@ export function LibrarianPanel({
     task: SourceTask;
     generation: string;
     citation: LibrarianEvidenceItem;
+    citations: readonly LibrarianEvidenceItem[];
     trigger: HTMLButtonElement;
   }>();
   const canReturn = task === "connections" && connectionsAvailable &&
@@ -98,12 +99,13 @@ export function LibrarianPanel({
     const generation = origin === "ask"
       ? analyst.answer?.generationSha256
       : query.evidence?.generationSha256;
+    const citations = origin === "ask" ? analyst.answer?.citations : query.evidence?.items;
     const open = connections.openSource;
-    if (!generation || !open) return;
+    if (!generation || !citations || !open) return;
     return {
       pending: connections.pending,
       open(citation, trigger) {
-        setSource({ task: origin, trigger, generation, citation });
+        setSource({ task: origin, trigger, generation, citation, citations });
         setTask("connections");
         void open(citation.conceptId, generation);
       },
@@ -192,6 +194,7 @@ export function LibrarianPanel({
                 source && canReturn
                   ? {
                       citation: source.citation,
+                      citations: source.citations,
                       generation: source.generation,
                       label: source.task === "ask" ? "Back to answer" : "Back to search results",
                       restore() {
