@@ -127,6 +127,10 @@ re-verifies artifacts at load, preflights the input device, creates bounded
 capture/worker paths, records exact loss evidence, streams to one in-process
 Nemotron recognizer, and atomically finalizes recoverable audio/transcript
 artifacts. A failed worker cannot manufacture a complete capture.
+The [recognition worker](../evidence/offline-dictation/recognition-sessions.md)
+keeps the engine warm between dictations. Each dictation owns its pending
+audio, timing and finalized segments. A stop consumes only the matching
+dictation, and each language change flushes the previous audio tail.
 
 Shortcut enrollment is a deliberate native interaction. One runtime owner
 normalizes physical input, dispatches through 16-event and 4-action queues on
