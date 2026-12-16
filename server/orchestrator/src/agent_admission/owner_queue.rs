@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 
 use crate::agent_work::{AgentWorkRequest, WorkOwner};
 
@@ -20,12 +20,12 @@ impl OwnerFairQueue {
 
     pub(super) fn pop_dispatchable(
         &mut self,
-        active_owners: &HashSet<WorkOwner>,
+        is_busy: impl Fn(&WorkOwner) -> bool,
     ) -> Option<String> {
         let attempts = self.owners.len();
         for _ in 0..attempts {
             let owner = self.owners.pop_front()?;
-            if active_owners.contains(&owner) {
+            if is_busy(&owner) {
                 self.owners.push_back(owner);
                 continue;
             }

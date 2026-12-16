@@ -1,4 +1,3 @@
-use std::collections::HashSet;
 use std::time::Duration;
 
 use super::priority::priority_schedule;
@@ -6,10 +5,41 @@ use super::{
     ActiveWork, AdmissionEvent, AdmissionLease, AgentAdmissionScheduler, CancellationReason,
     TerminalOutcome,
 };
-use crate::agent_work::{AgentWorkRequest, ExecutionRoute, SchedulingClass, WorkOwner};
+use crate::agent_work::{AgentWorkRequest, ExecutionRoute, SchedulingClass};
 
 impl AgentAdmissionScheduler {
-    pub(super) fn expire(&mut self, observed_at: Duration) -> Vec<AdmissionEvent> {
+    pub fn dispatch(&mut self, observed_at: Duration) -> Vec<AdmissionEvent> {
+        let mut events = self.deferred_events.drain(..).collect::<Vec<_>>();
+        events.extend(self.expire(observed_at));
+        if self.pending.is_empty() {
+            return events;
+        }
+        for route in [
+            ExecutionRoute::ServerIo,
+            ExecutionRoute::RapidAutomation,
+            ExecutionRoute::ComplexOrchestration,
+        ] {
+            self.dispatch_non_idle(route, observed_at, &mut events);
+        }
+        if self.non_idle_work_is_absent() {
+            self.dispatch_idle(observed_at, &mut events);
+        }
+        events
+    }
+
+    fn active_capacity(&self, route: ExecutionRoute) -> usize {
+        match route {
+            ExecutionRoute::ServerIo => 1,
+            ExecutionRoute::RapidAutomation | ExecutionRoute::ComplexOrchestration => {
+                self.expected_routes
+                    .get(&route)
+                    .expect("both model routes are initialized")
+                    .active_capacity
+            }
+        }
+    }
+
+    fn expire(&mut self, observed_at: Duration) -> Vec<AdmissionEvent> {
         let expired_pending = self
             .pending
             .values()
@@ -38,7 +68,7 @@ impl AgentAdmissionScheduler {
         events
     }
 
-    pub(super) fn dispatch_non_idle(
+    fn dispatch_non_idle(
         &mut self,
         route: ExecutionRoute,
         observed_at: Duration,
@@ -52,21 +82,11 @@ impl AgentAdmissionScheduler {
         }
     }
 
-    pub(super) fn dispatch_idle(
-        &mut self,
-        observed_at: Duration,
-        events: &mut Vec<AdmissionEvent>,
-    ) {
+    fn dispatch_idle(&mut self, observed_at: Duration, events: &mut Vec<AdmissionEvent>) {
         let route = ExecutionRoute::ComplexOrchestration;
-        while self.non_idle_work_is_absent()
-            && self.active_on_route(route) < self.active_capacity(route)
-        {
-            let active_owners = self.active_owners();
-            let request_id = self
-                .queues
-                .get_mut(&(route, SchedulingClass::IdleOnly))
-                .and_then(|queue| queue.pop_dispatchable(&active_owners));
-            let Some(request_id) = request_id else {
+        // The caller checked global idleness. Adding idle work preserves it.
+        while self.active_on_route(route) < self.active_capacity(route) {
+            let Some(request_id) = self.pop_eligible(route, SchedulingClass::IdleOnly) else {
                 return;
             };
             self.admit_or_reject(request_id, observed_at, events);
@@ -119,19 +139,21 @@ impl AgentAdmissionScheduler {
     fn pop_weighted(&mut self, route: ExecutionRoute) -> Option<String> {
         let schedule = priority_schedule(route);
         let cursor = self.priority_cursors.get(&route).copied().unwrap_or(0);
-        let active_owners = self.active_owners();
+        let mut last_miss = None;
         for offset in 0..schedule.len() {
             let index = (cursor + offset) % schedule.len();
             let class = schedule[index];
-            let request_id = self
-                .queues
-                .get_mut(&(route, class))
-                .and_then(|queue| queue.pop_dispatchable(&active_owners));
-            if let Some(request_id) = request_id {
+            // A miss rotates every blocked owner back to its original position.
+            // Repeated slots only affect the cursor when a request is admitted.
+            if last_miss == Some(class) {
+                continue;
+            }
+            if let Some(request_id) = self.pop_eligible(route, class) {
                 self.priority_cursors
                     .insert(route, (index + 1) % schedule.len());
                 return Some(request_id);
             }
+            last_miss = Some(class);
         }
         None
     }
@@ -185,14 +207,18 @@ impl AgentAdmissionScheduler {
             .count()
     }
 
-    fn active_owners(&self) -> HashSet<WorkOwner> {
-        self.active
-            .values()
-            .map(|active| active.lease.request.owner().clone())
-            .collect()
+    fn pop_eligible(&mut self, route: ExecutionRoute, class: SchedulingClass) -> Option<String> {
+        // At most 1 + 4 + 8 leases. Borrow the authoritative set, including
+        // cancellations awaiting acknowledgement, without copying owner IDs.
+        let queue = self.queues.get_mut(&(route, class))?;
+        queue.pop_dispatchable(|owner| {
+            self.active
+                .values()
+                .any(|work| work.lease.request.owner() == owner)
+        })
     }
 
-    pub(super) fn non_idle_work_is_absent(&self) -> bool {
+    fn non_idle_work_is_absent(&self) -> bool {
         self.pending
             .values()
             .all(|pending| pending.request.scheduling_class() == SchedulingClass::IdleOnly)

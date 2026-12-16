@@ -286,3 +286,63 @@ fn auditor_is_admitted_only_when_every_non_idle_work_item_is_absent() {
     let second = admitted_ids(scheduler.dispatch(Duration::from_millis(1)));
     assert_eq!(second, vec![auditor.request_id().to_owned()]);
 }
+
+#[test]
+fn first_dispatch_matches_a_two_owner_model_across_four_roles() {
+    // With two owners only server I/O can run out of slots. The first dispatch
+    // uses one class per non-idle route. A stable role sort gives the expected order.
+    let roles = [
+        AgentRole::Archivist,
+        AgentRole::Scribe,
+        AgentRole::Analyst,
+        AgentRole::Auditor,
+    ];
+    let owners = ["alice", "bob"];
+    let choices = roles.len() * owners.len();
+    for code in 0..choices.pow(4) {
+        let mut scheduler = ready_scheduler();
+        let mut requests = Vec::new();
+        let mut digits = code;
+        for index in 0..4 {
+            let choice = digits % choices;
+            digits /= choices;
+            let rank = choice % roles.len();
+            let owner = owners[choice / roles.len()];
+            let request = work(index, owner, roles[rank], Duration::from_secs(60));
+            assert_eq!(
+                scheduler.submit(request, Duration::ZERO),
+                AdmissionDecision::Queued
+            );
+            requests.push((rank, owner, index));
+        }
+
+        requests.sort_by_key(|&(rank, _, _)| rank);
+        let idle_only = requests
+            .iter()
+            .all(|&(rank, _, _)| roles[rank] == AgentRole::Auditor);
+        let mut selected = Vec::new();
+        let mut busy = Vec::new();
+        let mut io_taken = false;
+        for &(rank, owner, index) in &requests {
+            let role = roles[rank];
+            if busy.contains(&owner)
+                || (role == AgentRole::Archivist && io_taken)
+                || (role == AgentRole::Auditor && !idle_only)
+            {
+                continue;
+            }
+            io_taken |= role == AgentRole::Archivist;
+            selected.push(request_id(index));
+            busy.push(owner);
+        }
+        assert_eq!(
+            admitted_ids(scheduler.dispatch(Duration::ZERO)),
+            selected,
+            "{requests:?}"
+        );
+        assert!(
+            scheduler.dispatch(Duration::ZERO).is_empty(),
+            "{requests:?}"
+        );
+    }
+}

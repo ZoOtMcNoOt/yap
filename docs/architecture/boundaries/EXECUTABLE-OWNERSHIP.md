@@ -892,6 +892,13 @@ evidence.
   deadlines, terminal retention, and token-bound completion/cancellation.
   Python supplies an already-authenticated tenant/subject and later owns the
   authorized workflow; it does not own scheduling or provider readiness.
+- **Dispatch invariant.** `agent_admission/dispatch.rs` tests owner eligibility
+  against at most 13 active leases, including those awaiting cancellation
+  acknowledgement. A failed owner scan makes one complete rotation and leaves
+  the queue unchanged. Consecutive slots for that class can be skipped until
+  the next successful dispatch. Only success advances the priority cursor.
+  [Dispatch checks and measurements](../../evidence/agent-admission-profile-capacity/VERIFICATION.md#dispatch-polling)
+  cover the scheduler in isolation.
 - **State:** bounded in-memory pending, active, and terminal lease state. The
   broker deliberately does not auto-restart after losing that state. Its
   systemd unit creates a 0700 runtime directory and 0600 Unix socket, never

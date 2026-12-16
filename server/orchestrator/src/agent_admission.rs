@@ -205,34 +205,6 @@ impl AgentAdmissionScheduler {
         AdmissionDecision::Queued
     }
 
-    pub fn dispatch(&mut self, observed_at: Duration) -> Vec<AdmissionEvent> {
-        let mut events = self.deferred_events.drain(..).collect::<Vec<_>>();
-        events.extend(self.expire(observed_at));
-        for route in [
-            ExecutionRoute::ServerIo,
-            ExecutionRoute::RapidAutomation,
-            ExecutionRoute::ComplexOrchestration,
-        ] {
-            self.dispatch_non_idle(route, observed_at, &mut events);
-        }
-        if self.non_idle_work_is_absent() {
-            self.dispatch_idle(observed_at, &mut events);
-        }
-        events
-    }
-
-    pub(super) fn active_capacity(&self, route: ExecutionRoute) -> usize {
-        match route {
-            ExecutionRoute::ServerIo => 1,
-            ExecutionRoute::RapidAutomation | ExecutionRoute::ComplexOrchestration => {
-                self.expected_routes
-                    .get(&route)
-                    .expect("both model routes are initialized")
-                    .active_capacity
-            }
-        }
-    }
-
     pub fn cancel(&mut self, request_id: &str, token: &str) -> CancellationDecision {
         if let Some(pending) = self.pending.get(request_id) {
             if pending.request.cancellation_token() != token {
