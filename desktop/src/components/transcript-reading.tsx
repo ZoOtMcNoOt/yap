@@ -1,3 +1,4 @@
+import { Quotes } from "@phosphor-icons/react/Quotes";
 import { MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 
@@ -17,7 +18,17 @@ function MatchArrow({ down = false }: { down?: boolean }) {
 }
 
 export type TranscriptFindPlace = { text: string; draft?: string; libraryQuery?: string; occurrence: number };
-export type TranscriptFindVisit = { initial?: TranscriptFindPlace; current: RefObject<TranscriptFindPlace | undefined> };
+export type TranscriptFindVisit = { citedPassage?: string; initial?: TranscriptFindPlace; current: RefObject<TranscriptFindPlace | undefined> };
+
+// Citation offsets belong to the formatted knowledge document. Only a unique
+// verbatim excerpt locates the passage in the plain recording transcript.
+function locateCitation(text: string, passage?: string) {
+  if (!passage) return;
+  const start = text.indexOf(passage);
+  if (start < 0) return { notice: "No exact match for this passage." };
+  if (text.indexOf(passage, start + 1) >= 0) return { notice: "This passage appears more than once." };
+  return { range: { start, end: start + passage.length } };
+}
 
 export function TranscriptReading({ children, findVisit, isMac, searchQuery, singleSpeaker, speakerTurns, onShowSpeakerPage, onSeekOriginal, text }: {
   children?: (match?: SpeakerTurnMatch) => ReactNode;
@@ -34,6 +45,8 @@ export function TranscriptReading({ children, findVisit, isMac, searchQuery, sin
   const [draft, setDraft] = useState<string | undefined>(initial?.draft);
   const libraryQuery = initial?.libraryQuery ?? searchQuery;
   const query = draft ?? libraryQuery ?? "";
+  const citation = useMemo(() => locateCitation(text, findVisit?.citedPassage), [text, findVisit?.citedPassage]);
+  const citedMatch = draft === undefined ? citation?.range : undefined;
   const matches = useMemo(
     () => indexTranscriptMatches(text, normalizeHistorySearchText(query.trim())),
     [query, text],
@@ -41,7 +54,8 @@ export function TranscriptReading({ children, findVisit, isMac, searchQuery, sin
   const [index, setIndex] = useState(initial?.occurrence ?? 0);
   const [speakerView, setSpeakerView] = useState<{ text: string; query: string; match?: SpeakerTurnMatch }>();
   const activeIndex = Math.min(index, matches.count - 1);
-  const match = useMemo(() => matches.at(activeIndex), [matches, activeIndex]);
+  const searchMatch = useMemo(() => matches.at(activeIndex), [matches, activeIndex]);
+  const match = citedMatch ?? searchMatch;
   const finding = Boolean(match || draft?.trim());
   const activeSpeakerView = speakerView?.text === text && speakerView.query === query ? speakerView : undefined;
   const showTurns = Boolean(children && (!finding || activeSpeakerView));
@@ -82,8 +96,8 @@ export function TranscriptReading({ children, findVisit, isMac, searchQuery, sin
       (section ?? turns.current)?.scrollIntoView({ block: "start" });
       // A long speaker turn can put the matching words below its heading.
       section?.querySelector("mark")?.scrollIntoView({ block: "nearest" });
-    } else activeMark.current?.scrollIntoView({ block: "center" });
-  }, [match, showTurns]);
+    } else activeMark.current?.scrollIntoView({ block: citedMatch ? "start" : "center" });
+  }, [citedMatch, match, showTurns]);
 
   function updateQuery(value: string) {
     setDraft(value);
@@ -130,6 +144,26 @@ export function TranscriptReading({ children, findVisit, isMac, searchQuery, sin
             value={draft ?? (match ? query : "")}
           />
         </label>
+        {citation?.range && (
+          <Button
+            aria-pressed={Boolean(citedMatch && !showTurns)}
+            className="shrink-0"
+            size="xs"
+            type="button"
+            variant={citedMatch && !showTurns ? "default" : "outline"}
+            onClick={() => {
+              setDraft(undefined);
+              setIndex(0);
+              setSpeakerView(undefined);
+              if (citedMatch && !showTurns) activeMark.current?.scrollIntoView({ block: "start" });
+            }}
+          >
+            <Quotes aria-hidden="true" /> Cited passage
+          </Button>
+        )}
+        {citation?.notice && draft === undefined && (
+          <span className="px-2 text-muted-foreground" role="status">{citation.notice}</span>
+        )}
         {match && onSeekOriginal && (
           <Button key={match.start} className="shrink-0" size="xs" type="button" variant="secondary"
             onClick={event => void onSeekOriginal(match.start, event.currentTarget)}>
@@ -149,7 +183,7 @@ export function TranscriptReading({ children, findVisit, isMac, searchQuery, sin
             {showTurns ? "Back to match" : "Speaker turns"}
             </Button>
           )}
-          {finding && !showTurns && (
+          {finding && !showTurns && !citedMatch && (
             <>
               <span className="shrink-0 border-l px-2 tabular-nums text-muted-foreground" role="status">
                 {match ? <><span className="sr-only">Match </span>{activeIndex + 1} of {matches.count}</> : "No matches"}
@@ -195,7 +229,10 @@ export function TranscriptReading({ children, findVisit, isMac, searchQuery, sin
           {match ? (
             <>
               {text.slice(0, match.start)}
-              <mark className="passage-match passage-match-current" ref={activeMark}>{text.slice(match.start, match.end)}</mark>
+              <mark
+                className={`passage-match passage-match-current${citedMatch ? " scroll-mt-24" : ""}`}
+                ref={activeMark}
+              >{text.slice(match.start, match.end)}</mark>
               {text.slice(match.end)}
             </>
           ) : text}

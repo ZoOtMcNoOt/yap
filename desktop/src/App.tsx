@@ -138,6 +138,7 @@ export default function App() {
     displayedHistoryEntry,
     historyJob,
     historyReviewOpen,
+    citedPassage,
     reviewSearchQuery,
     selectHistoryEntry,
     selectQueueItem,
@@ -586,7 +587,7 @@ export default function App() {
         historyReviewOpen={historyReviewOpen}
         originalReaderOpener={originalReaderOpener}
         originalPlaybackRequest={originalPlaybackRequest}
-        findVisit={{ current: activeFindPlace, initial: sameCorrection ? correctionPassage.current?.place : undefined }}
+        findVisit={{ citedPassage, current: activeFindPlace, initial: sameCorrection ? correctionPassage.current?.place : undefined }}
         onReviewCorrections={showHistory && historyReviewOpen ? () => {
           rememberCorrectionPassage();
           focusCorrectionsOnMount.current = true;

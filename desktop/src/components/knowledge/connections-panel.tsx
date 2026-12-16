@@ -1,5 +1,6 @@
 import { CaretRight } from "@phosphor-icons/react/CaretRight";
 import { FileAudio } from "@phosphor-icons/react/FileAudio";
+import type { LibrarianEvidenceItem } from "@/librarian";
 import type { RecordingLookup } from "@/knowledge-connections";
 import { ArrowRight } from "@phosphor-icons/react/ArrowRight";
 import { ArrowUUpLeft } from "@phosphor-icons/react/ArrowUUpLeft";
@@ -27,13 +28,14 @@ export function ConnectionsPanel({
 }: {
   recordingForMeeting?: RecordingLookup;
   control: ReturnType<typeof useKnowledgeConnections>;
-  sourceReturn?: { label: string; restore: () => void };
+  sourceReturn?: { label: string; restore: () => void; generation: string; citation: LibrarianEvidenceItem };
   onReviewProposals?: () => void;
 }) {
   const [view, setView] = useState<"graph" | "list">("graph");
   const [copyNotice, setCopyNotice] = useState("");
   const detailsHeading = useRef<HTMLHeadingElement>(null);
   const graph = control.graph;
+  const preview = useRef<HTMLQuoteElement>(null);
   const topicHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (!graph) return;
@@ -42,10 +44,16 @@ export function ConnectionsPanel({
     const focused = document.activeElement;
     if (focused === document.body || !focused?.getClientRects().length) {
       topicHeading.current?.focus();
+      preview.current?.scrollIntoView({ block: "nearest" });
     }
   }, [graph]);
   const root = graph?.nodes.find((node) => node.conceptId === graph.conceptId);
   const recording = graph?.recording && recordingForMeeting?.(graph.recording);
+  const citation = sourceReturn?.citation;
+  const passage = recording && citation && root && graph && sourceReturn.generation === graph.generationSha256
+    && citation.conceptId === root.conceptId && citation.sourceRevision === root.sourceRevision
+    && citation.contentSha256 === root.contentSha256 && citation.charEnd - citation.charStart === Array.from(citation.text).length
+    ? citation.text : undefined;
   const selected = control.selected;
   const source = graph?.nodes.find(
     (node) => node.conceptId === selected?.sourceConceptId,
@@ -364,12 +372,20 @@ export function ConnectionsPanel({
                   onClick={async (event) => {
                     if (disabled) return;
                     const opener = event.currentTarget;
-                    if (await control.confirmRecording() && opener.isConnected) recording.open(opener);
+                    if (await control.confirmRecording() && opener.isConnected) recording.open(opener, passage);
                   }}
                 >
                   Open original recording <ArrowRight />
                 </Button>
               </div>
+              {passage && (
+                <blockquote
+                  ref={preview}
+                  className="line-clamp-3 scroll-mb-4 whitespace-pre-wrap wrap-anywhere border-l-2 border-primary/50 pl-3 text-sm leading-6"
+                >
+                  {passage}
+                </blockquote>
+              )}
               <div className="grid min-w-0 gap-1 border-t pt-3">
                 <p className="break-all text-sm">{root.sourcePath}</p>
                 <SourceDetails source={root} />

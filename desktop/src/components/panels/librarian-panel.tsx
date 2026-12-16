@@ -68,6 +68,8 @@ export function LibrarianPanel({
   });
   const [source, setSource] = useState<{
     task: SourceTask;
+    generation: string;
+    citation: LibrarianEvidenceItem;
     trigger: HTMLButtonElement;
   }>();
   const canReturn = task === "connections" && connectionsAvailable &&
@@ -84,10 +86,10 @@ export function LibrarianPanel({
     if (!generation || !open) return;
     return {
       pending: connections.pending,
-      open(conceptId, trigger) {
-        setSource({ task: origin, trigger });
+      open(citation, trigger) {
+        setSource({ task: origin, trigger, generation, citation });
         setTask("connections");
-        void open(conceptId, generation);
+        void open(citation.conceptId, generation);
       },
     };
   }
@@ -173,6 +175,8 @@ export function LibrarianPanel({
               sourceReturn={
                 source && canReturn
                   ? {
+                      citation: source.citation,
+                      generation: source.generation,
                       label: source.task === "ask" ? "Back to answer" : "Back to search results",
                       restore() {
                         setTask(source.task);
