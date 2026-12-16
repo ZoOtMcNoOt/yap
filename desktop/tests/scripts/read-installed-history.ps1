@@ -642,6 +642,23 @@ function Test-TimedOriginal([string]$FixtureDirectory, [switch]$Flac) {
   Write-Host "Verified saved turns and no playback grant after the first choice. The exact original $name opened paused, and keyboard seek reached $position."
 }
 
+function Test-RevisionVisible([int]$Expected) {
+  $selector = Find-Control "Accepted revision" ([Windows.Automation.ControlType]::ComboBox)
+  $saved = Find-Control "Saved accepted revision $Expected" ([Windows.Automation.ControlType]::Text)
+  $selector -and (Show-HistoryControl $saved) -and
+    $selector.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Current.ExpandCollapseState -eq [Windows.Automation.ExpandCollapseState]::Collapsed
+}
+
+function Test-RevisionStep([string]$Label, [int]$Expected) {
+  $button = [Windows.Automation.ControlType]::Button
+  Press-FocusedEnter (Wait-Control $Label $button)
+  Wait-FindState "revision $Expected with focus retained on '$Label'" {
+    $action = Find-Control $Label $button
+    $action -and $action.Current.HasKeyboardFocus -and (Test-RevisionVisible $Expected)
+  }
+  Write-Host "Confirmed revision $Expected with focus on '$Label' and the revision list closed."
+}
+
 function Test-CorrectionReaderReturn([string]$Reference) {
   $button = [Windows.Automation.ControlType]::Button
   $original = "tone-mono-vorbis.webm"
@@ -982,6 +999,10 @@ foreach ($number in $missing) {
 }
 foreach ($number in 2, 1) {
   if ($number -eq 1) {
+    if ($Recover -eq "earlier") {
+      Test-RevisionStep "Older revision" 1
+      Test-RevisionStep "Newer revision" 2
+    }
     if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The correction review lost foreground before locating the revision selector." }
     $selector = Wait-Control "Accepted revision" ([Windows.Automation.ControlType]::ComboBox)
     if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The correction review lost foreground before focusing the revision selector." }
@@ -1009,10 +1030,7 @@ foreach ($number in 2, 1) {
       }
       $step = "confirming the saved revision"
       Wait-FindState "revision 1 selected with the revision list closed" {
-        $selector = Find-Control "Accepted revision" ([Windows.Automation.ControlType]::ComboBox)
-        $saved = Find-Control "Saved accepted revision 1" ([Windows.Automation.ControlType]::Text)
-        $selector -and (Show-HistoryControl $saved) -and
-          $selector.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Current.ExpandCollapseState -eq [Windows.Automation.ExpandCollapseState]::Collapsed
+        Test-RevisionVisible 1
       } -Timer $timer
     } catch {
       $selector = Find-Control "Accepted revision" ([Windows.Automation.ControlType]::ComboBox)

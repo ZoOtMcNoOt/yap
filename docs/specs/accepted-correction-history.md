@@ -10,8 +10,10 @@ transcript unchanged.
 ## Choose a revision
 
 1. Open a finished transcript from **History**, then **Review corrections**.
-2. The latest accepted revision loads first. If more than one is saved, use
-   **Accepted revision** to choose another. The newest option is marked **Latest**.
+2. The latest accepted revision loads first. If more than one is saved,
+   choose **Older** or **Newer** to move one step. Focus stays on the button
+   when you reach an end. Use **Accepted revision** to jump directly to any
+   saved version. The newest option is marked **Latest**.
 3. Compare the selected **Saved revision N** with the original. When a new
    suggestion is also visible, expand **Read the previously accepted revision**
    to read the selected saved text separately.

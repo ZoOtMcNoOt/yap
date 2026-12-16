@@ -1,3 +1,5 @@
+import { CaretLeft } from "@phosphor-icons/react/CaretLeft";
+import { CaretRight } from "@phosphor-icons/react/CaretRight";
 import { FileText } from "@phosphor-icons/react/FileText";
 import { Copy } from "@phosphor-icons/react/Copy";
 import { DownloadSimple } from "@phosphor-icons/react/DownloadSimple";
@@ -208,27 +210,12 @@ export function TranscriptCorrectionPanel({
         {correction.ready ? (
           <div className="grid gap-2 border-t border-border/60 pt-4">
             {saved.revisionCount > 1 ? (
-              <label className="grid min-w-0 gap-2 text-sm font-medium">
-                Accepted revision
-                <select
-                  className="h-10 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-                  disabled={exportBusy}
-                  value={saved.selectedRevision}
-                  onChange={(event) =>
-                    saved.selectRevision(Number(event.target.value))
-                  }
-                >
-                  {Array.from({ length: saved.revisionCount }, (_, index) => {
-                    const number = saved.revisionCount - index;
-                    return (
-                      <option key={number} value={number}>
-                        Revision {number}
-                        {number === saved.revisionCount ? " · Latest" : ""}
-                      </option>
-                    );
-                  })}
-                </select>
-              </label>
+              <RevisionPicker
+                count={saved.revisionCount}
+                selected={saved.selectedRevision}
+                disabled={exportBusy}
+                onSelect={saved.selectRevision}
+              />
             ) : null}
             <div
               className="flex flex-wrap items-center justify-between gap-2 text-sm"
@@ -438,5 +425,66 @@ export function TranscriptCorrectionPanel({
         ) : null}
       </CardContent>
     </Card>
+  );
+}
+
+function RevisionPicker({ count, selected, disabled, onSelect }: {
+  count: number;
+  selected: number;
+  disabled: boolean;
+  onSelect: (number: number) => void;
+}) {
+  const id = useId();
+
+  function step(delta: -1 | 1) {
+    const target = selected + delta;
+    const unavailable = disabled || target < 1 || target > count;
+    const older = delta === -1;
+    const label = older ? "Older" : "Newer";
+    // Reaching either end keeps keyboard focus on the action just used.
+    return (
+      <Button
+        aria-disabled={unavailable || undefined}
+        aria-label={`${label} revision`}
+        className="aria-disabled:opacity-50"
+        onClick={() => { if (!unavailable) onSelect(target); }}
+        size="sm"
+        tabIndex={unavailable ? -1 : undefined}
+        type="button"
+        variant="outline"
+      >
+        {older && <CaretLeft aria-hidden="true" />}
+        {label}
+        {!older && <CaretRight aria-hidden="true" />}
+      </Button>
+    );
+  }
+
+  return (
+    <div className="grid min-w-0 gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label htmlFor={id} className="text-sm font-medium">Accepted revision</label>
+        <ButtonGroup aria-label="Browse saved revisions">
+          {step(-1)}
+          {step(1)}
+        </ButtonGroup>
+      </div>
+      <select
+        id={id}
+        className="h-10 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+        disabled={disabled}
+        value={selected}
+        onChange={(event) => onSelect(Number(event.target.value))}
+      >
+        {Array.from({ length: count }, (_, index) => {
+          const number = count - index;
+          return (
+            <option key={number} value={number}>
+              Revision {number}{number === count ? " · Latest" : ""}
+            </option>
+          );
+        })}
+      </select>
+    </div>
   );
 }

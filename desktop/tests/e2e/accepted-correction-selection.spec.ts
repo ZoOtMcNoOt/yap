@@ -23,8 +23,9 @@ async function installSelectionBridge(page: Page, text = latestText, original?: 
       if (command === "read_accepted_transcript_correction") {
         const request = args as { outputPath: string; revision: number | null };
         state.calls.push({ command, args });
-        const result = await base(command, args) as { acceptedRevision: Record<string, unknown> | null };
-        if (request.outputPath !== planningPath) return result;
+        if (request.outputPath !== planningPath) return base(command, args);
+        // The base bridge stores one revision. Reuse its source metadata for every simulated version.
+        const result = await base(command, { ...request, revision: 1 }) as { acceptedRevision: Record<string, unknown> };
         const selected = request.revision ?? state.tip;
         if (state.readMode === "damagedWithReceipt") throw { damagedRevision: 1, message: "Saved correction revision 1 has an unreadable format." };
         if (state.readMode === "missingTip") throw { missingRevision: state.tip, missingCount: 1 };
@@ -34,11 +35,11 @@ async function installSelectionBridge(page: Page, text = latestText, original?: 
         if (state.readMode === "failed") throw "Saved correction history is damaged. No files were changed.";
         const number = state.readMode === "misbound" ? 2 : selected;
         const loaded = {
-          ...result, revisionCount: state.tip, acceptedRevisionSha256: number === 1 ? "1".repeat(64) : state.tipFileHash,
+          ...result, revisionCount: state.tip, acceptedRevisionSha256: number === 1 ? "1".repeat(64) : number === state.tip ? state.tipFileHash : "3".repeat(64),
           acceptedRevision: { ...result.acceptedRevision,
             revision: number, requestId: `accepted-${number}`,
-            correctedSha256: (number === 1 ? "d" : "e").repeat(64),
-            correctedText: number === 1 ? result.acceptedRevision?.correctedText : latestText,
+            correctedSha256: (number === 1 ? "d" : number === state.tip ? "e" : "f").repeat(64),
+            correctedText: number === 1 ? result.acceptedRevision.correctedText : number === state.tip ? latestText : "Review the launch date.",
             revisionPath: `C:/saved/correction-${number}.json`,
           },
         };
@@ -285,6 +286,76 @@ test("a receipt for a different revision cannot expose or export substituted tex
   expect((await calls(page)).some(({command}) => command === "export_accepted_transcript_correction")).toBe(false);
 });
 
+for (const width of [360, 960]) {
+  test(`step through saved revisions offline and keep the selected export at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 480 });
+    await installSelectionBridge(page);
+    await page.goto("/");
+    await setState(page, { tip: 3 });
+    await page.getByRole("button", { name: "Review recording planning.mp3" }).click();
+    await page.getByRole("button", { name: "Review corrections", exact: true }).click();
+    const older = page.getByRole("button", { name: "Older revision" });
+    const newer = page.getByRole("button", { name: "Newer revision" });
+    const visible = (number: number) => page.getByText(`Saved accepted revision ${number}`, { exact: true });
+    await expect(visible(3)).toBeVisible();
+    await expect(newer).toBeDisabled();
+    await older.press("Enter");
+    await expect(visible(2)).toBeVisible();
+    await expect(page.locator("pre").nth(1)).toHaveText("Review the launch date.");
+    await expect(older).toBeFocused();
+    await expect(selector(page)).toHaveValue("2");
+    await older.press("Enter");
+    await expect(visible(1)).toBeVisible();
+    await expect(older).toBeFocused();
+    await expect(older).toBeDisabled();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Tab");
+    await expect(newer).toBeFocused();
+    await expect(page.locator("pre").nth(1)).toHaveText(correctedPlanningText);
+    await newer.click();
+    await expect(visible(2)).toBeVisible();
+    await page.getByRole("button", { name: "Export saved correction", exact: true }).click();
+    await expect(page.getByText("Saved correction revision 2 exported", { exact: true })).toBeVisible();
+    await newer.press("Enter");
+    await expect(visible(3)).toBeVisible();
+    await expect(newer).toBeDisabled();
+    await expect(selector(page)).toHaveValue("3");
+    await expect(page.locator("pre").first()).toHaveText(originalPlanningText);
+    const requests = await calls(page);
+    expect(requests.filter(x => x.command === "read_accepted_transcript_correction").map(x => x.args))
+      .toEqual([null, 2, 1, 2, null].map(revision => ({ outputPath: planningPath, revision })));
+    expect(requests.filter(x => x.command === "export_accepted_transcript_correction").map(x => x.args))
+      .toEqual([{ outputPath: planningPath, revision: 2, correctedSha256: "f".repeat(64), acceptedRevisionSha256: "3".repeat(64) }]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+}
+
+test("revision steps cannot expose an older result after a fast return to latest", async ({ page }) => {
+  await installSelectionBridge(page);
+  await page.goto("/");
+  await openPlanning(page);
+  await setState(page, { delayRevision: 1 });
+  await page.getByRole("button", { name: "Older revision" }).click();
+  await expect(page.getByText("Reading saved corrections…", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Copy saved correction" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Newer revision" }).click();
+  await expect(page.locator("pre").nth(1)).toHaveText(latestText);
+  await page.evaluate(() => (globalThis as unknown as { __acceptedSelection: { finishRead(): void } }).__acceptedSelection.finishRead());
+  await expect(selector(page)).toHaveValue("2");
+  await expect(page.locator("pre").nth(1)).toHaveText(latestText);
+});
+
+test("a single saved revision needs no revision steps", async ({ page }) => {
+  await installSelectionBridge(page);
+  await page.goto("/");
+  await setState(page, { tip: 1 });
+  await page.getByRole("button", { name: "Review recording planning.mp3" }).click();
+  await page.getByRole("button", { name: "Review corrections", exact: true }).click();
+  await expect(page.getByText("Saved accepted revision 1", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^(Older|Newer) revision$/ })).toHaveCount(0);
+  await expect(selector(page)).toHaveCount(0);
+});
+
 test("a native export retains its revision until completion", async ({ page }) => {
   await installSelectionBridge(page);
   await page.goto("/");
@@ -294,6 +365,7 @@ test("a native export retains its revision until completion", async ({ page }) =
   await setState(page, { exportPending: true });
   await page.getByRole("button", { name: "Export saved correction", exact: true }).click();
   await expect(selector(page)).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Newer revision" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Export saved correction", exact: true })).toHaveAttribute("aria-disabled", "true");
   await page.evaluate(() => (globalThis as unknown as { __acceptedSelection: { finishExport?: () => void } }).__acceptedSelection.finishExport?.());
   await expect(page.getByText("Saved correction revision 1 exported", { exact: true })).toBeVisible();
