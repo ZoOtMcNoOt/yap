@@ -41,6 +41,14 @@ The server copies the required `citedAnswer.generationSha256` from the verified 
 
 Graph shows up to four directed relationships per page. Each has its own source action even when endpoints repeat. The arrow points from source to target. List shows all returned relationships. Paging uses the same response and clears the previous source selection. Switching views keeps the selected relationship. **Back to connection** restores focus to it.
 
+### From a reviewed meeting to its recording
+
+**Open original recording** requires an owner-visible reviewed capture and a unique local recording and session match. The app checks the published source and recording again on activation. A curated document with the same path alone cannot enable the action.
+
+If the originating answer or search cites that meeting more than once, the reader keeps the original source numbers. Only passages from the same generation, concept, source revision and content fingerprint qualify. The selected citation must qualify too. Each jump requires a unique verbatim match in the plain transcript. Offsets in the formatted knowledge document cannot establish the matching occurrence or audio time. When a passage is ambiguous or missing, the reader gives the reason and leaves it unmarked.
+
+Switching passages clears local Find and highlights the selected quote without another server request or automatic playback. Closing the reader returns to the original opener. Back returns to the source that opened Connections.
+
 ## Copying a source citation
 
 In **Ask a question** and **Search sources**, each returned excerpt has a **Copy source citation** action. It copies one line from that source in the current response. The concept ID and revision are JSON-quoted strings. The SHA-256 identifies the source content. The character range counts Unicode code points from zero, including the start and excluding the end.
