@@ -67,6 +67,9 @@ test("a reviewed recording can recover its staging request after a lost status r
   await page.goto("/");
   await page.getByRole("button", { name: "Review recording restored.mp3", exact: true }).click();
   const stage = page.getByRole("button", { name: "Stage restored.mp3 for knowledge review" });
+  await expect(page.getByRole("dialog").getByRole("status").filter({
+    hasText: "Staging uses the original server transcript and excludes local corrections.",
+  })).toBeVisible();
   await stage.click();
   await expect(page.getByRole("alert")).toHaveText("Could not read the staging status.");
   await updateConnection(page, { state: "retrying" });
@@ -85,7 +88,7 @@ test("a reviewed recording can recover its staging request after a lost status r
   ).__archivistCalls);
   const statusRead = { command: "archivist_ingestion_status", args: { requestId: `archivist-ingestion-${"1".repeat(32)}` } };
   expect(calls).toEqual([
-    { command: "start_archivist_ingestion", args: { recordingId: "job-local" } },
+    { command: "start_archivist_ingestion", args: { recordingId: "job-local", authorityRevision: "41" } },
     statusRead, statusRead,
   ]);
 });

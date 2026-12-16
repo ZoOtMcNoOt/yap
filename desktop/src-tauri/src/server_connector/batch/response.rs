@@ -290,6 +290,12 @@ pub(crate) enum LanguageSegmentReason {
 }
 
 impl TranscriptResultRevision {
+    // The server binds reviewed meetings to sorted JSON. Local playback and
+    // corrections separately verify the bytes of the saved publication.
+    pub(crate) fn reviewed_result_sha256(&self) -> Option<String> {
+        crate::server_connector::canonical_json_sha256(serde_json::to_value(self).ok()?)
+    }
+
     pub(crate) fn requires_speaker_result(&self) -> bool {
         self.speaker_result_sha256.is_some()
     }

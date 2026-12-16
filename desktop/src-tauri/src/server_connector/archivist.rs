@@ -195,6 +195,13 @@ impl std::fmt::Display for ArchivistClientError {
                 formatter.write_str("The organization knowledge server is unavailable.")
             }
             Self::Api {
+                status: StatusCode::CONFLICT,
+                code,
+                ..
+            } if code == "ARCHIVIST_SOURCE_CHANGED" => formatter.write_str(
+                "The server transcript changed. Review the latest version before staging it.",
+            ),
+            Self::Api {
                 status,
                 code,
                 retryable,
@@ -301,7 +308,7 @@ impl ArchivistApiClient {
     }
 
     pub(crate) fn base_url_identity(&self) -> &str {
-        self.base_url.as_str()
+        self.base_url.as_str().trim_end_matches('/')
     }
 
     fn endpoint(&self, request_id: Option<&str>) -> Result<Url, ArchivistClientError> {

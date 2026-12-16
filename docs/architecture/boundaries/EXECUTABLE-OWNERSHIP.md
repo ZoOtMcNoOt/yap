@@ -1000,8 +1000,12 @@ residency, sustained capacity, or a production SLO.
   capture SHA. The product request contains only schema version, durable job ID,
   and expected result SHA-256. Tenant/owner comes from the authenticated
   principal; the server re-resolves the owned complete recording result and
-  derives the reviewed capture. The renderer supplies only local recording
-  identity to native code and never receives a bearer. The capture is read,
+  derives the reviewed capture. The renderer supplies the local recording ID
+  and connection revision and never receives a bearer. Native code checks
+  that revision against the current sign-in, verifies the saved publication
+  and matches its server origin to the connected origin. Staging hashes the
+  immutable result as sorted JSON. Playback and corrections continue to
+  check the saved file bytes. The capture is read,
   compiled in an owner-private temporary workspace, and re-read before one
   admission/staging transaction.
 - **Dependencies/events:** explicit renderer action -> native-owned durable

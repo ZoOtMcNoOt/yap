@@ -39,6 +39,7 @@ fn private_knowledge_submissions_bind_the_renderer_revision_to_the_native_lease(
                 analyst_answers: true,
                 coordinator_bundles: true,
                 auditor_reports: true,
+                archivist_ingestions: true,
                 curator_proposals: true,
                 ..ServerCapabilities::default()
             },
@@ -50,12 +51,14 @@ fn private_knowledge_submissions_bind_the_renderer_revision_to_the_native_lease(
     let analyst = connector.analyst_connection_lease().unwrap().unwrap();
     let coordinator = connector.coordinator_connection_lease().unwrap().unwrap();
     let auditor = connector.auditor_connection_lease().unwrap().unwrap();
+    let archivist = connector.archivist_connection_lease().unwrap().unwrap();
     let curator = connector.curator_connection_lease().unwrap().unwrap();
     for result in [
         librarian.require_authority_revision(&current.authority_revision),
         analyst.require_authority_revision(&current.authority_revision),
         coordinator.require_authority_revision(&current.authority_revision),
         auditor.require_authority_revision(&current.authority_revision),
+        archivist.require_authority_revision(&current.authority_revision),
         curator.require_authority_revision(&current.authority_revision),
     ] {
         assert!(result.is_ok());
@@ -66,6 +69,7 @@ fn private_knowledge_submissions_bind_the_renderer_revision_to_the_native_lease(
             analyst.require_authority_revision(revision),
             coordinator.require_authority_revision(revision),
             auditor.require_authority_revision(revision),
+            archivist.require_authority_revision(revision),
             curator.require_authority_revision(revision),
         ] {
             assert_eq!(

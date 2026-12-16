@@ -137,3 +137,45 @@ Archivist stages reviewed knowledge; it does not embed or activate it. This
 merged vertical does not establish simultaneous Qwen/Gemma residency, sustained
 capacity, an enterprise identity exchange, production operations, or deployment
 approval. Product deployment and promotion remain separate gates.
+
+## Desktop recording handoff
+
+On December 16, 2026, the Linux development package from the tree of
+`265d14e7` rejected a recording from its own organization server. Batch
+stored the origin without a trailing slash. Archivist compared it with
+a URL ending in a slash. A second native regression test showed that
+the desktop sent the digest of the file while the server checked the
+digest of the sorted JSON result.
+
+The test used a disposable profile seeded with the repository’s
+`accepted-word-timings` fixture, its capture manifest and both local
+corrections. For this recording the saved result hashes to
+`d1d992714b342e0e21a2f7a90e4bcbce56749063cd7129198bad3afb70cdde48`.
+Python’s `result_revision_sha256` and the revised native staging command
+both produce
+`4e4320b63915204b088d89c78114d160f5f4e9cfa71fbac8f278df7d4f21f971`
+for the same nested UTF-8 result.
+
+The updated Linux debug package had SHA-256
+`044c545df453d43e5c7dd776ce38c67061ff0000f10a29b713bc853c30d1ec69`.
+At 960 × 700, the test signed in explicitly, opened
+the recording in History, checked the notice that staging excludes local
+corrections and selected **Stage for knowledge**.
+
+- A different port on the same host stopped the request before submission.
+- A changed server revision returned HTTP 409. The reader asked the owner
+  to review the latest version before staging it.
+- With the matching origin, the request body contained only the schema
+  version, server job ID and expected result digest. The recording reader
+  showed **Staged for review** after polling.
+- PostgreSQL held one reviewed capture, one source admission, one staged
+  generation and zero active generations for the test tenant.
+- The saved transcript, result, manifest and both corrections were byte
+  identical after each run.
+
+The desktop used an isolated display and a loopback identity fixture.
+The HTTP handler, Archivist runner, compiler and PostgreSQL writes ran
+against a synthetic owned job and test broker admission. Native tests also
+rejected stale and malformed connection revisions. This check covers
+staging only. The path from a published citation back to its original
+recording, deployment sign-in and cross-platform qualification remain open.

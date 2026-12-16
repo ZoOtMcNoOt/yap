@@ -248,7 +248,7 @@ pub(crate) fn archivist_connection_lease_for_test() -> ArchivistConnectionLease 
         .expect("fixed test archivist origin");
     ArchivistConnectionLease {
         generation: 1,
-        base_url: client.base_url_identity().trim_end_matches('/').to_owned(),
+        base_url: client.base_url_identity().to_owned(),
         client,
     }
 }
@@ -411,6 +411,10 @@ impl StudentConnectionLease {
 }
 
 impl ArchivistConnectionLease {
+    pub(crate) fn require_authority_revision(&self, expected: &str) -> Result<(), String> {
+        require_connection_revision(self.generation, expected)
+    }
+
     pub(crate) fn client(&self) -> &archivist::ArchivistApiClient {
         &self.client
     }
@@ -891,7 +895,7 @@ impl ServerConnector {
             |generation, base_url, authenticated| {
                 let client = archivist::ArchivistApiClient::new(authenticated, &base_url)
                     .map_err(|_| "The knowledge staging server origin is invalid.".to_string())?;
-                let base_url = client.base_url_identity().trim_end_matches('/').to_owned();
+                let base_url = client.base_url_identity().to_owned();
                 Ok(ArchivistConnectionLease {
                     generation,
                     base_url,
