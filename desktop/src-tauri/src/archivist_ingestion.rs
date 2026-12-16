@@ -262,12 +262,14 @@ pub(crate) async fn start_archivist_ingestion(
     jobs: tauri::State<'_, RecordingJobs>,
     owner: tauri::State<'_, ArchivistIngestionOwner>,
     recording_id: String,
+    authority_revision: String,
 ) -> Result<ArchivistIngestionJobView, String> {
     crate::authorization::ensure_main(&window)?;
     let lease = connector.archivist_connection_lease()?.ok_or_else(|| {
         "Knowledge staging requires a connected organization server with Archivist enabled."
             .to_string()
     })?;
+    lease.require_authority_revision(&authority_revision)?;
     let source = jobs.archivist_ingestion_source(&recording_id)?;
     if source.server_base_url != lease.client().base_url_identity() {
         return Err("The selected transcript belongs to a different organization server.".into());

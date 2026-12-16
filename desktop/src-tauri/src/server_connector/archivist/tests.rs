@@ -15,6 +15,20 @@ fn request() -> ArchivistIngestionRequest {
 }
 
 #[test]
+fn reviewed_meeting_matches_the_server_digest_for_nested_utf8_results() {
+    let bytes = include_bytes!(
+        "../../../tests/fixtures/accepted-word-timings/result-00000000000000000001/result.json"
+    );
+    let result: crate::server_connector::batch::TranscriptResultRevision =
+        serde_json::from_slice(bytes).unwrap();
+    // Computed by reviewed_meeting_knowledge.result_revision_sha256.
+    assert_eq!(
+        result.reviewed_result_sha256().as_deref(),
+        Some("4e4320b63915204b088d89c78114d160f5f4e9cfa71fbac8f278df7d4f21f971")
+    );
+}
+
+#[test]
 fn request_contains_only_server_job_and_result_identity() {
     assert_eq!(
         serde_json::to_value(request()).unwrap(),
@@ -26,6 +40,24 @@ fn request_contains_only_server_job_and_result_identity() {
     );
     assert!(ArchivistIngestionRequest::new("job/1".into(), sha('a')).is_err());
     assert!(ArchivistIngestionRequest::new("job-1".into(), sha('A')).is_err());
+}
+
+#[test]
+fn archivist_and_batch_agree_on_the_organization_origin() {
+    for address in [
+        "http://127.0.0.1:18765",
+        "https://Example.org:443/v1/",
+        "https://example.org:8443/",
+        "http://[::1]:18765/v1",
+    ] {
+        let client = ArchivistApiClient::new(
+            AuthenticatedRequestDispatcher::fixed(reqwest::Client::new(), "private-token"),
+            address,
+        )
+        .unwrap();
+        let saved = crate::server_connector::batch::validate_batch_base_url(address).unwrap();
+        assert_eq!(client.base_url_identity(), saved);
+    }
 }
 
 #[test]
@@ -67,6 +99,19 @@ fn authenticated_client_submits_and_decodes_a_bound_job_view() {
     assert_eq!(view.status, ArchivistIngestionStatus::Queued);
     assert!(view.matches_request(&request()));
     server.join().unwrap();
+}
+
+#[test]
+fn changed_transcript_explains_how_to_recover_without_exposing_server_codes() {
+    let error = ArchivistClientError::Api {
+        status: StatusCode::CONFLICT,
+        code: "ARCHIVIST_SOURCE_CHANGED".into(),
+        retryable: false,
+    };
+    assert_eq!(
+        error.to_string(),
+        "The server transcript changed. Review the latest version before staging it."
+    );
 }
 
 #[test]

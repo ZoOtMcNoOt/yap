@@ -163,7 +163,13 @@ impl RecordingJobs {
         Ok(ArchivistIngestionSource {
             server_job_id,
             server_base_url,
-            result_sha256: published.bundle.result_sha256,
+            result_sha256: published
+                .bundle
+                .result
+                .reviewed_result_sha256()
+                .ok_or_else(|| {
+                    "The reviewed transcript identity could not be verified.".to_string()
+                })?,
         })
     }
 

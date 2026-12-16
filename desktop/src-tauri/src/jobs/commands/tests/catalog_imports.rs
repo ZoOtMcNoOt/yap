@@ -575,7 +575,15 @@ fn completed_remote_catalog_revalidates_the_immutable_result_before_history_proj
         .unwrap();
     assert_eq!(archivist_source.server_job_id, server_job_id);
     assert_eq!(archivist_source.server_base_url, "http://127.0.0.1:18765");
-    assert_eq!(archivist_source.result_sha256, expected_result_sha256);
+    // Staging identifies the server's canonical JSON. Playback and export
+    // must continue to verify the exact bytes of the local publication.
+    let mut reviewed = serde_json::to_value(&result).unwrap();
+    reviewed.sort_all_objects();
+    assert_eq!(
+        archivist_source.result_sha256,
+        crate::server_connector::hex_sha256(&serde_json::to_vec(&reviewed).unwrap())
+    );
+    assert_ne!(archivist_source.result_sha256, expected_result_sha256);
 
     assert_eq!(
         catalog.sessions[0].output_path,

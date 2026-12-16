@@ -22,8 +22,8 @@ export type ArchivistIngestionJobView = Readonly<{
   reason?: string | null;
 }>;
 
-export function startArchivistIngestion(recordingId: string) {
-  return invoke<ArchivistIngestionJobView>("start_archivist_ingestion", { recordingId });
+export function startArchivistIngestion(recordingId: string, authorityRevision: string) {
+  return invoke<ArchivistIngestionJobView>("start_archivist_ingestion", { recordingId, authorityRevision });
 }
 
 export function archivistIngestionStatus(requestId: string) {

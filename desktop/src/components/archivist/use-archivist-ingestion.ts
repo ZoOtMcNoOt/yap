@@ -41,7 +41,7 @@ export function archivistStatusLine({
     case "failed":
       return "This transcript could not be staged for knowledge.";
     default:
-      return "Stage this reviewed server transcript without activating it.";
+      return "Staging uses the original server transcript and excludes local corrections.";
   }
 }
 
@@ -118,7 +118,7 @@ export function useArchivistIngestion({
     setStarting(true);
     setJob({ source });
     try {
-      const next = await startArchivistIngestion(source.recordingId);
+      const next = await startArchivistIngestion(source.recordingId, source.authorityRevision);
       if (epoch.current !== submitted) {
         if (archivistIngestionIsActive(next.status))
           void cancelArchivistIngestion(next.requestId).catch(() => undefined);
