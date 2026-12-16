@@ -1172,10 +1172,20 @@ residency, sustained capacity, or a production SLO.
   deadline, and audit failure return typed fail-closed outcomes with no bundle.
   Success re-reads and exact-compares current evidence in the terminal audit
   transaction before returning.
-- **Duplicate owner:** none. The proposal ledger owns Curator artifacts; the
-  proposal reader owns current authorization; `CoordinatorService` owns one
-  workflow lease and termination; the Coordinator result-audit ledger owns
-  durable terminal identity; the broker owns admission.
+- **Shared review workflow.** Coordinator and Auditor use `EvidenceReview` to
+  check cancellation after the evidence read and before dispatch. Each role
+  defines its own evidence requirements and constructs its own output.
+  `ReviewLease` owns one broker ticket and one cancellation watcher per call.
+  The broker owns admission. Even when evidence is incomplete, completion
+  requires a status reply for the same ticket, route and positive integer
+  provider generation. A cancellation request requires acknowledgement.
+  An uncertain ticket goes through cleanup before the workflow can exit.
+- **Publication invariant.** A bundle or report can leave the workflow only
+  after the matching ticket completes and the role's success audit returns.
+  The [shared tests](../../../server/tests/agents/test_review_lifecycle.py)
+  check both roles against complete and truncated evidence, two routes and
+  eight generation values. This finite check does not cover every thread
+  interleaving or replace a real provider run.
 - **Product composition:** `coordinator_bundle_service.py` and
   `coordinator_product_runtime.py` own bounded asynchronous product jobs;
   `api/coordinator_bundle_requests.py` is the authenticated HTTP adapter. Native
@@ -1208,10 +1218,10 @@ residency, sustained capacity, or a production SLO.
 - **Admission owner:** the broker alone owns idle-only dispatch. Active or
   queued non-idle work blocks Auditor admission; Auditor does not cancel,
   preempt, throttle, or replace accepted non-idle work.
-- **Duplicate owner:** none. The knowledge ledger owns source truth; the Auditor
-  reader owns current authorization; `AuditorService` owns one workflow lease
-  and termination; the Auditor result-audit ledger owns durable terminal
-  identity; the broker owns admission.
+- **Shared review workflow.** Auditor uses the same `EvidenceReview` and
+  `ReviewLease` as Coordinator above. Its reader owns current authorization.
+  The service requires at least two evidence items and the Auditor result
+  ledger owns durable terminal identity.
 - **Product composition:** `auditor_report_service.py` and
   `auditor_product_runtime.py` own bounded asynchronous product jobs;
   `api/auditor_report_requests.py` is the authenticated HTTP adapter. Native

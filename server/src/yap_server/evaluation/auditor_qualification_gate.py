@@ -1684,6 +1684,8 @@ def _candidate_input_paths(repository_root: Path) -> tuple[Path, ...]:
         server / "tests/agents/test_auditor_result_audit.py",
         server / "tests/agents/test_auditor_runtime.py",
         server / "tests/agents/test_auditor_service.py",
+        server / "tests/agents/test_coordinator_service.py",
+        server / "tests/agents/test_review_lifecycle.py",
         server / "tests/evaluation/test_agent_admission_broker_observation.py",
         server / "tests/evaluation/test_agent_service_lifecycle_observation.py",
         server / "tests/evaluation/test_complex_qualification_profile.py",

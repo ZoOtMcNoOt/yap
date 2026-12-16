@@ -26,7 +26,8 @@ from .coordinator_result_audit import (
     CoordinatorRuntimeAuditIdentity,
     PostgresCoordinatorResultAuditor,
 )
-from .coordinator_service import CoordinatorAdmission, CoordinatorService
+from .coordinator_service import CoordinatorService
+from .review_lease import ReviewAdmission
 
 
 COORDINATOR_RUNTIME = "YAP_COORDINATOR_RUNTIME"
@@ -63,7 +64,7 @@ def build_coordinator_runtime(
     environ: Mapping[str, str],
     *,
     authenticated_team_mode: bool,
-    admission: CoordinatorAdmission | None = None,
+    admission: ReviewAdmission | None = None,
 ) -> CoordinatorRuntime | None:
     mode = environ.get(COORDINATOR_RUNTIME)
     configured_paths = [name for name in _CONFIGURATION_PATHS if name in environ]
