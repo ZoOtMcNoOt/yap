@@ -474,6 +474,12 @@ fn saved_replay_reuses_idle_live_worker() {
         Some(Arc::clone(&runtime.model_warmup)),
     );
     let sender = stream.sender();
+    // Zero denotes an idle runtime. A stop with no matching start must
+    // never flush the warm recognizer or manufacture a completed session.
+    assert_eq!(
+        StreamFinisher::new(sender.clone(), 0).finish_session(),
+        StreamFinishStatus::NoStream
+    );
     runtime.inner.lock().unwrap().set_stream_for_test(stream);
     let samples = hound::WavReader::open(
         repository_root().join("server/tests/fixtures/asr/2086-149220-0033.wav"),
@@ -503,9 +509,23 @@ fn saved_replay_reuses_idle_live_worker() {
                 .unwrap();
         }
         let wait = Duration::from_secs(90);
+        // A delayed stop for another session must leave the current audio intact.
+        let stale = StreamFinisher::new(sender.clone(), session - 1);
+        assert_eq!(
+            stale.finish_session_report_for_test(wait, wait).status,
+            StreamFinishStatus::NoStream
+        );
         let report = finisher.finish_session_report_for_test(wait, wait);
-        runtime.active_session.store(0, Ordering::SeqCst);
         assert_eq!(report.status, StreamFinishStatus::Completed);
+        assert_eq!(finisher.finish_session(), StreamFinishStatus::NoStream);
+        let processing = report.processing.as_ref().unwrap();
+        assert_eq!(processing.audio_samples, audio.len());
+        assert_eq!(
+            processing.chunks,
+            audio.len().div_ceil(stream::chunk_samples())
+        );
+        assert_eq!(processing.language_switches, 0);
+        runtime.active_session.store(0, Ordering::SeqCst);
         report
             .transcript_segments
             .into_iter()

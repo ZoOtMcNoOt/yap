@@ -128,6 +128,20 @@ backoffs. Exhaustion publishes `failed` and exits with failure. A stop publishes
 `stopping`, gives the launcher ten seconds, force-kills it if required, waits up
 to five more seconds for reap, then publishes `stopped`.
 
+The supervisor counts a launch failure, a loss during startup or a loss
+after readiness once per generation. Each start increments the generation
+and start count together. Only the first start or a granted restart can
+create a generation. An exit without an active generation or an observation
+that moves backwards in time is an error and leaves the counters unchanged.
+
+At elapsed time `t`, discard grants at or before `t − 60 s`. If three
+remain, fail without granting a restart. Otherwise append `t`. Since time
+is monotonic, expired grants can never enter a future window. The queue
+therefore holds exactly the grants in `(t − 60 s, t]` and never exceeds
+three entries. The [lifecycle tests](../../server/orchestrator/tests/lifecycle_contract.rs)
+compare the queue against a full history for all 16,807 sequences of five
+gaps from seven boundary values, stopping each sequence on exhaustion.
+
 The private launcher also watches its listening proxy and immutable container
 ID. If the proxy exits while the container is running, the launcher reports
 `private loopback proxy exited while serving the provider`, removes its owned

@@ -18,16 +18,15 @@ const MAXIMUM_CONSECUTIVE_HEALTH_FAILURES: u8 = 3;
 const GRACEFUL_STOP_TIMEOUT: Duration = Duration::from_secs(10);
 const FORCED_STOP_TIMEOUT: Duration = Duration::from_secs(5);
 
-enum RuntimeObservation {
+enum Startup {
     Ready,
     Lost,
     Shutdown,
 }
 
-enum RestartOutcome {
-    Restart,
+enum GenerationEnd {
+    Lost,
     Shutdown,
-    Exhausted,
 }
 
 struct ProviderChild {
@@ -86,138 +85,94 @@ where
     loop {
         tracker.record_start()?;
         write_private_snapshot(config.state_path(), tracker.snapshot())?;
-        let child = spawn_provider_child(
+        if let Ok(mut child) = spawn_provider_child(
             config.command(),
             config.service() == crate::ProviderService::CohereBatch,
-        );
-        let mut child = match child {
-            Ok(child) => child,
-            Err(_error) => {
-                match restart_after_failure(
-                    &config,
-                    &mut tracker,
-                    lifecycle_started_at.elapsed(),
-                    &mut shutdown,
-                )
-                .await?
-                {
-                    RestartOutcome::Restart => continue,
-                    RestartOutcome::Shutdown => return Ok(()),
-                    RestartOutcome::Exhausted => {
-                        return Err(OrchestratorError::new(
-                            "provider service restart policy was exhausted",
-                        ));
-                    }
-                }
-            }
-        };
-
-        let mut batch = child.process.stdin.take().zip(child.process.stdout.take());
-        match wait_for_readiness(&config, &mut batch, &mut child, &mut shutdown).await? {
-            RuntimeObservation::Shutdown => {
-                return stop_child(&config, &mut tracker, &mut child).await;
-            }
-            RuntimeObservation::Lost => {
-                match restart_after_failure(
-                    &config,
-                    &mut tracker,
-                    lifecycle_started_at.elapsed(),
-                    &mut shutdown,
-                )
-                .await?
-                {
-                    RestartOutcome::Restart => continue,
-                    RestartOutcome::Shutdown => return Ok(()),
-                    RestartOutcome::Exhausted => {
-                        return Err(OrchestratorError::new(
-                            "provider service restart policy was exhausted",
-                        ));
-                    }
-                }
-            }
-            RuntimeObservation::Ready => {}
-        }
-
-        tracker.record_ready()?;
-        if let Err(error) = write_private_snapshot(config.state_path(), tracker.snapshot()) {
-            let _ = terminate_and_reap(&mut child).await;
-            return Err(error);
-        }
-        // No lease or provider-ready observation crosses a generation boundary.
-        let observed = {
-            #[cfg(target_os = "linux")]
-            let proxy_peer = child.proxy_peer.clone();
-            let (inspection, mut requests) = tokio::sync::mpsc::channel(1);
-            let monitor = monitor_ready_service(
+        ) {
+            let result = watch_generation(
                 &config,
-                &mut batch,
+                &mut tracker,
                 &mut child,
                 &mut shutdown,
-                &mut requests,
-            );
-            #[cfg(target_os = "linux")]
-            {
-                let (stop, stopping) = tokio::sync::oneshot::channel();
-                let leases = crate::recording_admission::serve_generation(
-                    recording_socket.as_ref(),
-                    tracker.snapshot().process_generation,
-                    config.endpoint().socket_addr(),
-                    proxy_peer,
-                    config.expected_model(),
-                    inspection,
-                    stopping,
-                );
-                tokio::pin!(leases);
-                tokio::select! {
-                    result = monitor => {
-                        let _=stop.send(());
-                        leases.await.and(result)
-                    }
-                    result = &mut leases => result.map(|()| RuntimeObservation::Lost),
-                }
-            }
-            #[cfg(not(target_os = "linux"))]
-            {
-                drop(inspection);
-                monitor.await
-            }
-        };
-        let observation = match observed {
-            Ok(observation) => observation,
-            Err(error) => {
-                terminate_and_reap(&mut child).await?;
-                return Err(error);
-            }
-        };
-        match observation {
-            RuntimeObservation::Shutdown => {
+                #[cfg(target_os = "linux")]
+                recording_socket.as_ref(),
+            )
+            .await;
+            if matches!(result, Ok(GenerationEnd::Shutdown)) {
                 return stop_child(&config, &mut tracker, &mut child).await;
             }
-            RuntimeObservation::Lost => {
-                terminate_and_reap(&mut child).await?;
-                match restart_after_failure(
-                    &config,
-                    &mut tracker,
-                    lifecycle_started_at.elapsed(),
-                    &mut shutdown,
-                )
-                .await?
-                {
-                    RestartOutcome::Restart => {}
-                    RestartOutcome::Shutdown => return Ok(()),
-                    RestartOutcome::Exhausted => {
-                        return Err(OrchestratorError::new(
-                            "provider service restart policy was exhausted",
-                        ));
-                    }
-                }
-            }
-            RuntimeObservation::Ready => {
-                return Err(OrchestratorError::new(
-                    "provider service monitor returned an invalid state",
-                ));
-            }
+            // Even a failed readiness probe or snapshot write must leave no
+            // running child. A cleanup failure rules out launching a successor.
+            terminate_and_reap(&mut child).await?;
+            result?;
         }
+
+        // Launch, startup and steady-state failures share one restart budget.
+        let decision = tracker.record_unexpected_exit(lifecycle_started_at.elapsed())?;
+        write_private_snapshot(config.state_path(), tracker.snapshot())?;
+        let RestartDecision::After(backoff) = decision else {
+            return Err(OrchestratorError::new(
+                "provider service restart policy was exhausted",
+            ));
+        };
+        tokio::select! {
+            _ = &mut shutdown => return stop_without_child(&config, &mut tracker),
+            _ = sleep(backoff) => {}
+        }
+    }
+}
+
+/// All private pipes, inspections and admission leases belong to one launcher.
+async fn watch_generation<F>(
+    config: &SupervisedServiceConfig,
+    tracker: &mut LifecycleTracker,
+    child: &mut ProviderChild,
+    shutdown: &mut std::pin::Pin<&mut F>,
+    #[cfg(target_os = "linux")] recording_socket: Option<
+        &crate::private_admission_socket::BoundSocket,
+    >,
+) -> Result<GenerationEnd, OrchestratorError>
+where
+    F: Future<Output = ()> + Send,
+{
+    let mut batch = child.process.stdin.take().zip(child.process.stdout.take());
+    match wait_for_readiness(config, &mut batch, child, shutdown).await? {
+        Startup::Shutdown => return Ok(GenerationEnd::Shutdown),
+        Startup::Lost => return Ok(GenerationEnd::Lost),
+        Startup::Ready => {}
+    }
+    tracker.record_ready()?;
+    write_private_snapshot(config.state_path(), tracker.snapshot())?;
+
+    #[cfg(target_os = "linux")]
+    let proxy_peer = child.proxy_peer.clone();
+    let (inspection, mut requests) = tokio::sync::mpsc::channel(1);
+    let monitor = monitor_ready_service(config, &mut batch, child, shutdown, &mut requests);
+    #[cfg(target_os = "linux")]
+    {
+        let (stop, stopping) = tokio::sync::oneshot::channel();
+        let leases = crate::recording_admission::serve_generation(
+            recording_socket,
+            tracker.snapshot().process_generation,
+            config.endpoint().socket_addr(),
+            proxy_peer,
+            config.expected_model(),
+            inspection,
+            stopping,
+        );
+        tokio::pin!(leases);
+        tokio::select! {
+            result = monitor => {
+                let _ = stop.send(());
+                leases.await.and(result)
+            }
+            result = &mut leases => result.map(|()| GenerationEnd::Lost),
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        drop(inspection);
+        monitor.await
     }
 }
 
@@ -303,7 +258,7 @@ async fn wait_for_readiness<F>(
     batch: &mut Option<(ChildStdin, ChildStdout)>,
     child: &mut ProviderChild,
     shutdown: &mut std::pin::Pin<&mut F>,
-) -> Result<RuntimeObservation, OrchestratorError>
+) -> Result<Startup, OrchestratorError>
 where
     F: Future<Output = ()> + Send,
 {
@@ -319,41 +274,56 @@ where
     interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
     loop {
         tokio::select! {
-            _ = &mut *shutdown => return Ok(RuntimeObservation::Shutdown),
+            _ = &mut *shutdown => return Ok(Startup::Shutdown),
             status = child.process.wait() => {
                 status.map_err(|_| OrchestratorError::new("provider launcher could not be reaped"))?;
-                terminate_and_reap(child).await?;
-                return Ok(RuntimeObservation::Lost);
+                return Ok(Startup::Lost);
             }
             _ = &mut deadline => {
-                terminate_and_reap(child).await?;
-                return Ok(RuntimeObservation::Lost);
+                return Ok(Startup::Lost);
             }
             signal = async {
-                let responses=&mut batch.as_mut().expect("batch listener pipe").1;
-                #[cfg(target_os="linux")]
-                if std::env::var_os("YAP_COHERE_BATCH_ADMISSION_SOCKET").is_some(){
-                    let peer=crate::recording_admission::ProxyPeer::read(responses,launcher).await?;
-                    child.proxy_peer=Some(std::sync::Arc::new(peer));
+                let responses = &mut batch.as_mut().expect("batch listener pipe").1;
+                #[cfg(target_os = "linux")]
+                if std::env::var_os("YAP_COHERE_BATCH_ADMISSION_SOCKET").is_some() {
+                    let peer = crate::recording_admission::ProxyPeer::read(responses, launcher).await?;
+                    child.proxy_peer = Some(std::sync::Arc::new(peer));
                 }
                 responses.read_u8().await
             }, if !listening => {
                 if !matches!(signal, Ok(b'R')) {
-                    terminate_and_reap(child).await?;
-                    return Ok(RuntimeObservation::Lost);
+                    return Ok(Startup::Lost);
                 }
                 listening = true;
             }
             _ = interval.tick(), if listening => {
                 let Ok(healthy) = check_generation(config, batch).await else {
-                    terminate_and_reap(child).await?;
-                    return Ok(RuntimeObservation::Lost);
+                    return Ok(Startup::Lost);
                 };
                 if healthy {
-                    return Ok(RuntimeObservation::Ready);
+                    return Ok(Startup::Ready);
                 }
             }
         }
+    }
+}
+
+// Periodic checks and fresh inspections share a single private pipe. Never
+// reuse it after a timeout or malformed reply, since the next byte may be stale.
+async fn inspect_generation(
+    batch: &mut Option<(ChildStdin, ChildStdout)>,
+) -> Result<Option<bool>, ()> {
+    let (writer, reader) = batch.as_mut().ok_or(())?;
+    let response = timeout(Duration::from_secs(3), async {
+        writer.write_u8(b'I').await?;
+        reader.read_u8().await
+    })
+    .await;
+    match response {
+        Ok(Ok(b'i')) => Ok(Some(true)),
+        Ok(Ok(b'b')) => Ok(Some(false)),
+        Ok(Ok(b'0')) => Ok(None),
+        _ => Err(()),
     }
 }
 
@@ -363,7 +333,7 @@ async fn monitor_ready_service<F>(
     child: &mut ProviderChild,
     shutdown: &mut std::pin::Pin<&mut F>,
     inspections: &mut tokio::sync::mpsc::Receiver<tokio::sync::oneshot::Sender<Option<bool>>>,
-) -> Result<RuntimeObservation, OrchestratorError>
+) -> Result<GenerationEnd, OrchestratorError>
 where
     F: Future<Output = ()> + Send,
 {
@@ -373,66 +343,29 @@ where
     interval.tick().await;
     loop {
         tokio::select! {
-            _ = &mut *shutdown => return Ok(RuntimeObservation::Shutdown),
+            _ = &mut *shutdown => return Ok(GenerationEnd::Shutdown),
             Some(reply) = inspections.recv() => {
-                // Serialize the fresh inspection with the periodic checks on the
-                // same private checker pipe. A lost frame retires the generation.
-                let Some((writer,reader))=batch.as_mut() else {return Ok(RuntimeObservation::Lost)};
-                let inspected=timeout(Duration::from_secs(3), async {
-                    writer.write_u8(b'I').await?;
-                    reader.read_u8().await
-                }).await;
-                let result=match inspected {
-                    Ok(Ok(b'i'))=>Some(true),
-                    Ok(Ok(b'b'))=>Some(false),
-                    Ok(Ok(b'0'))=>None,
-                    _=>return Ok(RuntimeObservation::Lost),
+                let Ok(result) = inspect_generation(batch).await else {
+                    return Ok(GenerationEnd::Lost);
                 };
-                let _=reply.send(result);
+                let _ = reply.send(result);
             }
             status = child.process.wait() => {
                 status.map_err(|_| OrchestratorError::new("provider launcher could not be reaped"))?;
-                return Ok(RuntimeObservation::Lost);
+                return Ok(GenerationEnd::Lost);
             }
             _ = interval.tick() => {
                 let Ok(healthy) = check_generation(config, batch).await else {
-                        return Ok(RuntimeObservation::Lost);
+                    return Ok(GenerationEnd::Lost);
                 };
                 if healthy {
                     failures = 0;
                 } else {
                     failures = failures.saturating_add(1);
                     if failures >= MAXIMUM_CONSECUTIVE_HEALTH_FAILURES {
-                                return Ok(RuntimeObservation::Lost);
+                        return Ok(GenerationEnd::Lost);
                     }
                 }
-            }
-        }
-    }
-}
-
-async fn restart_after_failure<F>(
-    config: &SupervisedServiceConfig,
-    tracker: &mut LifecycleTracker,
-    observed_at: Duration,
-    shutdown: &mut std::pin::Pin<&mut F>,
-) -> Result<RestartOutcome, OrchestratorError>
-where
-    F: Future<Output = ()> + Send,
-{
-    match tracker.record_unexpected_exit(observed_at) {
-        RestartDecision::Exhausted => {
-            write_private_snapshot(config.state_path(), tracker.snapshot())?;
-            Ok(RestartOutcome::Exhausted)
-        }
-        RestartDecision::After(backoff) => {
-            write_private_snapshot(config.state_path(), tracker.snapshot())?;
-            tokio::select! {
-                _ = &mut *shutdown => {
-                    stop_without_child(config, tracker)?;
-                    Ok(RestartOutcome::Shutdown)
-                }
-                _ = sleep(backoff) => Ok(RestartOutcome::Restart),
             }
         }
     }
