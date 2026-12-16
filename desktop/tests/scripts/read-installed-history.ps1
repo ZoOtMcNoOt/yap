@@ -191,11 +191,11 @@ function Press-Button([string]$Label, [switch]$Expand, $Root = $workspace) {
   }
   Press-FocusedEnter $button
 }
-function Focus-HistoryControl($Control, [switch]$PassThru) {
+function Focus-HistoryControl($Control, [switch]$PassThru, [switch]$ObserveOnly) {
   if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) {
     throw "The installed workspace lost foreground before focusing '$($Control.Current.Name)'."
   }
-  $Control.SetFocus()
+  if (-not $ObserveOnly) { $Control.SetFocus() }
   $timer = [Diagnostics.Stopwatch]::StartNew()
   # WebView2 can expose the focused element while Windows is still transferring keyboard input.
   $previous = [IntPtr]::Zero
@@ -222,8 +222,16 @@ function Focus-HistoryControl($Control, [switch]$PassThru) {
   } while ($timer.Elapsed.TotalSeconds -lt 5)
   throw "The foreground workspace did not give '$($Control.Current.Name)' desktop keyboard focus (UIA ready=$ownsFocus, native waits=$nativeWaits)."
 }
-function Press-FocusedEnter($Button) {
-  $recipient = Focus-HistoryControl $Button -PassThru
+function Press-FocusedEnter($Button, $TabFrom) {
+  if ($TabFrom) {
+    # Observe a real focus change inside the dialog before dispatching Enter.
+    # Calling SetFocus on the target would hide a dropped Tab.
+    Focus-HistoryControl $TabFrom
+    if ([HistoryDesktop]::GetForegroundWindow() -ne [IntPtr]$WindowHandle) { throw "The installed workspace lost focus before Tab." }
+    [Windows.Forms.SendKeys]::SendWait("{TAB}")
+  }
+  $recipient = Focus-HistoryControl $Button -PassThru -ObserveOnly:([bool]$TabFrom)
+  if ($TabFrom) { Write-Host "Tab moved keyboard focus from Close to the reader Copy button." }
   [HistoryDesktop]::PressEnter([IntPtr]$WindowHandle, $recipient)
 }
 function Open-HistoryDialog([string]$Label, [string]$ExpectedTitle, $Root = $workspace) {
@@ -408,8 +416,12 @@ function Wait-FindState([string]$Description, [scriptblock]$Observe, [switch]$Pa
   throw "The installed reader did not reach $Description."
 }
 
-function Test-ReaderCopy($Dialog, [string]$Recording, [string]$SourceText, [string]$Label = "Copy transcript for $Recording") {
-  $copy = Wait-Control $Label ([Windows.Automation.ControlType]::Button) $Dialog
+function Test-ReaderCopy($Dialog, [string]$Recording, [string]$SourceText, [switch]$Preview) {
+  $button = [Windows.Automation.ControlType]::Button
+  $label = if ($Preview) { "Copy transcript" } else { "Copy transcript for $Recording" }
+  $copy = Wait-Control $label $button $Dialog
+  # The Home preview has its own controls outside the recording dialog.
+  $close = if (-not $Preview) { Wait-Control "Close" $button $Dialog }
   $expected = $SourceText.Replace("`r`n", "`n")
   $marker = "Before copying " + [Guid]::NewGuid()
   $prepare = [Diagnostics.Stopwatch]::StartNew()
@@ -421,7 +433,7 @@ function Test-ReaderCopy($Dialog, [string]$Recording, [string]$SourceText, [stri
   try { $activation = [ReaderCopyActivation]::new($copy) }
   catch { Write-Host "The Windows UI Automation Copy activation observer was unavailable." }
   try {
-    Press-FocusedEnter $copy
+    Press-FocusedEnter $copy -TabFrom $close
 
     $timer = [Diagnostics.Stopwatch]::StartNew()
     $copied = $marker
@@ -857,7 +869,7 @@ function Test-SavedDictation([string]$Stem, [string]$ReferenceText) {
   if (-not $preview -or (& $words $preview) -cne (& $words $ReferenceText)) {
     throw "The offline preview differs from the reference words."
   }
-  Test-ReaderCopy $workspace $title $preview "Copy transcript"
+  Test-ReaderCopy $workspace $title $preview -Preview
   Test-HistoryExport "Export text$([char]0x2026)" "Export transcript preview" "dictation-preview.txt" ([Text.Encoding]::UTF8.GetBytes($preview))
   Press-Button "Close"
   Wait-FindState "the temporary preview to close" {
