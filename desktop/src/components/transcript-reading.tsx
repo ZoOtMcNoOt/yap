@@ -21,14 +21,46 @@ function MatchArrow({ down = false }: { down?: boolean }) {
 export type TranscriptFindPlace = { text: string; draft?: string; libraryQuery?: string; occurrence: number };
 export type TranscriptFindVisit = { citedPassages?: RecordingPassages; initial?: TranscriptFindPlace; current: RefObject<TranscriptFindPlace | undefined> };
 
-// Citation offsets belong to the formatted knowledge document. Only a unique
-// verbatim excerpt locates the passage in the plain recording transcript.
-function locateCitation(text: string, passage?: string) {
-  if (!passage) return;
-  const start = text.indexOf(passage);
-  if (start < 0) return { notice: "No exact match for this passage." };
-  if (text.indexOf(passage, start + 1) >= 0) return { notice: "This passage appears more than once." };
-  return { range: { start, end: start + passage.length } };
+async function transcriptDigest(text: string) {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+// The reviewed body counts Unicode code points. Only translate its position
+// into UTF-16 indices after verifying the entire opened transcript.
+function useCitation(text: string, passages: RecordingPassages | undefined, source: number | undefined) {
+  const item = passages?.items.find(item => item.source === (source ?? passages.selected));
+  const expected = passages?.transcriptSha256;
+  const [checked, setChecked] = useState<{ text: string; digest: string | null }>();
+  useEffect(() => {
+    if (!expected) return;
+    let current = true;
+    void transcriptDigest(text).catch(() => null).then(digest => {
+      if (current) setChecked({ text, digest });
+    });
+    return () => { current = false; };
+  }, [expected, text]);
+
+  return useMemo(() => {
+    if (!item?.text || !passages) return;
+    if (expected && checked?.text !== text) return { notice: "Checking passage…" };
+    if (expected && checked?.digest === expected) {
+      let remaining = item.charStart - passages.transcriptCharStart;
+      let start = 0;
+      for (const point of text) {
+        if (remaining <= 0) break;
+        start += point.length;
+        remaining--;
+      }
+      if (remaining === 0 && text.startsWith(item.text, start)) {
+        return { range: { start, end: start + item.text.length } };
+      }
+    }
+    const first = text.indexOf(item.text);
+    if (first < 0) return { notice: "No exact match for this passage." };
+    if (text.indexOf(item.text, first + 1) >= 0) return { notice: "This passage appears more than once." };
+    return { notice: "Could not verify the cited position." };
+  }, [checked, expected, item, passages, text]);
 }
 
 export function TranscriptReading({ children, findVisit, isMac, searchQuery, singleSpeaker, speakerTurns, onShowSpeakerPage, onSeekOriginal, text }: {
@@ -49,8 +81,7 @@ export function TranscriptReading({ children, findVisit, isMac, searchQuery, sin
   const passages = findVisit?.citedPassages;
   const [source, setSource] = useState(passages?.selected);
   // A citation temporarily takes over the highlight. Keep the query and its index local to this reader.
-  const excerpt = passages?.items.find(item => item.source === (source ?? passages.selected))?.text;
-  const citation = useMemo(() => locateCitation(text, excerpt), [text, excerpt]);
+  const citation = useCitation(text, passages, source);
   const showingSource = source !== undefined && citation !== undefined;
   const canResume = showingSource && Boolean(draft?.trim());
   const matches = useMemo(

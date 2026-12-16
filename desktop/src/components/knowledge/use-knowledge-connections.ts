@@ -100,7 +100,9 @@ export function useKnowledgeConnections(
           const before = graph?.nodes.find(node => node.conceptId === graph.conceptId);
           const after = neighborhood.nodes.find(node => node.conceptId === neighborhood.conceptId);
           if (!before || !after || before.conceptId !== after.conceptId ||
-            before.sourceRevision !== after.sourceRevision || before.contentSha256 !== after.contentSha256)
+            before.sourceRevision !== after.sourceRevision || before.contentSha256 !== after.contentSha256 ||
+            (receipt.recording && (receipt.recording.transcriptCharStart !== graph?.recording?.transcriptCharStart ||
+              receipt.recording.transcriptSha256 !== graph?.recording?.transcriptSha256)))
             throw { code: "knowledgeChanged" };
         }
         setGraph({ ...neighborhood, recording: receipt.recording });

@@ -59,6 +59,9 @@ def result_revision_sha256(result: Mapping[str, object]) -> str:
     return _sha256(dict(result))
 
 
+TRANSCRIPT_HEADING = "# Transcript\n\n"
+
+
 def render_reviewed_meeting_concept(
     result: Mapping[str, object],
     *,
@@ -111,7 +114,7 @@ def render_reviewed_meeting_concept(
         sort_keys=False,
         default_flow_style=False,
     ).strip()
-    return f"---\n{encoded}\n---\n# Transcript\n\n{transcript}\n"
+    return f"---\n{encoded}\n---\n{TRANSCRIPT_HEADING}{transcript}\n"
 
 
 def _sha256(value: object) -> str:
@@ -130,6 +133,7 @@ def _sha256(value: object) -> str:
 
 __all__ = [
     "KnowledgeSourceReview",
+    "TRANSCRIPT_HEADING",
     "render_reviewed_meeting_concept",
     "result_revision_sha256",
 ]

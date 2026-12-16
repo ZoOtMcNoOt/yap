@@ -1,7 +1,7 @@
 import { CaretRight } from "@phosphor-icons/react/CaretRight";
 import { FileAudio } from "@phosphor-icons/react/FileAudio";
 import type { LibrarianEvidenceItem } from "@/librarian";
-import type { ConnectionNode, RecordingLookup, RecordingPassages } from "@/knowledge-connections";
+import type { ConnectionNode, RecordingLookup, RecordingPassages, ReviewedRecording } from "@/knowledge-connections";
 import { ArrowRight } from "@phosphor-icons/react/ArrowRight";
 import { ArrowUUpLeft } from "@phosphor-icons/react/ArrowUUpLeft";
 import { Graph } from "@phosphor-icons/react/Graph";
@@ -28,16 +28,19 @@ type SourceReturn = {
   citations: readonly LibrarianEvidenceItem[];
 };
 
-function recordingPassages(root: ConnectionNode, result: SourceReturn): RecordingPassages | undefined {
+function recordingPassages(root: ConnectionNode, result: SourceReturn, recording: ReviewedRecording): RecordingPassages | undefined {
   const selected = result.citations.indexOf(result.citation) + 1;
   // Keep the numbers from the original answer or search, even if another
   // recording appears between two passages from this one.
   const items = result.citations.flatMap((item, index) =>
     item.conceptId === root.conceptId && item.sourceRevision === root.sourceRevision &&
     item.contentSha256 === root.contentSha256 && item.charEnd - item.charStart === Array.from(item.text).length
-      ? [{ source: index + 1, text: item.text }] : []
+      ? [{ source: index + 1, text: item.text, charStart: item.charStart }] : []
   );
-  if (items.some(item => item.source === selected)) return { selected, items };
+  if (items.some(item => item.source === selected)) {
+    const { transcriptSha256, transcriptCharStart } = recording;
+    return { selected, items, transcriptSha256, transcriptCharStart };
+  }
 }
 
 export function ConnectionsPanel({
@@ -69,8 +72,8 @@ export function ConnectionsPanel({
   }, [graph]);
   const root = graph?.nodes.find((node) => node.conceptId === graph.conceptId);
   const recording = graph?.recording && recordingForMeeting?.(graph.recording);
-  const passages = recording && root && sourceReturn && sourceReturn.generation === graph?.generationSha256
-    ? recordingPassages(root, sourceReturn) : undefined;
+  const passages = recording && graph?.recording && root && sourceReturn && sourceReturn.generation === graph.generationSha256
+    ? recordingPassages(root, sourceReturn, graph.recording) : undefined;
   const passage = passages && sourceReturn?.citation.text;
   const selected = control.selected;
   const source = graph?.nodes.find(

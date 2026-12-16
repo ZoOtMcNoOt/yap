@@ -222,7 +222,7 @@ class AnalystPostgresTests(unittest.TestCase):
         first = "The Zürich café will not reopen on Friday."
         last = "On Friday the café will announce a date."
         filler = "We discussed 🎧 and the schedule. " * 180
-        transcript = filler + first + " " + filler + last
+        transcript = filler + first + " " + filler + last + " " + first
         owner, principal, compiled = _active_generation(transcript=transcript)
         with _connect() as setup:
             install_analyst_result_audit_schema(setup)
@@ -236,12 +236,15 @@ class AnalystPostgresTests(unittest.TestCase):
             self.assertEqual(view.status, "complete", view.reason)
             assert view.answer is not None
             items = view.answer.citations
-            self.assertCountEqual([item.text for item in items], [first, last])
+            self.assertCountEqual([item.text for item in items], [first, last, first])
             concept = compiled.concepts[0]
+            self.assertCountEqual(
+                [item.char_start for item in items],
+                [concept.body.index(first), concept.body.index(last), concept.body.rindex(first)],
+            )
             for item in items:
                 self.assertEqual(item.source_revision, compiled.source_revision)
                 self.assertEqual(item.content_sha256, concept.content_sha256)
-                self.assertEqual(item.char_start, concept.body.index(item.text))
                 self.assertEqual(
                     concept.body[item.char_start : item.char_end], item.text
                 )

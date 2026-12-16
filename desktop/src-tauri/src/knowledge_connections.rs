@@ -1,5 +1,7 @@
 use crate::server_connector::{
-    knowledge_connections::{ConnectionsError, ConnectionsRequest, ConnectionsResponse},
+    knowledge_connections::{
+        ConnectionsError, ConnectionsRequest, ConnectionsResponse, RecordingSource,
+    },
     ServerConnector,
 };
 use std::sync::Mutex;
@@ -16,7 +18,15 @@ pub(crate) struct AuthorizedConnectionsResponse {
     authority_revision: String,
     response: ConnectionsResponse,
     #[serde(skip_serializing_if = "Option::is_none")]
-    recording: Option<crate::jobs::commands::ReviewedRecording>,
+    recording: Option<RecordingLink>,
+}
+
+#[derive(serde::Serialize)]
+struct RecordingLink {
+    #[serde(flatten)]
+    recording: crate::jobs::commands::ReviewedRecording,
+    #[serde(flatten)]
+    source: RecordingSource,
 }
 
 fn request_identity(value: &str) -> Result<String, ConnectionsError> {
@@ -82,12 +92,13 @@ pub(crate) async fn knowledge_connections(
     let result = execute_cancellable(lease.client(), &request, cancelled).await?;
     // Keep the server digest in native code. A missing or changed local
     // publication must never prevent reading the authorized knowledge topic.
-    let recording = if let Some((job, digest)) = result.recording_source() {
-        let (origin, job, digest) = (lease.origin().to_owned(), job.to_owned(), digest.to_owned());
+    let recording = if let Some((job, source)) = result.recording_source() {
+        let (origin, job, source) = (lease.origin().to_owned(), job.to_owned(), source.clone());
         tauri::async_runtime::spawn_blocking(move || {
             window
                 .state::<crate::jobs::commands::RecordingJobs>()
-                .reviewed_recording(&origin, &job, &digest)
+                .reviewed_recording(&origin, &job, &source.result_sha256)
+                .map(|recording| RecordingLink { recording, source })
         })
         .await
         .ok()
