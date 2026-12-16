@@ -142,3 +142,31 @@ together. A second owned GPU node and IT-controlled private route remain
 required before warm two-route promotion. No generic TPS, p50/p95/p99,
 sustained-capacity, production-SLO, enterprise-network, or deployment claim is
 authorized by this evidence.
+
+## Dispatch polling
+
+The [contract test](../../../server/orchestrator/tests/agent_admission_contract.rs)
+compares the first two dispatches with a stable role ordering for every
+four-request queue over two owners and four roles. The 8⁴ combinations
+exercise server I/O capacity, exclusion across routes, and the rule that
+Auditor runs only when all work is idle. Separate tests cover weighted
+priority, round robin, cancellation acknowledgement and provider loss.
+
+On Linux x86-64 with Rust 1.100.1, the table reports the median of 15
+release-build runs per version in nanoseconds per poll. The baseline was
+`a3a2800e`. The candidate checks active leases directly and skips repeated
+unsuccessful scans. The binaries ran in alternating order.
+
+| State after initial dispatch | Baseline | Candidate |
+| --- | ---: | ---: |
+| Empty | 81 | 25 |
+| One Scribe owner with three waiting | 652 | 97 |
+| Three Scribe and five Analyst owners, each with three waiting | 3,341 | 590 |
+| Four Scribe and eight Curator owners, none waiting | 879 | 33 |
+| Eight Auditor owners, none waiting | 1,296 | 29 |
+
+Each run created a ready scheduler, submitted the specified work at time zero
+with 60-second deadlines and dispatched once. The timed loop called
+`dispatch(Duration::from_secs(1))` 20,000 times, checking that every result
+was empty. These measurements exclude setup, new admissions, network calls
+and inference. They do not establish production latency or model capacity.
