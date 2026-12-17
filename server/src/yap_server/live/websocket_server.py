@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 
 from websockets.exceptions import ConnectionClosed
 from websockets.http11 import Request, Response
+from websockets.protocol import State
 from websockets.server import ServerProtocol
 from websockets.sync.server import Server, ServerConnection, serve
 
@@ -24,7 +25,11 @@ from yap_server.auth import (
 )
 from yap_server.live.events import MAX_BINARY_MESSAGE_BYTES, LiveProtocolError
 from yap_server.live.protocol import LiveConnectionProtocol
-from yap_server.live.sessions import LiveSessionRegistry
+from yap_server.live.sessions import (
+    LiveSessionRegistry,
+    ProtocolResult,
+    SessionAlreadyConnected,
+)
 
 
 PRIVATE_LIVE_HOST = "127.0.0.1"
@@ -549,11 +554,9 @@ class PrivateLiveWebSocketServer:
                     connection.close(1001, "server shutting down")
                     break
                 remaining = self._remaining_authorized_seconds(
-                    connection,
-                    principal,
+                    connection, principal, protocol
                 )
                 if remaining is None:
-                    protocol.abort()
                     break
                 update = protocol.poll(request_id)
                 for outbound in update.outbound:
@@ -570,11 +573,12 @@ class PrivateLiveWebSocketServer:
                     )
                 except TimeoutError:
                     continue
-                if self._remaining_authorized_seconds(connection, principal) is None:
-                    protocol.abort()
-                    break
                 try:
-                    result = protocol.receive(message, request_id=request_id)
+                    result = self._receive_authorized(
+                        connection, principal, protocol, message, request_id
+                    )
+                    if result is None:
+                        break
                 except LiveProtocolError as error:
                     outbound = protocol.error_event(error, request_id=request_id)
                     protocol.abort()
@@ -606,20 +610,58 @@ class PrivateLiveWebSocketServer:
             self._release_slot(connection)
             self._safe_log("live_connection_closed")
 
+    def _receive_authorized(
+        self,
+        connection: ServerConnection,
+        principal: AuthenticatedPrincipal,
+        protocol: LiveConnectionProtocol,
+        message: str | bytes,
+        request_id: str,
+    ) -> ProtocolResult | None:
+        retried = False
+        while (
+            self._remaining_authorized_seconds(connection, principal, protocol)
+            is not None
+        ):
+            try:
+                return protocol.receive(message, request_id=request_id)
+            except SessionAlreadyConnected as conflict:
+                if retried or not self._wait_for_disconnect(conflict.connection_id):
+                    raise
+                retried = True
+        return None
+
+    def _wait_for_disconnect(self, connection_id: str) -> bool:
+        # The reader acknowledges a peer close before the handler drains queued
+        # frames. Let that handler finish, then retry admission exactly once.
+        with self._connections_lock:
+            for prior in self._connections:
+                if str(prior.id) == connection_id:
+                    if prior.state is State.OPEN:
+                        return False
+                    return self._connections_lock.wait_for(
+                        lambda: prior not in self._connections, timeout=0.25
+                    )
+            return True
+
     def _remaining_authorized_seconds(
         self,
         connection: ServerConnection,
         principal: AuthenticatedPrincipal,
+        protocol: LiveConnectionProtocol,
     ) -> float | None:
+        # Release ownership before the close frame permits a fresh admission.
         expiry = cast(int, getattr(principal, "expires_at_unix"))
         remaining = expiry - self._clock()
         if remaining <= 0:
+            protocol.abort()
             connection.close(
                 LIVE_CLOSE_TOKEN_EXPIRED,
                 "access token expired",
             )
             return None
         if not self._principal_is_admitted(principal):
+            protocol.abort()
             connection.close(
                 LIVE_CLOSE_ACCESS_REVOKED,
                 "principal access revoked",

@@ -14,6 +14,7 @@ import socket
 import stat
 import sys
 import threading
+import time
 from typing import Mapping
 
 from yap_server.bounded_file import read_regular_file
@@ -65,6 +66,7 @@ from yap_server.pools.utterance_plan import read_utterance_plan
 
 _API_KEY_ENV = "YAP_NEMOTRON_NEMO_API_KEY"
 _REQUEST_TIMEOUT_SECONDS = 10.0
+_LIVE_IDLE_SECONDS = 40.0
 _MAX_HTTP_REQUEST_WORKERS = NEMOTRON_NEMO_MAX_ACTIVE_REQUESTS * 2 + 2
 _SHUTDOWN_CLEANUP_TIMEOUT_SECONDS = NATIVE_RUNTIME_CLEANUP_TIMEOUT_SECONDS
 _REQUEST_EXECUTOR_SHUTDOWN_TIMEOUT_SECONDS = EXECUTOR_SHUTDOWN_TIMEOUT_SECONDS
@@ -223,6 +225,18 @@ class NemotronNemoApplication:
             with self._active_lock:
                 self._live.discard(connection)
 
+    def wait_for_live_frame(self, connection: socket.socket) -> bool:
+        # Clients wait for each response, so there is no pipelined frame in rfile.
+        # On Windows, shutdown from a different thread may leave select asleep.
+        deadline = time.monotonic() + _LIVE_IDLE_SECONDS
+        while not self._shutdown.is_set():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            if select.select([connection], [], [], min(remaining, 0.1))[0]:
+                return not self._shutdown.is_set()
+        return False
+
     def cancel(self, job_id: str) -> bool:
         with self._active_lock:
             cancellation = self._active.get(job_id)
@@ -330,6 +344,15 @@ class _NemotronNemoRequestHandler(BaseHTTPRequestHandler):
         self._frames = 0
         with ExitStack() as self._stream:
             super().handle()
+
+    def handle_one_request(self) -> None:
+        if self._step is not None:
+            if not self._server.application.wait_for_live_frame(self.connection):
+                self.close_connection = True
+                return
+            # The long pause is between frames. Bound reads of a partial request.
+            self.connection.settimeout(1.0)
+        super().handle_one_request()
 
     def log_message(self, _format: str, *args: object) -> None:
         del args
@@ -487,7 +510,6 @@ class _NemotronNemoRequestHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(encoded)))
         self.close_connection = not keep_alive
-        self.connection.settimeout(40.0 if keep_alive else _REQUEST_TIMEOUT_SECONDS)
         self.send_header("Connection", "keep-alive" if keep_alive else "close")
         self.end_headers()
         self.wfile.write(encoded)

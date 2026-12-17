@@ -18,6 +18,7 @@ from urllib.request import Request, urlopen
 from websockets.datastructures import Headers
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 from websockets.sync.client import ClientConnection, connect
+from websockets.sync.server import ServerConnection
 
 from yap_server.api.app import create_server
 from yap_server.auth import AuthenticatedPrincipal, AuthenticationFailure
@@ -375,6 +376,32 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
                 "LIVE_SESSION_NOT_FOUND",
             )
 
+    def test_reconnect_waits_for_closed_transport_to_release_session(self) -> None:
+        registry = self.server.registry
+        disconnect = registry.disconnect
+        entered = threading.Event()
+        release = threading.Event()
+
+        def delayed_disconnect(connection_id):
+            entered.set()
+            release.wait(1)
+            disconnect(connection_id)
+
+        start = start_event("session-close-race")
+        with patch.object(registry, "disconnect", delayed_disconnect):
+            with self._connect() as first:
+                _send_json(first, start)
+                self.assertEqual(_recv_json(first)["eventSequence"], 0)
+            self.assertTrue(entered.wait(1))
+            with self._connect() as second:
+                _send_json(second, start)
+                try:
+                    with self.assertRaises(TimeoutError):
+                        second.recv(timeout=0.05)
+                finally:
+                    release.set()
+                self.assertEqual(_recv_json(second)["eventSequence"], 1)
+
     def test_expiry_reauthentication_and_revocation_close_live_sessions(self) -> None:
         self.authenticator.tokens["missing-expiry-token"] = AuthenticatedPrincipal(
             tenant_id=TENANT_ID,
@@ -390,6 +417,16 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
             HTTPStatus.UNAUTHORIZED,
         )
 
+        # The client may reconnect as soon as it receives the close frame.
+        sessions_at_close = []
+        close = ServerConnection.close
+
+        def observe_close(connection, code=1000, reason=""):
+            if code in (LIVE_CLOSE_TOKEN_EXPIRED, LIVE_CLOSE_ACCESS_REVOKED):
+                sessions_at_close.append(self.server.registry.active_session_count)
+            return close(connection, code, reason)
+
+        self.enterContext(patch.object(ServerConnection, "close", observe_close))
         expiring = make_principal(expires_at_unix=self.now + 1)
         self.authenticator.tokens["expiring-token"] = expiring
         start = start_event("session-expiry")
@@ -410,6 +447,8 @@ class PrivateLiveWebSocketTests(unittest.TestCase):
             with self.assertRaises(ConnectionClosed) as closed:
                 connection.recv(timeout=1)
             self.assertEqual(closed.exception.rcvd.code, LIVE_CLOSE_ACCESS_REVOKED)
+
+        self.assertEqual(sessions_at_close, [0, 0])
 
     def test_authority_is_rechecked_after_receive_before_protocol_mutation(
         self,

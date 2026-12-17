@@ -32,6 +32,17 @@ MAX_TERMINAL_TOMBSTONES = 64
 RECONNECT_RETENTION_SECONDS = 30.0
 
 
+class SessionAlreadyConnected(LiveProtocolError):
+    """The transport can distinguish a live owner from one still closing."""
+
+    def __init__(self, connection_id: str) -> None:
+        super().__init__(
+            "SESSION_ALREADY_CONNECTED",
+            "The live session already has an active connection.",
+        )
+        self.connection_id = connection_id
+
+
 @dataclass(frozen=True, slots=True)
 class ProtocolResult:
     outbound: tuple[dict[str, object], ...] = ()
@@ -184,10 +195,7 @@ class LiveSessionRegistry:
                     session.active_connection_id is not None
                     and session.active_connection_id != connection_id
                 ):
-                    raise LiveProtocolError(
-                        "SESSION_ALREADY_CONNECTED",
-                        "The live session already has an active connection.",
-                    )
+                    raise SessionAlreadyConnected(session.active_connection_id)
                 session.active_connection_id = connection_id
                 session.disconnected_at = None
                 return ProtocolResult((self._accepted_event(session_id, session),))

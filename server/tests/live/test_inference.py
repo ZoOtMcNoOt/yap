@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 
 from websockets.sync.client import connect
 from yap_server.live import (
@@ -502,7 +503,9 @@ class LiveInferenceTests(unittest.TestCase):
         _recv_json(ws)
         self.send_chunk(ws, bytes(2 * FRAME + 2))
         self.assertEqual(_recv_json(ws)["eventType"], "transcript.partial")
-        self.app.request_shutdown()
+        # A socket shutdown from another thread need not wake a Windows reader.
+        with patch("socket.socket.shutdown"):
+            self.app.request_shutdown()
         self.wait_released()
         self.finish(ws)
         self.assertEqual(_recv_json(ws)["error"]["code"], "LIVE_ASR_UNAVAILABLE")
