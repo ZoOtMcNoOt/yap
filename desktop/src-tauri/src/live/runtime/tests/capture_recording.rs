@@ -27,6 +27,7 @@ fn reserved_recording_session_is_canonical_for_worker_frames_gaps_and_commit() {
         recording_session_id.clone(),
         recording_sink,
         local_asr,
+        None,
     )));
 
     coordinator
@@ -176,7 +177,7 @@ fn trailing_asr_pressure_preserves_the_entire_recording_and_a_clean_restart() {
             sink.clone(),
             rx,
         );
-        let mut capture = capture_worker_coordinator(session.clone(), sink, asr);
+        let mut capture = capture_worker_coordinator(session.clone(), sink, asr, None);
         let mut observed_samples = 0;
         for sequence in 0..2 {
             capture
@@ -272,4 +273,75 @@ fn trailing_asr_pressure_preserves_the_entire_recording_and_a_clean_restart() {
         );
     }
     std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn only_a_normal_stop_publishes_the_private_commit_and_local_audio_always_survives() {
+    for stop in ["normal", "shutdown", "crash"] {
+        let directory = tempfile::tempdir().unwrap();
+        let reservation = allocate_recording_session(directory.path()).unwrap();
+        let id = reservation.session_id().clone();
+        let (recording, rx) = bounded_sink(SinkKind::Recording, 8);
+        let (asr, _asr_rx) = bounded_sink(SinkKind::LocalAsr, 8);
+        let (server, server_rx) = bounded_sink(SinkKind::ServerTransport, 8);
+        let handle = RecordingSinkHandle::spawn_reserved(
+            reservation,
+            asr.dropped_frame_counter(),
+            recording.clone(),
+            rx,
+        );
+        let runtime = LiveRuntime::new();
+        let (committed, mut result) = tokio::sync::oneshot::channel();
+        runtime
+            .inner
+            .lock()
+            .unwrap()
+            .install_recording(handle, Some(committed));
+        let mut worker = capture_worker_coordinator(id, recording, asr, Some(server));
+        worker
+            .consume(
+                &CapturePacket {
+                    source_position_frames: 0,
+                    channels: 1,
+                    sample_rate_hz: 16_000,
+                    samples: vec![0.25; 160],
+                },
+                &LossAccumulator::new(),
+            )
+            .unwrap();
+        worker.handoff_recording_completion();
+        assert_eq!(
+            server_rx
+                .recv_timeout(Duration::ZERO)
+                .unwrap()
+                .samples
+                .len(),
+            160
+        );
+        assert!(matches!(
+            result.try_recv(),
+            Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+        ));
+        if stop == "shutdown" {
+            runtime.shutdown();
+        } else {
+            if stop == "crash" {
+                runtime
+                    .active_session
+                    .store(1, std::sync::atomic::Ordering::Release);
+                assert!(runtime.claim_stream_crash(1));
+            }
+            runtime.stop();
+        }
+        let saved = scan_recordings(directory.path()).unwrap().complete;
+        assert_eq!(saved.len(), 1);
+        if stop == "normal" {
+            assert_eq!(result.try_recv().unwrap(), saved[0]);
+        } else {
+            assert!(matches!(
+                result.try_recv(),
+                Err(tokio::sync::oneshot::error::TryRecvError::Closed)
+            ));
+        }
+    }
 }

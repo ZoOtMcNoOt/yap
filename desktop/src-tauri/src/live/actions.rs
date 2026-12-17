@@ -5,6 +5,7 @@ mod stop;
 
 pub(crate) use completion::inject_last_live_transcript;
 pub(crate) use quit::{quit_from_app, show_main_window, QuitCoordinator};
+pub use start::start_private_dictation;
 pub(crate) use start::{
     configured_hotkey_matches_shortcut, handle_live_shortcut_action, start_live_from_app,
     start_live_runtime_with_intent, warm_on_intent,

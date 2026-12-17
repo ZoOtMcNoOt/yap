@@ -1,6 +1,6 @@
 //! Partition the canonical PCM into disjoint sample ranges. The decoder waits
 //! for one sample past a frame boundary before treating that frame as nonfinal.
-use std::{ops::Range, time::Duration};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 
@@ -12,37 +12,17 @@ pub(super) const MAX_FRAMES: usize = 128;
 pub(super) const MAX_SAMPLES: usize = MAX_FRAMES * FRAME;
 pub(super) const INTERVAL: Duration = Duration::from_millis((FRAME * 1000 / SAMPLE_RATE) as u64);
 
-fn ranges(samples: usize) -> impl Iterator<Item = Range<usize>> {
-    // Packet k covers everything through sample k*FRAME (inclusive).
-    let mut start = 0;
-    std::iter::from_fn(move || {
-        if start == samples {
-            return None;
-        }
-        let end = (start + FRAME + usize::from(start == 0)).min(samples);
-        let range = start..end;
-        start = end;
-        Some(range)
-    })
+pub(super) fn next_end(start: usize) -> usize {
+    start + FRAME + usize::from(start == 0)
 }
 
-pub(super) struct Packet<'a> {
+pub(super) struct Packet {
     pub sequence: usize,
-    pub payload: &'a [u8],
-    start: usize,
+    pub payload: Vec<u8>,
+    pub start: usize,
 }
 
-pub(super) fn packets(pcm: &[u8]) -> impl Iterator<Item = Packet<'_>> {
-    ranges(pcm.len() / 2)
-        .enumerate()
-        .map(|(index, range)| Packet {
-            sequence: index + 1,
-            payload: &pcm[2 * range.start..2 * range.end],
-            start: range.start,
-        })
-}
-
-impl Packet<'_> {
+impl Packet {
     pub(super) fn declaration(&self, id: &SessionId) -> Value {
         json!({
             "schemaVersion": 1,
@@ -58,7 +38,7 @@ impl Packet<'_> {
             },
             "contentIdentity": {
                 "byteLength": self.payload.len(),
-                "sha256": hex_sha256(self.payload),
+                "sha256": hex_sha256(&self.payload),
             },
             "audioCodec": "pcm_s16le",
             "sampleRateHz": SAMPLE_RATE,
@@ -80,9 +60,9 @@ mod tests {
             {
                 let mut consumed = 0;
                 let mut count = 0;
-                for range in ranges(samples) {
+                while consumed < samples {
+                    let range = consumed..next_end(consumed).min(samples);
                     count += 1;
-                    assert_eq!(range.start, consumed);
                     assert!(!range.is_empty());
                     assert!(range.len() * 2 <= 256 * 1024);
                     consumed = range.end;

@@ -1,6 +1,6 @@
 use tauri::{Emitter, Manager};
 
-use crate::{authorization, file_actions, live, stt};
+use crate::{authorization, file_actions, live};
 
 #[tauri::command]
 pub(super) fn live_status(
@@ -211,17 +211,7 @@ pub(super) async fn start_live_session(
     live::actions::warm_on_intent(&app, &live_runtime);
     let worker_app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let state = worker_app.state::<live::LiveSessionState>();
-        let live_runtime = worker_app.state::<live::runtime::LiveRuntime>();
-        let stt_state = worker_app.state::<stt::dispatch::SttState>();
-        live::actions::start_live_runtime_with_intent(
-            worker_app.clone(),
-            &state,
-            &live_runtime,
-            &stt_state,
-            capture_mode,
-            intent,
-        )
+        live::actions::start_live_runtime_with_intent(&worker_app, capture_mode, intent)
     })
     .await
     .map_err(|error| format!("Live start worker failed: {error}"))
@@ -241,17 +231,7 @@ pub(super) async fn start_live_overlay_session(
     live::actions::warm_on_intent(&app, &live_runtime);
     let worker_app = app.clone();
     let view = tauri::async_runtime::spawn_blocking(move || {
-        let state = worker_app.state::<live::LiveSessionState>();
-        let live_runtime = worker_app.state::<live::runtime::LiveRuntime>();
-        let stt_state = worker_app.state::<stt::dispatch::SttState>();
-        live::actions::start_live_runtime_with_intent(
-            worker_app.clone(),
-            &state,
-            &live_runtime,
-            &stt_state,
-            capture_mode,
-            intent,
-        )
+        live::actions::start_live_runtime_with_intent(&worker_app, capture_mode, intent)
     })
     .await
     .map_err(|error| format!("Live overlay start worker failed: {error}"))?;

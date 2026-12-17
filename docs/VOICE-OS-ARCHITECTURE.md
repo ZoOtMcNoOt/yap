@@ -122,7 +122,10 @@ Cohere worker without exposing an application port: Windows reaches server
 loopback only through a manually selected SSH forward. Fixed-loopback discovery
 and authenticated REST/private-WebSocket admission exist. [Private live
 dictation](runbooks/private-live-dictation.md) supports an explicitly enabled
-NeMo endpoint. Desktop routing and the managed enterprise edge remain open. Merged ADR 0030 Slices 10.1 and 10.2
+NeMo endpoint. The native client can share a new local capture through a
+bounded queue or replay a verified recording. Live previews arrive during
+capture and finalization requires matching the local commit. Desktop route
+selection and the managed enterprise edge remain open. Merged ADR 0030 Slices 10.1 and 10.2
 implement the hardware-independent one-launcher lifecycle boundary and bind the
 exact Qwen/Gemma profiles to separate owners after sequential lifecycle, fresh
 qualification, aggregate governed, and hosted gates. Exact protected head

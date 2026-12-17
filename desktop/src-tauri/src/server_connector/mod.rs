@@ -15,6 +15,7 @@ mod core;
 pub(crate) mod curator;
 mod desktop;
 mod dictation;
+pub(crate) use dictation::{transcribe_microphone, MicrophoneInput};
 pub use dictation::{DictationError, DictationResult};
 pub(crate) mod knowledge_connections;
 pub(crate) mod knowledge_rebuild;

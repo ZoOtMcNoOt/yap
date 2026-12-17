@@ -2,7 +2,8 @@ use std::sync::{atomic::AtomicU64, mpsc, Arc};
 use std::time::{Duration, Instant};
 
 use crate::audio::capture::CaptureAdapter;
-use crate::audio::recording::RecordingSinkHandle;
+use crate::audio::recording::{CommittedCapture, RecordingSinkHandle};
+use tokio::sync::oneshot;
 
 use super::super::stream::StreamMessage;
 use super::asr_adapter::{
@@ -22,6 +23,7 @@ pub(super) struct LiveRuntimeResources {
     pending_asr: Option<PendingAsrAdapter>,
     asr_adapter: Option<SessionAsrAdapter>,
     recording: Option<RecordingSinkHandle>,
+    committed: Option<oneshot::Sender<CommittedCapture>>,
     level: LevelWorker,
     last_used: Instant,
     #[cfg(test)]
@@ -40,6 +42,7 @@ impl LiveRuntimeResources {
             pending_asr: None,
             asr_adapter: None,
             recording: None,
+            committed: None,
             level: LevelWorker::new(),
             last_used: Instant::now(),
             #[cfg(test)]
@@ -86,6 +89,7 @@ impl LiveRuntimeResources {
         let CaptureInstallation {
             capture,
             recording,
+            committed,
             pending_asr,
             app,
             level,
@@ -93,7 +97,7 @@ impl LiveRuntimeResources {
             active_session,
         } = installation;
         self.capture = Some(capture);
-        self.recording = Some(recording);
+        self.install_recording(recording, committed);
         self.pending_asr = Some(pending_asr);
         self.level.start(app, level, session, active_session);
     }
@@ -167,6 +171,7 @@ impl LiveRuntimeResources {
         let mut adapter_status = None;
         if let Some(capture) = self.capture.take() {
             if let Err(error) = capture.shutdown() {
+                self.notify_commit(None);
                 errors.push(error);
             }
         }
@@ -266,8 +271,23 @@ impl LiveRuntimeResources {
             .append_language_evidence(evidence)
     }
 
+    pub(super) fn install_recording(
+        &mut self,
+        recording: RecordingSinkHandle,
+        committed: Option<oneshot::Sender<CommittedCapture>>,
+    ) {
+        self.recording = Some(recording);
+        self.committed = committed;
+    }
+
     pub(super) fn take_recording(&mut self) -> Option<RecordingSinkHandle> {
         self.recording.take()
+    }
+
+    pub(super) fn notify_commit(&mut self, capture: Option<&CommittedCapture>) {
+        if let (Some(sender), Some(capture)) = (self.committed.take(), capture) {
+            let _ = sender.send(capture.clone());
+        }
     }
 
     pub(super) fn is_idle_for(&self, threshold: Duration) -> bool {

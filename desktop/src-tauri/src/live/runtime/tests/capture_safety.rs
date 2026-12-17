@@ -41,7 +41,7 @@ fn guarded_capture_worker_panic_after_pcm_is_a_stable_partial_capture() {
     );
     let (local_asr, _local_asr_rx) = bounded_sink(SinkKind::LocalAsr, 8);
     let mut coordinator =
-        capture_worker_coordinator(session_id.clone(), recording_sink.clone(), local_asr);
+        capture_worker_coordinator(session_id.clone(), recording_sink.clone(), local_asr, None);
     let (crash_tx, crash_rx) = mpsc::channel();
 
     run_guarded_capture_packet_worker(

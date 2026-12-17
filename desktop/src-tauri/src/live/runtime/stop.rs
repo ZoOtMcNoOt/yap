@@ -24,6 +24,12 @@ impl LiveRuntime {
         let (finisher, adapter_status, shutdown_errors) = {
             let mut inner = self.inner.lock().expect("live runtime poisoned");
             let (shutdown_errors, adapter_status) = inner.stop_capture();
+            if self.active_session.load(Ordering::Acquire)
+                & super::session_identity::CRASH_CLAIM_BIT
+                != 0
+            {
+                inner.notify_commit(None);
+            }
             (
                 adapter_status
                     .is_none()
@@ -74,10 +80,12 @@ impl LiveRuntime {
                     let session_id = recording
                         .as_ref()
                         .map(|recording| recording.session_id().clone());
-                    (
-                        recording.map(|recording| recording.finalize()).transpose(),
-                        session_id,
-                    )
+                    let result = recording.map(|recording| recording.finalize()).transpose();
+                    inner.notify_commit(match &result {
+                        Ok(Some(recording)) => recording.committed.as_ref(),
+                        _ => None,
+                    });
+                    (result, session_id)
                 }
                 Err(_) => (Err("live runtime became unavailable".into()), None),
             })
