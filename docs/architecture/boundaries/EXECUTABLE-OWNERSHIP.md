@@ -266,7 +266,7 @@ owner's state but may not recreate its transition logic.
 ### 9a. Private authenticated live admission
 
 - **Entry points** include the native
-  [selected dictation operation](../../../desktop/src-tauri/src/server_connector/dictation.rs),
+  [private dictation operations](../../../desktop/src-tauri/src/server_connector/dictation.rs),
   the [authenticated actor](../../../desktop/src-tauri/src/server_connector/authorization/live_websocket.rs),
   the server
   [WebSocket listener](../../../server/src/yap_server/live/websocket_server.py)
@@ -314,8 +314,14 @@ owner's state but may not recreate its transition logic.
   sidecar and WAV before dispatch. The client checks the capture digest,
   language, model revision and both terminal events before returning a result.
   It leaves the saved recording and local transcript unchanged.
-- **Deployment limits.** Streaming during microphone capture, a user-facing
-  route selector, a client-facing WSS/TLS edge and GPU qualification remain open.
+- **Live capture.** The [native start action](../../../desktop/src-tauri/src/live/actions/start.rs)
+  attaches one optional server queue to a new local capture. The
+  [microphone reader](../../../desktop/src-tauri/src/server_connector/dictation/microphone.rs)
+  checks sequence continuity and matches transmitted PCM to the verified local
+  commit before the shared exchange can finish. Cancellation or backpressure
+  ends the remote attempt independently of recording and local recognition.
+- **Deployment limits.** A user-facing route selector, physical device tests,
+  a client-facing WSS/TLS edge and GPU qualification remain open.
 
 ### 10. Server create/upload/commit/status/result lifecycle
 

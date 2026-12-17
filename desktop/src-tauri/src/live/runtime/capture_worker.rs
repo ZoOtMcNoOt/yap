@@ -29,6 +29,7 @@ pub(super) struct CaptureWorkerContext {
     pub(super) active_session: Arc<AtomicU64>,
     pub(super) recording: BoundedSink<RecordingInput>,
     pub(super) local_asr: BoundedSink<PreparedFrame>,
+    pub(super) server_transport: Option<BoundedSink<PreparedFrame>>,
     pub(super) level_tx: LatestLevelSender,
 }
 
@@ -45,6 +46,7 @@ pub(super) fn run_capture_worker(
         active_session,
         recording,
         local_asr,
+        server_transport,
         level_tx,
     } = context;
     let packet_runtime = runtime.clone();
@@ -58,6 +60,7 @@ pub(super) fn run_capture_worker(
         recording_session_id,
         recording,
         local_asr,
+        server_transport,
     )));
     let transcription_degraded = Arc::new(AtomicBool::new(false));
     let packet_coordinator = Arc::clone(&coordinator);
@@ -159,6 +162,7 @@ pub(super) fn capture_worker_coordinator(
     recording_session_id: SessionId,
     recording: BoundedSink<RecordingInput>,
     local_asr: BoundedSink<PreparedFrame>,
+    server_transport: Option<BoundedSink<PreparedFrame>>,
 ) -> Coordinator {
     Coordinator::new(
         recording_session_id,
@@ -167,7 +171,7 @@ pub(super) fn capture_worker_coordinator(
             recording,
             local_asr: Some(local_asr),
             speaker_evidence: None,
-            server_transport: None,
+            server_transport,
         },
     )
 }

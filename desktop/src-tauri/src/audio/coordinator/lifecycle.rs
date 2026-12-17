@@ -74,6 +74,9 @@ impl Coordinator {
     }
 
     pub(super) fn apply_loss(&mut self, loss: LossSnapshot) -> Result<(), String> {
+        if let Some(server) = &self.ports.server_transport {
+            server.close_with_error("microphone discontinuity");
+        }
         let gap = self
             .timeline
             .gap(&self.track_id, loss)

@@ -3,7 +3,9 @@
 use std::sync::{atomic::Ordering, Arc};
 use std::time::Instant;
 
+use crate::server_connector::MicrophoneInput;
 use tauri::Manager;
+use tokio::sync::oneshot;
 
 use crate::audio::capture::CaptureAdapter;
 use crate::audio::coordinator::{bounded_sink, SinkKind, RECORDING_QUEUE_CAPACITY};
@@ -32,6 +34,7 @@ impl LiveRuntime {
         selected_device_id: Option<String>,
         capture_mode: LiveCaptureMode,
         intent: StartIntent,
+        private: Option<oneshot::Sender<MicrophoneInput>>,
     ) -> Result<Option<LocalCaptureStart>, LiveStartFailure> {
         let session = {
             let inner = self.inner.lock().expect("live runtime poisoned");
@@ -90,6 +93,17 @@ impl LiveRuntime {
             None,
         )
         .map_err(|message| LiveStartFailure::new(session, message))?;
+        let (server_transport, committed, pending_input) = match private {
+            Some(ready) => {
+                let (input, ports) = MicrophoneInput::new(session_metadata.clone());
+                (
+                    Some(ports.frames),
+                    Some(ports.committed),
+                    Some((ready, input)),
+                )
+            }
+            None => (None, None, None),
+        };
         let recording_reservation = recording_reservation
             .with_session_metadata(session_metadata)
             .map_err(|message| LiveStartFailure::new(session, message))?;
@@ -124,6 +138,7 @@ impl LiveRuntime {
                         active_session: capture_active_session,
                         recording: recording_for_capture,
                         local_asr,
+                        server_transport,
                         level_tx,
                     },
                 );
@@ -158,6 +173,7 @@ impl LiveRuntime {
         inner.install_capture(CaptureInstallation {
             capture,
             recording: recording_handle,
+            committed,
             pending_asr,
             app: app.clone(),
             level,
@@ -175,6 +191,9 @@ impl LiveRuntime {
             let _ = self.finalize_recording();
             return Ok(None);
         };
+        if let Some((ready, input)) = pending_input {
+            let _ = ready.send(input);
+        }
         events::emit_session(&app, &view);
         Ok(Some(LocalCaptureStart {
             session,

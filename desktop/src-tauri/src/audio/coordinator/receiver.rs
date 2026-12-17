@@ -10,6 +10,8 @@ impl<T> BoundedReceiver<T> {
     pub fn recv_timeout(&self, timeout: Duration) -> Result<T, std::sync::mpsc::RecvTimeoutError> {
         let deadline = Instant::now() + timeout;
         loop {
+            // Observe close before testing for the last published item.
+            let closed = self.state.closed.load(Ordering::Acquire);
             if self.claim_published_frame() {
                 match self
                     .receiver
@@ -26,13 +28,38 @@ impl<T> BoundedReceiver<T> {
                     }
                 }
             }
-            if self.state.closed.load(Ordering::Acquire) {
+            if closed {
                 return Err(std::sync::mpsc::RecvTimeoutError::Disconnected);
             }
             if Instant::now() >= deadline {
                 return Err(std::sync::mpsc::RecvTimeoutError::Timeout);
             }
             std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// Drain a continuous stream. A degraded close invalidates queued frames.
+    pub(crate) async fn recv_continuous(&mut self) -> Result<Option<T>, String> {
+        use std::sync::mpsc::RecvTimeoutError;
+        loop {
+            let received = self.recv_timeout(Duration::ZERO);
+            if self.state.closed.load(Ordering::Acquire) {
+                let completion = self
+                    .state
+                    .completion
+                    .lock()
+                    .unwrap_or_else(|err| err.into_inner());
+                if let Some(error) = &completion.degradation {
+                    return Err(error.clone());
+                }
+            }
+            match received {
+                Ok(frame) => return Ok(Some(frame)),
+                Err(RecvTimeoutError::Disconnected) => return Ok(None),
+                // Single receiver. notify_one retains a permit if publication
+                // races the empty check, including when the sender closes.
+                Err(RecvTimeoutError::Timeout) => self.state.ready.notified().await,
+            }
         }
     }
 

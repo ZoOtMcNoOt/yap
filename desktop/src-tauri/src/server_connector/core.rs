@@ -494,7 +494,7 @@ impl ServerConnector {
 
     /// Bind the account and origin now. Polling the returned future is the
     /// first point at which credentials or a socket can be requested.
-    pub(super) fn prepare_live_connection(
+    pub(crate) fn prepare_live_connection(
         &self,
         approved_live_origin: &str,
     ) -> Result<

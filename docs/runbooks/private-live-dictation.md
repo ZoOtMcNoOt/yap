@@ -1,7 +1,7 @@
 # Private live dictation
 
 The server can stream one microphone track to the resident NeMo service.
-The native Rust connector can replay one explicitly selected desktop recording
+A native Rust caller can share a new capture or replay one selected recording
 for qualification. Normal dictation remains local. No desktop control enables
 remote microphone streaming.
 
@@ -27,6 +27,28 @@ The WebSocket listener defaults to `127.0.0.1:18766` on the application host.
 Use the approved live origin, `/v1/live`, the `yap.live.v1` subprotocol and
 the organization bearer header. The REST port does not provide WebSocket
 discovery. External access requires a separately approved secure edge.
+
+## Share one new microphone capture
+
+Call [`live::actions::start_private_dictation`](../../desktop/src-tauri/src/live/actions/start.rs)
+with the app handle, approved origin, fixed language, cancellation receiver
+and a short callback for replaceable previews. This requires the usual local
+setup. The caller binds the approved account and origin before starting.
+Only a newly installed local capture can trigger a credential request.
+An existing recording cannot be attached to a new request.
+
+The coordinator queues each prepared frame for local recording first.
+A separate queue holds up to 64 shared frames for the private connection.
+If it fills, the remote attempt ends. Audio gaps, disconnects and remote
+cancellation also leave the local recorder and local speech engine running.
+Use the ordinary stop action to end capture. Never treat a preview as final.
+
+After stop the client allows ten seconds for local commit and verification.
+It compares the session metadata and SHA-256 of all transmitted PCM with
+the verified local WAV before sending `session.finish`. A missing commit,
+mismatch or capture beyond 2,293,760 samples prevents a remote result.
+Only the native caller receives that result. There is no automatic retry
+or replacement of the local transcript.
 
 ## Replay a saved desktop dictation
 
@@ -54,7 +76,9 @@ The caller receives a verified result in memory only after both terminal events.
 The [signed connector test](../../verification/test-authenticated-server-connector.ps1)
 uses temporary recordings, synthetic identity and the real private loopback
 servers with [simulated NeMo steps](../../server/tests/live/nemo_fixture.py).
-It exercises the transport directly on the test listener. Production still
+The test feeds synthetic samples through the coordinator, waits for a preview
+before stopping, then verifies the final result against the commit. It also
+checks replay. Physical device testing and real inference remain open. Production still
 requires an approved client-facing origin and a separate user action.
 
 ## Send an explicitly selected recording
@@ -89,7 +113,9 @@ are required. The framer holds the last full frame until another sample or
 finish establishes whether it is terminal. Only valid samples count.
 
 The [desktop packetizer](../../desktop/src-tauri/src/server_connector/dictation/packets.rs)
-sends the first packet immediately and waits 1,120 ms between packets. For
+sends each live packet when enough samples arrive and flushes the tail on
+stop. Replay sends the first packet immediately and waits 1,120 ms between
+packets. For
 F = 17,920 and N > 0, the first packet ends at the exclusive offset
 min(N, F + 1). Every subsequent packet starts at the previous end and advances
 by at most F. Induction gives the exclusive end min(N, kF + 1) after packet k.

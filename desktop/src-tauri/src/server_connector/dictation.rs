@@ -1,12 +1,8 @@
-//! One explicit replay of an already committed dictation at microphone speed.
+//! Explicit private dictation from a new live capture or a selected local recording.
 //! This module owns the wire exchange. It never writes recording artifacts.
-use std::{fmt, time::Duration};
+use std::{fmt, future::Future, time::Duration};
 
-use serde_json::{json, Value};
-use tokio::{
-    sync::oneshot,
-    time::{timeout, Instant},
-};
+use tokio::{sync::oneshot, time::timeout};
 
 use super::{
     hex_sha256, AuthenticatedLiveConnection as Connection, AuthenticatedLiveError,
@@ -14,13 +10,15 @@ use super::{
 };
 use crate::audio::{
     recording::{CommittedCapture, DictationAudio},
-    session::{validate_bcp47_hint, SessionId},
+    session::{validate_bcp47_hint, SessionId, SessionMetadata},
 };
 
+mod exchange;
+mod microphone;
+pub(crate) use microphone::MicrophoneInput;
 mod packets;
 mod replies;
-use packets::{packets, MAX_SAMPLES};
-use replies::{Event, Replies};
+use packets::MAX_SAMPLES;
 
 const REPLY_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -38,6 +36,7 @@ pub struct DictationResult {
 pub enum DictationError {
     InvalidSelection,
     Cancelled,
+    Interrupted,
     Connection(AuthenticatedLiveError),
     Busy,
     Rejected,
@@ -56,6 +55,7 @@ impl fmt::Display for DictationError {
             Self::InvalidSelection => {
                 "Select a complete, short microphone dictation and a fixed language."
             }
+            Self::Interrupted => "Private dictation could not verify a continuous local recording.",
             Self::Cancelled => "Private dictation cancelled.",
             Self::Connection(error) => return error.fmt(f),
             Self::Busy => "The private dictation service is busy.",
@@ -85,8 +85,40 @@ impl ServerConnector {
 }
 
 pub(super) async fn transcribe(
-    connect: impl std::future::Future<Output = Result<Connection, AuthenticatedLiveError>>,
+    connect: impl Future<Output = Result<Connection, AuthenticatedLiveError>>,
     selected: &CommittedCapture,
+    language: &str,
+    cancel: oneshot::Receiver<()>,
+    on_partial: impl FnMut(&str),
+) -> Result<DictationResult, DictationError> {
+    let prepare = async {
+        let selected = selected.clone();
+        tokio::task::spawn_blocking(move || selected.dictation_audio(MAX_SAMPLES))
+            .await
+            .map_err(|_| DictationError::InvalidSelection)?
+            .map_err(|_| DictationError::InvalidSelection)
+    };
+    run(connect, prepare, language, cancel, on_partial).await
+}
+
+pub(crate) async fn transcribe_microphone(
+    connect: impl Future<Output = Result<Connection, AuthenticatedLiveError>>,
+    start: impl FnOnce(oneshot::Sender<MicrophoneInput>),
+    language: &str,
+    cancel: oneshot::Receiver<()>,
+    on_partial: impl FnMut(&str),
+) -> Result<DictationResult, DictationError> {
+    let prepare = async {
+        let (ready, installed) = oneshot::channel();
+        start(ready);
+        installed.await.map_err(|_| DictationError::Interrupted)
+    };
+    run(connect, prepare, language, cancel, on_partial).await
+}
+
+async fn run<S: AudioSource>(
+    connect: impl Future<Output = Result<Connection, AuthenticatedLiveError>>,
+    prepare: impl Future<Output = Result<S, DictationError>>,
     language: &str,
     mut cancel: oneshot::Receiver<()>,
     on_partial: impl FnMut(&str),
@@ -97,135 +129,46 @@ pub(super) async fn transcribe(
     {
         return Err(DictationError::InvalidSelection);
     }
-    let selected = selected.clone();
-    let prepare = async move {
-        let audio = tokio::task::spawn_blocking(move || selected.dictation_audio(MAX_SAMPLES))
-            .await
-            .map_err(|_| DictationError::InvalidSelection)?
-            .map_err(|_| DictationError::InvalidSelection)?;
+    // Bind the origin first, but never poll for credentials before local readiness.
+    let establish = async {
+        let source = prepare.await?;
         let connection = timeout(REPLY_TIMEOUT, connect)
             .await
             .map_err(|_| AuthenticatedLiveError::Timeout)??;
-        Ok::<_, DictationError>((connection, audio))
+        Ok::<_, DictationError>((connection, source))
     };
-    let (connection, audio) = tokio::select! {
+    let (connection, source) = tokio::select! {
         biased;
         _ = &mut cancel => return Err(DictationError::Cancelled),
-        ready = prepare => ready?,
+        ready = establish => ready?,
     };
-    stream(connection, audio, language, cancel, on_partial).await
+    exchange::stream(connection, source, language, cancel, on_partial).await
 }
 
-async fn stream(
-    mut connection: Connection,
-    audio: DictationAudio,
-    language: &str,
-    mut cancel: oneshot::Receiver<()>,
-    mut on_partial: impl FnMut(&str),
-) -> Result<DictationResult, DictationError> {
-    // A fresh attempt must never inherit a retained decoder or terminal reply.
-    let id = SessionId::generate().map_err(|_| DictationError::InvalidSelection)?;
-    let mut replies = Replies::new(&id);
-    let start = start_event(&id, &audio, language);
-    send(&connection, start).await?;
-    let mut sequence = 1;
-    tokio::select! {
-        biased;
-        _ = &mut cancel => return cancel_session(&connection, &id, sequence).await,
-        reply = timeout(REPLY_TIMEOUT, replies.next(&mut connection)) => {
-            if !matches!(reply.map_err(|_| AuthenticatedLiveError::Timeout)??, Event::Accepted) {
-                return Err(DictationError::Protocol);
-            }
+pub(super) trait AudioSource {
+    fn metadata(&self) -> &SessionMetadata;
+    async fn next_packet(&mut self, start: usize) -> Result<Option<Vec<u8>>, DictationError>;
+    async fn verify(self) -> Result<DictationAudio, DictationError>;
+}
+
+impl AudioSource for DictationAudio {
+    fn metadata(&self) -> &SessionMetadata {
+        &self.metadata
+    }
+
+    async fn next_packet(&mut self, start: usize) -> Result<Option<Vec<u8>>, DictationError> {
+        let samples = self.pcm().len() / 2;
+        if start == samples {
+            return Ok(None);
         }
-    }
-
-    for packet in packets(audio.pcm()) {
-        if packet.sequence > 1 {
-            let next = Instant::now() + packets::INTERVAL;
-            loop {
-                tokio::select! {
-                    biased;
-                    _ = &mut cancel => return cancel_session(&connection, &id, sequence).await,
-                    reply = replies.next(&mut connection) => match reply? {
-                        Event::Partial(text) => on_partial(&text),
-                        _ => return Err(DictationError::Protocol),
-                    },
-                    _ = tokio::time::sleep_until(next) => break,
-                }
-            }
+        if start > 0 {
+            tokio::time::sleep(packets::INTERVAL).await;
         }
-        // Complete a declaration and its bytes together. A cancel between
-        // them would be interpreted as malformed audio by the server.
-        send(&connection, packet.declaration(&id)).await?;
-        connection
-            .send(Message::Binary(packet.payload.to_vec()))
-            .await?;
-        sequence = packet.sequence + 1;
+        let end = packets::next_end(start).min(samples);
+        Ok(Some(self.pcm()[start * 2..end * 2].to_vec()))
     }
-    if !matches!(cancel.try_recv(), Err(oneshot::error::TryRecvError::Empty)) {
-        return cancel_session(&connection, &id, sequence).await;
+
+    async fn verify(self) -> Result<DictationAudio, DictationError> {
+        Ok(self)
     }
-    let finish = json!({
-        "schemaVersion": 1,
-        "sessionId": id,
-        "eventType": "session.finish",
-        "eventSequence": sequence,
-        "lastAudioEventSequence": sequence - 1,
-        "captureManifestSha256": audio.manifest_sha256,
-    });
-    send(&connection, finish).await?;
-    tokio::select! {
-        biased;
-        _ = cancel => cancel_session(&connection, &id, sequence + 1).await,
-        reply = timeout(REPLY_TIMEOUT, replies.finish(&mut connection, &audio, language, on_partial)) =>
-            reply.map_err(|_| AuthenticatedLiveError::Timeout)?,
-    }
-}
-
-fn start_event(id: &SessionId, audio: &DictationAudio, language: &str) -> Value {
-    let mut metadata = audio.metadata.clone();
-    metadata.session_id = id.clone();
-    metadata.locale_hint_bcp47 = None;
-    metadata.country_code_hint = None;
-    metadata.preferred_languages_bcp47.clear();
-    json!({
-        "schemaVersion": 1,
-        "sessionId": id,
-        "eventSequence": 0,
-        "eventType": "session.start",
-        "route": "server_live",
-        "languageBcp47": language,
-        "metadata": metadata,
-        "tracks": [{
-            "trackId": "mic",
-            "source": {"kind": "captured", "source": "microphone"},
-            "deviceId": null,
-            "originalSampleRateHz": 16_000,
-            "originalChannels": 1,
-        }],
-    })
-}
-
-async fn send(connection: &Connection, event: Value) -> Result<(), DictationError> {
-    connection.send(Message::Text(event.to_string())).await?;
-    Ok(())
-}
-
-async fn cancel_session(
-    connection: &Connection,
-    id: &SessionId,
-    sequence: usize,
-) -> Result<DictationResult, DictationError> {
-    let _ = send(
-        connection,
-        json!({
-            "schemaVersion": 1,
-            "sessionId": id,
-            "eventSequence": sequence,
-            "eventType": "session.cancel",
-            "reason": "cancelled",
-        }),
-    )
-    .await;
-    Err(DictationError::Cancelled)
 }

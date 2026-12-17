@@ -570,4 +570,7 @@ fn python_authenticated_server_accepts_signed_bearer_over_live_websocket() {
     let authenticated =
         AuthenticatedRequestDispatcher::fixed(reqwest::Client::new(), token.as_str());
     dictation::verify_python_stream(authenticated.connect_approved_live(origin.as_str()));
+    dictation::microphone::verify_python_stream(
+        authenticated.connect_approved_live(origin.as_str()),
+    );
 }

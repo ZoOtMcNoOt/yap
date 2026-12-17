@@ -39,6 +39,7 @@ impl<T> BoundedSink<T> {
         match sender.try_send(frame) {
             Ok(()) => {
                 self.state.published_frames.fetch_add(1, Ordering::Release);
+                self.state.ready.notify_one();
                 #[cfg(test)]
                 self.run_after_publish_hook_for_test();
                 self.state.accepted_frames.fetch_add(1, Ordering::Relaxed);
@@ -106,6 +107,7 @@ impl<T> BoundedSink<T> {
             match sender.try_send(item) {
                 Ok(()) => {
                     self.state.published_frames.fetch_add(1, Ordering::Release);
+                    self.state.ready.notify_one();
                     #[cfg(test)]
                     self.run_after_publish_hook_for_test();
                     self.state.accepted_frames.fetch_add(1, Ordering::Relaxed);
@@ -134,14 +136,20 @@ impl<T> BoundedSink<T> {
         }
     }
 
+    pub(super) fn is_closed(&self) -> bool {
+        self.state.closed.load(Ordering::Acquire)
+    }
+
     pub fn close(&self) {
-        let Ok(mut sender) = self.state.sender.lock() else {
-            self.state.closed.store(true, Ordering::Release);
-            return;
-        };
+        let mut sender = self
+            .state
+            .sender
+            .lock()
+            .unwrap_or_else(|err| err.into_inner());
         if sender.take().is_some() {
             self.state.close_count.fetch_add(1, Ordering::Relaxed);
             self.state.closed.store(true, Ordering::Release);
+            self.state.ready.notify_one();
         }
     }
 

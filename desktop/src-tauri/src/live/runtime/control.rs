@@ -225,6 +225,7 @@ impl LiveRuntime {
         self.model_warmup.cancel_loading();
         self.run_stop_lifecycle(|| {
             let mut inner = self.inner.lock().expect("live runtime poisoned");
+            inner.notify_commit(None);
             let (shutdown_errors, _) = inner.stop_capture();
             inner.retire_stream();
             self.active_session.store(0, Ordering::SeqCst);

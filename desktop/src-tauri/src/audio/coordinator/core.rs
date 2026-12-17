@@ -136,19 +136,30 @@ impl Coordinator {
             metadata,
             samples: Arc::from(samples),
         };
-        let _ = self
+        let recorded = self
             .ports
             .recording
             .try_send(RecordingInput::PreparedFrame(prepared.clone()));
         for sink in [
             self.ports.local_asr.as_ref(),
             self.ports.speaker_evidence.as_ref(),
-            self.ports.server_transport.as_ref(),
         ]
         .into_iter()
         .flatten()
         {
             let _ = sink.try_send(prepared.clone());
+        }
+        if let Some(server) = self
+            .ports
+            .server_transport
+            .as_ref()
+            .filter(|s| !s.is_closed())
+        {
+            if recorded.is_err() {
+                server.close_with_error("local recording interrupted");
+            } else if server.try_send(prepared).is_err() {
+                server.close();
+            }
         }
         Ok(level)
     }
