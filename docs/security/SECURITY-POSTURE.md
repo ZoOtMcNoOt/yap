@@ -142,7 +142,7 @@ not provide:
 - production identity storage, encryption/keys, backup/deletion, audit
   retention/export, production administrator-role assignment, or legal/privacy
   approval;
-- live ASR over the private admission seam, managed LAN/enterprise or
+- production qualification of live ASR over the private admission seam, managed LAN/enterprise or
   live-endpoint discovery, an external same-origin WSS/TLS endpoint, HTTP/3,
   enterprise certificate, or internal DNS;
 - an IT-approved firewall policy or ZPA application segment;

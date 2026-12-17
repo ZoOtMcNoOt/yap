@@ -67,8 +67,7 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(
             live_operation["x-yap-runtime-status"],
             (
-                "Authenticated private transport implemented; "
-                "live ASR inference remains false"
+                "Authenticated private transport with opt-in NeMo dictation"
             ),
         )
         subprotocol_parameter = next(

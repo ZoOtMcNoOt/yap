@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
 from pathlib import Path
 import gc
 import logging
@@ -10,6 +11,7 @@ import threading
 import time
 from typing import TypeVar
 
+from yap_server.pools.nemotron_nemo_protocol import LIVE_FRAME_BYTES
 from yap_server.pools.nemo_stream_scheduler import (
     NemoStreamScheduler,
     ScheduledTranscript,
@@ -215,6 +217,35 @@ class NemotronNemoPipeline:
             except BaseException as error:
                 self._close_error = error
                 raise
+
+    @contextmanager
+    def live_stream(self, language: str, cancelled: Callable[[], bool]):
+        """Keep one cache slot across independently framed PCM messages."""
+        with self._scheduler.live_stream(cancelled=cancelled) as stream:
+            first = True
+
+            def step(pcm: bytes, final: bool) -> str:
+                nonlocal first
+                if (
+                    not pcm
+                    or len(pcm) % 2
+                    or len(pcm) > LIVE_FRAME_BYTES
+                    or (not final and len(pcm) != LIVE_FRAME_BYTES)
+                ):
+                    raise ValueError("invalid live PCM frame")
+                # MonoStream pads a short final frame and preserves its valid length.
+                group = next(self._stream_factory(pcm, language, stream.stream_id))
+                (frame,) = group
+                request = replace(
+                    frame,
+                    is_first=first,
+                    is_last=final,
+                    options=frame.options if first else None,
+                )
+                first = False
+                return stream.step(request)
+
+            yield step
 
     def _stream_factory(self, pcm_bytes: bytes, language: str, stream_id: int):
         from nemo.collections.asr.inference.streaming.framing.mono_stream import (

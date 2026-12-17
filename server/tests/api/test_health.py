@@ -4,6 +4,15 @@ from yap_server.api import health
 
 
 class HealthTests(unittest.TestCase):
+    def test_live_capability_requires_authenticated_inference(self) -> None:
+        self.assertTrue(
+            health(authentication_required=True, live_streaming=True)["capabilities"][
+                "liveStreaming"
+            ]
+        )
+        with self.assertRaises(ValueError):
+            health(live_streaming=True)
+
     def test_health_matches_the_frozen_health_only_contract(self) -> None:
         self.assertEqual(
             health(),

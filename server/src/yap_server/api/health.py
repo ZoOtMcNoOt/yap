@@ -27,6 +27,7 @@ _HEALTH_VIEW = HealthView(
 
 def health(
     *,
+    live_streaming: bool = False,
     batch_jobs: bool = False,
     authentication_required: bool = False,
     transcript_correction: bool = False,
@@ -41,6 +42,8 @@ def health(
     knowledge_rebuild: bool = False,
     personal_terminology: bool = False,
 ) -> dict[str, object]:
+    if live_streaming and not authentication_required:
+        raise ValueError("live streaming requires authenticated inference")
     if (
         not batch_jobs
         and not authentication_required
@@ -64,7 +67,7 @@ def health(
         auth="required" if authentication_required else "not_configured",
         capabilities=ServerCapabilities(
             batch_jobs=batch_jobs,
-            live_streaming=False,
+            live_streaming=live_streaming,
             job_status=batch_jobs,
             transcript_correction=transcript_correction,
             librarian_queries=librarian_queries,

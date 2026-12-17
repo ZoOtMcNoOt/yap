@@ -1,8 +1,4 @@
-"""Authenticated private live-transport runtime.
-
-The live transport validates and owns protocol admission only. It doesn't run
-ASR inference or publish transcript content.
-"""
+"""Authenticated live admission and explicitly enabled NeMo dictation."""
 
 from yap_server.live.events import LiveProtocolError
 from yap_server.live.protocol import LiveConnectionProtocol

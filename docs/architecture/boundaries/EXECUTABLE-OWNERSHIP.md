@@ -301,9 +301,15 @@ owner's state but may not recreate its transition logic.
   bearer/header content.
 - **Cancellation:** sign-out or configuration/account change invalidates the
   shared session lease and cancels handshake plus actor I/O.
-- **Duplicate owner:** none. This is admission/transport only; no live ASR,
-  transcript publication, external same-origin WSS/TLS edge, or HTTP/3 carrier
-  exists.
+- **[Opt-in dictation](../../runbooks/private-live-dictation.md)** uses one
+  [recognition worker](../../../server/src/yap_server/live/recognition.py)
+  per session, with at most eight workers. The registry queues only verified
+  new PCM and assigns event sequences. Each worker owns a bounded input buffer,
+  one replaceable projection and one authenticated HTTP connection to NeMo.
+  The resident scheduler owns all decoder state and GPU steps. Terminal replay
+  can retain the final transcript in memory for up to 30 seconds.
+- **Deployment limits.** The desktop audio route, a client-facing WSS/TLS edge
+  and live GPU qualification remain open.
 
 ### 10. Server create/upload/commit/status/result lifecycle
 

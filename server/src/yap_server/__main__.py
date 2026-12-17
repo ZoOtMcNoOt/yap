@@ -60,7 +60,12 @@ from yap_server.jobs.runtime import (
     build_batch_runtime,
 )
 from yap_server.jobs.ownership import DEVELOPMENT_JOB_OWNER
-from yap_server.live import PrivateLiveWebSocketServer, private_live_port_from_env
+from yap_server.live import (
+    LiveSessionRegistry,
+    PrivateLiveWebSocketServer,
+    private_live_port_from_env,
+)
+from yap_server.live.nemo import build_live_provider
 from yap_server.pools.batch_contract import WorkerContainmentError
 from yap_server.pools.cleanup_deadline import run_cleanup_before_deadline
 
@@ -341,10 +346,14 @@ def main() -> None:
             )
         ):
             raise ValueError("archivist requires the recording job runtime")
+        live_provider = build_live_provider(
+            os.environ, authenticated=settings.authentication.required
+        )
         if settings.authentication.required:
             live_transport = PrivateLiveWebSocketServer(
                 request_authenticator,
                 port=private_live_port_from_env(),
+                registry=LiveSessionRegistry(provider=live_provider),
             ).start()
     except ValueError as error:
         cleanup_error = _close_owned_resources(
@@ -393,6 +402,7 @@ def main() -> None:
             lid_preflight_service=(
                 runtime.lid_preflight_service if runtime is not None else None
             ),
+            live_streaming=live_provider is not None,
             asr_capabilities=(
                 runtime.asr_capabilities if runtime is not None else None
             ),

@@ -316,7 +316,8 @@ class PrivateLiveWebSocketServer:
         accept_stopped: threading.Event,
         errors: list[RuntimeError],
     ) -> None:
-        self._closing.wait()
+        while not self._closing.wait(AUTHORIZATION_RECHECK_SECONDS):
+            self._registry.prune()
         with self._connections_lock:
             waiting_for_request = [
                 handler.transport
@@ -552,6 +553,13 @@ class PrivateLiveWebSocketServer:
                     principal,
                 )
                 if remaining is None:
+                    protocol.abort()
+                    break
+                update = protocol.poll(request_id)
+                for outbound in update.outbound:
+                    self._send_json(connection, outbound)
+                if update.close:
+                    connection.close(1000, "live session complete")
                     break
                 try:
                     message = connection.recv(
@@ -563,14 +571,15 @@ class PrivateLiveWebSocketServer:
                 except TimeoutError:
                     continue
                 if self._remaining_authorized_seconds(connection, principal) is None:
+                    protocol.abort()
                     break
                 try:
                     result = protocol.receive(message, request_id=request_id)
                 except LiveProtocolError as error:
                     outbound = protocol.error_event(error, request_id=request_id)
+                    protocol.abort()
                     if outbound is not None:
                         self._send_json(connection, outbound)
-                    protocol.abort()
                     connection.close(LIVE_CLOSE_PROTOCOL_ERROR, error.code)
                     self._safe_log("live_protocol_rejected", code=error.code)
                     break

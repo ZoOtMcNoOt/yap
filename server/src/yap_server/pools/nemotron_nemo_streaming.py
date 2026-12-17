@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import contextmanager
 from importlib.metadata import version as package_version
 import os
 from pathlib import Path
@@ -246,6 +247,23 @@ class NemotronNemoStreamingEngine(NemotronAsrEngine):
                 "maxActiveRequests": NEMOTRON_STREAMING_MAX_STREAMS,
             },
         }
+
+    @contextmanager
+    def live_stream(self, language: str, cancelled: Callable[[], bool]):
+        if self._closed or language not in self._fixed_locales:
+            raise ValueError("live recognition requires an enabled fixed language")
+        with self._runtime.live_stream(language, cancelled) as infer:
+
+            def step(pcm: bytes, final: bool) -> str:
+                text, _ = parse_nemo_transcript(
+                    infer(pcm, final),
+                    requested_language=language,
+                    prompt_locales=self._prompt_locales,
+                    enabled_locales=self._fixed_locales,
+                )
+                return text
+
+            yield step
 
     def _infer_utterance(
         self,

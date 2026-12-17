@@ -25,6 +25,6 @@
   "boundary": {
     "bind": "loopback-only application transport",
     "tls": "external secure edge",
-    "liveAsrInference": false
+    "liveAsrInference": "opt-in-nemotron-nemo"
   }
 }

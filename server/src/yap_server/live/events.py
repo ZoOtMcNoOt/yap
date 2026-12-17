@@ -112,7 +112,7 @@ def decode_event(message: str) -> dict[str, object]:
 
 
 def _validate_envelope(event: Mapping[str, object]) -> None:
-    if event.get("schemaVersion") != 1:
+    if not _positive_int(event.get("schemaVersion")) or event["schemaVersion"] != 1:
         raise LiveProtocolError(
             "UNSUPPORTED_LIVE_SCHEMA",
             "The live event schema version isn't supported.",
@@ -141,6 +141,7 @@ def validate_session_start(
             "tracks",
             "route",
         },
+        optional=("languageBcp47",),
     )
     if event.get("eventType") != "session.start" or _event_sequence(event) != 0:
         raise LiveProtocolError(
@@ -262,6 +263,16 @@ def validate_session_start(
             "INVALID_SESSION_TRACKS",
             "The live session track identities must be unique.",
         )
+    if "languageBcp47" in event and (
+        not _bounded_pattern(event["languageBcp47"], _BCP47_HINT, maximum=35)
+        or metadata["mode"] != "dictation"
+        or len(tracks) != 1
+        or tracks[0]["source"]["source"] != "microphone"
+    ):
+        raise LiveProtocolError(
+            "INVALID_SESSION_START",
+            "Live inference requires one microphone and a fixed language.",
+        )
     return session_id, frozenset(track_ids)
 
 
@@ -286,8 +297,10 @@ def validate_audio_chunk(
     if (
         event.get("eventType") != "audio.chunk"
         or event.get("audioCodec") != "pcm_s16le"
-        or event.get("sampleRateHz") != 16_000
-        or event.get("channels") != 1
+        or not _positive_int(event.get("sampleRateHz"))
+        or event["sampleRateHz"] != 16_000
+        or not _positive_int(event.get("channels"))
+        or event["channels"] != 1
         or event.get("binaryFollows") is not True
     ):
         raise LiveProtocolError(
@@ -311,7 +324,8 @@ def validate_audio_chunk(
     sequence_start = replay.get("sequenceStart")
     sequence_end = replay.get("sequenceEnd")
     if (
-        replay.get("schemaVersion") != 1
+        not _positive_int(replay.get("schemaVersion"))
+        or replay["schemaVersion"] != 1
         or replay.get("sessionId") != session_id
         or not isinstance(track_id, str)
         or _TRACK_IDENTIFIER.fullmatch(track_id) is None
@@ -427,7 +441,14 @@ def validate_finish(event: Mapping[str, object]) -> tuple[str, int]:
             "eventType",
             "lastAudioEventSequence",
         },
+        optional=("captureManifestSha256",),
     )
+    if "captureManifestSha256" in event and not _bounded_pattern(
+        event["captureManifestSha256"], _SHA256, maximum=64
+    ):
+        raise LiveProtocolError(
+            "INVALID_SESSION_FINISH", "The capture manifest hash is invalid."
+        )
     last_audio_sequence = event.get("lastAudioEventSequence")
     if event.get("eventType") != "session.finish" or not _non_negative_int(
         last_audio_sequence
@@ -472,8 +493,10 @@ def event_identity(event: Mapping[str, object]) -> EventIdentity:
 def _require_exact_keys(
     value: Mapping[str, object],
     expected: set[str],
+    *,
+    optional: tuple[str, ...] = (),
 ) -> None:
-    if set(value) != expected:
+    if set(value).difference(optional) != expected:
         raise LiveProtocolError(
             "INVALID_LIVE_EVENT",
             "The live event properties don't match the protocol contract.",

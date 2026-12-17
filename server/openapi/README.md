@@ -6,7 +6,7 @@ Server-tier contracts start here.
   capabilities, the loopback batch-job boundary, and the separately enabled
   bounded LID preflight/cancellation boundary, authenticated agent operations,
   and model-independent personal and shared terminology.
-- `live-events.schema.json` describes the contract-only live event and
+- `live-events.schema.json` describes the authenticated live event and
   reconnect vocabulary.
 - `examples/` contains schema-checked public contract examples. The LID request
   example is the JSON manifest inside the versioned binary envelope; it is not
@@ -20,6 +20,6 @@ Terminology requires explicit organization authentication and private
 Postgres configuration, independently of inference. Shared scopes require explicit trusted policy; viewing and management grants are separate. See the
 [API contract](../../docs/specs/terminology-api.md) and
 [configuration](../../docs/runbooks/cloud-development.md#enable-terminology-on-a-private-server).
-Authenticated private live transport exists; live ASR remains incomplete and
-the health capability stays false. External WSS/TLS requires the secure edge
+[Private live dictation](../../docs/runbooks/private-live-dictation.md) requires
+an explicitly enabled, verified NeMo service and a fixed language. External WSS/TLS requires the secure edge
 and target qualification.

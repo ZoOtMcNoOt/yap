@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Sequence, Set
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 import queue
 import threading
@@ -32,6 +33,7 @@ class StreamingFrame(Protocol):
 class StreamingStepOutput(Protocol):
     stream_id: int
     final_transcript: str
+    partial_transcript: str
 
 
 class CacheAwarePipeline(Protocol):
@@ -55,12 +57,53 @@ class ScheduledTranscript:
     total_ms: int
 
 
+class LiveStream:
+    """One synchronous producer, one scheduler. An idle stream never blocks a batch."""
+
+    def __init__(self, stream_id: int, wake: threading.Event) -> None:
+        self.stream_id = stream_id
+        self._wake = wake
+        self._condition = threading.Condition()
+        self._frame: StreamingFrame | None = None
+        self._reply: str | None = None
+        self._closed = False
+        self._error: BaseException | None = None
+
+    def step(self, frame: StreamingFrame) -> str:
+        with self._condition:
+            if self._closed:
+                raise self._error or NemoStreamProtocolError("live stream ended")
+            self._reply = None
+            self._frame = frame
+            self._wake.set()
+            self._condition.wait_for(lambda: self._closed or self._reply is not None)
+            if self._error is not None:
+                raise self._error
+            assert self._reply is not None
+            return self._reply
+
+    def _take(self) -> StreamingFrame | None:
+        with self._condition:
+            frame, self._frame = self._frame, None
+            return frame
+
+    def _respond(
+        self, text: str, *, closed: bool = False, error: BaseException | None = None
+    ) -> None:
+        with self._condition:
+            self._closed = closed
+            self._error = error
+            self._reply = text
+            self._condition.notify_all()
+
+
 @dataclass(slots=True)
 class _StreamTask:
     stream_id: int
     frames: Iterator[list[StreamingFrame]]
     cancelled: Callable[[], bool]
     admitted_at: float
+    live: LiveStream | None = None
     done: threading.Event = field(default_factory=threading.Event)
     transcript_parts: list[str] = field(default_factory=list)
     inference_ms: float = 0.0
@@ -70,19 +113,24 @@ class _StreamTask:
     result: ScheduledTranscript | None = None
     error: BaseException | None = None
 
-    def next_frame(self) -> StreamingFrame:
+    def next_frame(self) -> StreamingFrame | None:
         """Framing errors belong to the input stream, before shared dispatch."""
-        try:
-            group = next(self.frames)
-        except StopIteration as error:
-            raise NemoStreamProtocolError(
-                "NeMo stream ended without a terminal frame"
-            ) from error
-        except Exception as error:
-            raise NemoStreamProtocolError("NeMo stream framing failed") from error
-        if not isinstance(group, list) or len(group) != 1:
-            raise NemoStreamProtocolError("NeMo expected one frame per stream")
-        frame = group[0]
+        if self.live is not None:
+            frame = self.live._take()
+            if frame is None:
+                return None
+        else:
+            try:
+                group = next(self.frames)
+            except StopIteration as error:
+                raise NemoStreamProtocolError(
+                    "NeMo stream ended without a terminal frame"
+                ) from error
+            except Exception as error:
+                raise NemoStreamProtocolError("NeMo stream framing failed") from error
+            if not isinstance(group, list) or len(group) != 1:
+                raise NemoStreamProtocolError("NeMo expected one frame per stream")
+            frame = group[0]
         identity = getattr(frame, "stream_id", None)
         if (
             type(identity) is not int
@@ -110,9 +158,9 @@ class _StreamTask:
 
 def _batch_transcripts(
     requested: Set[int], outputs: Sequence[StreamingStepOutput]
-) -> dict[int, str]:
+) -> dict[int, tuple[str, str]]:
     """Only a permutation of the dispatched identities may update stream state."""
-    transcripts: dict[int, str] = {}
+    transcripts: dict[int, tuple[str, str]] = {}
     for output in outputs:
         identity = output.stream_id
         if (
@@ -124,11 +172,12 @@ def _batch_transcripts(
                 "NeMo pipeline returned an unexpected stream identity"
             )
         text = output.final_transcript
-        if not isinstance(text, str):
+        partial = output.partial_transcript
+        if not isinstance(text, str) or not isinstance(partial, str):
             raise NemoStreamRuntimeFenced(
                 "NeMo pipeline returned a non-text transcript"
             )
-        transcripts[identity] = text
+        transcripts[identity] = text, partial
     if len(transcripts) != len(requested):
         raise NemoStreamRuntimeFenced("NeMo pipeline omitted a stream")
     return transcripts
@@ -165,6 +214,7 @@ class NemoStreamScheduler:
         self._batch_window_seconds = batch_window_seconds
         self._shutdown_timeout_seconds = shutdown_timeout_seconds
         self._admission = threading.BoundedSemaphore(max_streams)
+        self._wake = threading.Event()
         self._pending: queue.Queue[_StreamTask] = queue.Queue(maxsize=max_streams)
         self._shutdown = threading.Event()
         self._closed = threading.Event()
@@ -179,6 +229,50 @@ class NemoStreamScheduler:
         )
         self._thread.start()
 
+    @contextmanager
+    def _slot(self) -> Iterator[int]:
+        if not self._admission.acquire(blocking=False):
+            raise NemoStreamCapacityExceeded("NeMo stream admission is full")
+        try:
+            with self._state_lock:
+                self._raise_if_unavailable_locked()
+                identity = self._next_stream_id
+                self._next_stream_id += 1
+            yield identity
+        finally:
+            self._admission.release()
+
+    def _submit(self, task: _StreamTask) -> None:
+        # Closing and enqueueing share a lock. Every admitted task owns one slot.
+        with self._state_lock:
+            self._raise_if_unavailable_locked()
+            self._pending.put_nowait(task)
+            self._wake.set()
+
+    @contextmanager
+    def live_stream(
+        self, *, cancelled: Callable[[], bool] = lambda: False
+    ) -> Iterator[LiveStream]:
+        with self._slot() as identity:
+            stream = LiveStream(identity, self._wake)
+            stop = threading.Event()
+            task = _StreamTask(
+                identity,
+                iter(()),
+                lambda: stop.is_set() or cancelled(),
+                time.monotonic(),
+                live=stream,
+            )
+            self._submit(task)
+            try:
+                yield stream
+            finally:
+                stop.set()
+                self._wake.set()
+                task.done.wait()
+                if isinstance(task.error, NemoStreamRuntimeFenced):
+                    raise task.error
+
     def transcribe(
         self,
         *,
@@ -187,14 +281,8 @@ class NemoStreamScheduler:
         cancelled: Callable[[], bool] | None = None,
     ) -> ScheduledTranscript:
         cancellation = (lambda: False) if cancelled is None else cancelled
-        if not self._admission.acquire(blocking=False):
-            raise NemoStreamCapacityExceeded("NeMo stream admission is full")
-        admitted_at = time.monotonic()
-        try:
-            with self._state_lock:
-                self._raise_if_unavailable_locked()
-                stream_id = self._next_stream_id
-                self._next_stream_id += 1
+        with self._slot() as stream_id:
+            admitted_at = time.monotonic()
             if self._cancellation_requested(cancellation):
                 raise NemoStreamCancelled("NeMo stream was cancelled before admission")
             try:
@@ -203,30 +291,14 @@ class NemoStreamScheduler:
                 raise NemoStreamProtocolError(
                     "NeMo stream framing could not be initialized"
                 ) from error
-            task = _StreamTask(
-                stream_id=stream_id,
-                frames=frames,
-                cancelled=cancellation,
-                admitted_at=admitted_at,
-            )
-            with self._state_lock:
-                # Closing and enqueueing share this lock, so a caller cannot
-                # submit after the owner thread has decided to exit.
-                self._raise_if_unavailable_locked()
-                try:
-                    self._pending.put_nowait(task)
-                except queue.Full as error:
-                    raise NemoStreamCapacityExceeded(
-                        "NeMo stream admission queue is full"
-                    ) from error
+            task = _StreamTask(stream_id, frames, cancellation, admitted_at)
+            self._submit(task)
             task.done.wait()
             if task.error is not None:
                 raise task.error
             if task.result is None:
                 raise NemoStreamRuntimeFenced("NeMo stream completed without a result")
             return task.result
-        finally:
-            self._admission.release()
 
     def close(self) -> None:
         with self._close_lock:
@@ -272,6 +344,7 @@ class NemoStreamScheduler:
         active: dict[int, _StreamTask] = {}
         try:
             while active or not self._shutdown.is_set():
+                self._wake.clear()
                 self._admit_tasks(active)
                 if active:
                     self._step(active)
@@ -286,7 +359,9 @@ class NemoStreamScheduler:
             if self._cancel_if_requested(task, active):
                 continue
             try:
-                frames[task.stream_id] = task.next_frame()
+                frame = task.next_frame()
+                if frame is not None:
+                    frames[task.stream_id] = frame
             except NemoStreamProtocolError as error:
                 self._finish(task, active, error)
 
@@ -296,6 +371,8 @@ class NemoStreamScheduler:
             if self._cancel_if_requested(task, active):
                 del frames[identity]
         if not frames:
+            if active:
+                self._wake.wait(0.05)
             return
 
         started = time.monotonic()
@@ -309,12 +386,14 @@ class NemoStreamScheduler:
             task.inference_ms += elapsed_ms
             task.inference_steps += 1
             task.max_batch_size = max(task.max_batch_size, len(frames))
-            if text := transcripts[identity]:
+            text, partial = transcripts[identity]
+            if text:
                 task.transcript_parts.append(text)
             if frame.is_last:
                 self._finish(task, active)
-            else:
-                self._cancel_if_requested(task, active)
+            elif not self._cancel_if_requested(task, active) and task.live is not None:
+                stable = "".join(task.transcript_parts)
+                task.live._respond(" ".join(filter(None, (stable, partial))))
 
     def _admit_tasks(self, active: dict[int, _StreamTask]) -> None:
         available = self._max_streams - len(active)
@@ -375,6 +454,12 @@ class NemoStreamScheduler:
             )
             raise task.error
         finally:
+            if task.live is not None:
+                task.live._respond(
+                    task.result.raw_transcript if task.result else "",
+                    closed=True,
+                    error=task.error,
+                )
             task.done.set()
 
     def _fence_runtime(
@@ -400,4 +485,10 @@ class NemoStreamScheduler:
             except queue.Empty:
                 return
             task.error = NemoStreamRuntimeFenced("NeMo stream runtime stopped")
+            if task.live is not None:
+                task.live._respond(
+                    task.result.raw_transcript if task.result else "",
+                    closed=True,
+                    error=task.error,
+                )
             task.done.set()

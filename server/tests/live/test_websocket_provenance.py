@@ -67,7 +67,7 @@ class LiveWebSocketProvenanceTests(unittest.TestCase):
             {
                 "bind": "loopback-only application transport",
                 "tls": "external secure edge",
-                "liveAsrInference": False,
+                "liveAsrInference": "opt-in-nemotron-nemo",
             },
         )
 

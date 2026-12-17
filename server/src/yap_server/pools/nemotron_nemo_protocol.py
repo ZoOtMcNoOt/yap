@@ -7,6 +7,13 @@ import re
 from yap_server.pools.batch_contract import validate_batch_job_id
 
 
+LIVE_PATH = "/v1/live"
+LIVE_FRAME_PATH = LIVE_PATH + "/frame"
+LIVE_FINAL_PATH = LIVE_PATH + "/final"
+LIVE_FRAME_BYTES = 17_920 * 2  # 1.12 seconds of mono PCM16 at 16 kHz.
+LIVE_MAX_FRAMES = 128
+LIVE_MAX_TEXT_BYTES = 8192
+
 NEMOTRON_NEMO_READY_PATH = "/ready"
 NEMOTRON_NEMO_TRANSCRIPTION_PATH = "/v1/transcriptions"
 NEMOTRON_NEMO_PROTOCOL_VERSION = 1

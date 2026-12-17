@@ -92,6 +92,13 @@ class LiveConnectionProtocol:
             "The client event type isn't allowed.",
         )
 
+    def poll(self, request_id: str) -> ProtocolResult:
+        if self._session_id is None:
+            return ProtocolResult()
+        return self._registry.poll(
+            self._principal, self._connection_id, self._session_id, request_id
+        )
+
     def error_event(
         self,
         error: LiveProtocolError,

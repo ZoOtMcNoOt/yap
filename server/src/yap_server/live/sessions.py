@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 import threading
@@ -11,6 +12,9 @@ from uuid import uuid4
 
 from yap_server.auth import AuthenticatedPrincipal, PrincipalKey
 from yap_server.live import events
+from yap_server.live.nemo import NemoProvider
+from yap_server.live.recognition import Recognition
+from yap_server.pools.nemotron_nemo_protocol import NEMOTRON_NEMO_MAX_ACTIVE_REQUESTS
 from yap_server.live.events import (
     ContentIdentity,
     EventIdentity,
@@ -40,6 +44,8 @@ class _LiveSession:
     start_digest: str
     tracks: frozenset[str]
     active_connection_id: str | None
+    recognition: Recognition | None = None
+    last_revision: int = 0
     last_client_sequence: int = 0
     next_server_sequence: int = 0
     last_audio_event_sequence: int | None = None
@@ -92,11 +98,15 @@ class _LiveSession:
                 "SESSION_REPLAY_LIMIT",
                 "The live session replay ledger reached its bounded limit.",
             )
+        if new_event and existing is None and self.recognition is not None:
+            self.recognition.check(chunk)
         return new_event
 
-    def commit_chunk(self, chunk: PendingAudioChunk) -> None:
+    def commit_chunk(self, chunk: PendingAudioChunk, payload: bytes) -> None:
         if not self.check_chunk(chunk):
             return
+        if chunk.key not in self.replay_contents and self.recognition is not None:
+            self.recognition.append(payload)
         self.record(chunk.event)
         # A fresh event may replay accepted content without advancing audio.
         if chunk.key not in self.replay_contents:
@@ -108,19 +118,22 @@ class _LiveSession:
 class _TerminalTombstone:
     owner: PrincipalKey
     start_digest: str
-    final_event: dict[str, object]
+    outbound: tuple[dict[str, object], ...]
     expires_at: float
 
 
 class LiveSessionRegistry:
-    """Bounded in-memory reconnect authority without retaining audio bytes."""
+    """Owner-bound reconnect history. Only an opted-in decoder buffers pending PCM."""
 
     def __init__(
         self,
         *,
+        provider: NemoProvider | None = None,
         monotonic: Callable[[], float] = time.monotonic,
         utc_now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
+        self._provider = provider
+        self._workers: set[threading.Thread] = set()
         self._monotonic = monotonic
         self._utc_now = utc_now
         self._lock = threading.RLock()
@@ -157,7 +170,7 @@ class LiveSessionRegistry:
                         "CONFLICTING_SESSION_REPLAY",
                         "The session start replay conflicts with prior state.",
                     )
-                return ProtocolResult((dict(tombstone.final_event),), close=True)
+                return ProtocolResult(deepcopy(tombstone.outbound), close=True)
 
             session = self._sessions.get(session_id)
             if session is not None:
@@ -199,6 +212,27 @@ class LiveSessionRegistry:
                 active_connection_id=connection_id,
                 event_digests={0: event_digest},
             )
+            language = event.get("languageBcp47")
+            if isinstance(language, str):
+                if (
+                    self._provider is None
+                    or language == "auto"
+                    or language not in self._provider.lock.supported_languages
+                ):
+                    raise LiveProtocolError(
+                        "LIVE_ASR_UNAVAILABLE",
+                        "The selected live language is unavailable.",
+                    )
+                self._workers = {
+                    worker for worker in self._workers if worker.is_alive()
+                }
+                if len(self._workers) >= NEMOTRON_NEMO_MAX_ACTIVE_REQUESTS:
+                    raise LiveProtocolError(
+                        "LIVE_CAPACITY_EXCEEDED", "Live recognition is busy."
+                    )
+                session.recognition = Recognition(self._provider, language)
+                session.recognition.thread.start()
+                self._workers.add(session.recognition.thread)
             self._sessions[session_id] = session
             return ProtocolResult((self._accepted_event(session_id, session),))
 
@@ -230,7 +264,7 @@ class LiveSessionRegistry:
             session = self._owned_active_session(
                 pending.key.session_id, principal.key, connection_id
             )
-            session.commit_chunk(pending)
+            session.commit_chunk(pending, payload)
 
     def apply_gap(
         self,
@@ -252,6 +286,11 @@ class LiveSessionRegistry:
                     "The audio gap track isn't part of this session.",
                 )
             if session.is_new(identity):
+                if session.recognition is not None:
+                    raise LiveProtocolError(
+                        "LIVE_AUDIO_INTERRUPTED",
+                        "Live dictation cannot cross an audio gap.",
+                    )
                 session.record(identity)
                 session.last_audio_event_sequence = identity.sequence
 
@@ -327,25 +366,80 @@ class LiveSessionRegistry:
                     "LAST_AUDIO_SEQUENCE_MISMATCH",
                     "The finish event doesn't match the accepted audio timeline.",
                 )
+            if session.recognition is not None:
+                session.recognition.finish(event.get("captureManifestSha256"))
+                session.record(identity)
+                return ProtocolResult()
             session.record(identity)
-            error_event = {
+            return self._failed(session_id, session, "LIVE_ASR_UNAVAILABLE", request_id)
+
+    def poll(
+        self,
+        principal: AuthenticatedPrincipal,
+        connection_id: str,
+        session_id: str,
+        request_id: str,
+    ) -> ProtocolResult:
+        with self._lock:
+            session = self._owned_active_session(
+                session_id, principal.key, connection_id
+            )
+            recognition = session.recognition
+            if recognition is None:
+                return ProtocolResult()
+            update = recognition.poll()
+            if update.error:
+                return self._failed(session_id, session, update.error, request_id)
+            if update.revision <= session.last_revision:
+                return ProtocolResult()
+            session.last_revision = update.revision
+            event = {
                 "schemaVersion": 1,
                 "sessionId": session_id,
                 "eventSequence": self._server_sequence_locked(session),
-                "eventType": "session.error",
-                "error": {
-                    "code": "LIVE_ASR_UNAVAILABLE",
-                    "message": (
-                        "Authenticated live transport is available, but live ASR "
-                        "inference isn't implemented."
-                    ),
-                    "retryable": False,
-                    "requestId": request_id,
-                },
-                "final": True,
             }
-            final_event = self._terminalize_locked(session_id, session, "failed")
-            return ProtocolResult((error_event, final_event), close=True)
+            if not update.final:
+                event.update(
+                    eventType="transcript.partial",
+                    revision=update.revision,
+                    text=update.text,
+                    stableThroughMs=0,
+                )
+                return ProtocolResult((event,))
+            created = (
+                self._utc_now()
+                .astimezone(UTC)
+                .isoformat(timespec="seconds")
+                .replace("+00:00", "Z")
+            )
+            event.update(
+                eventType="transcript.final",
+                finalEventId=f"final-{uuid4().hex}",
+                result=recognition.result(session_id, created, update.text),
+            )
+            terminal = self._terminalize_locked(
+                session_id, session, "complete", transcript=event
+            )
+            return ProtocolResult((event, terminal), close=True)
+
+    def _failed(
+        self, session_id: str, session: _LiveSession, code: str, request_id: str
+    ) -> ProtocolResult:
+        error_event = {
+            "schemaVersion": 1,
+            "sessionId": session_id,
+            "eventSequence": self._server_sequence_locked(session),
+            "eventType": "session.error",
+            "error": {
+                "code": code,
+                "message": "Live recognition is unavailable.",
+                "retryable": code == "LIVE_CAPACITY_EXCEEDED",
+                "requestId": request_id,
+            },
+            "final": True,
+        }
+        final_event = self._terminalize_locked(session_id, session, "failed")
+        return ProtocolResult((error_event, final_event), close=True)
 
     def error_event(
         self,
@@ -394,12 +488,29 @@ class LiveSessionRegistry:
                 if session.active_connection_id == connection_id
             ]
             for session_id in aborted:
-                self._sessions.pop(session_id, None)
+                self._discard_locked(session_id)
+
+    def _discard_locked(self, session_id: str) -> None:
+        session = self._sessions.pop(session_id, None)
+        if session and session.recognition is not None:
+            session.recognition.cancel()
+
+    def prune(self) -> None:
+        with self._lock:
+            self._prune_locked()
 
     def clear(self) -> None:
         with self._lock:
-            self._sessions.clear()
+            for session_id in tuple(self._sessions):
+                self._discard_locked(session_id)
             self._tombstones.clear()
+            workers = tuple(self._workers)
+        deadline = time.monotonic() + 4
+        for worker in workers:
+            worker.join(max(0.0, deadline - time.monotonic()))
+            if worker.is_alive():
+                raise RuntimeError("live recognition did not stop")
+        self._workers.clear()
 
     def _accepted_event(
         self,
@@ -453,7 +564,9 @@ class LiveSessionRegistry:
         self,
         session_id: str,
         session: _LiveSession,
-        status: Literal["cancelled", "failed"],
+        status: Literal["cancelled", "failed", "complete"],
+        *,
+        transcript: dict[str, object] | None = None,
     ) -> dict[str, object]:
         final_event = {
             "schemaVersion": 1,
@@ -463,7 +576,7 @@ class LiveSessionRegistry:
             "finalEventId": f"final-{uuid4().hex}",
             "status": status,
         }
-        self._sessions.pop(session_id, None)
+        self._discard_locked(session_id)
         if len(self._tombstones) >= MAX_TERMINAL_TOMBSTONES:
             oldest = min(
                 self._tombstones,
@@ -473,7 +586,7 @@ class LiveSessionRegistry:
         self._tombstones[session_id] = _TerminalTombstone(
             session.owner,
             session.start_digest,
-            dict(final_event),
+            deepcopy((transcript, final_event) if transcript else (final_event,)),
             self._monotonic() + RECONNECT_RETENTION_SECONDS,
         )
         return final_event
@@ -488,7 +601,7 @@ class LiveSessionRegistry:
             and now - session.disconnected_at >= RECONNECT_RETENTION_SECONDS
         ]
         for session_id in expired_sessions:
-            self._sessions.pop(session_id, None)
+            self._discard_locked(session_id)
         expired_tombstones = [
             session_id
             for session_id, tombstone in self._tombstones.items()
