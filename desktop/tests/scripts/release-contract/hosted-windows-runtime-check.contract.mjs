@@ -136,31 +136,29 @@ test("hosted Windows runtime profiles name only exact product runtime checks", (
   );
 });
 
-test("authenticated connector compilation cannot consume bearer lifetime", () => {
-  const source = readFileSync(
-    path.join(
-      repositoryRoot,
-      "verification",
-      "test-authenticated-server-connector.ps1",
-    ),
+test("authenticated connector builds before minting and requires every transport", () => {
+  const verification = path.join(repositoryRoot, "verification");
+  const launcher = readFileSync(
+    path.join(verification, "test-authenticated-server-connector.ps1"),
     "utf8",
   );
-  const testFilter = "'python_authenticated_server_accepts_signed_bearer'";
-  const buildFilter = source.indexOf(testFilter);
-  const buildOnly = source.indexOf("--no-run", buildFilter);
-  const serverStart = source.indexOf("$Server = Start-Process");
-  const executionFilter = source.indexOf(testFilter, serverStart);
-
-  assert.ok(buildFilter >= 0, "the exact authenticated test build is missing");
-  assert.ok(buildOnly > buildFilter, "the preflight must be build-only");
-  assert.ok(
-    buildOnly < serverStart,
-    "the exact test binary must build before the server mints its bearer",
+  assert.match(launcher, /authenticated-connector-server\.py/);
+  const runner = readFileSync(
+    path.join(verification, "authenticated-connector-server.py"),
+    "utf8",
   );
-  assert.ok(
-    executionFilter > serverStart,
-    "the exact authenticated tests must execute after the server starts",
-  );
+  const build = runner.indexOf('subprocess.run([*CARGO_TEST, "--no-run"]');
+  const start = runner.indexOf("asyncio.run(");
+  assert.ok(build >= 0 && start > build, "compile before creating the fixture");
+  assert.match(runner, /\*CARGO_TEST,\s*"--",\s*"--ignored"/);
+  for (const transport of ["http", "live_websocket", "same_origin_tls"]) {
+    assert.ok(
+      runner.includes(
+        `python_authenticated_server_accepts_signed_bearer_over_${transport}"`,
+      ),
+      `missing required ${transport} test`,
+    );
+  }
 });
 
 test("hosted Windows runtime children cannot inherit GitHub credentials", () => {

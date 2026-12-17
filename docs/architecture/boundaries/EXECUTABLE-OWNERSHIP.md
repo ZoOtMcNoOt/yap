@@ -293,10 +293,12 @@ owner's state but may not recreate its transition logic.
   sizes, sequence/replay windows, token expiry, and access revocation.
 - **Dependencies/events:** the current server starts the authenticated live
   listener at `127.0.0.1:18766` by default, separate from HTTP port `18765`.
-  Signed tests send a committed Rust recording through the two-port test
-  topology with simulated GPU output. The fixed-loopback offer discovers only the HTTP health
-  origin; managed/live endpoint discovery and wiring to the separate live port
-  do not exist.
+  [Signed connector tests](../../../verification/authenticated-connector-server.py)
+  cover those listeners directly and through a single loopback TLS origin
+  with simulated GPU output. The Rust [client builders](../../../desktop/src-tauri/src/server_connector/client.rs)
+  disable redirects and proxies for both transports. Only the test clients
+  receive the temporary trust root. The fixed-loopback offer discovers only
+  the HTTP health origin. Live routing never guesses a second port.
 - **Failure/recovery:** bad origin, missing/invalid authorization, wrong
   subprotocol, overflow, replay, expiry, revocation, or account-generation
   change fails closed and closes or rejects the connection without leaking

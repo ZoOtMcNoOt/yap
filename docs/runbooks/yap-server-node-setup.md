@@ -244,8 +244,9 @@ Loopback HTTP remains available for the isolated development profile.
 
 In `entra` mode, protected REST routes and the private live listener admit the
 same authenticated principal and recheck revocation. The executable topology is
-still two loopback origins: REST on `18765` and live WebSocket admission on
-`18766`. The desktop boundary deliberately does not infer the live origin from
+still two loopback listeners, REST on `18765` and live WebSocket admission on
+`18766`. A [test-only TLS fixture](private-live-dictation.md#check-https-and-wss-on-one-origin)
+exercises both behind one local origin. The desktop boundary deliberately does not infer the live origin from
 the REST origin. The fixed-loopback HTTP health offer is not live discovery; no
 production same-origin HTTPS/WSS edge or managed/live discovery mechanism
 exists, so do not publish `18766` directly or treat this admission

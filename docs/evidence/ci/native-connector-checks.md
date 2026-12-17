@@ -10,11 +10,32 @@ Those tests now appear as ignored in an ordinary run. The dedicated [development
 | --- | --- |
 | [Development health](../../../desktop/src-tauri/tests/server_connector.rs) | Version 1 reports Ready with no server capabilities. |
 | [Authenticated HTTP](../../../desktop/src-tauri/src/server_connector/client/tests.rs) | The protected request accepts a synthetic credential from the local fixture. |
-| [Authenticated live connection](../../../desktop/src-tauri/src/server_connector/authorization/live_websocket/tests.rs) | The live service admits the same fixture identity and the connector closes the WebSocket cleanly. |
+| [Authenticated live connection](../../../desktop/src-tauri/src/server_connector/authorization/live_websocket/tests.rs) | The live service admits the same fixture identity for replay and streaming capture. |
+| [Same-origin TLS](../../../desktop/src-tauri/src/server_connector/authorization/live_websocket/tests/tls.rs) | One bound session checks HTTPS health and protected access, then streams through WSS. Untrusted certificates, wrong names, invalid credentials and changed origins fail. |
 
 ## Repeat on Windows
 
 Use the two `rust-connectors` jobs in [CI](../../../.github/workflows/ci.yml). Both populate the locked Python environment before launching the contained runtime. The authenticated job compiles the test binary before starting the short-lived fixture. The [runtime wrapper](../../../verification/run-hosted-windows-runtime-check.mjs) keeps child output private and still requires process cleanup.
+
+## Same-origin verification on December 17, 2026
+
+On Linux the [portable runner](../../../verification/authenticated-connector-server.py)
+and its PowerShell launcher both passed all three authenticated cases using
+the locked runtime dependencies. The runner uses operating-system-assigned
+loopback ports. Only the test process receives the short-lived bearer and
+temporary trust root. The test needs no DNS or operating-system trust changes.
+
+The [TLS fixture](../../../verification/connector_tls.py) counted five requests.
+One checked health. Two checked protected access and two requested WebSocket
+upgrades, one rejected and one accepted for each transport. The client also
+rejected an unknown issuer, a mismatched hostname, a changed port and a
+plaintext downgrade. None of these attempts added a request. The accepted
+WebSocket delivered a preview before capture stopped and a verified final
+after local commit. The samples and GPU responses were synthetic.
+
+An injected failure after startup closed all three application listeners and
+removed the temporary state. An empty test result, any missing case and
+ignored results all failed the runner's pass check.
 
 ## Linux checks on December 15, 2026
 

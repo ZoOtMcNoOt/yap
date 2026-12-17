@@ -1,7 +1,7 @@
 use std::{fmt, time::Duration};
 
 use futures_util::{SinkExt, StreamExt};
-use reqwest::{Client, StatusCode, Url};
+use reqwest::{StatusCode, Url};
 use reqwest_websocket::{HandshakeError, Message, Upgrade, WebSocket};
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -12,7 +12,6 @@ const LIVE_SUBPROTOCOL: &str = "yap.live.v1";
 const LIVE_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const LIVE_SEND_TIMEOUT: Duration = Duration::from_secs(2);
 const LIVE_CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
-const LIVE_CONNECT_TIMEOUT_SECONDS: u64 = 2;
 const MAX_TEXT_MESSAGE_BYTES: usize = 64 * 1024;
 const MAX_BINARY_MESSAGE_BYTES: usize = 256 * 1024;
 const MAX_PENDING_COMMANDS: usize = 8;
@@ -253,15 +252,6 @@ impl AuthenticatedRequestDispatcher {
             terminal,
         })
     }
-}
-
-pub(super) fn bounded_live_client() -> Result<Client, reqwest::Error> {
-    Client::builder()
-        .connect_timeout(Duration::from_secs(LIVE_CONNECT_TIMEOUT_SECONDS))
-        .redirect(reqwest::redirect::Policy::none())
-        .no_proxy()
-        .http1_only()
-        .build()
 }
 
 fn resolve_authenticated_live_endpoint(
