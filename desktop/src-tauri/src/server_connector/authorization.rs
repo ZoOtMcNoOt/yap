@@ -506,7 +506,8 @@ impl AuthenticatedRequestDispatcher {
     ) -> Self {
         Self {
             client,
-            live_client: live_websocket::bounded_live_client()
+            live_client: super::client::live_builder()
+                .build()
                 .expect("bounded live server connector client must build"),
             authorization: RequestAuthorization::from_source(source),
             session,

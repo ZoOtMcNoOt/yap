@@ -73,13 +73,34 @@ A disconnect, rejected result or account change leaves the local recording
 and any local transcript untouched. A retry requires a new explicit operation.
 The caller receives a verified result in memory only after both terminal events.
 
-The [signed connector test](../../verification/test-authenticated-server-connector.ps1)
+## Check HTTPS and WSS on one origin
+
+The [signed connector test](../../verification/authenticated-connector-server.py)
 uses temporary recordings, synthetic identity and the real private loopback
 servers with [simulated NeMo steps](../../server/tests/live/nemo_fixture.py).
-The test feeds synthetic samples through the coordinator, waits for a preview
-before stopping, then verifies the final result against the commit. It also
-checks replay. Physical device testing and real inference remain open. Production still
-requires an approved client-facing origin and a separate user action.
+On Linux with the locked server environment and desktop build prerequisites,
+run the following command from the repository root.
+
+```sh
+server/.venv/bin/python verification/authenticated-connector-server.py
+```
+
+On Windows use [the PowerShell launcher](../../verification/test-authenticated-server-connector.ps1).
+The runner builds the Rust test binary before issuing the short-lived bearer.
+It requires a passing result for direct HTTP, direct WebSocket and a combined
+HTTPS/WSS session.
+
+The [TLS fixture](../../verification/connector_tls.py) listens on a temporary
+loopback port. The Rust test resolves `connector.test` to that socket and
+trusts a temporary certificate authority only in its test clients. The test
+checks health and protected access, then sends synthetic microphone samples
+through the coordinator and requires a preview before stop. It verifies the
+final result against the recording commit. Unknown issuers, incorrect hostnames,
+invalid credentials and attempts to change the approved origin must fail.
+
+The fixture is only for verification. It does not configure system trust, an
+external endpoint or discovery. Physical microphones, real inference and the
+IT-managed edge still require separate qualification.
 
 ## Send an explicitly selected recording
 

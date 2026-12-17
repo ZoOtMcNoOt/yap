@@ -574,3 +574,5 @@ fn python_authenticated_server_accepts_signed_bearer_over_live_websocket() {
         authenticated.connect_approved_live(origin.as_str()),
     );
 }
+
+mod tls;

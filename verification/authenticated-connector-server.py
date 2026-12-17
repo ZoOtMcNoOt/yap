@@ -1,13 +1,24 @@
 from __future__ import annotations
 
-import argparse
+import asyncio
 import os
+import subprocess
 import sys
+import tempfile
+import threading
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import jwt
+from connector_tls import loopback_edge
 from cryptography.hazmat.primitives.asymmetric import rsa
+
+REPOSITORY = Path(__file__).resolve().parents[1]
+CRATE = REPOSITORY / "desktop" / "src-tauri"
+sys.path[:0] = [str(REPOSITORY / "server" / subdir) for subdir in ("src", ".")]
+
+from tests.live.nemo_fixture import KEY, LOCK, resident_service
 from yap_server.api.app import create_server
 from yap_server.auth import (
     EntraAccessTokenAuthenticator,
@@ -35,15 +46,6 @@ class _FixedSigningKeys:
         return self._public_key
 
 
-def _arguments() -> argparse.Namespace:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--port", required=True, type=int)
-    parser.add_argument("--live-port", required=True, type=int)
-    parser.add_argument("--state-root", required=True, type=Path)
-    parser.add_argument("--token-file", required=True, type=Path)
-    return parser.parse_args()
-
-
 def _signed_token(private_key: object) -> str:
     now = datetime.now(UTC)
     return jwt.encode(
@@ -65,22 +67,68 @@ def _signed_token(private_key: object) -> str:
     )
 
 
-def main() -> None:
-    arguments = _arguments()
-    state_root = arguments.state_root.resolve(strict=True)
-    token_file = arguments.token_file.resolve(strict=False)
-    if (
-        token_file.parent != state_root
-        or token_file.exists()
-        or token_file.is_symlink()
-    ):
-        raise RuntimeError("Token destination must be a new file under the state root.")
+CARGO_TEST = [
+    "cargo",
+    "test",
+    "--locked",
+    "--lib",
+    "python_authenticated_server_accepts_signed_bearer",
+]
+REQUIRED = (
+    "server_connector::client::tests::python_authenticated_server_accepts_signed_bearer_over_http",
+    "server_connector::authorization::live_websocket::tests::python_authenticated_server_accepts_signed_bearer_over_live_websocket",
+    "server_connector::authorization::live_websocket::tests::tls::python_authenticated_server_accepts_signed_bearer_over_same_origin_tls",
+)
 
+
+def _run_tests(environment: dict[str, str]) -> None:
+    result = subprocess.run(
+        [
+            *CARGO_TEST,
+            "--",
+            "--ignored",
+            "--format",
+            "pretty",
+            "--color",
+            "never",
+            "--test-threads=1",
+        ],
+        cwd=CRATE,
+        env={**os.environ, **environment},
+        check=True,
+        stdout=subprocess.PIPE,
+        text=True,
+        timeout=180,
+    )
+    # Cargo succeeds on an empty filter. Require each individual test by name.
+    passed = set(result.stdout.splitlines())
+    for case in REQUIRED:
+        if f"test {case} ... ok" not in passed:
+            raise RuntimeError(f"Missing successful connector test {case}")
+        print(f"Passed {case}")
+
+
+@contextmanager
+def _serve_http(settings, authenticator):
+    with create_server(
+        settings, request_authenticator=authenticator, live_streaming=True
+    ) as http:
+        thread = threading.Thread(target=http.serve_forever, args=(0.01,))
+        thread.start()
+        try:
+            yield http.server_port
+        finally:
+            http.shutdown()
+            thread.join()
+
+
+@contextmanager
+def _listeners(state_root: Path, public_key):
     identity_root = state_root / "identity"
     identity_root.mkdir(mode=0o700)
     settings = ServerSettings(
         host="127.0.0.1",
-        port=arguments.port,
+        port=0,
         authentication=ServerAuthenticationSettings(
             mode="entra",
             tenant_id=TENANT_ID,
@@ -90,62 +138,52 @@ def main() -> None:
             identity_storage_dir=identity_root,
         ),
     )
-    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    repository = SqliteIdentityRepository(identity_root / "identity.sqlite3")
-    authenticator = RepositoryBackedRequestAuthenticator(
-        EntraAccessTokenAuthenticator(
-            settings.authentication,
-            _FixedSigningKeys(private_key.public_key()),
-        ),
-        repository,
-    )
-    server = create_server(
-        settings,
-        request_authenticator=authenticator,
-    )
-    # Test-only service on a random loopback port. Only GPU steps are simulated.
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
-    from tests.live.nemo_fixture import KEY, LOCK, resident_service
-
-    try:
-        with resident_service() as (_, _, endpoint):
-            provider = NemoProvider(endpoint, KEY, LOCK)
-            serve(
-                server,
-                authenticator,
-                arguments.live_port,
-                token_file,
-                private_key,
-                provider,
-            )
-    finally:
-        server.server_close()
-        repository.close()
-
-
-def serve(server, authenticator, port, token_file, private_key, provider):
-    live_server = PrivateLiveWebSocketServer(
-        authenticator,
-        port=port,
-        registry=LiveSessionRegistry(provider=provider),
-    )
-    live_started = False
-    try:
-        descriptor = os.open(
-            token_file,
-            os.O_WRONLY | os.O_CREAT | os.O_EXCL,
-            0o600,
+    with (
+        closing(
+            SqliteIdentityRepository(identity_root / "identity.sqlite3")
+        ) as repository,
+        resident_service() as (_, _, endpoint),
+    ):
+        authenticator = RepositoryBackedRequestAuthenticator(
+            EntraAccessTokenAuthenticator(
+                settings.authentication, _FixedSigningKeys(public_key)
+            ),
+            repository,
         )
-        with os.fdopen(descriptor, "w", encoding="ascii", newline="\n") as stream:
-            stream.write(_signed_token(private_key))
-            stream.write("\n")
-        # The Windows gate treats the live listener and token file together as readiness.
-        live_server.start()
-        live_started = True
-        server.serve_forever(poll_interval=0.01)
-    finally:
-        if live_started:
-            live_server.close()
+        provider = NemoProvider(endpoint, KEY, LOCK)
+        with (
+            PrivateLiveWebSocketServer(
+                authenticator, port=0, registry=LiveSessionRegistry(provider=provider)
+            ) as live,
+            _serve_http(settings, authenticator) as http_port,
+        ):
+            yield http_port, live.address[1]
+
+
+async def verify(state_root: Path) -> None:
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    with _listeners(state_root, private_key.public_key()) as (http_port, live_port):
+        async with loopback_edge(http_port, live_port) as edge:
+            await asyncio.to_thread(
+                _run_tests,
+                {
+                    **edge,
+                    "YAP_TEST_AUTH_SERVER_URL": f"http://127.0.0.1:{http_port}",
+                    "YAP_TEST_AUTH_SERVER_LIVE_ORIGIN": f"http://127.0.0.1:{live_port}",
+                    "YAP_TEST_AUTH_SERVER_TOKEN": _signed_token(private_key),
+                },
+            )
+
+
+def main() -> None:
+    # Compile before issuing the five-minute credential, including on a cold checkout.
+    subprocess.run([*CARGO_TEST, "--no-run"], cwd=CRATE, check=True)
+    with tempfile.TemporaryDirectory(prefix="yap-authenticated-connector-") as temp:
+        # This loop handles sockets only. A reset during a rejected handshake
+        # can interrupt Proactor shutdown before it detaches the client.
+        asyncio.run(
+            verify(Path(temp).resolve()), loop_factory=asyncio.SelectorEventLoop
+        )
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use reqwest::{Client, StatusCode};
+use reqwest::{Client, ClientBuilder, StatusCode};
 
 use super::authorization::{AuthenticatedDispatchError, RequestAuthorizationError};
 use super::config;
@@ -42,14 +42,27 @@ pub(super) enum ProtectedAccessResult {
     },
 }
 
-pub(crate) fn bounded_client() -> Result<Client, reqwest::Error> {
+// REST and live share the same approved origin. Never forward credentials
+// through environment proxies or follow a redirect to a different endpoint.
+fn direct_builder() -> ClientBuilder {
     Client::builder()
         .connect_timeout(Duration::from_secs(2))
-        .timeout(Duration::from_secs(3))
         .redirect(reqwest::redirect::Policy::none())
         .no_proxy()
-        // reqwest has no cookie store unless its optional cookies feature is enabled.
-        .build()
+}
+
+pub(super) fn rest_builder() -> ClientBuilder {
+    direct_builder().timeout(Duration::from_secs(3))
+}
+
+pub(super) fn live_builder() -> ClientBuilder {
+    // HTTP/1.1 Upgrade has its own handshake deadline. A REST request timeout
+    // would also bound the lifetime of a healthy streaming response.
+    direct_builder().http1_only()
+}
+
+pub(crate) fn bounded_client() -> Result<Client, reqwest::Error> {
+    rest_builder().build()
 }
 
 pub(crate) async fn check_health(
