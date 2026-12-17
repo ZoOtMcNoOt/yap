@@ -15,6 +15,14 @@ pub(crate) fn validate_recoverable_wav(
     file.seek(SeekFrom::Start(0))
         .and_then(|_| file.read_exact(&mut header))
         .map_err(|error| format!("Failed to read {label} header: {error}"))?;
+    validate_pcm_header(&header, length, label)
+}
+
+pub(super) fn validate_pcm_header(
+    header: &[u8; WAV_HEADER_BYTES as usize],
+    length: u64,
+    label: &str,
+) -> Result<(u64, bool), String> {
     let read_u16 = |offset: usize| u16::from_le_bytes([header[offset], header[offset + 1]]);
     let read_u32 = |offset: usize| {
         u32::from_le_bytes([

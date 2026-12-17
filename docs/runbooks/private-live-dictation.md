@@ -1,8 +1,9 @@
 # Private live dictation
 
 The server can stream one microphone track to the resident NeMo service.
-This opt-in path is for qualification on a private node. The desktop still
-requires a separate integration and explicit permission to send audio.
+The native Rust connector can replay one explicitly selected desktop recording
+for qualification. Normal dictation remains local. No desktop control enables
+remote microphone streaming.
 
 ## Enable on an authenticated node
 
@@ -26,6 +27,35 @@ The WebSocket listener defaults to `127.0.0.1:18766` on the application host.
 Use the approved live origin, `/v1/live`, the `yap.live.v1` subprotocol and
 the organization bearer header. The REST port does not provide WebSocket
 discovery. External access requires a separately approved secure edge.
+
+## Replay a saved desktop dictation
+
+The [native operation](../../desktop/src-tauri/src/server_connector/dictation.rs)
+is `ServerConnector::transcribe_selected_dictation`. A native caller supplies
+the approved origin, one selected `CommittedCapture`, a fixed language, a
+cancellation receiver and a callback for replaceable preview text. The origin
+must match the current approved account configuration. The operation never
+discovers a second port. There is no webview command for this operation.
+
+The [recording reader](../../desktop/src-tauri/src/audio/recording/dictation.rs)
+checks the selected commit, its sidecar and a bounded WAV snapshot before
+requesting credentials. It accepts a continuous microphone dictation with
+1 to 2,293,760 samples. The largest snapshot contains 4,587,520 PCM bytes and
+a 44-byte WAV header. The client sends only the PCM, strips locale and country
+hints, omits the device identifier and assigns a fresh session ID per attempt.
+It binds the result to the SHA-256 of the local commit file.
+
+Sending or dropping the cancellation sender stops the attempt. The client
+completes a declaration and its binary message together before sending a cancel.
+A disconnect, rejected result or account change leaves the local recording
+and any local transcript untouched. A retry requires a new explicit operation.
+The caller receives a verified result in memory only after both terminal events.
+
+The [signed connector test](../../verification/test-authenticated-server-connector.ps1)
+uses temporary recordings, synthetic identity and the real private loopback
+servers with [simulated NeMo steps](../../server/tests/live/nemo_fixture.py).
+It exercises the transport directly on the test listener. Production still
+requires an approved client-facing origin and a separate user action.
 
 ## Send an explicitly selected recording
 
@@ -57,6 +87,14 @@ One decoder advances in 17,920-sample frames with a short padded final frame
 when needed. For any nonempty input of N samples, exactly ⌈N / 17,920⌉ frames
 are required. The framer holds the last full frame until another sample or
 finish establishes whether it is terminal. Only valid samples count.
+
+The [desktop packetizer](../../desktop/src-tauri/src/server_connector/dictation/packets.rs)
+sends the first packet immediately and waits 1,120 ms between packets. For
+F = 17,920 and N > 0, the first packet ends at the exclusive offset
+min(N, F + 1). Every subsequent packet starts at the previous end and advances
+by at most F. Induction gives the exclusive end min(N, kF + 1) after packet k.
+The ranges are disjoint, cover all N samples and require at most 128 packets
+for N ≤ 128F. The wire format uses the exclusive end minus one.
 
 The service shares eight slots between batch jobs and live decoders.
 A live session accepts up to 128 ranges, 512 events and 128 model frames

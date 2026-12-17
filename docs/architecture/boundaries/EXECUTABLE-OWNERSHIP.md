@@ -265,8 +265,10 @@ owner's state but may not recreate its transition logic.
 
 ### 9a. Private authenticated live admission
 
-- **Entry point:** desktop
-  `server_connector/authorization/live_websocket.rs`; server
+- **Entry points** include the native
+  [selected dictation operation](../../../desktop/src-tauri/src/server_connector/dictation.rs),
+  the [authenticated actor](../../../desktop/src-tauri/src/server_connector/authorization/live_websocket.rs),
+  the server
   [WebSocket listener](../../../server/src/yap_server/live/websocket_server.py)
   and [connection protocol](../../../server/src/yap_server/live/protocol.py).
 - **Audio admission** uses [wire validation](../../../server/src/yap_server/live/events.py)
@@ -291,8 +293,8 @@ owner's state but may not recreate its transition logic.
   sizes, sequence/replay windows, token expiry, and access revocation.
 - **Dependencies/events:** the current server starts the authenticated live
   listener at `127.0.0.1:18766` by default, separate from HTTP port `18765`.
-  Focused parity evidence qualifies the native lower handshake against the
-  two-port topology. The fixed-loopback offer discovers only the HTTP health
+  Signed tests send a committed Rust recording through the two-port test
+  topology with simulated GPU output. The fixed-loopback offer discovers only the HTTP health
   origin; managed/live endpoint discovery and wiring to the separate live port
   do not exist.
 - **Failure/recovery:** bad origin, missing/invalid authorization, wrong
@@ -308,8 +310,12 @@ owner's state but may not recreate its transition logic.
   one replaceable projection and one authenticated HTTP connection to NeMo.
   The resident scheduler owns all decoder state and GPU steps. Terminal replay
   can retain the final transcript in memory for up to 30 seconds.
-- **Deployment limits.** The desktop audio route, a client-facing WSS/TLS edge
-  and live GPU qualification remain open.
+- **Selected capture.** The native reader verifies the selected commit,
+  sidecar and WAV before dispatch. The client checks the capture digest,
+  language, model revision and both terminal events before returning a result.
+  It leaves the saved recording and local transcript unchanged.
+- **Deployment limits.** Streaming during microphone capture, a user-facing
+  route selector, a client-facing WSS/TLS edge and GPU qualification remain open.
 
 ### 10. Server create/upload/commit/status/result lifecycle
 

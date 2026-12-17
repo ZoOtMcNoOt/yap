@@ -74,6 +74,7 @@ impl std::error::Error for AuthenticatedLiveError {}
 
 #[derive(Debug)]
 pub struct AuthenticatedLiveConnection {
+    revoked: watch::Receiver<bool>,
     commands: mpsc::Sender<LiveCommand>,
     events: mpsc::Receiver<Result<AuthenticatedLiveMessage, AuthenticatedLiveError>>,
     terminal: watch::Receiver<Option<Result<(), AuthenticatedLiveError>>>,
@@ -111,7 +112,12 @@ impl AuthenticatedLiveConnection {
     pub async fn receive(
         &mut self,
     ) -> Result<Option<AuthenticatedLiveMessage>, AuthenticatedLiveError> {
-        match self.events.recv().await {
+        let event = self.events.recv().await;
+        // A final event can still be queued when sign-out drains the actor.
+        if *self.revoked.borrow() {
+            return Err(AuthenticatedLiveError::AccountChanged);
+        }
+        match event {
             Some(result) => result.map(Some),
             None => match *self.terminal.borrow() {
                 Some(Ok(())) | None => Ok(None),
@@ -232,6 +238,7 @@ impl AuthenticatedRequestDispatcher {
         let (commands, command_receiver) = mpsc::channel(MAX_PENDING_COMMANDS);
         let (event_sender, events) = mpsc::channel(MAX_PENDING_EVENTS);
         let (terminal_sender, terminal) = watch::channel(None);
+        let revoked = lease.generation.cancelled_tx.subscribe();
         tauri::async_runtime::spawn(run_live_actor(
             websocket,
             lease,
@@ -240,6 +247,7 @@ impl AuthenticatedRequestDispatcher {
             terminal_sender,
         ));
         Ok(AuthenticatedLiveConnection {
+            revoked,
             commands,
             events,
             terminal,

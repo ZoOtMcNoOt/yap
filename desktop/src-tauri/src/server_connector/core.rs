@@ -15,6 +15,9 @@ use super::{
     student, terminology, transcript_correction, AsrCapabilityCatalog, ServerConnectionSnapshot,
 };
 
+type LiveConnectionResult =
+    Result<super::AuthenticatedLiveConnection, super::AuthenticatedLiveError>;
+
 pub struct ServerConnector {
     pub(super) client: reqwest::Client,
     pub(super) authenticated: super::AuthenticatedRequestDispatcher,
@@ -489,10 +492,15 @@ impl ServerConnector {
         })
     }
 
-    pub(crate) async fn connect_authenticated_live_at_approved_origin(
+    /// Bind the account and origin now. Polling the returned future is the
+    /// first point at which credentials or a socket can be requested.
+    pub(super) fn prepare_live_connection(
         &self,
         approved_live_origin: &str,
-    ) -> Result<super::AuthenticatedLiveConnection, super::AuthenticatedLiveError> {
+    ) -> Result<
+        impl std::future::Future<Output = LiveConnectionResult> + '_,
+        super::AuthenticatedLiveError,
+    > {
         let origin = config::validate_base_url(approved_live_origin, false)
             .map_err(|_| super::AuthenticatedLiveError::InvalidOrigin)?;
         let generation = self.generation.load(Ordering::Acquire);
@@ -511,16 +519,18 @@ impl ServerConnector {
             .authenticated
             .bind_current_transport(generation, &origin)
             .map_err(|_| super::AuthenticatedLiveError::ConfigurationUnavailable)?;
-        let connection = authenticated.connect_approved_live(&origin).await?;
-        let still_current = self
-            .configured_batch_origin()
-            .is_ok_and(|current| current.as_deref() == Some(origin.as_str()))
-            && config::origin_is_approved(&origin).unwrap_or(false);
-        if !still_current {
-            drop(connection);
-            return Err(super::AuthenticatedLiveError::ConfigurationUnavailable);
-        }
-        Ok(connection)
+        Ok(async move {
+            let connection = authenticated.connect_approved_live(&origin).await?;
+            let still_current = self
+                .configured_batch_origin()
+                .is_ok_and(|current| current.as_deref() == Some(origin.as_str()))
+                && config::origin_is_approved(&origin).unwrap_or(false);
+            if !still_current {
+                drop(connection);
+                return Err(super::AuthenticatedLiveError::ConfigurationUnavailable);
+            }
+            Ok(connection)
+        })
     }
 
     pub(super) fn begin_settings_save(&self) -> Result<SettingsSaveLease, String> {

@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import argparse
-from datetime import UTC, datetime, timedelta
 import os
+import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from cryptography.hazmat.primitives.asymmetric import rsa
 import jwt
-
+from cryptography.hazmat.primitives.asymmetric import rsa
 from yap_server.api.app import create_server
 from yap_server.auth import (
     EntraAccessTokenAuthenticator,
@@ -15,8 +15,8 @@ from yap_server.auth import (
 )
 from yap_server.auth.identity_repository import SqliteIdentityRepository
 from yap_server.config import ServerAuthenticationSettings, ServerSettings
-from yap_server.live import PrivateLiveWebSocketServer
-
+from yap_server.live import LiveSessionRegistry, PrivateLiveWebSocketServer
+from yap_server.live.nemo import NemoProvider
 
 TENANT_ID = "11111111-1111-4111-8111-111111111111"
 SUBJECT_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
@@ -69,7 +69,11 @@ def main() -> None:
     arguments = _arguments()
     state_root = arguments.state_root.resolve(strict=True)
     token_file = arguments.token_file.resolve(strict=False)
-    if token_file.parent != state_root or token_file.exists() or token_file.is_symlink():
+    if (
+        token_file.parent != state_root
+        or token_file.exists()
+        or token_file.is_symlink()
+    ):
         raise RuntimeError("Token destination must be a new file under the state root.")
 
     identity_root = state_root / "identity"
@@ -99,9 +103,31 @@ def main() -> None:
         settings,
         request_authenticator=authenticator,
     )
+    # Test-only service on a random loopback port. Only GPU steps are simulated.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
+    from tests.live.nemo_fixture import KEY, LOCK, resident_service
+
+    try:
+        with resident_service() as (_, _, endpoint):
+            provider = NemoProvider(endpoint, KEY, LOCK)
+            serve(
+                server,
+                authenticator,
+                arguments.live_port,
+                token_file,
+                private_key,
+                provider,
+            )
+    finally:
+        server.server_close()
+        repository.close()
+
+
+def serve(server, authenticator, port, token_file, private_key, provider):
     live_server = PrivateLiveWebSocketServer(
         authenticator,
-        port=arguments.live_port,
+        port=port,
+        registry=LiveSessionRegistry(provider=provider),
     )
     live_started = False
     try:
@@ -120,8 +146,6 @@ def main() -> None:
     finally:
         if live_started:
             live_server.close()
-        server.server_close()
-        repository.close()
 
 
 if __name__ == "__main__":

@@ -179,7 +179,7 @@ fn validate_committed_capture(
     })
 }
 
-fn verified_capture_sidecar(
+pub(super) fn verified_capture_sidecar(
     directory: &Path,
     manifest: &CaptureCommitManifest,
 ) -> Result<CaptureSidecar, String> {

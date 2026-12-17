@@ -247,3 +247,84 @@ fn scanner_rejects_hash_bound_gap_with_wrong_applicable_revision() {
         sidecar["clockMappings"][1]["sourcePositionFrames"] = serde_json::Value::from(240);
     });
 }
+
+#[test]
+fn selected_dictation_uses_only_committed_verified_microphone_pcm() {
+    let dir = tempfile::tempdir().unwrap();
+    let session = SessionId::generate().unwrap();
+    let track = TrackId::new("live-microphone").unwrap();
+    let mut recording = StreamingRecording::create(dir.path(), session.clone()).unwrap();
+    recording
+        .append_input(recording_revision(&track, 1, 0, 16_000, 0))
+        .unwrap();
+    let frame = prepared_frame(&session);
+    let expected = f32_to_i16_le_bytes(&frame.samples);
+    recording
+        .append_input(RecordingInput::PreparedFrame(frame))
+        .unwrap();
+    let capture = recording.finalize().unwrap().committed.unwrap();
+    let audio = capture.dictation_audio(1).unwrap();
+    assert_eq!(audio.pcm(), expected);
+    assert_eq!(
+        audio.manifest_sha256,
+        sha256_file(&dir.path().join(format!("live-{session}.commit.json"))).unwrap()
+    );
+    assert!(capture.dictation_audio(0).is_err());
+
+    for name in [
+        &capture.manifest.audio_file,
+        &capture.manifest.capture_sidecar_file,
+        &format!("live-{session}.commit.json"),
+    ] {
+        let path = dir.path().join(name);
+        let original = fs::read(&path).unwrap();
+        let mut changed = original.clone();
+        *changed.last_mut().unwrap() ^= 1;
+        fs::write(&path, &changed).unwrap();
+        assert!(capture.dictation_audio(1).is_err());
+        fs::write(&path, &original).unwrap();
+    }
+    assert_eq!(audio.pcm(), expected);
+    assert_eq!(
+        read_committed_capture(dir.path(), &session).unwrap(),
+        capture
+    );
+}
+
+#[test]
+fn selected_dictation_rejects_other_tracks_and_capture_gaps() {
+    for (id, gap) in [("system", false), ("live-microphone", true)] {
+        let dir = tempfile::tempdir().unwrap();
+        let session = SessionId::generate().unwrap();
+        let track = TrackId::new(id).unwrap();
+        let mut recording = StreamingRecording::create(dir.path(), session.clone()).unwrap();
+        recording
+            .append_input(recording_revision(&track, 1, 0, 16_000, 0))
+            .unwrap();
+        let mut frame = prepared_frame(&session);
+        frame.metadata.track_id = track.clone();
+        recording
+            .append_input(RecordingInput::PreparedFrame(frame))
+            .unwrap();
+        if gap {
+            recording
+                .append_input(RecordingInput::Gap(AudioGap {
+                    session_id: session.clone(),
+                    track_id: track,
+                    start_ms: 10,
+                    duration_ms: 10,
+                    source_position_frames: 160,
+                    dropped_frames: 160,
+                    cause: GapCause::DeviceDiscontinuity,
+                    generation: 1,
+                }))
+                .unwrap();
+        }
+        let capture = recording.finalize().unwrap().committed.unwrap();
+        assert_eq!(
+            read_committed_capture(dir.path(), &session).unwrap(),
+            capture
+        );
+        assert!(capture.dictation_audio(1).is_err());
+    }
+}
