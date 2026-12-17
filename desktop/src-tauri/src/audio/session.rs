@@ -352,7 +352,7 @@ fn validate_opaque_id(value: &str, max_length: usize, label: &str) -> Result<(),
     Ok(())
 }
 
-fn validate_bcp47_hint(value: &str) -> Result<(), String> {
+pub(crate) fn validate_bcp47_hint(value: &str) -> Result<(), String> {
     if value.is_empty()
         || value.len() > 35
         || value.starts_with('-')

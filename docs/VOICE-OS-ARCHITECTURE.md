@@ -470,7 +470,7 @@ flowchart TB
 
 **Meeting transport:** bounded windows may align to VAD boundaries but never grow without bound. Full retained source audio remains available for authoritative reprocessing; client VAD is advisory ([ADR 0020](adr/0020-meeting-capture-diarization-authority.md)).
 
-**Transport evolution:** the HTTP application stays on bounded loopback HTTP/1.1. Phase 7 adds authenticated bounded private WebSocket admission on a separate internal port and qualifies the native lower handshake; the private listener also supports opt-in NeMo dictation. The client-facing edge remains separate. A later client-facing edge may promote HTTP/3 with HTTP/2 or HTTP/1.1 fallback. WSS over HTTP/3 and a supported WebTransport candidate must be benchmarked against the authenticated baseline before promotion ([ADR 0021](adr/0021-http3-secure-edge-transport.md)).
+**Transport evolution:** the HTTP application stays on bounded loopback HTTP/1.1. Phase 7 adds authenticated bounded private WebSocket admission on a separate internal port and verifies selected Rust recording replay against the private listener with simulated NeMo output. The normal microphone route remains local. The client-facing edge remains separate. A later client-facing edge may promote HTTP/3 with HTTP/2 or HTTP/1.1 fallback. WSS over HTTP/3 and a supported WebTransport candidate must be benchmarked against the authenticated baseline before promotion ([ADR 0021](adr/0021-http3-secure-edge-transport.md)).
 
 ---
 

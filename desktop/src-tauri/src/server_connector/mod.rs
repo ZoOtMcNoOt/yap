@@ -14,6 +14,8 @@ pub(crate) mod coordinator;
 mod core;
 pub(crate) mod curator;
 mod desktop;
+mod dictation;
+pub use dictation::{DictationError, DictationResult};
 pub(crate) mod knowledge_connections;
 pub(crate) mod knowledge_rebuild;
 pub(crate) mod librarian;

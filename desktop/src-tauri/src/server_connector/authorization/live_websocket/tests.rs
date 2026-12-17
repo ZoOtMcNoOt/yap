@@ -22,6 +22,8 @@ use crate::server_connector::authorization::{
     AuthorizedAccess, ServerAccessTokenSource,
 };
 
+mod dictation;
+
 const SECRET_TOKEN: &str = "native-live-secret";
 const TEST_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -539,6 +541,7 @@ fn outbound_queue_overflow_is_immediate_typed_backpressure() {
     let (_event_sender, events) = mpsc::channel(1);
     let (_terminal_sender, terminal) = watch::channel(None);
     let connection = AuthenticatedLiveConnection {
+        revoked: watch::channel(false).1,
         commands,
         events,
         terminal,
@@ -566,10 +569,5 @@ fn python_authenticated_server_accepts_signed_bearer_over_live_websocket() {
     );
     let authenticated =
         AuthenticatedRequestDispatcher::fixed(reqwest::Client::new(), token.as_str());
-    let connection =
-        tauri::async_runtime::block_on(authenticated.connect_approved_live(origin.as_str()))
-            .expect("the Python live server must admit the native connector bearer");
-
-    tauri::async_runtime::block_on(connection.close())
-        .expect("the native connector must close the Python live connection cleanly");
+    dictation::verify_python_stream(authenticated.connect_approved_live(origin.as_str()));
 }

@@ -51,6 +51,8 @@ type SidecarPublishHook = Box<dyn FnOnce(&RecordingPaths) + Send>;
 type PublicationHook =
     Box<dyn FnMut(PublicationArtifact, PublicationBarrier, &RecordingPaths) + Send>;
 
+mod dictation;
+pub(crate) use dictation::DictationAudio;
 mod model;
 
 pub(crate) use model::PublishedTranscriptReceipt;

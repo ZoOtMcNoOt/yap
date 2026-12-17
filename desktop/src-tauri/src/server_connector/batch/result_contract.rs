@@ -11,6 +11,26 @@ pub(crate) fn validate_transcript_result_for_recording(
         .preferred_languages_bcp47
         .first()
         .ok_or_else(|| "prepared recording has no preferred result language".to_string())?;
+    let bounds = request.recording_bounds()?;
+    validate_transcript_identity(
+        result,
+        request.metadata.session_id.as_str(),
+        &request.capture_manifest.sha256,
+        expected_language,
+        bounds.end_sample,
+        bounds.duration_ms,
+    )
+}
+
+/// Batch and live results must describe exactly the audio selected by the caller.
+pub(crate) fn validate_transcript_identity(
+    result: &TranscriptResultRevision,
+    session_id: &str,
+    manifest_sha256: &str,
+    expected_language: &str,
+    end_sample: u64,
+    duration_ms: u64,
+) -> Result<(), String> {
     let language = result
         .language
         .as_ref()
@@ -18,7 +38,7 @@ pub(crate) fn validate_transcript_result_for_recording(
     let timestamp_valid = result.created_at_utc.ends_with('Z')
         && result.created_at_utc.len() <= 64
         && OffsetDateTime::parse(&result.created_at_utc, &Rfc3339).is_ok();
-    let language_valid = language.language_bcp47 == *expected_language
+    let language_valid = language.language_bcp47 == expected_language
         && language.language_bcp47.len() <= 35
         && language
             .language_bcp47
@@ -38,19 +58,18 @@ pub(crate) fn validate_transcript_result_for_recording(
             .iter()
             .all(|value| !value.is_empty() && value.len() <= 256)
         });
-    let bounds = request.recording_bounds()?;
-    if result.session_id != request.metadata.session_id.as_str()
+    if result.session_id != session_id
         || result.revision != 1
         || result.authority != "server_authoritative"
         || !timestamp_valid
-        || result.capture_manifest_sha256 != request.capture_manifest.sha256
+        || result.capture_manifest_sha256 != manifest_sha256
         || result.previous_result_sha256.is_some()
         || !matches!(result.status.as_str(), "complete" | "partial")
         || (result.status == "partial" && !result.requires_speaker_result())
         || !language_valid
         || !result.transcript_is_canonical()
-        || !result.language_evidence_is_valid(Some(bounds.end_sample), bounds.duration_ms)
-        || !result.alignment_is_valid(bounds.duration_ms)
+        || !result.language_evidence_is_valid(Some(end_sample), duration_ms)
+        || !result.alignment_is_valid(duration_ms)
         || !provenance_valid
     {
         return Err("server result revision conflicts with the prepared recording".into());

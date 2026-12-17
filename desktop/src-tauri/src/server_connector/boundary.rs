@@ -80,7 +80,7 @@ impl ServerConnectorBoundary {
         approved_live_origin: &str,
     ) -> Result<AuthenticatedLiveConnection, AuthenticatedLiveError> {
         self.connector
-            .connect_authenticated_live_at_approved_origin(approved_live_origin)
+            .prepare_live_connection(approved_live_origin)?
             .await
     }
 }
