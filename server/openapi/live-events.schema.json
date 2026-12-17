@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.yap.local/v1/live-events.schema.json",
   "title": "Yap live event protocol",
-  "description": "Authenticated private WebSocket transport vocabulary. The loopback application transport admits and validates sessions, while live ASR inference remains unavailable. Every event carries a schema version, session ID, and per-direction monotonically increasing sequence. Verified stale replays are idempotent. Conflicting replays are rejected. Duplicate final events with the same finalEventId are idempotent.",
+  "description": "Authenticated private WebSocket transport vocabulary. The private listener supports opt-in fixed-language dictation on a single microphone. Every event carries a schema version, session ID, and per-direction monotonically increasing sequence. Verified stale replays are idempotent. Conflicting replays are rejected. Duplicate final events with the same finalEventId are idempotent.",
   "oneOf": [
     {
       "$ref": "#/$defs/SessionStartEvent"
@@ -228,6 +228,12 @@
                 ]
               }
             },
+            "languageBcp47": {
+              "description": "Explicit fixed NeMo language for single-microphone dictation. Omitting it selects transport validation only. Locale hints do not select inference.",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$",
+              "maxLength": 35
+            },
             "route": {
               "type": "string",
               "const": "server_live"
@@ -244,7 +250,7 @@
         },
         {
           "type": "object",
-          "description": "Declares chunk replay and content identity. replayKey.sessionId MUST equal the envelope sessionId, replayKey.trackId MUST belong to the session.start track set, and replay keys MUST be unique except for an idempotent duplicate with the same contentIdentity. The encoded audio bytes arrive in the immediately following WebSocket binary message; no other JSON event may intervene.",
+          "description": "Declares chunk replay and content identity. replayKey.sessionId MUST equal the envelope sessionId, replayKey.trackId MUST belong to the session.start track set, and replay keys MUST be unique except for an idempotent duplicate with the same contentIdentity. For live inference, ranges count consecutive zero-based PCM samples with inclusive ends. The encoded audio bytes arrive in the immediately following WebSocket binary message; no other JSON event may intervene.",
           "x-yap-source-identity-invariants": {
             "sessionIdentity": {
               "rule": "all_equal",
@@ -365,6 +371,10 @@
               "type": "string",
               "const": "session.finish"
             },
+            "captureManifestSha256": {
+              "description": "Required for inference. Client-supplied SHA-256 of the completed capture manifest.",
+              "$ref": "openapi.json#/components/schemas/Sha256"
+            },
             "lastAudioEventSequence": {
               "type": "integer",
               "minimum": 0
@@ -435,7 +445,7 @@
         },
         {
           "type": "object",
-          "description": "Confirms that the future live runtime accepted the declared session contract.",
+          "description": "Confirms that the live runtime accepted the declared session contract.",
           "required": [
             "eventType",
             "acceptedAtUtc"

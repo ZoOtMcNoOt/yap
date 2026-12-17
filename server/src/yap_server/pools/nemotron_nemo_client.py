@@ -114,7 +114,7 @@ class NemotronNemoClient:
                     "resident Nemotron NeMo is not ready"
                 ) from error
             raise
-        if status != 200 or not _matches_readiness(payload, lock):
+        if status != 200 or not matches_nemo_readiness(payload, lock):
             raise WorkerExecutionError(
                 "resident Nemotron NeMo identity differs from the model lock"
             )
@@ -454,7 +454,7 @@ class NemotronNemoClient:
         )
 
 
-def _matches_readiness(value: object, lock: ModelPoolLock) -> bool:
+def matches_nemo_readiness(value: object, lock: ModelPoolLock) -> bool:
     if not isinstance(value, dict) or set(value) != {
         "schemaVersion",
         "status",

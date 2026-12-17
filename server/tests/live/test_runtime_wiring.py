@@ -252,6 +252,7 @@ class LiveRuntimeWiringTests(unittest.TestCase):
         live_server.assert_called_once_with(
             admitted_authenticator,
             port=19_001,
+            registry=unittest.mock.ANY,
         )
         live_transport.start.assert_called_once_with()
         live_transport.close.assert_called_once_with()
@@ -287,6 +288,7 @@ class LiveRuntimeWiringTests(unittest.TestCase):
             authenticated_team_mode=True,
         )
         mounted = serve.call_args.kwargs
+        self.assertFalse(mounted["live_streaming"])
         self.assertIs(mounted["request_authenticator"], admitted_authenticator)
         for name, runtime in (
             ("librarian_query_service", librarian_runtime),

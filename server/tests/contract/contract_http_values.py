@@ -297,7 +297,7 @@ OPERATION_RUNTIME = {
         "Server-stage retry",
     ),
     ("/v1/live", "get"): (
-        "Authenticated private transport implemented; live ASR inference remains false",
+        "Authenticated private transport with opt-in NeMo dictation",
         "Live WebSocket transport",
     ),
 }

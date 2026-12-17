@@ -120,8 +120,9 @@ batch create/upload/commit/status/result/cancel through an explicitly approved
 loopback origin. That gated path connects the Phase 4 router/pool and isolated
 Cohere worker without exposing an application port: Windows reaches server
 loopback only through a manually selected SSH forward. Fixed-loopback discovery
-and authenticated REST/private-WebSocket admission exist; live ASR and the
-managed enterprise edge remain absent. Merged ADR 0030 Slices 10.1 and 10.2
+and authenticated REST/private-WebSocket admission exist. [Private live
+dictation](runbooks/private-live-dictation.md) supports an explicitly enabled
+NeMo endpoint. Desktop routing and the managed enterprise edge remain open. Merged ADR 0030 Slices 10.1 and 10.2
 implement the hardware-independent one-launcher lifecycle boundary and bind the
 exact Qwen/Gemma profiles to separate owners after sequential lifecycle, fresh
 qualification, aggregate governed, and hosted gates. Exact protected head
@@ -306,7 +307,7 @@ flowchart TB
     Mic --> Conn
     Conn -->|"CURRENT: SSH-forwarded loopback HTTP batch"| Router
     Conn -.->|"CURRENT: lower handshake only"| LiveAdmission
-    LiveAdmission -.->|"FUTURE: live ASR messages"| Router
+    LiveAdmission -->|"Opt-in fixed-language dictation"| ASR
     Conn -.->|"FUTURE: authenticated live + HTTPS"| Edge
     Edge -.->|"authenticated requests"| Router
     Router -.->|"bounded responses"| Edge
@@ -469,7 +470,7 @@ flowchart TB
 
 **Meeting transport:** bounded windows may align to VAD boundaries but never grow without bound. Full retained source audio remains available for authoritative reprocessing; client VAD is advisory ([ADR 0020](adr/0020-meeting-capture-diarization-authority.md)).
 
-**Transport evolution:** the HTTP application stays on bounded loopback HTTP/1.1. Phase 7 adds authenticated bounded private WebSocket admission on a separate internal port and qualifies the native lower handshake; this is not live ASR or a client-facing edge. A later client-facing edge may promote HTTP/3 with HTTP/2 or HTTP/1.1 fallback. WSS over HTTP/3 and a supported WebTransport candidate must be benchmarked against the authenticated baseline before promotion ([ADR 0021](adr/0021-http3-secure-edge-transport.md)).
+**Transport evolution:** the HTTP application stays on bounded loopback HTTP/1.1. Phase 7 adds authenticated bounded private WebSocket admission on a separate internal port and qualifies the native lower handshake; the private listener also supports opt-in NeMo dictation. The client-facing edge remains separate. A later client-facing edge may promote HTTP/3 with HTTP/2 or HTTP/1.1 fallback. WSS over HTTP/3 and a supported WebTransport candidate must be benchmarked against the authenticated baseline before promotion ([ADR 0021](adr/0021-http3-secure-edge-transport.md)).
 
 ---
 
@@ -855,7 +856,7 @@ Cohere vLLM candidate, and an implemented resident Nemotron NeMo candidate. Thei
 model-neutral candidate-safety lifecycle passed at exact candidate
 `a92f338546a2f8bbaded96b04f8987f0ac475c88`; neither has been promoted as a
 persistent production service. General media conversion,
-  live ASR, managed LAN/enterprise and live-endpoint discovery, approved production token acquisition,
+  production live ASR, managed LAN/enterprise and live-endpoint discovery, approved production token acquisition,
   persistent supervision, production mixed-load capacity and database
   operations, secure transport edge, and the separate `yap-knowledge` repository
   below are deferred. The merged Phase 9 compiler and Postgres/pgvector baseline
@@ -868,7 +869,7 @@ yap-desktop (Tauri) — thin client shell
   └─ Server connector          health/config/retry + consent-gated fixed-loopback discovery + loopback batch + qualified private-WS lower seam; [deferred] managed discovery/external edge
 
 yap-server (GB-class server node, org LAN/VPN)
-  ├─ Private WS admission       [current] authenticated/bounded on separate loopback port; no live ASR
+  ├─ Private WS admission       [current] authenticated/bounded on separate loopback port with opt-in NeMo dictation
   ├─ Secure transport edge      [future] HTTP/3 + HTTP/2 or HTTP/1.1 fallback (ADR 0021)
   ├─ Rust orchestration target  sessions, durable jobs, fairness, flow control
   ├─ Cohere vLLM service        [Phase 6 candidate] batch residency + scheduling

@@ -26,6 +26,7 @@ class _Frame:
 class _Output:
     stream_id: int
     final_transcript: str
+    partial_transcript: str = ""
 
 
 class _Pipeline:
@@ -128,7 +129,7 @@ class NemoStreamSchedulerTests(unittest.TestCase):
                     if identities in allowed:
                         self.assertEqual(
                             _batch_transcripts(requested, outputs),
-                            {1: "1", 2: "2", 3: "3"},
+                            {1: ("1", ""), 2: ("2", ""), 3: ("3", "")},
                         )
                     else:
                         with self.assertRaises(NemoStreamRuntimeFenced):
@@ -140,6 +141,7 @@ class NemoStreamSchedulerTests(unittest.TestCase):
             [_Output(True, "a")],
             [_Output(1.0, "a")],
             [_Output(1, None)],
+            [_Output(1, "valid", None)],
             [_Output(1, b"text")],
         ):
             with self.subTest(outputs=outputs):
@@ -553,3 +555,59 @@ class NemoStreamSchedulerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IncrementalTests(unittest.TestCase):
+    def test_live_and_batch_share_capacity_and_release_one_decoder_each(self):
+        f = _Fixture(max_streams=2)
+        self.addCleanup(f.close)
+        with f.scheduler.live_stream() as live:
+            identity = live.stream_id
+            self.assertEqual(live.step(_Frame(identity, False, "first")), "")
+            with f.scheduler.live_stream():
+                with self.assertRaises(NemoStreamCapacityExceeded):
+                    f.scheduler.transcribe(pcm_bytes=b"busy", language="en-US")
+            self.assertEqual(
+                f.scheduler.transcribe(
+                    pcm_bytes=b"batch", language="en-US"
+                ).raw_transcript,
+                "batch",
+            )
+            self.assertEqual(live.step(_Frame(identity, True, "end")), "end")
+        self.assertCountEqual(f.released, [1, 2, 3])
+        self.assertEqual(f.pipeline.batches, [(1,), (3,), (3,), (1,)])
+
+    def test_interim_text_is_replaceable_and_does_not_leak_into_final(self):
+        from types import SimpleNamespace
+
+        f = _Fixture(max_streams=1)
+        self.addCleanup(f.close)
+        steps = iter([("one", "tw"), ("", "two"), (" three", "")])
+
+        def infer(requests):
+            stable, partial = next(steps)
+            return [
+                SimpleNamespace(
+                    stream_id=requests[0].stream_id,
+                    final_transcript=stable,
+                    partial_transcript=partial,
+                )
+            ]
+
+        f.pipeline.transcribe_step = infer
+        with f.scheduler.live_stream() as live:
+            self.assertEqual(live.step(_Frame(1, False, "")), "one tw")
+            self.assertEqual(live.step(_Frame(1, False, "")), "one two")
+            self.assertEqual(live.step(_Frame(1, True, "")), "one three")
+        self.assertEqual(f.released, [1])
+
+    def test_cancellation_releases_an_idle_decoder_before_capacity_returns(self):
+        f = _Fixture(max_streams=1)
+        self.addCleanup(f.close)
+        with f.scheduler.live_stream() as live:
+            live.step(_Frame(live.stream_id, False, "unfinished"))
+        self.assertEqual(f.released, [1])
+        self.assertEqual(
+            f.scheduler.transcribe(pcm_bytes=b"new", language="en-US").raw_transcript,
+            "new",
+        )

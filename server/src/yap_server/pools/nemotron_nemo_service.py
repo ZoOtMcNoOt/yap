@@ -2,16 +2,19 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import redirect_stdout
+from contextlib import ExitStack, contextmanager, redirect_stdout
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 from pathlib import Path
 import secrets
+import select
 import signal
+import socket
 import stat
 import sys
 import threading
+import time
 from typing import Mapping
 
 from yap_server.bounded_file import read_regular_file
@@ -39,6 +42,12 @@ from yap_server.pools.nemotron_engine import (
     NemotronInferenceCancelled,
 )
 from yap_server.pools.nemotron_nemo_protocol import (
+    LIVE_PATH,
+    LIVE_FRAME_PATH,
+    LIVE_FINAL_PATH,
+    LIVE_FRAME_BYTES,
+    LIVE_MAX_FRAMES,
+    LIVE_MAX_TEXT_BYTES,
     NEMOTRON_NEMO_MAX_ACTIVE_REQUESTS,
     NEMOTRON_NEMO_MAX_REQUEST_BYTES,
     NEMOTRON_NEMO_READY_PATH,
@@ -57,6 +66,7 @@ from yap_server.pools.utterance_plan import read_utterance_plan
 
 _API_KEY_ENV = "YAP_NEMOTRON_NEMO_API_KEY"
 _REQUEST_TIMEOUT_SECONDS = 10.0
+_LIVE_IDLE_SECONDS = 40.0
 _MAX_HTTP_REQUEST_WORKERS = NEMOTRON_NEMO_MAX_ACTIVE_REQUESTS * 2 + 2
 _SHUTDOWN_CLEANUP_TIMEOUT_SECONDS = NATIVE_RUNTIME_CLEANUP_TIMEOUT_SECONDS
 _REQUEST_EXECUTOR_SHUTDOWN_TIMEOUT_SECONDS = EXECUTOR_SHUTDOWN_TIMEOUT_SECONDS
@@ -91,9 +101,12 @@ class NemotronNemoApplication:
             "id": lock.model_id,
             "revision": lock.model_revision,
         }:
-            raise ValueError("resident NeMo engine identity differs from the model lock")
+            raise ValueError(
+                "resident NeMo engine identity differs from the model lock"
+            )
         self._storage_root = _validated_storage_root(storage_root)
         self._active_lock = threading.Lock()
+        self._live: set[socket.socket] = set()
         self._active: dict[str, threading.Event] = {}
         self._shutdown = threading.Event()
         self._fenced = threading.Event()
@@ -102,7 +115,7 @@ class NemotronNemoApplication:
         status = 503 if self._shutdown.is_set() or self._fenced.is_set() else 200
         payload = self._engine.serving_identity()
         with self._active_lock:
-            active_requests = len(self._active)
+            active_requests = len(self._active) + len(self._live)
         capacity = payload.get("capacity")
         if not isinstance(capacity, dict):
             raise RuntimeError("resident NeMo serving identity omitted capacity")
@@ -113,15 +126,18 @@ class NemotronNemoApplication:
         payload["status"] = "unavailable" if status != 200 else "ready"
         return status, payload
 
+    def _check_capacity_locked(self) -> None:
+        if self._shutdown.is_set() or self._fenced.is_set():
+            raise NemotronNemoServiceFenced("resident NeMo runtime is unavailable")
+        if len(self._active) + len(self._live) >= NEMOTRON_NEMO_MAX_ACTIVE_REQUESTS:
+            raise NemotronNemoServiceBusy("resident NeMo admission is full")
+
     def transcribe(self, request: NemotronNemoServiceRequest) -> dict[str, object]:
         cancellation = threading.Event()
         with self._active_lock:
-            if self._shutdown.is_set() or self._fenced.is_set():
-                raise NemotronNemoServiceFenced("resident NeMo runtime is unavailable")
+            self._check_capacity_locked()
             if request.job_id in self._active:
                 raise NemotronNemoServiceBusy("request identity is already active")
-            if len(self._active) >= NEMOTRON_NEMO_MAX_ACTIVE_REQUESTS:
-                raise NemotronNemoServiceBusy("resident NeMo admission is full")
             self._active[request.job_id] = cancellation
         try:
             input_path = _resolve_storage_file(
@@ -176,6 +192,51 @@ class NemotronNemoApplication:
                 if self._active.get(request.job_id) is cancellation:
                     self._active.pop(request.job_id, None)
 
+    @contextmanager
+    def live_stream(self, connection: socket.socket, language: str):
+        """The HTTP connection is the lease. A new connection cannot resume it."""
+        with self._active_lock:
+            self._check_capacity_locked()
+            self._live.add(connection)
+        in_step = threading.Event()
+
+        def cancelled() -> bool:
+            if self._shutdown.is_set():
+                return True
+            # The client waits for each reply. During a step, readability means
+            # peer shutdown or unsupported pipelining. Never read on the GPU thread.
+            return in_step.is_set() and bool(select.select([connection], [], [], 0)[0])
+
+        try:
+            with self._engine.live_stream(language, cancelled) as infer:
+
+                def step(data: bytes, final: bool) -> str:
+                    in_step.set()
+                    try:
+                        return infer(data, final)
+                    finally:
+                        in_step.clear()
+
+                yield step
+        except NemoStreamRuntimeFenced as error:
+            self._fenced.set()
+            raise NemotronNemoServiceFenced("live pipeline failed") from error
+        finally:
+            with self._active_lock:
+                self._live.discard(connection)
+
+    def wait_for_live_frame(self, connection: socket.socket) -> bool:
+        # Clients wait for each response, so there is no pipelined frame in rfile.
+        # On Windows, shutdown from a different thread may leave select asleep.
+        deadline = time.monotonic() + _LIVE_IDLE_SECONDS
+        while not self._shutdown.is_set():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            if select.select([connection], [], [], min(remaining, 0.1))[0]:
+                return not self._shutdown.is_set()
+        return False
+
     def cancel(self, job_id: str) -> bool:
         with self._active_lock:
             cancellation = self._active.get(job_id)
@@ -188,6 +249,12 @@ class NemotronNemoApplication:
         self._shutdown.set()
         with self._active_lock:
             cancellations = tuple(self._active.values())
+            live = tuple(self._live)
+        for connection in live:
+            try:
+                connection.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
         for cancellation in cancellations:
             cancellation.set()
 
@@ -272,6 +339,21 @@ class _NemotronNemoRequestHandler(BaseHTTPRequestHandler):
         super().setup()
         self.connection.settimeout(_REQUEST_TIMEOUT_SECONDS)
 
+    def handle(self) -> None:
+        self._step = None
+        self._frames = 0
+        with ExitStack() as self._stream:
+            super().handle()
+
+    def handle_one_request(self) -> None:
+        if self._step is not None:
+            if not self._server.application.wait_for_live_frame(self.connection):
+                self.close_connection = True
+                return
+            # The long pause is between frames. Bound reads of a partial request.
+            self.connection.settimeout(1.0)
+        super().handle_one_request()
+
     def log_message(self, _format: str, *args: object) -> None:
         del args
 
@@ -283,7 +365,18 @@ class _NemotronNemoRequestHandler(BaseHTTPRequestHandler):
         self._write_json(status, payload)
 
     def do_POST(self) -> None:
-        if not self._authenticated() or self.path != NEMOTRON_NEMO_TRANSCRIPTION_PATH:
+        if self._authenticated() and self.path in {
+            LIVE_PATH,
+            LIVE_FRAME_PATH,
+            LIVE_FINAL_PATH,
+        }:
+            self._live_request()
+            return
+        if (
+            self._step is not None
+            or not self._authenticated()
+            or self.path != NEMOTRON_NEMO_TRANSCRIPTION_PATH
+        ):
             self._write_json(404, {"error": "not-found"})
             return
         try:
@@ -301,6 +394,58 @@ class _NemotronNemoRequestHandler(BaseHTTPRequestHandler):
             self._write_json(500, {"error": "inference-failed"})
         else:
             self._write_json(200, result)
+
+    def _live_request(self) -> None:
+        try:
+            if (
+                self.headers.get("Transfer-Encoding")
+                or len(self.headers.get_all("Content-Length", [])) != 1
+            ):
+                raise ValueError("live requests require one length")
+            if self.path == LIVE_PATH:
+                request = self._read_json()
+                if (
+                    self._step is not None
+                    or not isinstance(request, dict)
+                    or set(request) != {"language"}
+                    or not isinstance(request["language"], str)
+                ):
+                    raise ValueError("invalid live stream request")
+                app = self._server.application
+                self._step = self._stream.enter_context(
+                    app.live_stream(self.connection, request["language"])
+                )
+                status, identity = app.readiness()
+                self._write_json(status, identity, keep_alive=status == 200)
+                return
+
+            final = self.path == LIVE_FINAL_PATH
+            length = int(self.headers["Content-Length"])
+            if (
+                self._step is None
+                or self.headers.get("Content-Type") != "application/octet-stream"
+                or not 0 < length <= LIVE_FRAME_BYTES
+                or length % 2
+                or (not final and length != LIVE_FRAME_BYTES)
+                or self._frames >= LIVE_MAX_FRAMES
+            ):
+                raise ValueError("invalid live frame")
+            data = self.rfile.read(length)
+            if len(data) != length:
+                raise ValueError("incomplete live frame")
+            self._frames += 1
+            text = self._step(data, final)
+            if len(text.encode("utf-8")) > LIVE_MAX_TEXT_BYTES:
+                raise ValueError("live text too large")
+            if final:
+                self._stream.close()
+            self._write_json(200, {"text": text, "final": final}, keep_alive=not final)
+        except (NemotronNemoServiceBusy, NemoStreamCapacityExceeded):
+            self._write_json(429, {"error": "busy"})
+        except (OSError, ValueError):
+            self._write_json(422, {"error": "invalid-request"})
+        except Exception:
+            self._write_json(503, {"error": "runtime-unavailable"})
 
     def do_DELETE(self) -> None:
         if not self._authenticated():
@@ -349,7 +494,9 @@ class _NemotronNemoRequestHandler(BaseHTTPRequestHandler):
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
             raise ValueError("request body is not valid JSON") from error
 
-    def _write_json(self, status: int, payload: Mapping[str, object]) -> None:
+    def _write_json(
+        self, status: int, payload: Mapping[str, object], *, keep_alive: bool = False
+    ) -> None:
         encoded = json.dumps(
             payload,
             ensure_ascii=True,
@@ -362,7 +509,8 @@ class _NemotronNemoRequestHandler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(encoded)))
-        self.send_header("Connection", "close")
+        self.close_connection = not keep_alive
+        self.send_header("Connection", "keep-alive" if keep_alive else "close")
         self.end_headers()
         self.wfile.write(encoded)
 
@@ -413,7 +561,9 @@ def _unique_json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Serve one resident Nemotron NeMo model")
+    parser = argparse.ArgumentParser(
+        description="Serve one resident Nemotron NeMo model"
+    )
     parser.add_argument("--lock", required=True)
     parser.add_argument("--model-dir", required=True)
     parser.add_argument("--storage-dir", required=True)
@@ -464,7 +614,9 @@ def main(argv: list[str] | None = None) -> int:
         while server_thread.is_alive() and not stopped.wait(0.5):
             pass
         if not server_thread.is_alive() and not stopped.is_set():
-            raise RuntimeError("resident Nemotron NeMo HTTP server stopped unexpectedly")
+            raise RuntimeError(
+                "resident Nemotron NeMo HTTP server stopped unexpectedly"
+            )
     finally:
         try:
             if application is not None:

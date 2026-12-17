@@ -153,6 +153,7 @@ class _HealthRequestHandler(
         knowledge_connections_service: KnowledgeConnectionsService | None,
         knowledge_publication_service: KnowledgePublicationService | None,
         terminology_service: TerminologyService | None,
+        live_streaming: bool,
         asr_capabilities: Mapping[str, object] | None,
         **kwargs: Any,
     ) -> None:
@@ -173,6 +174,7 @@ class _HealthRequestHandler(
         self._knowledge_connections_service = knowledge_connections_service
         self._knowledge_publication_service = knowledge_publication_service
         self._terminology_service = terminology_service
+        self._live_streaming = live_streaming
         self._asr_capabilities = asr_capabilities
         self._request_id = f"req-{uuid4().hex}"
         self._request_logged = False
@@ -257,6 +259,7 @@ class _HealthRequestHandler(
             self._send_json(
                 HTTPStatus.OK,
                 health(
+                    live_streaming=self._live_streaming,
                     batch_jobs=self._job_service is not None,
                     authentication_required=(
                         self._request_authenticator.authentication_required
@@ -536,9 +539,12 @@ def create_server(
     knowledge_connections_service: KnowledgeConnectionsService | None = None,
     knowledge_publication_service: KnowledgePublicationService | None = None,
     terminology_service: TerminologyService | None = None,
+    live_streaming: bool = False,
     asr_capabilities: Mapping[str, object] | None = None,
 ) -> HTTPServer:
     ensure_private_application_bind(settings.host)
+    if live_streaming and not settings.authentication.required:
+        raise ValueError("live streaming requires organization authentication")
     if purpose_authorization is not None and not settings.authentication.required:
         raise ValueError("purpose control requires organization authentication")
     if (
@@ -596,6 +602,7 @@ def create_server(
         knowledge_connections_service=knowledge_connections_service,
         knowledge_publication_service=knowledge_publication_service,
         terminology_service=terminology_service,
+        live_streaming=live_streaming,
         asr_capabilities=asr_capabilities,
     )
     server = server_type(
@@ -641,6 +648,7 @@ def serve(
     knowledge_connections_service: KnowledgeConnectionsService | None = None,
     knowledge_publication_service: KnowledgePublicationService | None = None,
     terminology_service: TerminologyService | None = None,
+    live_streaming: bool = False,
     asr_capabilities: Mapping[str, object] | None = None,
 ) -> None:
     with create_server(
@@ -660,6 +668,7 @@ def serve(
         knowledge_connections_service=knowledge_connections_service,
         knowledge_publication_service=knowledge_publication_service,
         terminology_service=terminology_service,
+        live_streaming=live_streaming,
         asr_capabilities=asr_capabilities,
     ) as server:
         server.serve_forever()
