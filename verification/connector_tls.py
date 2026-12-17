@@ -108,13 +108,24 @@ async def loopback_edge(http_port: int, live_port: int):
             except* (ConnectionError, TimeoutError, ssl.SSLError):
                 pass
 
-    async with await asyncio.start_server(
-        relay, "127.0.0.1", 0, ssl=context, ssl_handshake_timeout=5, limit=8192
-    ) as edge:
+    edge = await asyncio.start_server(
+        relay,
+        "127.0.0.1",
+        0,
+        ssl=context,
+        ssl_handshake_timeout=5,
+        ssl_shutdown_timeout=2,
+        limit=8192,
+    )
+    try:
         yield {
             "YAP_TEST_AUTH_TLS_PORT": str(edge.sockets[0].getsockname()[1]),
             "YAP_TEST_AUTH_TLS_ROOT": root,
         }
+    finally:
+        edge.close()
+        # An abandoned connection must fail the gate before the job deadline.
+        await asyncio.wait_for(edge.wait_closed(), timeout=5)
     # Invalid credentials reach both services. Failed certificate checks
     # must stop before any request reaches either upstream.
     if requests != Counter(

@@ -179,7 +179,11 @@ def main() -> None:
     # Compile before issuing the five-minute credential, including on a cold checkout.
     subprocess.run([*CARGO_TEST, "--no-run"], cwd=CRATE, check=True)
     with tempfile.TemporaryDirectory(prefix="yap-authenticated-connector-") as temp:
-        asyncio.run(verify(Path(temp).resolve()))
+        # This loop handles sockets only. A reset during a rejected handshake
+        # can interrupt Proactor shutdown before it detaches the client.
+        asyncio.run(
+            verify(Path(temp).resolve()), loop_factory=asyncio.SelectorEventLoop
+        )
 
 
 if __name__ == "__main__":
